@@ -966,14 +966,10 @@ impl DockState {
             return;
         }
         let i = p.index();
-        self.hidden[i] = !self.hidden[i];
-        if !self.hidden[i] {
-            self.collapsed[i] = false;
-            match self.place[i] {
-                Place::Left => self.left = true,
-                Place::Right => self.right = true,
-                Place::Float => {}
-            }
+        if self.hidden[i] {
+            self.reveal(p);
+        } else {
+            self.hidden[i] = true;
         }
     }
 
@@ -1116,9 +1112,7 @@ impl DockState {
         let lead = self.lead_of(p);
         self.hidden[p.index()] = false;
         self.collapsed[lead.index()] = false;
-        if lead != p {
-            self.active[lead.index()] = Some(p);
-        }
+        self.active[lead.index()] = Some(p);
         match self.place[lead.index()] {
             Place::Left => self.left = true,
             Place::Right => self.right = true,
@@ -12131,6 +12125,35 @@ mod tests {
         h.run_steps(4);
         assert!(h.query_by_label(both).is_none());
         assert!(h.query_by_label("Layers").is_some() && h.query_by_label("Sequence").is_some());
+    }
+
+    #[test]
+    fn reopening_a_panel_expands_its_group_and_brings_it_forward() {
+        use crate::commands::Action;
+
+        let mut h = harness();
+        let layers = PanelId::Objects;
+        let sequence = PanelId::Sequence;
+
+        for (opened, other) in [(sequence, layers), (layers, sequence)] {
+            let studio = h.state_mut();
+            studio.dock.active[layers.index()] = Some(other);
+            studio.run_action(Action::Panel(opened));
+            assert!(!studio.dock.visible(opened));
+            studio.dock.collapsed[layers.index()] = true;
+            h.run_steps(3);
+
+            h.state_mut().run_action(Action::Panel(opened));
+            h.run_steps(3);
+
+            let dock = &h.state().dock;
+            assert!(dock.visible(opened) && dock.visible(other));
+            assert!(
+                !dock.collapsed(layers),
+                "reopening {opened:?} left its group collapsed"
+            );
+            assert_eq!(dock.active[layers.index()], Some(opened));
+        }
     }
 
     #[test]
