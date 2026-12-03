@@ -966,14 +966,10 @@ impl DockState {
             return;
         }
         let i = p.index();
-        self.hidden[i] = !self.hidden[i];
-        if !self.hidden[i] {
-            self.collapsed[i] = false;
-            match self.place[i] {
-                Place::Left => self.left = true,
-                Place::Right => self.right = true,
-                Place::Float => {}
-            }
+        if self.hidden[i] {
+            self.reveal(p);
+        } else {
+            self.hidden[i] = true;
         }
     }
 
@@ -1116,9 +1112,7 @@ impl DockState {
         let lead = self.lead_of(p);
         self.hidden[p.index()] = false;
         self.collapsed[lead.index()] = false;
-        if lead != p {
-            self.active[lead.index()] = Some(p);
-        }
+        self.active[lead.index()] = Some(p);
         match self.place[lead.index()] {
             Place::Left => self.left = true,
             Place::Right => self.right = true,
