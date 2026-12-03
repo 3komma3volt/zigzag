@@ -12134,6 +12134,35 @@ mod tests {
     }
 
     #[test]
+    fn reopening_a_panel_expands_its_group_and_brings_it_forward() {
+        use crate::commands::Action;
+
+        let mut h = harness();
+        let layers = PanelId::Objects;
+        let sequence = PanelId::Sequence;
+
+        for (opened, other) in [(sequence, layers), (layers, sequence)] {
+            let studio = h.state_mut();
+            studio.dock.active[layers.index()] = Some(other);
+            studio.run_action(Action::Panel(opened));
+            assert!(!studio.dock.visible(opened));
+            studio.dock.collapsed[layers.index()] = true;
+            h.run_steps(3);
+
+            h.state_mut().run_action(Action::Panel(opened));
+            h.run_steps(3);
+
+            let dock = &h.state().dock;
+            assert!(dock.visible(opened) && dock.visible(other));
+            assert!(
+                !dock.collapsed(layers),
+                "reopening {opened:?} left its group collapsed"
+            );
+            assert_eq!(dock.active[layers.index()], Some(opened));
+        }
+    }
+
+    #[test]
     fn docks_collapse_to_icons_with_flyouts() {
         let mut h = harness();
         // Right dock's » collapses it; there are two (one per dock).
