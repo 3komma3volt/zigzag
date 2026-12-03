@@ -379,6 +379,11 @@ pub(crate) fn decode(
             stitch_shapes,
             travels,
             satin_columns,
+            // (Not kept: a plan read back is only shown, and where the
+            // thread arrives at each object, and which of its stitches are
+            // underlay, are asked of a plan made here.)
+            arrivals: Vec::new(),
+            marks: Vec::new(),
         },
         issues,
     ))
@@ -393,13 +398,17 @@ mod tests {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg");
         let text = std::fs::read_to_string(path).unwrap();
         let doc = zigzag::document::Document::from_svg(&text, "badge", None).unwrap();
-        let d = doc.plan_cached(&mut Default::default());
+        let mut d = doc.plan_cached(&mut Default::default());
         let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None);
         let key = key_of(&text);
         let o = doc.offset;
         let bytes = encode(key, o, &d, &issues);
         let n = doc.shapes.len();
         let (back, back_issues) = decode(&bytes, key, n, o).expect("reads back");
+        // (All of it but what's only asked of a plan made here.)
+        assert!(!d.marks.is_empty());
+        d.arrivals.clear();
+        d.marks.clear();
         assert_eq!(format!("{back:?}"), format!("{d:?}"));
         assert_eq!(back_issues, issues);
         // For a document read with its artwork somewhere else: moved there.

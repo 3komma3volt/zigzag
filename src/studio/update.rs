@@ -730,12 +730,17 @@ fn clear_stage(dir: &Path) {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What a download's progress is told once all of it has arrived,
+/// whatever size the release said it would be: what's left is checking.
+pub(crate) const DOWNLOADED: u64 = u64::MAX;
+
 /// Download `release` and check it, as far as a copy of it beside `app`
 /// that's ready to change places with it (see [`swap_mac`]): `app` itself
 /// isn't touched. `unsigned`: take an update that isn't signed by a
 /// Developer ID team (only ever for a copy of ZigZag that isn't either: a
 /// build from source, to try the updater). `got` hears how much has
-/// arrived; `cancelled` is asked whether to give up.
+/// arrived, and [`DOWNLOADED`] once it's all there; `cancelled` is asked
+/// whether to give up.
 ///
 /// Returns the staging folder, with the new app in it.
 pub fn prepare_mac(
@@ -835,6 +840,10 @@ pub fn prepare_mac(
             error = why.trim().trim_start_matches("curl: ")
         ));
     }
+    // (All of it. How far along it is was only said while curl was still
+    // running, so a download that ended between two looks, as a quick one
+    // does, left the button at "Downloading 0%" through the checking.)
+    got(DOWNLOADED);
     let listed = run(curl().args(["--max-time", "30"]).arg("--").arg(sums))
         .ok()
         .and_then(|text| sum_for(&text, &asset.name))
@@ -1418,7 +1427,7 @@ impl Updater {
             let progress = |got: u64| {
                 // (All of it here: what's left is checking and putting it
                 // in place.)
-                let to = if total > 0 && got >= total {
+                let to = if got == DOWNLOADED || (total > 0 && got >= total) {
                     Status::Installing(release.clone())
                 } else {
                     Status::Downloading {
@@ -2706,6 +2715,7 @@ mod tests {
         .unwrap();
         assert_eq!(version(&app), before);
         assert_eq!(version(&leftovers.join("ZigZag.app")), name);
+        assert_eq!(most.get(), DOWNLOADED, "it says when all of it has arrived");
         assert!(kept_dir(&app).is_none_or(|k| !k.exists()), "nothing's kept yet");
         // It's found again as ZigZag opens (it stays ready if ZigZag
         // quits before it's asked to relaunch), and an updater starting
@@ -3079,6 +3089,47 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("ZigZag.app")).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_download_thats_all_there_is_being_checked_whatever_size_was_said() {
+        let ctx = eframe::egui::Context::default();
+        // (The release said 1000 bytes; and one that says none at all.)
+        for size in [1000, 0] {
+            let mut release = release_99();
+            release.asset.as_mut().unwrap().size = size;
+            let mut u = Updater::default();
+            u.show(Status::Available(release));
+            let (arrived, done) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+            let (a, d) = (arrived.clone(), done.clone());
+            u.prepare_with(
+                &ctx,
+                false,
+                false,
+                Box::new(move |_, got, _| {
+                    // Part of it, as last looked; then curl is done.
+                    got(400);
+                    while !a.load(Ordering::SeqCst) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    got(DOWNLOADED);
+                    while !d.load(Ordering::SeqCst) {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    Err("never".into())
+                }),
+            );
+            assert!(wait_for(|| matches!(u.status(), Status::Downloading { got: 400, .. })));
+            arrived.store(true, Ordering::SeqCst);
+            assert!(
+                wait_for(|| matches!(u.status(), Status::Installing(_))),
+                "size {size}: {:?}",
+                u.status()
+            );
+            done.store(true, Ordering::SeqCst);
+            assert!(wait_for(|| matches!(u.status(), Status::Failed { .. })));
+        }
     }
 
     #[cfg(unix)]

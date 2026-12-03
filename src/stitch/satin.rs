@@ -63,6 +63,13 @@ pub struct SatinParams {
     /// and the stitch back (a true zigzag). Otherwise one goes straight
     /// across and the other takes the whole step.
     pub even: bool,
+    /// Sewn in turning rows, for a column too wide for a stitch straight
+    /// across it (see [`super::turning`]): every stitch across is broken into
+    /// stitches this long (units), their needle points staggered from row
+    /// to row as a fill's are, so the rows still turn with the column and
+    /// none is long enough to snag. `spacing` is then two rows' worth: the
+    /// stitch over and the stitch back are a row each.
+    pub rows: Option<f64>,
 }
 
 /// The pattern a satin column's top stitches make (Ink/Stitch's satin,
@@ -930,6 +937,46 @@ pub fn pairs_leaning(r: &Rails, step: f64, lean: f64) -> Vec<(P, P)> {
         .collect()
 }
 
+/// [`pairs_leaning`] for a column sewn in rows (see [`SatinParams::rows`]),
+/// straight across: `step` apart measured square to the rows, at
+/// whichever end of them moves on further, not along the rails. Into a
+/// round end the rails come round to run along the rows, and stitches
+/// `step` apart along them would lie closer and closer; these stay as far
+/// apart there as anywhere.
+fn pairs_rows(r: &Rails, step: f64) -> Vec<(P, P)> {
+    let Some(al) = Along::new(r) else {
+        return Vec::new();
+    };
+    let total = al.total();
+    let m = (total / 3.0).ceil().max(1.0) as usize;
+    let fine = total / m as f64;
+    let last = (al.a.at(al.a.len()), al.b.at(al.b.len()));
+    let at = |j: usize| if j == m { last } else { al.pair(j as f64 * fine) };
+    // How far the rows have moved on, square to themselves, by each of
+    // those.
+    let mut cum = Vec::with_capacity(m + 1);
+    cum.push(0.0);
+    for j in 0..m {
+        let ((a0, b0), (a1, b1)) = (at(j), at(j + 1));
+        let d = ((b0 - a0).norm() + (b1 - a1).norm()).norm();
+        let on = cross(d, a1 - a0).abs().max(cross(d, b1 - b0).abs());
+        cum.push(cum[j] + on);
+    }
+    let across = cum[m];
+    let n = (across / step).ceil().max(1.0) as usize;
+    let mut out: Vec<(P, P)> = (0..n)
+        .map(|k| {
+            let u = k as f64 * across / n as f64;
+            let j = cum.partition_point(|&c| c <= u).clamp(1, m);
+            let span = cum[j] - cum[j - 1];
+            let t = if span > 1e-12 { (u - cum[j - 1]) / span } else { 0.0 };
+            al.pair((j as f64 - 1.0 + t) * fine)
+        })
+        .collect();
+    out.push(last);
+    out
+}
+
 /// Sew a column: underlay passes, then the top satin, as one continuous path.
 pub fn column(r: &Rails, p: &SatinParams) -> Polyline {
     column_lapped(r, p, &NO_LAPS)
@@ -944,7 +991,7 @@ pub const NO_LAPS: Laps = [None, None];
 
 /// Underlay passes (tracking which end the needle finishes at) and unlapped,
 /// unsplit top stitches for `column_lapped` and `column_with_laps`.
-fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Polyline) {
+fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     let mut out: Polyline = Vec::new();
     // Where the needle is: start (false) or end (true) of the column.
     let mut at_end = false;
@@ -998,27 +1045,61 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Polyline) {
     }
 
     // Top stitching.
+    if let Some(len) = p.rows {
+        // (Across a column sewn in rows, an underlay stitch from one side
+        // to the other is as long as a top one would be: split as those
+        // are.)
+        out = split_long(&out, len);
+        let mut full = Vec::new();
+        let pts = top_even(r, p.spacing, p, Some(&mut full));
+        return (out, at_end, Top { pts, full });
+    }
     let spacing = match p.style {
         SatinStyle::Zigzag => p.spacing * 3.0,
         _ => p.spacing,
     };
-    let top = if p.even {
-        top_even(r, spacing, p)
+    let pts = if p.even {
+        top_even(r, spacing, p, None)
     } else {
         top_square(r, spacing, p)
     };
-    (out, at_end, top)
+    (out, at_end, Top { pts, full: Vec::new() })
 }
 
-fn finish_top(mut top: Polyline, p: &SatinParams, at_end: bool) -> Polyline {
-    match p.style {
-        SatinStyle::Plain => {
-            if let Some(max) = p.split.filter(|m| *m > 0.0) {
-                top = split_long(&top, max);
-            }
+/// A column's top stitches before they're split: its needle points, and
+/// for one sewn in rows (see [`SatinParams::rows`]) where each would be
+/// had none been cut short on the inside of a bend (`full`, point for
+/// point; empty otherwise), which is what its rows are measured from.
+#[derive(Clone)]
+struct Top {
+    pts: Polyline,
+    full: Polyline,
+}
+
+impl Top {
+    fn lapped(mut self, r: &Rails, p: &SatinParams, laps: &Laps) -> Top {
+        lap_rows(&mut self.pts, r, p, laps);
+        if !self.full.is_empty() {
+            lap_rows(&mut self.full, r, p, laps);
         }
-        SatinStyle::SStitch => top = s_stitch(&top),
-        SatinStyle::Zigzag => {}
+        self
+    }
+}
+
+fn finish_top(top: Top, p: &SatinParams, at_end: bool) -> Polyline {
+    let Top { pts: mut top, full } = top;
+    if let Some(len) = p.rows {
+        top = rows_split(&top, &full, len);
+    } else {
+        match p.style {
+            SatinStyle::Plain => {
+                if let Some(max) = p.split.filter(|m| *m > 0.0) {
+                    top = split_long(&top, max);
+                }
+            }
+            SatinStyle::SStitch => top = s_stitch(&top),
+            SatinStyle::Zigzag => {}
+        }
     }
     if at_end {
         top.reverse();
@@ -1028,10 +1109,20 @@ fn finish_top(mut top: Polyline, p: &SatinParams, at_end: bool) -> Polyline {
 
 /// [`column`], its top stitches run on past its ends where `laps` says.
 pub fn column_lapped(r: &Rails, p: &SatinParams, laps: &Laps) -> Polyline {
-    let (mut out, at_end, mut top) = underlay_and_top(r, p);
-    lap_rows(&mut top, r, p, laps);
-    out.extend(finish_top(top, p, at_end));
-    out
+    let (out, at_end, top) = underlay_and_top(r, p);
+    joined(out, finish_top(top.lapped(r, p, laps), p, at_end), p)
+}
+
+/// A column's underlay and then its top stitches. (Of a column sewn in
+/// rows, with the stitch from the one to the other split if it crosses
+/// the column: see [`SatinParams::rows`].)
+fn joined(mut underlay: Polyline, top: Polyline, p: &SatinParams) -> Polyline {
+    if let (Some(len), Some(&from), Some(&to)) = (p.rows, underlay.last(), top.first()) {
+        let n = (from.dist(to) / len).ceil() as usize;
+        underlay.extend((1..n).map(|j| from.lerp(to, j as f64 / n as f64)));
+    }
+    underlay.extend(top);
+    underlay
 }
 
 /// Sew a column both plain and (when `laps != NO_LAPS`) with laps, sharing
@@ -1042,19 +1133,30 @@ pub fn column_with_laps(
     p: &SatinParams,
     laps: &Laps,
 ) -> (Polyline, Option<Polyline>) {
+    let (plain, lapped, _) = column_marked(r, p, laps);
+    (plain, lapped)
+}
+
+/// [`column_with_laps`], and how many of the points each begins with are
+/// its underlay (with the way from that to its first top stitch): the
+/// same of both.
+pub fn column_marked(
+    r: &Rails,
+    p: &SatinParams,
+    laps: &Laps,
+) -> (Polyline, Option<Polyline>, usize) {
     let (underlay_pts, at_end, base_top) = underlay_and_top(r, p);
     let lapped = if *laps != NO_LAPS {
-        let mut top = base_top.clone();
-        lap_rows(&mut top, r, p, laps);
-        let mut out = underlay_pts.clone();
-        out.extend(finish_top(top, p, at_end));
-        Some(out)
+        let top = base_top.clone().lapped(r, p, laps);
+        Some(joined(underlay_pts.clone(), finish_top(top, p, at_end), p))
     } else {
         None
     };
-    let mut plain = underlay_pts;
-    plain.extend(finish_top(base_top, p, at_end));
-    (plain, lapped)
+    let top = finish_top(base_top, p, at_end);
+    let sewn_on_top = top.len();
+    let plain = joined(underlay_pts, top, p);
+    let under = plain.len() - sewn_on_top;
+    (plain, lapped, under)
 }
 
 /// Run a column's top stitches on past its ends where `laps` says: after
@@ -1183,16 +1285,27 @@ fn top_square(r: &Rails, spacing: f64, p: &SatinParams) -> Polyline {
 /// one clean stitch and one slanting one, and a ragged edge.) An open
 /// column begins and ends with a stitch straight across, so its ends are
 /// square.
-fn top_even(r: &Rails, spacing: f64, p: &SatinParams) -> Polyline {
+/// (`full`: filled with the same points, none of them pulled in.)
+fn top_even(
+    r: &Rails,
+    spacing: f64,
+    p: &SatinParams,
+    mut full: Option<&mut Polyline>,
+) -> Polyline {
     // Matched points every half step: rail a's needle points are the even
     // ones, rail b's the odd.
-    let ps = pairs_leaning(r, spacing * 0.5, p.lean);
+    let ps = if p.rows.is_some() {
+        pairs_rows(r, spacing * 0.5)
+    } else {
+        pairs_leaning(r, spacing * 0.5, p.lean)
+    };
     let pulled = |k: usize| pulled_out(ps[k].0, ps[k].1, p.pull);
     let mut top: Polyline = Vec::with_capacity(ps.len() + 2);
     for k in 0..ps.len() {
         let (a2, b2) = pulled(k);
         let on_a = k % 2 == 0;
         let (mut q, other) = if on_a { (a2, b2) } else { (b2, a2) };
+        let whole = q;
         // Needle points on a rail are pulled in where they crowd (the
         // inside of a tight curve).
         if let (true, true, Some(every)) = (p.short_stitches, k >= 2, short_every(k / 2)) {
@@ -1200,12 +1313,22 @@ fn top_even(r: &Rails, spacing: f64, p: &SatinParams) -> Polyline {
             let (near, far) = if on_a { (da, db) } else { (db, da) };
             q = q.lerp(other, short(near, far, every));
         }
-        if k == 0 && !r.closed {
+        let (first, last) = (k == 0 && !r.closed, k + 1 == ps.len() && !r.closed);
+        if first {
             top.push(other);
         }
         top.push(q);
-        if k + 1 == ps.len() && !r.closed {
+        if last {
             top.push(other);
+        }
+        if let Some(full) = full.as_deref_mut() {
+            if first {
+                full.push(other);
+            }
+            full.push(whole);
+            if last {
+                full.push(other);
+            }
         }
     }
     top
@@ -1254,6 +1377,56 @@ fn split_long(pts: &[P], max: f64) -> Polyline {
             }
         }
         out.push(w[1]);
+    }
+    if pts.len() == 1 {
+        out.push(pts[0]);
+    }
+    out
+}
+
+/// Rows in the stagger of a column sewn in rows: as a fill's.
+const ROWS_STAGGER: usize = 4;
+
+/// A column's top stitches as rows (see [`SatinParams::rows`]): each
+/// stitch across, `pts`, broken into stitches `len` long, as a fill's rows
+/// are. Their needle points are measured along the row from the middle of
+/// the column (of `full`, the stitch as it would be had it not been cut
+/// short: so they lie on lines down the column, however its rows fan or
+/// stop short on the inside of a bend), each row's a quarter of a stitch
+/// on from the last one's, so they never line up into a groove across it.
+/// None nearer a row's end than a fill's are.
+fn rows_split(pts: &[P], full: &[P], len: f64) -> Polyline {
+    if len <= 0.0 || full.len() != pts.len() {
+        return pts.to_vec();
+    }
+    let min_end = (len * 0.25).min(5.0);
+    let mut out = Vec::with_capacity(pts.len() * 3);
+    for k in 0..pts.len().saturating_sub(1) {
+        if k == 0 {
+            out.push(pts[0]);
+        }
+        let (p0, p1) = (pts[k], pts[k + 1]);
+        let (f0, f1) = (full[k], full[k + 1]);
+        if f0.dist(f1) > 1e-9 {
+            // (One way across for every row: the stitch over and the
+            // stitch back run opposite ways.)
+            let d = (f1 - f0).norm() * if k % 2 == 0 { 1.0 } else { -1.0 };
+            let c = f0.lerp(f1, 0.5);
+            let (x0, x1) = ((p0 - c).dot(d), (p1 - c).dot(d));
+            let (lo, hi) = (x0.min(x1) + min_end, x0.max(x1) - min_end);
+            let off = (k % ROWS_STAGGER) as f64 * len / ROWS_STAGGER as f64;
+            if hi > lo {
+                let m0 = ((lo - off) / len).ceil() as i64;
+                let m1 = ((hi - off) / len).floor() as i64;
+                let at = |m: i64| p0.lerp(p1, (off + m as f64 * len - x0) / (x1 - x0));
+                if x1 > x0 {
+                    out.extend((m0..=m1).map(at));
+                } else {
+                    out.extend((m0..=m1).rev().map(at));
+                }
+            }
+        }
+        out.push(p1);
     }
     if pts.len() == 1 {
         out.push(pts[0]);
@@ -1783,7 +1956,7 @@ impl std::fmt::Display for AutoSatinError {
             }
             AutoSatinError::TooWide(w) => write!(
                 f,
-                "is {:.1} mm wide in places, and satin stitches over {:.0} mm snag. Narrow it, or use Fill",
+                "is {:.1} mm {TOO_WIDE} {:.0} mm snag. Narrow it, or use Fill",
                 w / 10.0,
                 AUTO_MAX_WIDTH / 10.0
             ),
@@ -1791,8 +1964,17 @@ impl std::fmt::Display for AutoSatinError {
     }
 }
 
+/// What [`AutoSatinError::TooWide`] says of a part, after its width.
+const TOO_WIDE: &str = "wide in places, and satin stitches over";
+
+/// Whether why a part isn't a satin column (an [`AutoSatinError`], as
+/// it's said) is that it's too wide for one.
+pub fn says_too_wide(why: &str) -> bool {
+    why.contains(TOO_WIDE)
+}
+
 /// Widest stitch allowed in an automatic satin, units.
-pub(crate) const AUTO_MAX_WIDTH: f64 = 80.0;
+pub const AUTO_MAX_WIDTH: f64 = 80.0;
 
 /// Group rings into components: each outer ring with the rings directly inside it.
 pub fn components(rings: &[Polyline], rule: FillRule) -> Vec<Vec<Polyline>> {
@@ -1840,6 +2022,42 @@ pub fn components(rings: &[Polyline], rule: FillRule) -> Vec<Vec<Polyline>> {
 
 /// Rails for one filled component (outer ring + holes).
 pub fn auto_rails(comp: &[Polyline]) -> Result<Rails, AutoSatinError> {
+    let rails = whole_rails(comp)?;
+    let (widest, astray) = across(comp, &rails);
+    if widest > AUTO_MAX_WIDTH {
+        return Err(AutoSatinError::TooWide(widest));
+    }
+    if astray {
+        return Err(AutoSatinError::TooComplex);
+    }
+    Ok(rails)
+}
+
+/// Whether a column's stitches are longer than a satin's may be: it's
+/// sewn in rows (see [`SatinParams::rows`]).
+pub fn is_wide(r: &Rails) -> bool {
+    pairs(r, 10.0).iter().any(|(a, b)| a.dist(*b) > AUTO_MAX_WIDTH)
+}
+
+/// How long the longest stitch across a part's one column is, and whether
+/// too many of them leave the part for it to be one.
+fn across(comp: &[Polyline], rails: &Rails) -> (f64, bool) {
+    let ps = pairs(rails, 10.0);
+    let mut bad = 0;
+    let mut widest: f64 = 0.0;
+    for &(a, b) in &ps {
+        let w = a.dist(b);
+        widest = widest.max(w);
+        if w > 1.0 && !point_inside(comp, FillRule::EvenOdd, a.lerp(b, 0.5)) {
+            bad += 1;
+        }
+    }
+    (widest, bad as f64 > ps.len() as f64 * 0.08)
+}
+
+/// A part as one column, whatever its width: between its two tips, or
+/// round its hole.
+fn whole_rails(comp: &[Polyline]) -> Result<Rails, AutoSatinError> {
     let rails = match comp.len() {
         1 => tips_of(&comp[0], true).ok_or(AutoSatinError::TooComplex)?,
         2 => {
@@ -1856,23 +2074,6 @@ pub fn auto_rails(comp: &[Polyline]) -> Result<Rails, AutoSatinError> {
         }
         _ => return Err(AutoSatinError::TooManyHoles),
     };
-    // Validate: stitches must stay inside the shape and not get too wide.
-    let ps = pairs(&rails, 10.0);
-    let mut bad = 0;
-    let mut widest: f64 = 0.0;
-    for &(a, b) in &ps {
-        let w = a.dist(b);
-        widest = widest.max(w);
-        if w > 1.0 && !point_inside(comp, FillRule::EvenOdd, a.lerp(b, 0.5)) {
-            bad += 1;
-        }
-    }
-    if widest > AUTO_MAX_WIDTH {
-        return Err(AutoSatinError::TooWide(widest));
-    }
-    if bad as f64 > ps.len() as f64 * 0.08 {
-        return Err(AutoSatinError::TooComplex);
-    }
     Ok(rails)
 }
 
@@ -2033,6 +2234,7 @@ mod tests {
             style: Default::default(),
             lean: 0.0,
             even: false,
+            rows: None,
         }
     }
 
@@ -3104,6 +3306,7 @@ mod tests {
                             style,
                             lean: 0.1,
                             even,
+                            rows: None,
                         };
                         for laps in [NO_LAPS, [lap0, None], [None, lap1], [lap0, lap1]] {
                             let (plain, lapped) = column_with_laps(&r, &p, &laps);

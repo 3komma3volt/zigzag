@@ -253,16 +253,6 @@ pub(crate) fn title(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(14.0).strong());
 }
 
-/// "3, 9 and 12".
-fn join(v: &[usize]) -> String {
-    let s: Vec<String> = v.iter().map(|k| k.to_string()).collect();
-    match s.len() {
-        0 => String::new(),
-        1 => s[0].clone(),
-        n => tr!("{list} and {last}", list = s[..n - 1].join(", "), last = s[n - 1]),
-    }
-}
-
 /// Thousands with commas.
 pub(crate) fn n(v: usize) -> String {
     let s = v.to_string();
@@ -302,6 +292,15 @@ fn needle_movable(st: Status) -> bool {
     )
 }
 
+/// How a thread is started, from Brother's manual for the Skitch
+/// ("Embroidering a Pattern"): a loose end isn't always caught by the
+/// bobbin thread, and the machine then stops for a thread that came out.
+fn hold_the_thread() -> &'static str {
+    tr(
+        "Hold the thread's end lightly as it starts. After 5 or 6 stitches press Start/Stop, trim the end, and press Start again.",
+    )
+}
+
 /// How long the status bar says a connection was lost (seconds).
 const LOST_S: f64 = 30.0;
 
@@ -312,14 +311,26 @@ const REST_S: f64 = 10.0;
 /// How long what it says takes to close (seconds).
 const CLOSE_S: f64 = 0.25;
 
+/// What to call a connected machine. A Skitch gives its model as Brother's
+/// product code ("888R0050201"), which beside "Paused" or over an error
+/// reads as an error code: it's "Skitch" here, with the code under Machine
+/// details. A model that reads as a name (the simulated machine's) is kept.
+fn machine_name(model: &str) -> String {
+    let model = model.trim();
+    if model.is_empty() || model.chars().all(|c| c.is_ascii_alphanumeric()) {
+        "Skitch".into()
+    } else {
+        model.into()
+    }
+}
+
 fn headline(s: &Snapshot) -> String {
     match &s.link {
         Link::Connected => {
             let model = s
                 .info
                 .as_ref()
-                .map(|i| i.model.trim().to_string())
-                .filter(|m| !m.is_empty())
+                .map(|i| machine_name(&i.model))
                 .unwrap_or_else(|| "Skitch".into());
             match (s.upload, s.status) {
                 (Some(f), _) => format!("{model} · {}", sending_percent(f)),
@@ -1102,6 +1113,8 @@ impl Studio {
                 title(ui, tr("Press Start on the machine"));
                 if started {
                     caption(ui, tr("To go back first, drag the bar or use Needle below."));
+                } else {
+                    caption(ui, hold_the_thread());
                 }
                 if let Some(t) = thread(k) {
                     self.thread_row(ui, &t, &note(k));
@@ -1131,6 +1144,7 @@ impl Studio {
                         tr("Press Start on the machine."),
                     ],
                 );
+                caption(ui, hold_the_thread());
             }),
             Status::Sewing => card(ui, None, |ui| {
                 if let Some(t) = thread(k) {
@@ -1419,79 +1433,6 @@ impl Studio {
                 }
             });
         }
-        self.settings_probe(ui, s);
-    }
-
-    /// Reading the machine's settings bytes, to work out what they mean:
-    /// read, change one setting in Artspira, read again; the
-    /// bytes that changed are marked.
-    fn settings_probe(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        let p = pal_ui(ui);
-        let open = self.prefs.fold_open("settings-bytes", false);
-        if crate::theme::fold_header(ui, tr("Settings bytes"), open).clicked() {
-            self.prefs.set_fold("settings-bytes", !open);
-        }
-        if !open {
-            return;
-        }
-        ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = space::XS + 2.0;
-                caption(
-                    ui,
-                    tr("To work out what these mean: read them, change one setting in Artspira (disconnect here first), reconnect and read again."),
-                );
-                let mut read = false;
-                ui.horizontal(|ui| {
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.machine.settings_label)
-                            .hint_text(tr("What you changed in Artspira"))
-                            .desired_width(ui.available_width() - 70.0),
-                    );
-                    read = ui
-                        .add_enabled(s.doing.is_none(), egui::Button::new(tr("Read")))
-                        .clicked();
-                });
-                if read {
-                    let label = std::mem::take(&mut self.machine.settings_label);
-                    self.machine.ask(Cmd::ReadSettings(label), ui.ctx());
-                }
-                // Newest first; bytes that differ from the read before, in color.
-                let reads = &s.settings;
-                for k in (0..reads.len()).rev().take(8) {
-                    let (label, bytes) = &reads[k];
-                    let marks = k
-                        .checked_sub(1)
-                        .map(|j| zigzag::machine::capture::changed(&reads[j].1, bytes))
-                        .unwrap_or_default();
-                    ui.label(
-                        RichText::new(if label.is_empty() { tr("(no label)") } else { label })
-                            .size(11.5)
-                            .color(p.secondary),
-                    );
-                    let mut job = egui::text::LayoutJob::default();
-                    job.wrap.max_width = ui.available_width();
-                    for (i, b) in bytes.iter().enumerate() {
-                        let hot = marks.contains(&i);
-                        job.append(
-                            &format!("{b:02x}"),
-                            if i == 0 { 0.0 } else { 5.0 },
-                            egui::TextFormat {
-                                font_id: egui::FontId::monospace(11.5),
-                                color: if hot { Color32::WHITE } else { p.text },
-                                background: if hot { p.accent } else { Color32::TRANSPARENT },
-                                ..Default::default()
-                            },
-                        );
-                    }
-                    ui.label(job);
-                    if !marks.is_empty() {
-                        caption(ui, trn!("Changed: byte {bytes}", "Changed: bytes {bytes}", n = marks.len(), bytes = join(&marks)));
-                    }
-                }
-                if let Some(path) = crate::machine::settings_log_path() {
-                    caption(ui, tr!("Kept in {path}", path = path.display()));
-                }
-        });
     }
 
     /// The machine at the right of the status bar, there whenever the
@@ -1982,6 +1923,15 @@ mod tests {
     /// A lost connection is said in the status bar for a while, then the
     /// machine's as any that isn't connected; but not partway through a
     /// job, and afresh each time.
+    /// A Skitch's model is Brother's product code, which over an error
+    /// card was taken for an error code.
+    #[test]
+    fn a_product_code_is_not_the_machines_name() {
+        assert_eq!(machine_name("888R0050201"), "Skitch");
+        assert_eq!(machine_name("  "), "Skitch");
+        assert_eq!(machine_name("PP1 (sim)  "), "PP1 (sim)");
+    }
+
     #[test]
     fn a_lost_connection_is_said_for_a_while() {
         let (mut h, _sim) = studio(SimConfig::default());
@@ -2155,6 +2105,8 @@ mod tests {
         h.get_by_label("Start").click();
         until(&mut h, "start on the machine", status(Status::ReadyToSew));
         assert!(h.query_by_label("Press Start on the machine").is_some());
+        // A new thread's end is held while it starts, as Brother's manual has it.
+        assert!(h.query_by_label_contains("Hold the thread's end lightly").is_some());
         until(&mut h, "sewing", status(Status::Sewing));
         // Pause is the machine's own button.
         assert!(h.query_by_label("Pause").is_some());
@@ -2165,6 +2117,7 @@ mod tests {
             status(Status::WaitingForColorChange),
         );
         assert!(h.query_by_label("Change the thread").is_some());
+        assert!(h.query_by_label_contains("Hold the thread's end lightly").is_some());
         assert!(h.query_by_label("Thread 2 of 4").is_some());
         assert!(h.query_all_by_label("Brother Pumpkin (126)").count() > 0);
         // The canvas shows what's sewn: the first thread, all of it.
@@ -2277,6 +2230,8 @@ mod tests {
                 && s.progress.is_some_and(|p| p.current_stitch as usize == at)
         });
         assert!(h.query_by_label("Press Start on the machine").is_some());
+        // Part-way through there's no loose end to hold.
+        assert!(h.query_by_label_contains("Hold the thread's end lightly").is_none());
         h.get_by_label("Back 10 stitches").click();
         until(&mut h, "needle back ten", |_| sim.stitch() == at - 10);
         // The bar moves it too.
@@ -2443,7 +2398,8 @@ mod tests {
             zigzag::machine::capture::changed(&s.settings[0].1, &s.settings[1].1),
             vec![2]
         );
-        // In the window, under the machine's details.
-        assert!(h.query_by_label("Settings bytes").is_some());
+        // (Not in the window: it's for working out what the bytes mean,
+        // not for sewing.)
+        assert!(h.query_by_label("Settings bytes").is_none());
     }
 }

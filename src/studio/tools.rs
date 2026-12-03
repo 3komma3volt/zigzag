@@ -25,6 +25,7 @@ list_machines and set_document's machine set a document up for a machine: its ho
 Hat designs are small (about 50 × 50 mm on the front of a cap): keep satin columns under 7 mm wide, letters at least 5 mm tall, and details at least 1.5 mm. \
 open_file also opens machine files (pes, pec, dst, exp, jef, vp3) as manual stitches; place_file adds one to the open design instead, at its real size, as one group named after the file. \
 trace_image turns a logo (PNG, JPEG, WebP, GIF, BMP or TIFF) into shapes (snap colors to Brother or Janome threads with `threads`). simplify_design makes the whole design quicker to sew (fewer threads, no details too small to sew, fewer trims; try it with dry_run first to see what it comes to). add_outline gives a filled shape an outline (a running stitch, or satin) that is an object of its own, named \"<shape> (outline)\", with its own thread and stitch type. round_corners softens sharp corners, which stitch more cleanly; simplify takes extra points out of outlines (traced ones especially) and clean_up removes stray points, objects too small to sew and extra points across the design. \
+A fill's rows can follow a line instead of one angle (set_object direction_mm: your own points across it, or \"follow\" for the middle of the shape), which shades a leaf, a petal or a ribbon the way it bends. A stroke wider than satin goes (8 mm) is sewn in turning rows; narrow_to_satin draws it in to one satin stitch. duplicate_objects with order front or back lays a copy exactly over or under its original (an outline over a shape, an appliqué's layers). distort is Illustrator's Distort & Transform (roughen, zig-zag, twist, pucker-bloat, tweak, free-distort, transform with copies), kept live so it can be changed or taken off again. get_stitches and edit_stitches read and move single needle points (a stitch that lands badly), after which that object is sewn exactly as edited until its shape or a stitch setting changes: get_design marks it stitches_edited_by_hand, and the person may have edited it that way themselves, so ask before changing such an object's shape or settings. \
 To make satin stitching cleaner: measure_stitching counts what shows (stitches outside the shape, bare cloth, crowded needle points, seams, piled satin, travel in sight, trims); change one thing (a letter's corners with set_object cut or mitred, its zigzag with even, its lean, underlay or pull; or break_into_columns and then move_object to reorder the columns and edit_path to move a rail's points or add, move or delete a rung, reading them first with get_path); measure again passing the first result's measures as `before`, keep the change if the verdict is better and undo it if it's worse; and look at render_preview, which sees what the numbers don't. Text is made shapes with create_outlines before its columns or points can be changed. Before breaking a shape into columns, duplicate it and set the copy's kind to skip, to pass as measure_stitching's `within` (the outline the columns are held to); delete the copy when done. \
 Use batch to make several changes in one call: it is all or nothing and one undo step, each step is {\"tool\": name, \"arguments\": {…}}, and later steps can use earlier results (\"$0.added.0.name\"). \
 The person can pin numbered notes on the canvas to show where they mean: get_annotations reads them (render_preview draws them too), and resolve_note marks one done with a word on what you did. \
@@ -393,7 +394,7 @@ pub fn tool_specs() -> Value {
         }),
         with_more_props(json!({
             "name": "set_object",
-            "description": "Change how an object is stitched. Omitted fields stay as they are; pass null to reset a field to the fabric's default.",
+            "description": "Change how an object is stitched. Omitted fields stay as they are; pass null to reset a field to the fabric's default. An object listed with `stitches_edited_by_hand` has needle points its maker moved one by one: changing a stitch setting or its outline makes its stitches again and loses those edits (its color, order, trims and stops don't), so ask first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -425,7 +426,7 @@ pub fn tool_specs() -> Value {
                     "trim_before": { "type": ["boolean", "null"], "description": "Cut before this object if a thread is running, overriding route_mm. False allows automatic planning, overriding an inherited request if needed; null clears the explicit setting." },
                     "trim": { "type": ["boolean", "null"], "description": "Cut the thread after this object even if the next one is close. (To do the opposite, never cut after it, see join.)" },
                     "join": { "type": ["string", "null"], "enum": ["jump", "run", null], "description": "Never cut after this object: the thread goes on to the next object in the same color block however far it is. \"jump\": the needle is carried there, leaving a loose thread (tied at both ends) to snip by hand. \"run\": sewn straight there, which shows unless something sewn later covers it. Null: the planner decides. A trim or a stop on this object, or trim_before on the next, still cuts; setting it clears trim." },
-                    "route_mm": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "maxItems": 40, "description": "Route the thread to this object by hand, from the object sewn before it in the same thread: the points [[x, y], …] (mm from the hoop center) it's sewn through with running stitches, instead of being cut (or going the planner's way). Lay it where it won't be seen: along the edge of something in a like color, under what's sewn later, down a seam. [] sews straight there. Null: the planner decides again. get_cuts says where the thread is cut and where each cut's ends are; set start (and the object before's end) to choose where the way begins and ends. A trim on the object before still cuts." },
+                    "route_mm": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 40, "description": "Route the thread to this object by hand, from the object sewn before it in the same thread: the points [[x, y], …] (mm from the hoop center) it's sewn through with running stitches, instead of being cut (or going the planner's way). A point it curves through is [x, y, in_x, in_y, out_x, out_y]: its two handles, each from the point (as a person leaves it, reshaping the route with the path tools). Lay it where it won't be seen: along the edge of something in a like color, under what's sewn later, down a seam. [] sews straight there. Null: the planner decides again. get_cuts says where the thread is cut and where each cut's ends are; set start (and the object before's end) to choose where the way begins and ends. A trim on the object before still cuts." },
                     "stop": { "type": ["boolean", "null"], "description": "Pause the machine after this object (to lay foam, or trim appliqué fabric)." },
                     "hidden": { "type": ["boolean", "null"], "description": "Hide the object: it isn't shown or sewn, and keeps its stitch settings for when it's shown again." },
                     "locked": { "type": ["boolean", "null"], "description": "Lock the object: the person can't select or move it on the canvas (a background, so dragging over it selects what's on top). It sews as usual, and these tools still change it." }
@@ -513,12 +514,13 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "duplicate_objects",
-            "description": "Copy objects with all their settings. The copies sew last and are selected.",
+            "description": "Copy objects with all their settings. The copies sew last (or just after or before the originals, with `order`) and are selected.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "objects": { "description": "One object (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] },
-                    "offset_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where the copies go relative to the originals. Default [3, 3]." }
+                    "offset_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where the copies go relative to the originals. Default [3, 3]; [0, 0] with `order` front or back; [0, 0] alone is Paste in Place." },
+                    "order": { "type": "string", "enum": ["last", "front", "back"], "description": "Where the copies are sewn. last (the default): after everything. front: just after the last of the originals (Paste in Front), so each copy lies on top of what it was copied from: an outline over a shape. back: just before the first of them (Paste in Back), under it: an appliqué's layers, a base under a detail. Front and back put the copies in the group the originals are in." }
                 },
                 "required": ["objects"]
             }
@@ -879,6 +881,75 @@ pub fn tool_specs() -> Value {
             }
         }),
         json!({
+            "name": "narrow_to_satin",
+            "description": "Object › Path › Narrow to Satin Width: draw a filled stroke in to the width one satin stitch sews (8 mm) wherever it's wider, both edges toward its middle, and leave the rest of it as it is. A stroke set to satin that's wider than that is sewn in rows that turn with it, each row broken into shorter stitches (get_design's problems say so); narrowed, it's a plain satin with one stitch right across. Not text, and not a shape that isn't one stroke (a disc, a T).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "objects": { "description": "The shapes to narrow: one (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] }
+                },
+                "required": ["objects"]
+            }
+        }),
+        json!({
+            "name": "distort",
+            "description": "Object › Distort & Transform (Illustrator's effects) on objects' outlines: free-distort (the corners of the box round it moved, everything inside going with them), pucker-bloat (anchors pulled out into points, or the sides bulged out between them), roughen (a ragged edge: fur, grass, a torn patch), transform (scale, turn, reflect and move, with copies each made from the last: a ring of petals, a row of steps), tweak (anchors and handles nudged at random: hand-drawn), twist (turned about the middle, less toward the corners) and zig-zag (ridges along every segment: a stamp's edge, a wave). The effect stays live with the object (get_design's `effect`): call again to change its settings, or with effect \"none\" to get the outline as drawn back; moving, turning and scaling keep it, and edit_path makes what it drew the shape. One effect an object: another replaces it. Text must be outlines first (create_outlines). Look at the result with render_preview: distorted outlines can be too fine to sew.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "objects": { "description": "One object (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] },
+                    "effect": { "type": "string", "enum": ["free-distort", "pucker-bloat", "roughen", "transform", "tweak", "twist", "zig-zag", "none"] },
+                    "settings": { "type": "object", "description": "The effect's settings; any left out are its usual ones. free-distort: corners, the box's four corners [[x, y] × 4] from top left clockwise as shares of the box (as drawn: [[0,0],[1,0],[1,1],[0,1]]). pucker-bloat: amount, −200 (pucker) to 200 (bloat). roughen: size (how far points move: percent of the box's size, or mm with relative false; default 3 %), relative (default true), detail (points per cm; default 4), points (\"smooth\" or \"corner\"), seed. transform: scale_h and scale_v (percent), move_h and move_v (mm), rotate (degrees clockwise), copies (0 to 1000), reflect_x, reflect_y, reference (the point of the box it works about, 0 top left to 8 bottom right; 4, the center, by default), random, seed. tweak: h and v (percent of the box's width and height, or mm with relative false; default 5 %), relative, anchors, in, out (which are moved: the anchors, their in and out handles), seed. twist: angle (degrees clockwise). zig-zag: size (mm, or percent with relative true; default 1 mm), relative, ridges (per segment; default 4), points (\"smooth\" or \"corner\")." },
+                    "together": { "type": "boolean", "description": "Several objects distorted as one shape, by the box round them all, instead of each by its own. Default false." }
+                },
+                "required": ["objects", "effect"]
+            }
+        }),
+        json!({
+            "name": "get_stitches",
+            "description": "An object's needle points as they'll be sewn, to read before edit_stitches (Object › Edit Stitches): each run of them (one piece of thread), each point as [number, x, y] in mm, numbered from 1 along its run. By default only the stitching on top (a fill's rows, the stitches across a satin); with underlay true, the underlay beneath it and the thread carried under the object from one part to the next as well, marked [number, x, y, \"underlay\"] or […, \"travel\"]. Points are numbered among all of the run's either way. An object has hundreds or thousands: give near_mm (and radius_mm) for the ones round a spot; at most 800 come back.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "object": { "description": "Index or name.", "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+                    "underlay": { "type": "boolean", "description": "Underlay and carried thread too. Default false." },
+                    "near_mm": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Only the points within radius_mm of here, [x, y]." },
+                    "radius_mm": { "type": "number", "description": "With near_mm. Default 5." }
+                },
+                "required": ["object"]
+            },
+            "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": "edit_stitches",
+            "description": "Move, add or take out an object's needle points one by one (Object › Edit Stitches), all in one undo step: for a stitch that lands badly, a gap, a point poking out of an edge, not for reshaping, which is the outline's or a setting's to do. The object stays what it is (a fill, a satin, with its shape and settings) and from then on is sewn exactly as edited: get_design lists it with `stitches_edited_by_hand`, and changing its outline or a stitch setting afterwards makes its stitches again and loses the edits. Read the points with get_stitches first; numbers are as it gives them, and each edit sees the ones before it. At most 2,000 edits a call. discard true gives the object's stitches back to its shape and settings instead. Not for text, appliqué, tartan or objects sewn in several threads; a manual-stitch object's points are its outline (edit_path).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "object": { "description": "Index or name.", "oneOf": [{ "type": "integer" }, { "type": "string" }] },
+                    "edits": {
+                        "type": "array",
+                        "description": "The edits, applied in order.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": { "type": "string", "enum": ["move", "insert", "delete"], "description": "move: a point to to_mm, or by by_mm. insert: a new point after point `after`, at at_mm or half way to the next. delete: a point." },
+                                "run": { "type": "integer", "description": "Which run, from 1. May be left out when the object has only one." },
+                                "point": { "type": "integer", "description": "Which point of it, from 1 (move, delete)." },
+                                "after": { "type": "integer", "description": "insert: the point the new one comes after." },
+                                "to_mm": { "type": "array", "items": { "type": "number" }, "description": "move: where to, [x, y]." },
+                                "by_mm": { "type": "array", "items": { "type": "number" }, "description": "move: how far, [dx, dy]." },
+                                "at_mm": { "type": "array", "items": { "type": "number" }, "description": "insert: where, [x, y]. Left out: half way to the next point." }
+                            },
+                            "required": ["op"]
+                        }
+                    },
+                    "discard": { "type": "boolean", "description": "Discard Stitch Edits: the object's stitches are made from its shape and settings again. No edits with it." }
+                },
+                "required": ["object"]
+            }
+        }),
+        json!({
             "name": "round_corners",
             "description": "Round (or chamfer) the sharp corners of objects' outlines. Each corner rounds as far as its sides allow, so neighbouring cuts never overlap. Satin and fill stitch more cleanly round sharp corners.",
             "inputSchema": {
@@ -1022,6 +1093,8 @@ pub(crate) fn reads_stitches(name: &str) -> bool {
             | "export"
             | "send_to_skitch"
             | "send_to_machine"
+            | "get_stitches"
+            | "edit_stitches"
     )
 }
 
@@ -1040,6 +1113,7 @@ fn only_reads(name: &str) -> bool {
             | "measure_stitching"
             | "get_cuts"
             | "get_path"
+            | "get_stitches"
             | "machine_status"
     )
 }
@@ -1093,8 +1167,11 @@ fn along(x: f64) -> f64 {
     }
 }
 
-/// The color a thread route's line is drawn in: no thread's.
-pub(crate) const ROUTE_RGB: [u8; 3] = [255, 204, 0];
+/// The color a thread route's line is drawn in: no thread's. A mint
+/// green: where the thread is carried on, as red is where it's cut (and
+/// not the yellow of a fill's direction line, which crosses a selected
+/// fill beside it).
+pub(crate) const ROUTE_RGB: [u8; 3] = [40, 220, 150];
 
 /// A line with the points that don't change where it goes left out.
 pub(crate) fn simplified(pts: &[P], tol: f64) -> Vec<P> {
@@ -1276,6 +1353,7 @@ fn with_more_props(mut tool: Value) -> Value {
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
+        "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow"] }, { "type": "null" }] },
     });
     if let (Some(props), Value::Object(extra)) =
         (tool["inputSchema"]["properties"].as_object_mut(), extra)
@@ -1287,6 +1365,38 @@ fn with_more_props(mut tool: Value) -> Value {
 
 fn mm(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+/// `e` with its lengths `k` times as long: between the millimetres an
+/// agent gives them in and the design's units. (Not as for a path made
+/// bigger, `Effect::scaled`: Roughen's detail is points per centimetre
+/// either way.)
+fn effect_lengths(e: &zigzag::distort::Effect, k: f64) -> zigzag::distort::Effect {
+    use zigzag::distort::Effect;
+    let mut out = e.scaled(k);
+    if let (Effect::Roughen { detail: to, .. }, Effect::Roughen { detail, .. }) = (&mut out, e) {
+        *to = *detail;
+    }
+    out
+}
+
+/// An effect as agents read it: its name and settings (`Effect::text`),
+/// lengths in mm, to a ten-thousandth (0.6 mm comes back as 0.6, not as
+/// what tenths of a unit make of it).
+fn effect_words(e: &zigzag::distort::Effect) -> String {
+    let round = |n: &str| match n.parse::<f64>() {
+        Ok(x) => ((x * 1e4).round() / 1e4).to_string(),
+        Err(_) => n.to_string(),
+    };
+    let words: Vec<String> = effect_lengths(e, 0.1)
+        .text()
+        .split(' ')
+        .map(|w| match w.split_once('=') {
+            Some((key, v)) => format!("{key}={}", v.split(',').map(round).collect::<Vec<_>>().join(",")),
+            None => w.to_string(),
+        })
+        .collect();
+    words.join(" ")
 }
 
 fn issue_json(i: &Issue, names: &[String]) -> Value {
@@ -1306,6 +1416,7 @@ pub(crate) fn is_read_only_tool(name: &str) -> bool {
         "get_design"
             | "get_cuts"
             | "get_path"
+            | "get_stitches"
             | "measure_stitching"
             | "list_documents"
             | "list_machines"
@@ -1398,12 +1509,41 @@ impl Studio {
         let b = shape_bounds(s);
         let mut settings = serde_json::Map::new();
         if let Some(via) = &p.via {
-            let via: Vec<Value> = via.iter().map(|(x, y)| json!([x, y])).collect();
+            // (A point it curves through: its two handles after it, each
+            // from the point.)
+            let via: Vec<Value> = via
+                .iter()
+                .map(|q| {
+                    if q.h_in == (0.0, 0.0) && q.h_out == (0.0, 0.0) {
+                        json!([q.x, q.y])
+                    } else {
+                        json!([q.x, q.y, q.h_in.0, q.h_in.1, q.h_out.0, q.h_out.1])
+                    }
+                })
+                .collect();
             settings.insert("route_mm".into(), Value::Array(via));
         }
         match kind {
             Kind::Fill => {
                 settings.insert("angle".into(), json!(p.fill_angle()));
+                if let Some(line) = zigzag::design::fill_line_path(s) {
+                    // (As set_object takes it: a point it curves through
+                    // with its two handles after it, each from the point.)
+                    let r = |v: f64| mm(v / 10.0);
+                    let pts: Vec<Value> = line
+                        .anchors
+                        .iter()
+                        .map(|a| {
+                            if a.has_handles() {
+                                let (i, o) = (a.h_in - a.p, a.h_out - a.p);
+                                json!([r(a.p.x), r(a.p.y), r(i.x), r(i.y), r(o.x), r(o.y)])
+                            } else {
+                                json!([r(a.p.x), r(a.p.y)])
+                            }
+                        })
+                        .collect();
+                    settings.insert("direction_mm".into(), Value::Array(pts));
+                }
                 settings.insert("spacing_mm".into(), json!(p.fill_spacing(&f)));
                 if p.fill_fade() != 0.0 {
                     settings.insert("fade".into(), json!(p.fill_fade() * 100.0));
@@ -1564,7 +1704,7 @@ impl Studio {
                 settings.insert(k.into(), json!(true));
             }
         }
-        json!({
+        let mut out = json!({
             "index": i,
             "name": self.names.get(i),
             // (By its name; one nobody named, by its id, which tells it
@@ -1587,7 +1727,13 @@ impl Studio {
             "stitches": self.design.per_shape.get(i).copied().unwrap_or(0),
             "settings": settings,
             "problems": self.issues.iter().filter(|x| x.shape == Some(i)).map(|x| x.message.clone()).collect::<Vec<_>>(),
-        })
+        });
+        // (Its stitches edited one by one in the studio: said, so a change
+        // that would make them again isn't made without knowing.)
+        if s.stitches.is_some() && kind != Kind::Skip {
+            out["stitches_edited_by_hand"] = json!(true);
+        }
+        out
     }
 
     /// The open documents, for list_documents.
@@ -1785,7 +1931,7 @@ impl Studio {
     }
 
     /// Object › Edit Thread Route: the selected object's route as a line
-    /// (yellow, not sewn) to reshape with the path tools; Route Thread
+    /// (green, not sewn) to reshape with the path tools; Route Thread
     /// Along Path puts it back.
     pub(crate) fn edit_route_as_path(&mut self) {
         let Some(target) = self
@@ -1807,7 +1953,7 @@ impl Studio {
                 let via = self.doc.shapes[target].params.via.as_ref()?;
                 Some(
                     via.iter()
-                        .map(|&(x, y)| P::new(x * 10.0, y * 10.0))
+                        .map(|q| P::new(q.x * 10.0, q.y * 10.0))
                         .collect(),
                 )
             })
@@ -1819,12 +1965,18 @@ impl Studio {
             .into();
             return;
         }
-        let path = vec![zigzag::bezier::SubPath {
-            anchors: way
-                .iter()
-                .map(|&q| zigzag::bezier::Anchor::corner(q))
-                .collect(),
-            closed: false,
+        // (With the curves it has, where it's sewn through its own points.)
+        let path = vec![match &self.doc.shapes[target].params.via {
+            Some(via) if via.len() + 2 == way.len() => {
+                zigzag::design::route_path(way[0], via, way[way.len() - 1])
+            }
+            _ => zigzag::bezier::SubPath {
+                anchors: way
+                    .iter()
+                    .map(|&q| zigzag::bezier::Anchor::corner(q))
+                    .collect(),
+                closed: false,
+            },
         }];
         let uid = self.doc.shapes[target].uid;
         let mut idx = 0;
@@ -1837,7 +1989,7 @@ impl Studio {
                 self.route_edit = Some((self.doc.shapes[idx].uid, uid));
                 self.set_selection(&[idx]);
                 self.status =
-                    zigzag::i18n::tr("Reshape the yellow line, then Object › Route Thread Along Path.").into();
+                    zigzag::i18n::tr("Reshape the green line, then Object › Route Thread Along Path.").into();
             }
             Err(e) => self.status = zigzag::tr!("Couldn't make its line: {error}", error = format!("{e:#}")),
         }
@@ -2032,9 +2184,25 @@ impl Studio {
         // The prompt each object was made for, once each: an object has
         // its place in `prompts`, not the words over again.
         let mut prompts: Vec<Value> = Vec::new();
+        // (The effects kept live with outlines, read once for them all.)
+        let effects: Vec<(usize, String)> = if self.doc.has_effects() {
+            let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
+            self.doc
+                .effect_targets(&all)
+                .into_iter()
+                .filter_map(|t| Some((t.index, effect_words(&t.effect?))))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let objects: Vec<Value> = (0..self.doc.shapes.len())
             .map(|i| {
                 let mut o = self.object_json(i);
+                // (An element's fill and its outline are one path.)
+                let id = &self.doc.shapes[i].id;
+                if let Some((_, e)) = effects.iter().find(|(k, _)| self.doc.shapes[*k].id == *id) {
+                    o["effect"] = json!(e);
+                }
                 if let Some(p) = o.get("prompt").filter(|p| p.is_string()).cloned() {
                     let k = prompts.iter().position(|x| *x == p).unwrap_or_else(|| {
                         prompts.push(p);
@@ -2184,6 +2352,10 @@ impl Studio {
             "measure_stitching" => self.tool_measure_stitching(args),
             "get_path" => self.tool_get_path(args),
             "edit_path" => self.tool_edit_path(args),
+            "narrow_to_satin" => self.tool_narrow_to_satin(args),
+            "distort" => self.tool_distort(args),
+            "get_stitches" => self.tool_get_stitches(args),
+            "edit_stitches" => self.tool_edit_stitches(args),
             "add_outline" => self.tool_add_outline(args),
             "simplify" => self.tool_simplify(args),
             "clean_up" => self.tool_clean_up(args),
@@ -3629,6 +3801,345 @@ impl Studio {
         Ok(ToolResult::json(&out))
     }
 
+    /// `narrow_to_satin`: filled strokes drawn in to what one satin
+    /// stitch sews.
+    fn tool_narrow_to_satin(&mut self, args: &Value) -> Result<ToolResult, String> {
+        let idx = self.resolve_many(args.get("objects"))?;
+        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
+        let mut n = 0;
+        self.structural(|d| {
+            n = d.narrow_to_satin(&idx)?;
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        self.replan_soon();
+        Ok(ToolResult::json(&json!({ "narrowed": n, "objects": self.objects_json(&uids) })))
+    }
+
+    /// The objects with these uids, as they are now.
+    fn objects_json(&self, uids: &[usize]) -> Vec<Value> {
+        (0..self.doc.shapes.len())
+            .filter(|&i| uids.contains(&self.doc.shapes[i].uid))
+            .map(|i| self.object_json(i))
+            .collect()
+    }
+
+    /// `distort`: a Distort & Transform effect on objects' outlines, in
+    /// place of any they have, or taken off them.
+    fn tool_distort(&mut self, args: &Value) -> Result<ToolResult, String> {
+        use zigzag::distort::{Effect, Kind as Which};
+        let idx = self.resolve_many(args.get("objects"))?;
+        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
+        let names = "free-distort, pucker-bloat, roughen, transform, tweak, twist, zig-zag or none";
+        let name = args
+            .get("effect")
+            .and_then(Value::as_str)
+            .ok_or(format!("`effect` must be {names}"))?;
+        let mut n = 0;
+        if name == "none" {
+            self.structural(|d| {
+                n = d.remove_effect(&idx)?;
+                Ok(())
+            })
+            .map_err(|e| format!("{e:#}"))?;
+            self.replan_soon();
+            return Ok(ToolResult::json(
+                &json!({ "removed_from": n, "objects": self.objects_json(&uids) }),
+            ));
+        }
+        let which = Which::named(name).ok_or(format!("`effect` must be {names}"))?;
+        // Its settings as the effect's own words, the ones given first
+        // and its usual ones (in mm) after them for the rest.
+        let usual = effect_words(&which.default_effect());
+        let known: Vec<&str> = usual
+            .split_ascii_whitespace()
+            .skip(1)
+            .filter_map(|w| w.split_once('=').map(|(k, _)| k))
+            .collect();
+        let mut words = name.to_string();
+        match args.get("settings") {
+            None | Some(Value::Null) => {}
+            Some(Value::Object(given)) => {
+                for (key, v) in given {
+                    let k = key.replace('_', "-");
+                    if !known.contains(&k.as_str()) {
+                        return Err(format!(
+                            "{name} has no setting `{key}`. It has: {}.",
+                            known.join(", ").replace('-', "_")
+                        ));
+                    }
+                    let flat = |v: &Value| -> Option<Vec<String>> {
+                        match v {
+                            Value::Number(x) => Some(vec![x.as_f64().filter(|x| x.is_finite())?.to_string()]),
+                            Value::Array(a) => a.iter().map(|x| Some(x.as_f64()?.to_string())).collect(),
+                            _ => None,
+                        }
+                    };
+                    let value = match v {
+                        Value::Bool(b) => (if *b { "1" } else { "0" }).to_string(),
+                        // (Counted, not measured: said when it isn't a
+                        // whole number, not read as the usual one.)
+                        Value::Number(x) if matches!(k.as_str(), "copies" | "seed" | "reference") => x
+                            .as_u64()
+                            .or_else(|| x.as_f64().filter(|f| f.fract() == 0.0 && (0.0..=9e15).contains(f)).map(|f| f as u64))
+                            .map(|n| n.to_string())
+                            .ok_or(format!("`{key}` must be a whole number, 0 or more"))?,
+                        Value::Number(x) => x.as_f64().filter(|x| x.is_finite()).map(|x| x.to_string()).ok_or(format!("`{key}` must be a number"))?,
+                        Value::String(w) if k == "points" && (w == "smooth" || w == "corner") => w.clone(),
+                        Value::Array(a) if k == "corners" => {
+                            let all: Option<Vec<String>> =
+                                a.iter().map(flat).collect::<Option<Vec<_>>>().map(|v| v.concat());
+                            all.filter(|v| v.len() == 8)
+                                .ok_or("`corners` must be four [x, y] points")?
+                                .join(",")
+                        }
+                        _ => return Err(format!("`{key}` isn't a value {name} takes")),
+                    };
+                    words += &format!(" {k}={value}");
+                }
+            }
+            Some(_) => return Err("`settings` must be an object".into()),
+        }
+        for w in usual.split_ascii_whitespace().skip(1) {
+            words += &format!(" {w}");
+        }
+        let effect = Effect::read(&words).ok_or("that isn't an effect")?;
+        let effect = effect_lengths(&effect, 10.0);
+        let across = if args.get("together").and_then(Value::as_bool) == Some(true) {
+            zigzag::document::Across::Together
+        } else {
+            zigzag::document::Across::Each
+        };
+        self.structural(|d| {
+            n = d.set_effect(&idx, &effect, across)?;
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        self.replan_soon();
+        Ok(ToolResult::json(&json!({
+            "effect": effect_words(&effect),
+            "on": n,
+            "objects": self.objects_json(&uids),
+        })))
+    }
+
+    /// Object `i`'s needle points, run by run, and what each is of: its
+    /// stitches as edited by hand, or as planned.
+    #[allow(clippy::type_complexity)]
+    fn stitches_of(
+        &self,
+        i: usize,
+    ) -> Result<(Vec<Vec<P>>, Vec<Vec<zigzag::edited::Layer>>), String> {
+        use zigzag::document::NoStitchEdit;
+        let s = &self.doc.shapes[i];
+        let name = &self.names[i];
+        self.doc.stitches_editable(i).map_err(|why| match why {
+            NoStitchEdit::Text => format!(
+                "{name} is text: its stitches are its letters'. Make it outlines first (create_outlines)"
+            ),
+            NoStitchEdit::NotSewn => format!("{name} isn't sewn: it has no stitches"),
+            NoStitchEdit::ManyThreads => format!(
+                "{name} is sewn in several threads or steps: its stitches can't be edited one by one"
+            ),
+            NoStitchEdit::Unnamed => format!("{name}'s stitches can't be edited one by one"),
+        })?;
+        if s.stitches.is_none() && s.params.kind == Some(Kind::Manual) {
+            return Err(format!(
+                "{name} is manual stitches: its outline's points are its needle points (get_path, edit_path)"
+            ));
+        }
+        let (runs, mut layers): (Vec<Vec<P>>, Vec<Vec<zigzag::edited::Layer>>) = match &s.stitches {
+            Some(e) => (e.placed(s.origin), e.layers().to_vec()),
+            None => self.design.shape_stitches_marked(i).into_iter().unzip(),
+        };
+        layers.resize(runs.len(), Vec::new());
+        for (of, run) in layers.iter_mut().zip(&runs) {
+            of.resize(run.len(), Default::default());
+        }
+        Ok((runs, layers))
+    }
+
+    fn tool_get_stitches(&mut self, args: &Value) -> Result<ToolResult, String> {
+        use zigzag::edited::Layer;
+        /// The most points one call gives back.
+        const MOST: usize = 800;
+        let i = self.resolve(args.get("object"))?;
+        let (runs, layers) = self.stitches_of(i)?;
+        let all = args.get("underlay").and_then(Value::as_bool) == Some(true);
+        let near = Self::pair(args, "near_mm")?.map(|(x, y)| P::new(x * 10.0, y * 10.0));
+        let radius = match args.get("radius_mm") {
+            None | Some(Value::Null) => 50.0,
+            Some(v) => v
+                .as_f64()
+                .filter(|r| r.is_finite() && *r > 0.0)
+                .map(|r| r * 10.0)
+                .ok_or("`radius_mm` must be a number above 0")?,
+        };
+        let count = |l: Layer| layers.iter().flatten().filter(|x| **x == l).count();
+        let (mut given, mut more) = (0usize, 0usize);
+        let mut out: Vec<Value> = Vec::new();
+        for (r, run) in runs.iter().enumerate() {
+            let mut pts: Vec<Value> = Vec::new();
+            for (k, q) in run.iter().enumerate() {
+                let l = layers[r][k];
+                if (!all && l != Layer::Top) || near.is_some_and(|c| q.dist(c) > radius) {
+                    continue;
+                }
+                if given == MOST {
+                    more += 1;
+                    continue;
+                }
+                given += 1;
+                let (x, y) = (mm(q.x / 10.0), mm(q.y / 10.0));
+                pts.push(match l {
+                    Layer::Top => json!([k + 1, x, y]),
+                    Layer::Underlay => json!([k + 1, x, y, "underlay"]),
+                    Layer::Travel => json!([k + 1, x, y, "travel"]),
+                });
+            }
+            if !pts.is_empty() {
+                out.push(json!({ "run": r + 1, "points": run.len(), "stitches": pts }));
+            }
+        }
+        let mut r = json!({
+            "object": self.names[i],
+            "index": i,
+            "edited_by_hand": self.doc.shapes[i].stitches.is_some(),
+            "needle_points": { "top": count(Layer::Top), "underlay": count(Layer::Underlay), "travel": count(Layer::Travel) },
+            "runs": out,
+        });
+        if more > 0 {
+            r["left_out"] = json!(more);
+            r["note"] = json!(format!(
+                "Only the first {MOST} are given: pass near_mm (and radius_mm) for the ones round a spot."
+            ));
+        }
+        Ok(ToolResult::json(&r))
+    }
+
+    fn tool_edit_stitches(&mut self, args: &Value) -> Result<ToolResult, String> {
+        let i = self.resolve(args.get("object"))?;
+        let edits = args.get("edits").and_then(Value::as_array).filter(|e| !e.is_empty());
+        if args.get("discard").and_then(Value::as_bool) == Some(true) {
+            if edits.is_some() {
+                return Err("`discard` goes without `edits`: it lets go of them all".into());
+            }
+            if self.doc.shapes[i].stitches.is_none() {
+                return Err(format!("{} has no stitch edits to discard", self.names[i]));
+            }
+            self.structural(|d| {
+                d.set_stitches(i, None);
+                Ok(())
+            })
+            .map_err(|e| format!("{e:#}"))?;
+            self.replan_soon();
+            return Ok(ToolResult::json(&self.object_json(i)));
+        }
+        const MAX_EDITS: usize = 2_000;
+        const MAX_MM: f64 = 10_000.0;
+        let edits = edits.ok_or("`edits` must be a list of one or more edits (or pass discard: true)")?;
+        if edits.len() > MAX_EDITS {
+            return Err(format!("`edits` accepts at most {MAX_EDITS} edits per call"));
+        }
+        let (mut runs, mut layers) = self.stitches_of(i)?;
+        if runs.is_empty() {
+            return Err(format!(
+                "{} has no stitches to edit (it may be hidden or covered by overlap removal)",
+                self.names[i]
+            ));
+        }
+        let mut total_pts: usize = runs.iter().map(Vec::len).sum();
+        let point = |v: Option<&Value>, what: &str| -> Result<P, String> {
+            let xy = v
+                .and_then(Value::as_array)
+                .filter(|a| a.len() == 2)
+                .and_then(|a| Some((a[0].as_f64()?, a[1].as_f64()?)))
+                .filter(|(x, y)| x.is_finite() && y.is_finite() && x.abs() <= MAX_MM && y.abs() <= MAX_MM)
+                .ok_or(format!("`{what}` must be [x, y] in mm within ±{MAX_MM}"))?;
+            Ok(P::new(xy.0 * 10.0, xy.1 * 10.0))
+        };
+        let in_bounds = |p: P| -> bool {
+            let max = MAX_MM * 10.0;
+            p.x.is_finite() && p.y.is_finite() && p.x.abs() <= max && p.y.abs() <= max
+        };
+        for (n, e) in edits.iter().enumerate() {
+            let said = |why: String| format!("edit {}: {why}", n + 1);
+            let op = e
+                .get("op")
+                .and_then(Value::as_str)
+                .ok_or_else(|| said("`op` must be move, insert or delete".into()))?;
+            // (Counted from 1; here from 0.)
+            let number = |key: &str, most: usize, of: &str| -> Result<usize, String> {
+                e.get(key)
+                    .and_then(Value::as_u64)
+                    .map(|k| k as usize)
+                    .filter(|k| (1..=most).contains(k))
+                    .map(|k| k - 1)
+                    .ok_or_else(|| said(format!("`{key}` must be a number from 1 to {most} ({of})")))
+            };
+            let r = if e.get("run").is_none() && runs.len() == 1 {
+                0
+            } else {
+                number("run", runs.len(), "the object's runs")?
+            };
+            let len = runs[r].len();
+            match op {
+                "move" => {
+                    let k = number("point", len, "the run's points")?;
+                    let next = match (e.get("to_mm"), e.get("by_mm")) {
+                        (Some(to), None) => point(Some(to), "to_mm").map_err(said)?,
+                        (None, Some(by)) => runs[r][k] + point(Some(by), "by_mm").map_err(said)?,
+                        _ => return Err(said("give `to_mm` or `by_mm`".into())),
+                    };
+                    if !in_bounds(next) {
+                        return Err(said(format!("resulting point is outside ±{MAX_MM} mm")));
+                    }
+                    runs[r][k] = next;
+                }
+                "insert" => {
+                    if total_pts >= zigzag::edited::MAX_POINTS {
+                        return Err(said("too many needle points".into()));
+                    }
+                    let k = number("after", len, "the run's points")?;
+                    let at = match e.get("at_mm") {
+                        Some(at) => point(Some(at), "at_mm").map_err(said)?,
+                        None => match runs[r].get(k + 1) {
+                            Some(&next) => runs[r][k].lerp(next, 0.5),
+                            None => return Err(said("after the last point, give `at_mm`".into())),
+                        },
+                    };
+                    // (Of what the point before it is: the underlay's,
+                    // put in among the underlay.)
+                    let of = layers[r][k];
+                    runs[r].insert(k + 1, at);
+                    layers[r].insert(k + 1, of);
+                    total_pts += 1;
+                }
+                "delete" => {
+                    let k = number("point", len, "the run's points")?;
+                    runs[r].remove(k);
+                    layers[r].remove(k);
+                    total_pts = total_pts.saturating_sub(1);
+                }
+                _ => return Err(said("`op` must be move, insert or delete".into())),
+            }
+        }
+        let origin = self.doc.shapes[i].origin;
+        let stitches = zigzag::edited::Stitches::marked_at_origin(&runs, &layers, origin).ok_or(
+            "an object keeps at least two needle points (to leave it out, set_object kind skip)",
+        )?;
+        let points = stitches.count();
+        self.structural(|d| {
+            d.set_stitches(i, Some(stitches));
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        self.replan_soon();
+        let mut r = self.object_json(i);
+        r["needle_points"] = json!(points);
+        Ok(ToolResult::json(&r))
+    }
+
     fn tool_round_corners(&mut self, args: &Value) -> Result<ToolResult, String> {
         let idx = self.resolve_many(args.get("objects"))?;
         let r = args.get("radius_mm").and_then(Value::as_f64).unwrap_or(1.5);
@@ -4003,16 +4514,21 @@ impl Studio {
             None => {}
             Some(Value::Null) => p.via = None,
             Some(Value::Array(a)) if a.len() <= 40 => {
-                let pts: Option<Vec<(f64, f64)>> = a
+                let pts: Option<Vec<zigzag::params::LinePoint>> = a
                     .iter()
                     .map(|q| {
-                        let q = q.as_array().filter(|q| q.len() == 2)?;
-                        let n = |v: &Value| v.as_f64().filter(|x| x.abs() <= 1000.0);
+                        let q = q.as_array().filter(|q| q.len() == 2 || q.len() == 6)?;
                         // (To a tenth of a millimetre: it's kept in the name.)
-                        Some((
-                            (n(&q[0])? * 10.0).round() / 10.0,
-                            (n(&q[1])? * 10.0).round() / 10.0,
-                        ))
+                        let n = |k: usize| {
+                            let v = q.get(k).map_or(Some(0.0), |v| v.as_f64())?;
+                            (v.abs() <= 1000.0).then_some((v * 10.0).round() / 10.0)
+                        };
+                        Some(zigzag::params::LinePoint {
+                            x: n(0)?,
+                            y: n(1)?,
+                            h_in: (n(2)?, n(3)?),
+                            h_out: (n(4)?, n(5)?),
+                        })
                     })
                     .collect();
                 p.via = Some(pts.ok_or("route_mm must be points [[x, y], …] in mm")?);
@@ -4020,6 +4536,58 @@ impl Studio {
             Some(_) => {
                 return Err("route_mm must be up to 40 points [[x, y], …], [] or null".into());
             }
+        }
+        // A fill's direction line: laid by hand, down its middle, or none.
+        enum Line {
+            Keep,
+            None,
+            Follow,
+            Along(zigzag::bezier::SubPath),
+        }
+        let line = match args.get("direction_mm") {
+            None => Line::Keep,
+            Some(Value::Null) => Line::None,
+            Some(Value::Array(a)) if a.is_empty() => Line::None,
+            Some(Value::String(w)) if w == "follow" => Line::Follow,
+            Some(Value::Array(a)) if (2..=zigzag::params::MAX_LINE).contains(&a.len()) => {
+                let anchors: Option<Vec<zigzag::bezier::Anchor>> = a
+                    .iter()
+                    .map(|q| {
+                        let q = q.as_array().filter(|q| q.len() == 2 || q.len() == 6)?;
+                        let n = |k: usize| {
+                            let v = q.get(k).map_or(Some(0.0), |v| v.as_f64())?;
+                            (v.abs() <= 1000.0).then_some(v * 10.0)
+                        };
+                        let at = P::new(n(0)?, n(1)?);
+                        Some(zigzag::bezier::Anchor {
+                            p: at,
+                            h_in: at + P::new(n(2)?, n(3)?),
+                            h_out: at + P::new(n(4)?, n(5)?),
+                        })
+                    })
+                    .collect();
+                Line::Along(zigzag::bezier::SubPath {
+                    anchors: anchors.ok_or("direction_mm must be points [[x, y], …] in mm")?,
+                    closed: false,
+                })
+            }
+            Some(_) => {
+                return Err(
+                    "direction_mm must be 2 to 64 points [[x, y], …], \"follow\", [] or null".into(),
+                );
+            }
+        };
+        if !matches!(line, Line::Keep | Line::None)
+            && !(p.kind.unwrap_or(Kind::Fill) == Kind::Fill
+                && matches!(shape.geometry, Geometry::Fill { .. }))
+        {
+            return Err(format!(
+                "{} isn't sewn as a fill: only a fill's rows follow a direction line",
+                self.names[i]
+            ));
+        }
+        if matches!(line, Line::None) {
+            p.guide = None;
         }
         match args.get("motif") {
             None => {}
@@ -4222,12 +4790,19 @@ impl Studio {
         self.structural(|d| {
             d.shapes[i].params = p;
             d.shapes[i].color = color;
+            match &line {
+                Line::Along(path) => zigzag::design::set_fill_line(&mut d.shapes[i], Some(path)),
+                Line::Follow => {
+                    d.follow_shape(&[i])?;
+                }
+                Line::Keep | Line::None => {}
+            }
             if let Some(pin) = &pin {
                 pin.apply(d);
             }
             Ok(())
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e:#}"))?;
         let mut i = i;
         if let Some(pin) = pin {
             i = pin.index_of(i);
@@ -4674,10 +5249,32 @@ impl Studio {
 
     fn tool_duplicate(&mut self, args: &Value) -> Result<ToolResult, String> {
         let idx = self.resolve_many(args.get("objects"))?;
-        let (dx, dy) = Self::pair(args, "offset_mm")?.unwrap_or((3.0, 3.0));
+        // (Sewn last; or just after the originals, or just before them:
+        // Paste in Front and in Back, of what's copied rather than of
+        // the selection.)
+        let front = match args.get("order").map(Value::as_str) {
+            None | Some(Some("last")) => None,
+            Some(Some("front")) => Some(true),
+            Some(Some("back")) => Some(false),
+            _ => return Err("`order` is \"last\", \"front\" or \"back\"".into()),
+        };
+        let beside = if front.is_some() { (0.0, 0.0) } else { (3.0, 3.0) };
+        let (dx, dy) = Self::pair(args, "offset_mm")?.unwrap_or(beside);
         let mut new = Vec::new();
         self.structural(|d| {
-            new = d.duplicate(&idx, P::new(dx * 10.0, dy * 10.0))?;
+            let frags = d.copy(&idx)?;
+            let place = front.map(|front| Self::paste_beside_of(d, &idx, front, &frags));
+            new = d.paste(&frags, P::new(dx * 10.0, dy * 10.0))?;
+            if let Some((before, group)) = &place {
+                let uids: Vec<usize> = new.iter().map(|&i| d.shapes[i].uid).collect();
+                if let Some(g) = group {
+                    d.regroup(&new, Some(g))?;
+                }
+                Self::reorder(d, &uids, *before);
+                new = (0..d.shapes.len())
+                    .filter(|&i| uids.contains(&d.shapes[i].uid))
+                    .collect();
+            }
             Ok(())
         })
         .map_err(|e| format!("{e:#}"))?;
@@ -9885,5 +10482,271 @@ mod tests {
             "save on a document with unsynced settings must preserve redo"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    const LEAF: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40">
+        <rect id="leaf" x="5" y="5" width="50" height="14" fill="#2a9d8f"/>
+        <path id="band" d="M5,30 L75,30" stroke="#e63946" stroke-width="2" fill="none"/>
+    </svg>"##;
+
+    fn object(s: &mut Studio, name: &str) -> Value {
+        let d = ok(s.run_tool("get_design", &json!({})));
+        d["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == name)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .clone()
+    }
+
+    #[test]
+    fn agents_lay_a_fills_direction_line_and_take_it_away() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": LEAF, "replace": true })));
+        let c = object(&mut s, "leaf")["center_mm"].clone();
+        let (cx, cy) = (c[0].as_f64().unwrap(), c[1].as_f64().unwrap());
+        // A line that bends: kept, and given back as it was laid.
+        let bent = json!([[cx - 20.0, cy], [cx, cy - 4.0], [cx + 20.0, cy]]);
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": bent })));
+        let line = o["settings"]["direction_mm"].as_array().expect("its line").clone();
+        assert_eq!(line.len(), 3);
+        assert!((line[1][1].as_f64().unwrap() - (cy - 4.0)).abs() < 0.02, "{line:?}");
+        assert_eq!(object(&mut s, "leaf")["settings"]["direction_mm"], json!(line));
+        let rows_bend = |s: &mut Studio| {
+            // (Some stitch of its rows climbs: none does in rows at 0°.)
+            let i = s.names.iter().position(|n| n == "leaf").unwrap();
+            s.plan_now();
+            let top: Vec<P> = s
+                .design
+                .shape_stitches_marked(i)
+                .into_iter()
+                .flat_map(|(run, of)| run.into_iter().zip(of))
+                .filter(|(_, l)| *l == zigzag::edited::Layer::Top)
+                .map(|(q, _)| q)
+                .collect();
+            top.windows(2).any(|w| {
+                let v = w[1] - w[0];
+                v.len() > 15.0 && v.y.abs() > 0.08 * v.len() && v.x.abs() > 2.0 * v.y.abs()
+            })
+        };
+        assert!(rows_bend(&mut s), "its rows follow the line");
+        // One with a point it curves through.
+        let curved = json!([[cx - 20.0, cy], [cx, cy - 3.0, -6.0, 0.0, 6.0, 0.0], [cx + 20.0, cy]]);
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": curved })));
+        assert_eq!(o["settings"]["direction_mm"][1].as_array().unwrap().len(), 6);
+        // Two plain points are an angle, and no line.
+        let o = ok(s.run_tool(
+            "set_object",
+            &json!({ "object": "leaf", "direction_mm": [[cx - 5.0, cy - 5.0], [cx + 5.0, cy + 5.0]] }),
+        ));
+        assert!(o["settings"].get("direction_mm").is_none());
+        assert_eq!(o["settings"]["angle"], 45.0);
+        // Follow Shape: down the middle of a straight bar is an angle too.
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": "follow" })));
+        assert_eq!(o["settings"]["angle"], 0.0);
+        // And none: straight rows again.
+        ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": bent })));
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": [] })));
+        assert!(o["settings"].get("direction_mm").is_none());
+        assert!(!rows_bend(&mut s));
+        // Only a fill has rows to lead.
+        for bad in [json!("follow"), bent.clone()] {
+            let r = s.run_tool("set_object", &json!({ "object": "band", "direction_mm": bad }));
+            assert!(r.is_error && text(&r).contains("fill"), "{}", text(&r));
+        }
+        let r = s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": [[0, 0]] }));
+        assert!(r.is_error);
+    }
+
+    #[test]
+    fn agents_narrow_a_stroke_to_what_satin_sews() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="80mm" viewBox="0 0 60 80">
+            <rect id="wide_satin" x="5" y="5" width="12" height="60" fill="#264653"/>
+            <circle id="disc" cx="40" cy="30" r="14" fill="#264653"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": svg, "replace": true })));
+        assert_eq!(object(&mut s, "wide")["size_mm"][0], 12.0);
+        let r = ok(s.run_tool("narrow_to_satin", &json!({ "objects": "wide" })));
+        assert_eq!(r["narrowed"], 1);
+        let w = r["objects"][0]["size_mm"][0].as_f64().unwrap();
+        assert!(w > 6.0 && w < 8.5, "drawn in to a satin's width: {w}");
+        // One undo step; and a shape that isn't a stroke says so.
+        ok(s.run_tool("undo", &json!({})));
+        assert_eq!(object(&mut s, "wide")["size_mm"][0], 12.0);
+        let r = s.run_tool("narrow_to_satin", &json!({ "objects": "disc" }));
+        assert!(r.is_error, "{}", text(&r));
+    }
+
+    #[test]
+    fn agents_copy_objects_in_front_of_and_behind_their_originals() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": BADGE, "replace": true })));
+        let names = |s: &mut Studio| -> Vec<String> {
+            ok(s.run_tool("get_design", &json!({})))["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| o["name"].as_str().unwrap().to_string())
+                .collect()
+        };
+        assert_eq!(names(&mut s), ["patch", "ring", "bar", "stitchline"]);
+        let ring = object(&mut s, "ring")["center_mm"].clone();
+        // In front: where it is, sewn just after it.
+        let r = ok(s.run_tool("duplicate_objects", &json!({ "objects": "ring", "order": "front" })));
+        assert_eq!(r["added"][0]["center_mm"], ring);
+        assert_eq!(names(&mut s), ["patch", "ring", "ring (2)", "bar", "stitchline"]);
+        // In back: just before it.
+        // In back: just before it. (Like-named objects are numbered in
+        // the order they're sewn: the copy is the first of the two now.)
+        let bar = s.doc.shapes[3].uid;
+        let r = ok(s.run_tool("duplicate_objects", &json!({ "objects": "bar", "order": "back" })));
+        assert_eq!(r["added"][0]["index"], 3);
+        assert_eq!(s.doc.shapes[4].uid, bar);
+        assert_eq!(names(&mut s), ["patch", "ring", "ring (2)", "bar", "bar (2)", "stitchline"]);
+        // As before with no order: a step aside.
+        let bar = object(&mut s, "bar")["center_mm"].clone();
+        let r = ok(s.run_tool("duplicate_objects", &json!({ "objects": "bar" })));
+        assert_eq!(names(&mut s).len(), 7);
+        assert_eq!(r["added"][0]["center_mm"][0], bar[0].as_f64().unwrap() + 3.0);
+        assert!(s.run_tool("duplicate_objects", &json!({ "objects": "bar", "order": "top" })).is_error);
+    }
+
+    #[test]
+    fn agents_distort_an_outline_and_get_it_back() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": BADGE, "replace": true })));
+        let points = |s: &mut Studio| -> usize {
+            let p = ok(s.run_tool("get_path", &json!({ "object": "bar" })));
+            p["subpaths"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|sp| sp["points"].as_array().unwrap().len())
+                .sum()
+        };
+        let drawn = points(&mut s);
+        assert!(object(&mut s, "bar").get("effect").is_none());
+        let flat = object(&mut s, "bar")["size_mm"][1].as_f64().unwrap();
+        // Ridges 2 mm high, three to a side: lengths are in mm.
+        let r = ok(s.run_tool(
+            "distort",
+            &json!({ "objects": "bar", "effect": "zig-zag", "settings": { "size": 2, "ridges": 3, "points": "corner" } }),
+        ));
+        assert_eq!(r["on"], 1);
+        assert_eq!(r["effect"], "zig-zag size=2 relative=0 ridges=3 points=corner");
+        assert_eq!(object(&mut s, "bar")["effect"], r["effect"]);
+        assert!(points(&mut s) >= drawn + 12, "{} from {drawn}", points(&mut s));
+        let tall = object(&mut s, "bar")["size_mm"][1].as_f64().unwrap();
+        assert!((tall - flat - 4.0).abs() < 0.3, "a 2 mm ridge each side of {flat}: {tall}");
+        // A size is read back as it was given.
+        let r = ok(s.run_tool("distort", &json!({ "objects": "bar", "effect": "zig-zag", "settings": { "size": 0.6 } })));
+        assert_eq!(r["effect"], "zig-zag size=0.6 relative=0 ridges=4 points=smooth");
+        // Another in its place, with its usual settings for the rest.
+        let r = ok(s.run_tool("distort", &json!({ "objects": "bar", "effect": "roughen", "settings": { "seed": 7 } })));
+        assert_eq!(r["effect"], "roughen size=3 relative=1 detail=4 points=smooth seed=7");
+        let r = ok(s.run_tool(
+            "distort",
+            &json!({ "objects": ["bar", "ring"], "effect": "transform", "settings": { "move_h": 5, "rotate": 10 }, "together": true }),
+        ));
+        assert_eq!(r["on"], 2);
+        assert!(r["effect"].as_str().unwrap().contains("move-h=5 "), "{}", r["effect"]);
+        // Off again: the outline as drawn.
+        let r = ok(s.run_tool("distort", &json!({ "objects": ["bar", "ring"], "effect": "none" })));
+        assert_eq!(r["removed_from"], 2);
+        assert_eq!(points(&mut s), drawn);
+        assert!(object(&mut s, "bar").get("effect").is_none());
+        // What it doesn't take, it says.
+        let r = s.run_tool("distort", &json!({ "objects": "bar", "effect": "twist", "settings": { "size": 2 } }));
+        assert!(r.is_error && text(&r).contains("angle"), "{}", text(&r));
+        assert!(s.run_tool("distort", &json!({ "objects": "bar", "effect": "melt" })).is_error);
+        // (A count that isn't one is said, not read as the usual count.)
+        for wrong in [json!({ "copies": 2.5 }), json!({ "copies": -1 }), json!({ "seed": -3 })] {
+            let r = s.run_tool("distort", &json!({ "objects": "bar", "effect": "transform", "settings": wrong }));
+            assert!(r.is_error && text(&r).contains("whole number"), "{wrong}: {}", text(&r));
+        }
+        assert!(object(&mut s, "bar").get("effect").is_none(), "and nothing is put on it");
+        let r = ok(s.run_tool("distort", &json!({ "objects": "bar", "effect": "transform", "settings": { "copies": 2.0 } })));
+        assert!(r["effect"].as_str().unwrap().contains(" copies=2 "), "{}", r["effect"]);
+    }
+
+    #[test]
+    fn agents_read_and_edit_an_objects_needle_points() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": LEAF, "replace": true })));
+        let read = |s: &mut Studio, more: Value| {
+            let mut a = json!({ "object": "leaf" });
+            a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            ok(s.run_tool("get_stitches", &a))
+        };
+        // The stitching on top, numbered among all its run's points.
+        let top = read(&mut s, json!({}));
+        assert_eq!(top["edited_by_hand"], false);
+        let n = |v: &Value, k: &str| v["needle_points"][k].as_u64().unwrap() as usize;
+        assert!(n(&top, "top") > 100 && n(&top, "underlay") > 10, "{}", top["needle_points"]);
+        let given = top["runs"][0]["stitches"].as_array().unwrap().clone();
+        assert_eq!(given.len(), n(&top, "top").min(800));
+        assert!(given.iter().all(|q| q.as_array().unwrap().len() == 3));
+        assert!(given[0][0].as_u64().unwrap() as usize > n(&top, "underlay"), "underlay is sewn first");
+        // With its underlay: marked.
+        let all = read(&mut s, json!({ "underlay": true }));
+        let first = &all["runs"][0]["stitches"][0];
+        assert_eq!((first[0].as_u64(), first[3].as_str()), (Some(1), Some("underlay")));
+        // Round a spot.
+        let (k, x, y) = (given[40][0].as_u64().unwrap(), given[40][1].as_f64().unwrap(), given[40][2].as_f64().unwrap());
+        let near = read(&mut s, json!({ "near_mm": [x, y], "radius_mm": 1.5 }));
+        let round = near["runs"][0]["stitches"].as_array().unwrap();
+        assert!(!round.is_empty() && round.len() < 40, "{}", round.len());
+        assert!(round.iter().any(|q| q[0].as_u64() == Some(k)));
+
+        // One moved: the object is sewn as edited from then on.
+        let undo = s.undo.len();
+        let o = ok(s.run_tool(
+            "edit_stitches",
+            &json!({ "object": "leaf", "edits": [{ "op": "move", "point": k, "by_mm": [0.6, -0.4] }] }),
+        ));
+        assert_eq!(o["stitches_edited_by_hand"], true);
+        assert_eq!(s.undo.len(), undo + 1);
+        let now = read(&mut s, json!({ "near_mm": [x + 0.6, y - 0.4], "radius_mm": 0.2 }));
+        assert_eq!(now["edited_by_hand"], true);
+        let moved = &now["runs"][0]["stitches"][0];
+        assert_eq!(moved[0].as_u64(), Some(k));
+        assert!((moved[1].as_f64().unwrap() - (x + 0.6)).abs() < 0.06, "{moved}");
+        assert_eq!(n(&now, "underlay"), n(&top, "underlay"), "the underlay is kept as it was");
+        // One put in after it, half way to the next, and one taken out.
+        ok(s.run_tool("edit_stitches", &json!({ "object": "leaf", "edits": [{ "op": "insert", "after": k }] })));
+        assert_eq!(n(&read(&mut s, json!({})), "top"), n(&top, "top") + 1);
+        ok(s.run_tool(
+            "edit_stitches",
+            &json!({ "object": "leaf", "edits": [{ "op": "delete", "point": k + 1 }, { "op": "delete", "run": 1, "point": 1 }] }),
+        ));
+        let after = read(&mut s, json!({}));
+        assert_eq!((n(&after, "top"), n(&after, "underlay")), (n(&top, "top"), n(&top, "underlay") - 1));
+        // What can't be done says why, and changes nothing.
+        let r = s.run_tool("edit_stitches", &json!({ "object": "leaf", "edits": [{ "op": "move", "point": 99999, "by_mm": [1, 0] }] }));
+        assert!(r.is_error && text(&r).contains("edit 1"), "{}", text(&r));
+        assert!(s.run_tool("edit_stitches", &json!({ "object": "leaf" })).is_error);
+        // Discarded: its stitches are its shape's and settings' again.
+        let o = ok(s.run_tool("edit_stitches", &json!({ "object": "leaf", "discard": true })));
+        assert!(o.get("stitches_edited_by_hand").is_none());
+        let back = read(&mut s, json!({}));
+        assert_eq!(back["edited_by_hand"], false);
+        assert_eq!(back["runs"], top["runs"]);
+        assert!(s.run_tool("edit_stitches", &json!({ "object": "leaf", "discard": true })).is_error);
+        // Text has letters, not stitches of its own to move.
+        ok(s.run_tool("add_text", &json!({ "text": "Hi" })));
+        let r = s.run_tool("get_stitches", &json!({ "object": "Hi" }));
+        assert!(r.is_error && text(&r).contains("create_outlines"), "{}", text(&r));
+        // A point isn't moved out of any hoop's reach, and a call takes
+        // 2,000 edits at most: neither changes anything.
+        let undo = s.undo.len();
+        let r = s.run_tool("edit_stitches", &json!({ "object": "leaf", "edits": [{ "op": "move", "run": 1, "point": 1, "to_mm": [20000, 0] }] }));
+        assert!(r.is_error && text(&r).contains("to_mm"), "{}", text(&r));
+        let r = s.run_tool("edit_stitches", &json!({ "object": "leaf", "edits": [{ "op": "move", "run": 1, "point": 1, "by_mm": [9000, 0] }, { "op": "move", "run": 1, "point": 1, "by_mm": [9000, 0] }] }));
+        assert!(r.is_error && text(&r).contains("edit 2"), "{}", text(&r));
+        let many: Vec<Value> = (0..2001).map(|_| json!({ "op": "move", "run": 1, "point": 1, "by_mm": [0, 0] })).collect();
+        let r = s.run_tool("edit_stitches", &json!({ "object": "leaf", "edits": many }));
+        assert!(r.is_error && text(&r).contains("2000"), "{}", text(&r));
+        assert_eq!(s.undo.len(), undo);
     }
 }

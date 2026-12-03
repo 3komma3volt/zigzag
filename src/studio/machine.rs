@@ -95,6 +95,10 @@ pub enum Cmd {
     Sew,
     SetStitch(u16),
     /// Read the machine's settings bytes, noting what was changed before.
+    /// (Nothing in the window asks for it for now: the Settings bytes
+    /// section, for working out what the bytes mean, was taken out of
+    /// Machine details. The reading itself is kept, and tested.)
+    #[allow(dead_code)]
     ReadSettings(String),
 }
 
@@ -138,8 +142,6 @@ pub struct Machine {
     /// What the status bar says only for a while (the connection's lost,
     /// or else the status it's in), and since when (egui's time).
     pub said: Option<((bool, Option<protocol::Status>), f64)>,
-    /// What was changed before the next settings read ("tension +1").
-    pub settings_label: String,
 }
 
 impl Default for Machine {
@@ -158,7 +160,6 @@ impl Default for Machine {
             auto_show: true,
             last_status: None,
             said: None,
-            settings_label: String::new(),
         }
     }
 }

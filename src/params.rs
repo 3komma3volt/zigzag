@@ -319,6 +319,14 @@ pub struct Params {
     /// patterned fill; on a motif fill, what's repeated. `motif=X:Y+X:Y`,
     /// lines separated by `/`.
     pub motif: Option<Vec<Vec<(f64, f64)>>>,
+    /// A fill's direction line: its rows follow this line, laid across
+    /// it, instead of running straight at `angle` (see
+    /// [`crate::stitch::fill::guided`]). A path of its own, edited with
+    /// the path tools: its points, mm, from the element's own origin (see
+    /// [`crate::svg::Shape::origin`]), so it moves with the object.
+    /// `guide=X:Y+X:Y`, a point that curves as `X:Y:IX:IY:OX:OY` (see
+    /// [`parse_line`]).
+    pub guide: Option<Vec<LinePoint>>,
     /// The motif's tile, mm (width, height): how far apart its copies are.
     /// Unset: the motif's own size. `tile=W:H`.
     pub tile: Option<(f64, f64)>,
@@ -328,8 +336,10 @@ pub struct Params {
     /// it in the same thread, drawn by hand: points (mm, the design's
     /// coordinates) it's sewn through with running stitches, in place of
     /// a cut or the planner's own way. None of them: straight there.
-    /// `via=X:Y+X:Y` in an id (`via=direct` for none).
-    pub via: Option<Vec<(f64, f64)>>,
+    /// `via=X:Y+X:Y` in an id (`via=direct` for none); a point the way
+    /// curves through has its two handles after it, as a direction line's
+    /// has (see [`parse_line`]).
+    pub via: Option<Vec<LinePoint>>,
     /// Cut the thread after this object, whatever comes next.
     pub trim: Option<bool>,
     /// Don't cut after this object: the thread goes on to the next one in
@@ -759,6 +769,8 @@ impl Params {
             cell: child.cell.or(self.cell),
             fade: child.fade.or(self.fade),
             motif: child.motif.clone().or_else(|| self.motif.clone()),
+            // (An object's own: drawn across it, not across its group.)
+            guide: child.guide.clone(),
             tile: child.tile.or(self.tile),
             layout: child.layout.or(self.layout),
             // (An object's own: not every object of a group it's set on.)
@@ -913,6 +925,7 @@ impl Params {
             // says it doesn't.)
             "fade" => self.fade = num.map(|v| v.clamp(-100.0, 100.0)),
             "motif" => self.motif = parse_motif(v),
+            "guide" => self.guide = parse_line(v),
             "tile" => {
                 self.tile = v.split_once(':').and_then(|(w, h)| {
                     let n = |t: &str| t.parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0);
@@ -933,25 +946,12 @@ impl Params {
                 self.letters = (!said.is_empty()).then_some(said);
             }
             "via" => {
-                const MAX_VIA_MM: f64 = 10_000.0;
                 self.via = if v == "direct" {
                     Some(Vec::new())
                 } else {
-                    v.split('+')
-                        .take(MAX_VIA + 1)
-                        .map(|part| {
-                            let (x, y) = part.split_once(':')?;
-                            let n = |t: &str| {
-                                t.parse::<f64>()
-                                    .ok()
-                                    .filter(|v| v.is_finite() && v.abs() <= MAX_VIA_MM)
-                            };
-                            Some((n(x)?, n(y)?))
-                        })
-                        .collect::<Option<Vec<_>>>()
-                        // (More points than any hand-drawn way has: a file
-                        // can say anything, and each is planned around.)
-                        .filter(|pts| !pts.is_empty() && pts.len() <= MAX_VIA)
+                    // (More points than any hand-drawn way has: a file
+                    // can say anything, and each is planned around.)
+                    parse_points(v, MAX_VIA).filter(|pts| !pts.is_empty())
                 };
             }
             "stop" => self.stop = flag,
@@ -1062,6 +1062,9 @@ impl Params {
         if let Some(m) = &self.motif {
             t.push(format!("motif={}", format_motif(m)));
         }
+        if let Some(g) = &self.guide {
+            t.push(format!("guide={}", format_line(g)));
+        }
         if let Some((w, h)) = self.tile {
             t.push(format!("tile={}:{}", fmt_num(w), fmt_num(h)));
         }
@@ -1072,13 +1075,7 @@ impl Params {
             t.push(if via.is_empty() {
                 "via=direct".to_string()
             } else {
-                format!(
-                    "via={}",
-                    via.iter()
-                        .map(|(x, y)| format!("{}:{}", fmt_num(*x), fmt_num(*y)))
-                        .collect::<Vec<_>>()
-                        .join("+")
-                )
+                format!("via={}", format_line(via))
             });
         }
         if let Some(u) = self.underlay {
@@ -1120,6 +1117,79 @@ pub fn parse_motif(v: &str) -> Option<Vec<Vec<(f64, f64)>>> {
     lines
         .map(|ls| ls.into_iter().filter(|l| l.len() >= 2).collect::<Vec<_>>())
         .filter(|ls| !ls.is_empty())
+}
+
+/// A point of a line kept with an object (a fill's direction line): where
+/// it is, mm, and the handles of the curve through it, each as how far it
+/// reaches from the point (nowhere: the line turns a corner there, or
+/// leaves it straight).
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct LinePoint {
+    pub x: f64,
+    pub y: f64,
+    pub h_in: (f64, f64),
+    pub h_out: (f64, f64),
+}
+
+impl LinePoint {
+    pub fn corner(x: f64, y: f64) -> LinePoint {
+        LinePoint { x, y, ..LinePoint::default() }
+    }
+}
+
+/// The most points a line kept with an object has (it's saved in the
+/// object's name).
+pub const MAX_LINE: usize = 64;
+
+/// A line from `X:Y+X:Y+…` (mm), a point with handles as
+/// `X:Y:IX:IY:OX:OY` (the handle coming in, then the one going out, each
+/// from the point). Two points or more.
+pub fn parse_line(v: &str) -> Option<Vec<LinePoint>> {
+    parse_points(v, MAX_LINE).filter(|line| line.len() >= 2)
+}
+
+/// Points as a direction line or a thread's way is written: `+` between
+/// them, each `X:Y` or `X:Y:IX:IY:OX:OY`, no more than `most` of them.
+pub fn parse_points(v: &str, most: usize) -> Option<Vec<LinePoint>> {
+    const FAR_MM: f64 = 10_000.0;
+    let line = v
+        .split('+')
+        .take(most + 1)
+        .map(|pt| {
+            let mut n = [0.0; 6];
+            let mut len = 0;
+            for t in pt.split(':') {
+                if len == 6 {
+                    return None;
+                }
+                n[len] = t.parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= FAR_MM)?;
+                len += 1;
+            }
+            match len {
+                2 => Some(LinePoint::corner(n[0], n[1])),
+                6 => Some(LinePoint { x: n[0], y: n[1], h_in: (n[2], n[3]), h_out: (n[4], n[5]) }),
+                _ => None,
+            }
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (line.len() <= most).then_some(line)
+}
+
+/// A line as `parse_line` reads it.
+pub fn format_line(line: &[LinePoint]) -> String {
+    line.iter()
+        .map(|p| {
+            let mut s = format!("{}:{}", fmt_num(p.x), fmt_num(p.y));
+            if p.h_in != (0.0, 0.0) || p.h_out != (0.0, 0.0) {
+                for v in [p.h_in.0, p.h_in.1, p.h_out.0, p.h_out.1] {
+                    s.push(':');
+                    s.push_str(&fmt_num(v));
+                }
+            }
+            s
+        })
+        .collect::<Vec<_>>()
+        .join("+")
 }
 
 /// A motif's lines as `parse_motif` reads them.
@@ -1218,7 +1288,7 @@ mod tests {
         for t in ["via=12.5:-3+20:0"] {
             p.apply_token(t);
         }
-        assert_eq!(p.via, Some(vec![(12.5, -3.0), (20.0, 0.0)]));
+        assert_eq!(p.via, Some(vec![LinePoint::corner(12.5, -3.0), LinePoint::corner(20.0, 0.0)]));
         let back = p.tokens().join("_");
         assert!(back.contains("via=12.5:-3+20:0"), "{back}");
         let mut q = Params::default();
@@ -1226,6 +1296,13 @@ mod tests {
         assert_eq!(q.via, Some(Vec::new()));
         assert!(q.tokens().iter().any(|t| t == "via=direct"));
         assert!(is_param_token("via=1:2"));
+        // A point the way curves through keeps its handles.
+        let mut c = Params::default();
+        c.apply_token("via=10:20:-3:0:3:0+30:5");
+        let curved = LinePoint { x: 10.0, y: 20.0, h_in: (-3.0, 0.0), h_out: (3.0, 0.0) };
+        assert_eq!(c.via, Some(vec![curved, LinePoint::corner(30.0, 5.0)]));
+        assert!(c.tokens().iter().any(|t| t == "via=10:20:-3:0:3:0+30:5"));
+        assert_eq!(Params::parse("b via=10:20:1").via, None);
     }
 
     use super::*;
@@ -1254,6 +1331,20 @@ mod tests {
         assert_eq!(m.angle, Some(60.0));
         assert_eq!(m.underlay, Some(false));
         assert_eq!(m.kind, Some(Kind::Fill));
+    }
+
+    #[test]
+    fn a_direction_line_keeps_its_points_and_their_handles() {
+        let p = Params::parse("leaf guide=0:0+5:2.5:-2:0:2:0.25+10:0");
+        let g = p.guide.clone().expect("a line");
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[0], LinePoint::corner(0.0, 0.0));
+        assert_eq!(g[1], LinePoint { x: 5.0, y: 2.5, h_in: (-2.0, 0.0), h_out: (2.0, 0.25) });
+        assert!(p.tokens().contains(&"guide=0:0+5:2.5:-2:0:2:0.25+10:0".to_string()), "{:?}", p.tokens());
+        // One point, or a point said in some other way, is no line.
+        for bad in ["guide=1:2", "guide=0:0+1:2:3", "guide=0:0+x:1", "guide="] {
+            assert_eq!(Params::parse(&format!("leaf {bad}")).guide, None, "{bad}");
+        }
     }
 
     #[test]
@@ -1428,7 +1519,7 @@ mod tests {
     fn via_and_sett_reject_unbounded_values() {
         assert_eq!(Params::parse("b via=1e12:0").via, None);
         assert_eq!(Params::parse("b via=1e308:0").via, None);
-        assert_eq!(Params::parse("b via=10:20").via, Some(vec![(10.0, 20.0)]));
+        assert_eq!(Params::parse("b via=10:20").via, Some(vec![LinePoint::corner(10.0, 20.0)]));
         assert_eq!(Params::parse("b sett=ff0000:inf").sett, None);
         assert_eq!(Params::parse("b sett=ff0000:NaN").sett, None);
     }

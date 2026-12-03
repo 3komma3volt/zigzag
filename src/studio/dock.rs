@@ -2078,7 +2078,7 @@ impl Studio {
                 .map_or(join, |t| t.to.max(join));
             Some(Link::Way(pts.get(from..=to.min(pts.len() - 1))?.to_vec()))
         };
-        // Run to run: a cut. (Uncut, a jump: not lit, since the yellow
+        // Run to run: a cut. (Uncut, a jump: not lit, since the green
         // of a connection says it can be taken in hand and reshaped, and
         // a jump can't; its dashed line is on the canvas as it is.)
         let between = |from: &zigzag::design::Run, to: &zigzag::design::Run| -> Option<Link> {
@@ -3947,7 +3947,7 @@ impl Studio {
         let lit = self.route_ends;
         let lit_from = lit.and_then(|l| l.0);
         let at_end = |uid: usize| lit.is_some_and(|(from, to)| to == uid || from == Some(uid));
-        let route_yellow = {
+        let route_green = {
             let [r, g, b] = crate::tools::ROUTE_RGB;
             Color32::from_rgb(r, g, b)
         };
@@ -4334,7 +4334,7 @@ impl Studio {
                                 painter.rect_filled(body, 5.0, p.accent.gamma_multiply(0.18));
                             }
                             if !open && members.iter().any(|&m| at_end(self.doc.shapes[m].uid)) {
-                                paint_route_end(painter, body, route_yellow);
+                                paint_route_end(painter, body, route_green);
                             }
                             let fg = if all { Color32::WHITE } else { p.text };
                             let fg2 = if all {
@@ -4758,7 +4758,13 @@ impl Studio {
                         r.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Stitch Type"))
                         });
-                        r.on_hover_text(kind_label(kind))
+                        // (Its stitches edited by hand: saying so, with
+                        // the type they were made as.)
+                        if self.doc.shapes[i].stitches.is_some() && kind != Kind::Skip {
+                            r.on_hover_text(tr!("{kind}: stitches edited by hand", kind = kind_label(kind)))
+                        } else {
+                            r.on_hover_text(kind_label(kind))
+                        }
                     });
                     let kind_open = kind_place.as_ref().is_some_and(|r| {
                         egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(r))
@@ -4812,7 +4818,7 @@ impl Studio {
                         painter.rect_filled(body, 5.0, p.hover);
                     }
                     if at_end(self.doc.shapes[i].uid) {
-                        paint_route_end(painter, body, route_yellow);
+                        paint_route_end(painter, body, route_green);
                     }
                     let fg = if selected { Color32::WHITE } else { p.text };
                     let fg2 = if selected {
@@ -4847,7 +4853,17 @@ impl Studio {
                             painter.rect_filled(at.shrink2(Vec2::new(0.0, 1.0)), 5.0, p.hover);
                         }
                         let icon = Rect::from_center_size(at.center(), Vec2::splat(13.0));
-                        draw_kind_icon(painter, icon, kind, if on_kind { fg } else { fg2 });
+                        // (Stitches edited by hand: their mark, in blue,
+                        // where its stitch type's picture is otherwise.)
+                        if self.doc.shapes[i].stitches.is_some() && kind != Kind::Skip {
+                            crate::stitch_edit::draw_edited_icon(
+                                painter,
+                                icon,
+                                if selected { fg } else { crate::stitch_edit::EDITED_BLUE },
+                            );
+                        } else {
+                            draw_kind_icon(painter, icon, kind, if on_kind { fg } else { fg2 });
+                        }
                     }
                     // (Off, or hidden: dimmed, and saying which.)
                     let name_color = if kind == Kind::Skip || hidden {
@@ -5028,7 +5044,7 @@ impl Studio {
                                 painter.rect_filled(
                                     end_r.shrink2(Vec2::new(0.0, 1.0)),
                                     5.0,
-                                    route_yellow.gamma_multiply(0.28),
+                                    route_green.gamma_multiply(0.28),
                                 );
                             }
                             // At rest a row shows only what the person set
@@ -5048,7 +5064,7 @@ impl Studio {
                             match after {
                                 Some(m) if mine || shown => paint_mark(painter, end_r, m, set),
                                 Some(_) => {}
-                                None if from_here => paint_mark(painter, end_r, Mark::Run, route_yellow),
+                                None if from_here => paint_mark(painter, end_r, Mark::Run, route_green),
                                 None if cut && shown => paint_mark(painter, end_r, Mark::Trim, quiet),
                                 None if sewn && shown => paint_mark(painter, end_r, Mark::Run, quiet),
                                 None if cut || sewn => {}
@@ -5929,6 +5945,24 @@ impl Studio {
                 RowIcon::None,
             );
         }
+        // Its stitches, one by one; and, once they've been edited, the way
+        // back to the ones its shape and settings give it.
+        let edit_stitches = self.can_edit_stitches();
+        let discard_stitches = self.has_stitch_edits();
+        if edit_stitches || discard_stitches {
+            menu_separator(ui);
+            if edit_stitches {
+                self.action_row(ui, A::EditStitches, tr("Edit Stitches"), RowIcon::None);
+            }
+            if discard_stitches {
+                self.action_row(
+                    ui,
+                    A::DiscardStitchEdits,
+                    tr("Discard Stitch Edits"),
+                    RowIcon::None,
+                );
+            }
+        }
         // A filled shape with no outline yet: offer one.
         if self.can_outline(i) {
             menu_separator(ui);
@@ -6230,6 +6264,30 @@ impl Studio {
                 let of = (self.doc.shapes[i].uid, zigzag::checks::SAID_FILLED);
                 theme::callout_brief(ui, of, p.warning, Icon::Warning, &said.join("\n"));
             }
+            // And one sewn in rows that turn with it (wider than a satin
+            // stitch goes), with the way to a stitch right across it: only
+            // as wide as one goes. (Not lettering, whose letters are its
+            // font's; nor several objects at once.)
+            let rows = self.issues.iter().find(|x| {
+                x.shape == Some(i) && x.message.starts_with(zigzag::checks::SAID_ROWS)
+            });
+            if let Some(issue) = rows {
+                let of = (self.doc.shapes[i].uid, zigzag::checks::SAID_ROWS);
+                theme::callout_brief(ui, of, p.secondary, Icon::Info, &issue.message);
+                if count == 1
+                    && self.doc.lettering(i).is_none()
+                    && ui
+                        .add(egui::Button::new(tr("Narrow to Satin Width")).small())
+                        .on_hover_text(tr!(
+                            "Draw it in to {width} mm where it's wider, so one stitch goes right across it",
+                            width = format!("{:.0}", zigzag::stitch::satin::AUTO_MAX_WIDTH / 10.0)
+                        ))
+                        .clicked()
+                {
+                    self.narrow_to_satin_selected();
+                    return;
+                }
+            }
         }
         if let Some(k) = kind_clicked {
             self.set_kind_selected(k);
@@ -6262,6 +6320,7 @@ impl Studio {
         let uids: Vec<usize> = subjects.iter().map(|&j| self.doc.shapes[j].uid).collect();
         let of = (self.active_tab(), uids, current);
         let mut to_angle_tool = false;
+        let mut follow_shape = false;
         let color_now = self.doc.shapes[i].color;
         // (As it was, to tell what's changed for the rest of the selection.)
         let was = (count > 1).then(|| self.doc.shapes[i].params.clone());
@@ -6296,8 +6355,11 @@ impl Studio {
                         mixed.set(Setting::Angle, set);
                         if set || ((r.changed() || d.changed()) && touched && v != shown) {
                             pr.angle = Some(v);
+                            // (Straight at that angle: not along a line
+                            // laid across it.)
+                            pr.guide = None;
                         }
-                        let tip = tr("Drag across the shape to set the angle (G)");
+                        let tip = tr("Drag across the shape to set the angle; click its line to add points and bend it (G)");
                         let clicked = if theme::snug(ui) {
                             // (Beside the value, or in what's left at the
                             // panel's edge and a little of its margin,
@@ -6320,6 +6382,27 @@ impl Studio {
                         if clicked {
                             to_angle_tool = true;
                         }
+                    });
+                    // Its rows the way the shape goes, or along the line
+                    // across it: a path, edited with the Fill Angle tool
+                    // and the path tools.
+                    fm.wide(|ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            if pr.guide.is_some()
+                                && ui.add(egui::Button::new(tr("Sew Straight")).small()).clicked()
+                            {
+                                pr.guide = None;
+                            }
+                            if ui
+                                .add(egui::Button::new(tr("Follow Shape")).small())
+                                .on_hover_text(tr(
+                                    "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends",
+                                ))
+                                .clicked()
+                            {
+                                follow_shape = true;
+                            }
+                        });
                     });
                     set_row(
                         fm,
@@ -7086,6 +7169,9 @@ impl Studio {
         if to_angle_tool {
             self.tool = Tool::Angle;
         }
+        if follow_shape {
+            self.follow_shape_selected();
+        }
         // (Where one object starts and ends, and what its thread does after
         // it, are that object's: not shown for several.)
         let sewing = current != Kind::Skip && count == 1;
@@ -7097,7 +7183,9 @@ impl Studio {
             };
         for issue in self.issues.iter().filter(|x| {
             // (Said already, under the stitch types.)
-            x.shape == Some(i) && !x.message.starts_with(zigzag::checks::SAID_FILLED)
+            x.shape == Some(i)
+                && !x.message.starts_with(zigzag::checks::SAID_FILLED)
+                && !x.message.starts_with(zigzag::checks::SAID_ROWS)
         }) {
             let (c, icon) = if issue.level >= Level::Warning {
                 (p.warning, Icon::Warning)
@@ -7818,11 +7906,11 @@ pub(crate) fn group_arrow(ctx: &egui::Context, row: Rect) -> Pos2 {
     Pos2::new(row.left() + cols.gutter + cols.arrow, row.center().y)
 }
 
-/// A row at one end of the connection lit on the canvas: a yellow bar
+/// A row at one end of the connection lit on the canvas: a green bar
 /// down its left edge.
-fn paint_route_end(painter: &egui::Painter, body: Rect, yellow: Color32) {
+fn paint_route_end(painter: &egui::Painter, body: Rect, green: Color32) {
     let bar = Rect::from_min_size(body.min, Vec2::new(3.0, body.height()));
-    painter.rect_filled(bar.shrink2(Vec2::new(0.0, 3.0)), 1.5, yellow);
+    painter.rect_filled(bar.shrink2(Vec2::new(0.0, 3.0)), 1.5, green);
 }
 
 /// The room a Compact row's ⋮ takes.
@@ -9954,7 +10042,7 @@ mod tests {
                 .find(|r| (r.center().y - angle.center().y).abs() < 3.0 && r.left() > angle.right())
                 .expect("its value");
             let button = h
-                .get_by_role_and_label(Role::Button, "Drag across the shape to set the angle (G)")
+                .get_by_role_and_label(Role::Button, "Drag across the shape to set the angle; click its line to add points and bend it (G)")
                 .rect();
             // (Its icon is its middle; round it, it's only to click.)
             let icon = button.shrink(button.width() * 0.22);
@@ -10288,6 +10376,122 @@ mod tests {
         h.state_mut().set_document(doc);
         h.run_steps(20);
         h
+    }
+
+    /// A filled stroke 14 mm wide along a third of a circle 30 mm in
+    /// radius, set to Satin.
+    fn wide_satin_stroke() -> zigzag::document::Document {
+        let at = |k: usize, r: f64| {
+            let a = (200.0 + 140.0 * k as f64 / 60.0).to_radians();
+            format!("{:.3},{:.3}", 50.0 + r * a.cos(), 60.0 + r * a.sin())
+        };
+        let pts: Vec<String> =
+            (0..=60).map(|k| at(k, 37.0)).chain((0..=60).rev().map(|k| at(k, 23.0))).collect();
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path id="stroke satin" fill="#c00000" d="M{} Z"/></svg>"##,
+            pts.join(" L")
+        );
+        zigzag::document::Document::from_svg(&svg, "t", None).unwrap()
+    }
+
+    #[test]
+    fn a_satin_sewn_in_rows_says_so_and_can_be_narrowed_from_its_note() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = compact_harness(PanelId::Stitch, wide_satin_stroke());
+        h.state_mut().prefs.compact = false;
+        h.state_mut().set_selection(&[0]);
+        for _ in 0..400 {
+            h.run_steps(1);
+            if !h.state().issues.is_empty() && !h.state().dirty {
+                break;
+            }
+        }
+        h.run_steps(5);
+        let said: Vec<String> = h.state().issues.iter().map(|i| i.message.clone()).collect();
+        assert!(said.iter().any(|m| m.starts_with(zigzag::checks::SAID_ROWS)), "{said:?}");
+        let before = h.state().design.stitch_count();
+        // (Under the stitch types, in view: not down among the notes.)
+        let (note, types) = (h.get_by_label("Narrow to Satin Width").rect(), h.get_by_label("Density").rect());
+        assert!(note.bottom() < types.top(), "{note:?} {types:?}");
+        h.get_by_label("Narrow to Satin Width").click();
+        h.run_steps(5);
+        assert_eq!(h.state().undo.len(), 1, "one step to undo");
+        for _ in 0..400 {
+            h.run_steps(1);
+            if !h.state().dirty && !h.state().planner.pending {
+                break;
+            }
+        }
+        h.run_steps(5);
+        let said: Vec<String> = h.state().issues.iter().map(|i| i.message.clone()).collect();
+        assert!(
+            !said.iter().any(|m| {
+                m.starts_with(zigzag::checks::SAID_ROWS) || m.starts_with(zigzag::checks::SAID_FILLED)
+            }),
+            "satin now: {said:?}"
+        );
+        assert!(h.state().design.stitch_count() < before, "a stitch across, not rows of them");
+        assert!(h.query_by_label("Narrow to Satin Width").is_none());
+    }
+
+    #[test]
+    fn follow_shape_lays_a_fills_line_down_its_middle_and_sew_straight_takes_it_away() {
+        use egui_kittest::kittest::Queryable;
+        use zigzag::geom::P;
+        // A bow 14 mm wide, round 140° of a circle 30 mm in radius.
+        let mut doc = wide_satin_stroke();
+        doc.shapes[0].params.kind = Some(Kind::Fill);
+        // (No underlay: its rows run across the top ones.)
+        doc.shapes[0].params.underlay = Some(false);
+        let mut h = compact_harness(PanelId::Stitch, doc);
+        h.state_mut().prefs.compact = false;
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(5);
+        assert!(h.query_by_label("Sew Straight").is_none(), "no line yet");
+        h.get_by_label("Follow Shape").click();
+        h.run_steps(5);
+        let s = h.state();
+        assert_eq!(s.undo.len(), 1, "one step to undo");
+        let line = zigzag::design::fill_line(&s.doc.shapes[0]).expect("a line down its middle");
+        // Down the middle: 30 mm from the bow's centre, all the way.
+        // (Design units are laid out from the artwork's middle: the bow's
+        // centre is under the top of it by its outer radius.)
+        let b = crate::app::shape_bounds(&s.doc.shapes[0]);
+        let centre = P::new(b.center().x, b.min.y + 370.0);
+        for q in &line {
+            let r = q.dist(centre);
+            assert!((r - 300.0).abs() < 12.0, "{q:?} is {r:.0} out");
+        }
+        let reach = line[0].dist(line[line.len() - 1]);
+        assert!(reach > 450.0, "from one end to the other: {reach:.0}");
+        let kept = s.doc.shapes[0].params.guide.as_ref().unwrap().len();
+        assert!(kept <= 6, "a path of few points: {kept}");
+        assert!(s.status.contains("follow"), "{}", s.status);
+        // Its rows go round with it: a stitch in the middle of the bow
+        // runs across the way out from the centre.
+        for _ in 0..400 {
+            h.run_steps(1);
+            if !h.state().dirty && !h.state().planner.pending {
+                break;
+            }
+        }
+        h.run_steps(5);
+        let stitches: Vec<P> =
+            h.state().design.blocks.iter().flat_map(|b| b.runs.iter()).flat_map(|r| r.pts.iter().copied()).collect();
+        let (mut round, mut all) = (0, 0);
+        for w in stitches.windows(2) {
+            let (d, mid) = (w[1] - w[0], w[0].lerp(w[1], 0.5) - centre);
+            if d.len() > 20.0 && (mid.len() - 300.0).abs() < 40.0 {
+                all += 1;
+                round += usize::from(d.norm().dot(mid.norm()).abs() < 0.3);
+            }
+        }
+        assert!(all > 200 && round * 10 > all * 9, "{round} of {all} stitches go round");
+
+        h.get_by_label("Sew Straight").click();
+        h.run_steps(5);
+        assert_eq!(h.state().doc.shapes[0].params.guide, None);
+        assert!(h.query_by_label("Sew Straight").is_none());
     }
 
     fn three_squares() -> zigzag::document::Document {
@@ -10922,7 +11126,7 @@ mod tests {
         // The route as a drag on the canvas leaves it.
         let route = |h: &mut Harness<'static, Studio>, to: usize| {
             let uid = h.state().doc.shapes[to].uid;
-            h.state_mut().set_route(uid, vec![(0.0, 8.0)]);
+            h.state_mut().set_route(uid, vec![zigzag::params::LinePoint::corner(0.0, 8.0)]);
             settle(h);
             assert_eq!((h.state().design.routes.len(), h.state().design.trim_count()), (1, 0));
         };

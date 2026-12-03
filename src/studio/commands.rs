@@ -48,6 +48,12 @@ pub enum Action {
     Redo,
     Copy,
     Paste,
+    /// Edit › Paste in Front, in Back and in Place (Illustrator's, by
+    /// VectorCraft's rules): the copy where the original was, sewn just
+    /// after the selection, just before it, or last.
+    PasteInFront,
+    PasteInBack,
+    PasteInPlace,
     Duplicate,
     Delete,
     SelectAll,
@@ -92,6 +98,9 @@ pub enum Action {
     RepeatPathfinder,
     OffsetPath,
     OutlineStroke,
+    /// Object › Path › Narrow to Satin Width: a stroke wider in places
+    /// than a satin's stitches go, drawn in to that width there.
+    NarrowToSatin,
     /// Object › Path › Add Outline: a stroke along a filled shape's edge,
     /// an object of its own to sew.
     AddOutline,
@@ -100,9 +109,18 @@ pub enum Action {
     /// Object › Break into Columns: a satin shape as the columns it's sewn
     /// as, two-rail satins of their own to adjust.
     BreakIntoColumns,
+    /// Into the selected object's stitches, to edit its needle points one
+    /// by one; and its stitches made from its shape and settings again.
+    EditStitches,
+    DiscardStitchEdits,
     /// Object › Path › Release Compound Path: one object per separate shape.
     ReleaseCompound,
     SimplifyPath,
+    /// Object › Distort & Transform: one of Illustrator's seven effects,
+    /// kept live with the paths it distorts.
+    Distort(zigzag::distort::Kind),
+    /// Object › Distort & Transform › Remove Effect.
+    RemoveEffect,
     /// Object › Simplify Design…: fewer threads, small details and trims.
     SimplifyDesign,
     RoundCorners,
@@ -131,6 +149,10 @@ pub enum Action {
     ToggleStitchLines,
     TogglePoints,
     ToggleJumps,
+    /// Show the connections between objects, and a selected fill's
+    /// direction line (View › Connections, View › Stitch Direction).
+    ToggleEditConnections,
+    ToggleEditDirection,
     /// Tint where stitches pile up (View › Density Map).
     ToggleDensity,
     /// Number the objects in sewing order on the canvas.
@@ -312,6 +334,9 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Sep,
                 Item(Action::Copy, "Copy", cmd(Key::C)),
                 Item(Action::Paste, "Paste", cmd(Key::V)),
+                Item(Action::PasteInFront, "Paste in Front", cmd(Key::F)),
+                Item(Action::PasteInBack, "Paste in Back", cmd(Key::B)),
+                Item(Action::PasteInPlace, "Paste in Place", cmd_shift(Key::V)),
                 Item(Action::Duplicate, "Duplicate", None),
                 Item(Action::Delete, "Delete", plain(Key::Backspace)),
                 Sep,
@@ -352,6 +377,9 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::Hide, "Hide", cmd(Key::Num3)),
                 Item(Action::ShowAll, "Show All", None),
                 Sep,
+                Item(Action::EditStitches, "Edit Stitches", None),
+                Item(Action::DiscardStitchEdits, "Discard Stitch Edits", None),
+                Sep,
                 Item(Action::BreakIntoColumns, "Break into Columns", None),
                 Item(Action::UseAsMotif, "Use as Motif", None),
                 Sub(
@@ -361,6 +389,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                         Item(Action::AddOutline, "Add Outline", None),
                         Item(Action::RemoveOutline, "Remove Outline", None),
                         Item(Action::OutlineStroke, "Outline Stroke", None),
+                        Item(Action::NarrowToSatin, "Narrow to Satin Width", None),
                         Item(Action::ReleaseCompound, "Release Compound Path", None),
                         Item(Action::SimplifyPath, "Simplify…", None),
                         Item(Action::RoundCorners, "Round Corners…", None),
@@ -388,6 +417,14 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                                 cmd(Key::Num4),
                             ),
                         ])
+                        .collect(),
+                ),
+                Sub(
+                    "Distort & Transform",
+                    zigzag::distort::Kind::ALL
+                        .iter()
+                        .map(|&k| Item(Action::Distort(k), crate::distort::menu_label(k), None))
+                        .chain([Sep, Item(Action::RemoveEffect, "Remove Effect", None)])
                         .collect(),
                 ),
                 Sep,
@@ -489,6 +526,8 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::ToggleStitchLines, "Stitch Lines", cmd(Key::Y)),
                 Item(Action::ToggleGrid, "Grid", cmd(Key::Quote)),
                 Item(Action::ToggleSmartGuides, "Smart Guides", cmd(Key::U)),
+                Item(Action::ToggleEditDirection, "Editable Stitch Direction", None),
+                Item(Action::ToggleEditConnections, "Editable Connections", None),
                 Sub(
                     "Units",
                     crate::units::Unit::ALL
@@ -865,7 +904,9 @@ impl Studio {
             Action::RouteThread => ms.has_route_pair,
             Action::UseAsMotif => ms.has_motif_pair,
             Action::EditRoute | Action::ClearRoute => ms.has_via,
-            Action::Paste => !self.layout.clipboard.is_empty(),
+            Action::Paste | Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
+                !self.layout.clipboard.is_empty()
+            }
             Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
             Action::FitToHoop => has_objects || !self.doc.shapes.is_empty(),
             Action::GroupColors | Action::CleanUp | Action::SimplifyDesign => {
@@ -884,17 +925,22 @@ impl Studio {
             | Action::CenterInHoop
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
+            Action::EditStitches => self.can_edit_stitches(),
+            Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
             | Action::OutlineStroke
+            | Action::NarrowToSatin
             | Action::AddOutline
             | Action::BreakIntoColumns
             | Action::ReleaseCompound
             | Action::SimplifyPath
+            | Action::Distort(_)
             | Action::RoundCorners
             | Action::BringToFront
             | Action::BringForward
             | Action::SendBackward
             | Action::SendToBack => has_sel,
+            Action::RemoveEffect => has_sel && self.doc.has_effects(),
             Action::Pathfinder(op) => ms.subjects_len >= op.min_objects(),
             Action::RepeatPathfinder => self
                 .layout
@@ -966,7 +1012,9 @@ impl Studio {
                 .sel_indices()
                 .iter()
                 .any(|&i| self.doc.shapes[i].params.via.is_some()),
-            Action::Paste => !self.layout.clipboard.is_empty(),
+            Action::Paste | Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
+                !self.layout.clipboard.is_empty()
+            }
             Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
             Action::FitToHoop => has_objects || !self.doc.shapes.is_empty(),
             Action::GroupColors | Action::CleanUp | Action::SimplifyDesign => {
@@ -985,17 +1033,22 @@ impl Studio {
             | Action::CenterInHoop
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
+            Action::EditStitches => self.can_edit_stitches(),
+            Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
             | Action::OutlineStroke
+            | Action::NarrowToSatin
             | Action::AddOutline
             | Action::BreakIntoColumns
             | Action::ReleaseCompound
             | Action::SimplifyPath
+            | Action::Distort(_)
             | Action::RoundCorners
             | Action::BringToFront
             | Action::BringForward
             | Action::SendBackward
             | Action::SendToBack => has_sel,
+            Action::RemoveEffect => has_sel && self.doc.has_effects(),
             Action::Pathfinder(op) => self.pathfinder_ready(op),
             Action::RepeatPathfinder => self
                 .layout
@@ -1056,6 +1109,8 @@ impl Studio {
             }
             Action::TogglePoints => self.view_tools.points,
             Action::ToggleJumps => self.prefs.show_jumps,
+            Action::ToggleEditConnections => self.prefs.edit_connections,
+            Action::ToggleEditDirection => self.prefs.edit_direction,
             Action::ToggleDensity => self.view_tools.density,
             Action::ToggleOrder => self.view_tools.order_labels,
             Action::Panel(p) => self.dock.visible(p),
@@ -1161,6 +1216,9 @@ impl Studio {
             Action::Redo => self.pending_history = Some(History::Redo),
             Action::Copy => self.copy_selected(),
             Action::Paste => self.paste(),
+            Action::PasteInFront => self.paste_at(crate::layout::PasteAt::Front),
+            Action::PasteInBack => self.paste_at(crate::layout::PasteAt::Back),
+            Action::PasteInPlace => self.paste_at(crate::layout::PasteAt::InPlace),
             Action::Duplicate => self.duplicate_selected(),
             Action::Delete => self.delete_selection(),
             Action::SelectAll => {
@@ -1238,11 +1296,16 @@ impl Studio {
             }
             Action::OffsetPath => self.layout.offset_dialog = Some(1.0),
             Action::OutlineStroke => self.outline_stroke_selected(),
+            Action::NarrowToSatin => self.narrow_to_satin_selected(),
             Action::AddOutline => self.add_outline_selected(),
             Action::BreakIntoColumns => self.break_into_columns_selected(),
+            Action::EditStitches => self.enter_stitch_edit(),
+            Action::DiscardStitchEdits => self.discard_stitch_edits(),
             Action::RemoveOutline => self.remove_outline_selected(),
             Action::ReleaseCompound => self.release_compound_selected(),
             Action::SimplifyPath => self.open_simplify_dialog(),
+            Action::Distort(kind) => self.open_distort_dialog(kind),
+            Action::RemoveEffect => self.remove_effect_selected(),
             Action::CleanUp => self.open_cleanup_dialog(),
             Action::SimplifyDesign => self.open_design_dialog(),
             Action::CopySettings => {
@@ -1282,6 +1345,14 @@ impl Studio {
             Action::TogglePoints => self.view_tools.points = !self.view_tools.points,
             Action::ToggleJumps => {
                 self.prefs.show_jumps = !self.prefs.show_jumps;
+                self.prefs.save();
+            }
+            Action::ToggleEditConnections => {
+                self.prefs.edit_connections = !self.prefs.edit_connections;
+                self.prefs.save();
+            }
+            Action::ToggleEditDirection => {
+                self.prefs.edit_direction = !self.prefs.edit_direction;
                 self.prefs.save();
             }
             Action::Settings => self.open_settings(self.settings_ui.section),
@@ -1362,6 +1433,9 @@ impl Studio {
         if self.tool == Tool::Curvature && t != Tool::Curvature {
             self.finish_curvature(false);
         }
+        if self.tool == Tool::Column && t != Tool::Column {
+            self.finish_column();
+        }
         if let Some(slot) = crate::flyout::Group::of(t).and_then(|g| self.view_tools.slot(g)) {
             *slot = t;
         }
@@ -1372,6 +1446,9 @@ impl Studio {
             (Tool::Lasso, Tool::Direct) | (Tool::Direct, Tool::Lasso)
         );
         self.tool = t;
+        // (A tool chosen is kept: not handed back for the Selection tool
+        // when the drag it lent Direct Selection for is over.)
+        self.borrowed = None;
         self.view_tools.pen.clear();
         if !keep_points {
             self.path_edit.selected.clear();
@@ -1401,13 +1478,15 @@ impl Studio {
             return;
         }
         // Shift+M, Shift+B and Shift+` are the Shape Builder, the Blob Brush
-        // and Curvature, as in Illustrator: taken before M and B alone.
+        // and Curvature, as in Illustrator, and Shift+P the Satin Column:
+        // taken before M, B and P alone.
         if !ctx.egui_wants_keyboard_input() {
             let t = ctx.input_mut(|i| {
                 [
                     (Key::M, Tool::ShapeBuilder),
                     (Key::B, Tool::Blob),
                     (Key::Backtick, Tool::Curvature),
+                    (Key::P, Tool::Column),
                 ]
                 .into_iter()
                 .find(|(k, _)| i.consume_key(Modifiers::SHIFT, *k))

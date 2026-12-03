@@ -108,6 +108,7 @@ impl Studio {
     pub fn previewing(&self) -> bool {
         self.layout.corner_dialog.is_some()
             || self.layout.simplify_dialog.is_some()
+            || self.layout.distort_dialog.is_some()
             || self.layout.design_dialog.is_some()
             || self.view_tools.rotate.dialog.is_some()
     }
@@ -553,6 +554,7 @@ impl Studio {
             self.doc = d.base;
             self.dirty = true;
         }
+        self.cancel_distort_dialog();
         self.close_rotate_dialog();
     }
 

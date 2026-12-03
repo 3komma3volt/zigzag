@@ -103,6 +103,19 @@ pub struct LastTransform {
 /// Paste offset so a duplicate doesn't land exactly on its original (units).
 pub const DUPLICATE_OFFSET: f64 = 30.0;
 
+/// Where a paste puts what it pastes (see [`Studio::paste_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasteAt {
+    /// A step down and right of where it was copied, and of the last paste.
+    Offset,
+    /// Where it was copied, sewn last.
+    InPlace,
+    /// Where it was copied, sewn just after the selection.
+    Front,
+    /// Where it was copied, sewn just before the selection.
+    Back,
+}
+
 /// Room left on each side when fitting artwork to the hoop (mm).
 pub const HOOP_MARGIN_MM: f64 = 2.0;
 
@@ -163,6 +176,8 @@ pub struct LayoutState {
     pub corner_dialog: Option<CornerDialog>,
     /// The Simplify window, when open.
     pub simplify_dialog: Option<crate::path_tools::SimplifyDialog>,
+    /// A Distort & Transform window, when open.
+    pub distort_dialog: Option<crate::distort::DistortDialog>,
     /// The Simplify Design window, when open.
     pub design_dialog: Option<crate::simplify::DesignDialog>,
     /// The Clean Up window, when open.
@@ -320,7 +335,7 @@ impl FieldFit {
 
 /// Illustrator's reference point locator: nine squares, the chosen one
 /// filled. Returns a newly clicked point.
-fn reference_locator(ui: &mut egui::Ui, current: (i8, i8)) -> Option<(i8, i8)> {
+pub(crate) fn reference_locator(ui: &mut egui::Ui, current: (i8, i8)) -> Option<(i8, i8)> {
     let p = crate::theme::pal_ui(ui);
     // (In a slot as wide as the proportions lock under it.)
     let (slot, resp) =
@@ -906,7 +921,13 @@ impl Studio {
             }
             return b;
         }
-        let bypass = self.drag.is_some() || self.dirty || self.path_edit.drag.is_some();
+        // (A preview that's drawn into the shapes alone leaves the
+        // document's revision as it was: a corner being dragged, a
+        // Distort & Transform window.)
+        let bypass = self.drag.is_some()
+            || self.dirty
+            || self.path_edit.drag.is_some()
+            || self.layout.distort_dialog.is_some();
         if !bypass
             && let Some(m) = self.sel_memo.borrow().as_ref()
             && self.sel_memo_valid(m)
@@ -1302,6 +1323,45 @@ impl Studio {
                 );
             }
             Err(e) => self.status = tr!("Couldn't release: {error}", error = format!("{e:#}")),
+        }
+    }
+
+    /// Object › Path › Narrow to Satin Width, on the selection.
+    pub fn narrow_to_satin_selected(&mut self) {
+        let idx = self.sel_indices();
+        let mut n = 0;
+        match self.structural(|d| {
+            n = d.narrow_to_satin(&idx)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                self.status = trn!(
+                    "Narrowed {n} stroke to what satin sews: a stitch right across it now.",
+                    "Narrowed {n} strokes to what satin sews: a stitch right across them now.",
+                    n = n
+                );
+            }
+            Err(e) => self.status = tr!("Couldn't narrow: {error}", error = format!("{e:#}")),
+        }
+    }
+
+    /// The Stitch panel's Follow Shape: each selected fill's rows the way
+    /// its shape goes (see `Document::follow_shape`).
+    pub fn follow_shape_selected(&mut self) {
+        let idx: Vec<usize> = self.subjects().into_iter().filter(|&i| self.is_fill(i)).collect();
+        let mut n = 0;
+        match self.structural(|d| {
+            n = d.follow_shape(&idx)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                self.status = trn!(
+                    "{n} fill's rows follow its shape now. Its line is a path: the Fill Angle tool (G) and the path tools edit it.",
+                    "{n} fills' rows follow their shapes now. Each line is a path: the Fill Angle tool (G) and the path tools edit it.",
+                    n = n
+                );
+            }
+            Err(e) => self.status = tr!("Couldn't follow the shape: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1758,15 +1818,45 @@ impl Studio {
     }
 
     pub fn paste(&mut self) {
+        self.paste_at(PasteAt::Offset);
+    }
+
+    /// Paste what was copied: a step down and right of the last paste, or
+    /// (Paste in Place, in Front, in Back) where it was copied from.
+    ///
+    /// After VectorCraft's (Illustrator's): Paste in Place sews last, as a
+    /// paste does. Paste in Front sews just after the last of the selection
+    /// and Paste in Back just before the first of it, in the group that
+    /// object is in; with nothing selected they sew last and first.
+    pub fn paste_at(&mut self, at: PasteAt) {
         if self.layout.clipboard.is_empty() {
             return;
         }
         let frags = self.layout.clipboard.clone();
-        self.layout.pastes += 1;
-        let off = DUPLICATE_OFFSET * self.layout.pastes as f64;
+        let off = match at {
+            PasteAt::Offset => {
+                self.layout.pastes += 1;
+                DUPLICATE_OFFSET * self.layout.pastes as f64
+            }
+            _ => 0.0,
+        };
+        let beside = match at {
+            PasteAt::Front | PasteAt::Back => Some(self.paste_beside(at == PasteAt::Front, &frags)),
+            _ => None,
+        };
         let mut new = Vec::new();
         match self.structural(|d| {
             new = d.paste(&frags, P::new(off, off))?;
+            if let Some((before, group)) = &beside {
+                let uids: Vec<usize> = new.iter().map(|&i| d.shapes[i].uid).collect();
+                if let Some(g) = group {
+                    d.regroup(&new, Some(g))?;
+                }
+                Self::reorder(d, &uids, *before);
+                new = (0..d.shapes.len())
+                    .filter(|&i| uids.contains(&d.shapes[i].uid))
+                    .collect();
+            }
             Ok(())
         }) {
             Ok(()) => {
@@ -1776,6 +1866,51 @@ impl Studio {
             }
             Err(e) => self.status = tr!("Couldn't paste: {error}", error = format!("{e:#}")),
         }
+    }
+
+    /// Where Paste in Front (`front`) or in Back puts `frags`: the object
+    /// (its uid) they're sewn just before (none: last), and the group
+    /// they join.
+    ///
+    /// That's beside the last (first) of the selection, in the innermost
+    /// group it's in that isn't selected whole. What can't be put into a
+    /// group as it is (a copied group, text on a path) goes beside that
+    /// object's outermost such group instead, not into the middle of it.
+    fn paste_beside(&self, front: bool, frags: &[Fragment]) -> (Option<usize>, Option<String>) {
+        Self::paste_beside_of(&self.doc, &self.sel_indices(), front, frags)
+    }
+
+    /// [`Studio::paste_beside`] for objects `sel` of `doc`, selected or
+    /// not (an agent's copies go beside what they're copies of).
+    pub(crate) fn paste_beside_of(
+        doc: &Document,
+        sel: &[usize],
+        front: bool,
+        frags: &[Fragment],
+    ) -> (Option<usize>, Option<String>) {
+        let shapes = &doc.shapes;
+        let uid = |i: usize| shapes.get(i).map(|s| s.uid);
+        let anchor = if front { sel.iter().max() } else { sel.iter().min() };
+        let Some(&anchor) = anchor.filter(|&&i| i < shapes.len()) else {
+            return (if front { None } else { uid(0) }, None);
+        };
+        let whole = |g: &String| {
+            (0..shapes.len())
+                .filter(|&i| shapes[i].groups.contains(g))
+                .all(|i| sel.contains(&i))
+        };
+        // (A group selected whole has every group inside it selected
+        // whole: the ones that aren't come first.)
+        let open: Vec<&String> = shapes[anchor].groups.iter().take_while(|g| !whole(g)).collect();
+        let (mut first, mut last) = (anchor, anchor);
+        let mut group = open.last().map(|g| g.to_string());
+        if let Some(outer) = open.first().filter(|_| !frags.iter().all(Fragment::alone)) {
+            let members = || (0..shapes.len()).filter(|&i| shapes[i].groups.contains(outer));
+            first = members().min().unwrap_or(anchor);
+            last = members().max().unwrap_or(anchor);
+            group = None;
+        }
+        (if front { uid(last + 1) } else { uid(first) }, group)
     }
 
     pub fn delete_selection(&mut self) {
@@ -1833,7 +1968,8 @@ impl Studio {
             (
                 cmd && i.key_pressed(Key::C)
                     || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
-                cmd && i.key_pressed(Key::V)
+                // (⌘⇧V is Paste in Place, a command of its own.)
+                cmd && !i.modifiers.shift && i.key_pressed(Key::V)
                     || i.events
                         .iter()
                         .any(|e| matches!(e, egui::Event::Paste(_) | egui::Event::PasteImage(_))),
@@ -3529,6 +3665,116 @@ mod tests {
         h.state_mut().paste();
         h.run_steps(3);
         assert_eq!(h.state().doc.shapes.len(), n + 2);
+    }
+
+    #[test]
+    fn paste_in_place_in_front_and_in_back() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+          <rect id="a" x="10" y="10" width="20" height="20" fill="#a00"/>
+          <g id="set">
+            <rect id="b" x="40" y="10" width="20" height="20" fill="#0a0"/>
+            <rect id="c" x="40" y="40" width="20" height="20" fill="#00a"/>
+          </g>
+          <rect id="d" x="70" y="70" width="20" height="20" fill="#aa0"/>
+        </svg>"##;
+        let mut h = studio();
+        h.state_mut()
+            .set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        h.run_steps(3);
+        // (Ids without the stitch type the document writes into them.)
+        let bare = |id: &str| id.replace("_fill", "");
+        let ids = |s: &Studio| -> Vec<String> { s.doc.shapes.iter().map(|x| bare(&x.id)).collect() };
+        let at = |s: &Studio, id: &str| s.doc.shapes.iter().position(|x| bare(&x.id) == id).unwrap();
+        let centre = |s: &Studio, id: &str| shape_bounds(&s.doc.shapes[at(s, id)]).center();
+        let s = h.state_mut();
+        assert_eq!(ids(s), ["a", "b", "c", "d"]);
+
+        // In place: where it was, sewn last, selected. Twice lands twice
+        // in the same place (no step, as Paste takes).
+        s.set_selection(&[at(s, "a")]);
+        s.copy_selected();
+        s.paste_at(PasteAt::InPlace);
+        s.paste_at(PasteAt::InPlace);
+        assert_eq!(ids(s), ["a", "b", "c", "d", "a_#2", "a_#3"]);
+        assert_eq!(s.sel_indices(), [5]);
+        for copy in ["a_#2", "a_#3"] {
+            assert!(centre(s, copy).dist(centre(s, "a")) < 1e-6, "{copy}");
+        }
+        assert!(s.doc.shapes[5].groups.is_empty());
+        s.apply_history(crate::app::History::Undo);
+        s.apply_history(crate::app::History::Undo);
+        assert_eq!(ids(s), ["a", "b", "c", "d"]);
+
+        // In front of one of a group: sewn right after it, in its group.
+        s.set_selection(&[at(s, "b")]);
+        s.paste_at(PasteAt::Front);
+        assert_eq!(ids(s), ["a", "b", "a_#2", "c", "d"]);
+        assert_eq!(s.doc.shapes[2].groups, ["set"]);
+        assert!(centre(s, "a_#2").dist(centre(s, "a")) < 1e-6, "into the group, and not moved");
+        assert_eq!(s.sel_indices(), [2]);
+        s.apply_history(crate::app::History::Undo);
+
+        // In back of a whole group: before it, and not in it.
+        let set = [at(s, "b"), at(s, "c")];
+        s.set_selection(&set);
+        s.paste_at(PasteAt::Back);
+        assert_eq!(ids(s), ["a", "a_#2", "b", "c", "d"]);
+        assert!(s.doc.shapes[1].groups.is_empty());
+        s.apply_history(crate::app::History::Undo);
+
+        // With nothing selected: last, and first.
+        s.set_selection(&[]);
+        s.paste_at(PasteAt::Front);
+        assert_eq!(ids(s).last().unwrap(), "a_#2");
+        s.apply_history(crate::app::History::Undo);
+        s.set_selection(&[]);
+        s.paste_at(PasteAt::Back);
+        assert_eq!(ids(s)[0], "a_#2");
+        assert!(centre(s, "a_#2").dist(centre(s, "a")) < 1e-6);
+        s.apply_history(crate::app::History::Undo);
+
+        // A copied group stays a group: beside the group the selection is
+        // in, not in the middle of it.
+        s.set_selection(&set);
+        s.copy_selected();
+        s.set_selection(&[at(s, "b")]);
+        s.paste_at(PasteAt::Front);
+        assert_eq!(ids(s), ["a", "b", "c", "b_#2", "c_#2", "d"]);
+        let copied = s.doc.shapes[3].groups.clone();
+        assert_eq!(copied.len(), 1);
+        assert_ne!(copied, ["set"]);
+        assert_eq!(s.doc.shapes[4].groups, copied);
+        assert!(centre(s, "b_#2").dist(centre(s, "b")) < 1e-6);
+        s.apply_history(crate::app::History::Undo);
+        s.set_selection(&[at(s, "c")]);
+        s.paste_at(PasteAt::Back);
+        assert_eq!(ids(s), ["a", "b_#2", "c_#2", "b", "c", "d"]);
+        s.apply_history(crate::app::History::Undo);
+
+        // The order holds through a save and reopen.
+        s.set_selection(&[at(s, "a")]);
+        s.copy_selected();
+        s.set_selection(&[at(s, "c")]);
+        s.paste_at(PasteAt::Back);
+        assert_eq!(ids(s), ["a", "b", "a_#2", "c", "d"]);
+        let saved = s.doc.to_svg().unwrap();
+        let again = zigzag::document::Document::from_svg(&saved, "t", None).unwrap();
+        // (Its ids say the order then: the copy is the third of five, where
+        // the first is.)
+        let mid = |k: usize| shape_bounds(&again.shapes[k]).center();
+        assert_eq!(again.shapes.len(), 5);
+        assert!(mid(2).dist(mid(0)) < 1e-6 && mid(1).dist(mid(0)) > 1.0);
+
+        // ⌘⇧V is Paste in Place, once, and not a Paste as well.
+        let n = h.state().doc.shapes.len();
+        let was = centre(h.state(), "a");
+        h.state_mut().set_selection(&[]);
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::V);
+        h.run_steps(3);
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), n + 1);
+        assert_eq!(s.sel_index(), Some(n), "sewn last");
+        assert!(shape_bounds(&s.doc.shapes[n]).center().dist(was) < 1e-6);
     }
 
     #[test]

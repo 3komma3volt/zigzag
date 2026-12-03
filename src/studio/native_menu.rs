@@ -271,6 +271,9 @@ mod imp {
                         | Action::Redo
                         | Action::Copy
                         | Action::Paste
+                        | Action::PasteInFront
+                        | Action::PasteInBack
+                        | Action::PasteInPlace
                         | Action::Duplicate
                         | Action::Delete
                         | Action::SelectAll

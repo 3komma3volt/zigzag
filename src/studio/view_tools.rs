@@ -72,6 +72,11 @@ pub struct ViewTools {
     pub build: crate::build_tools::BuildTools,
     /// The path the Curvature tool is drawing.
     pub curve: crate::curvature::CurveDraw,
+    /// The column the Satin Column tool is drawing.
+    pub column: crate::column::ColumnDraw,
+    /// The object whose stitches are being edited one by one (Object ›
+    /// Edit Stitches), if any.
+    pub stitch_edit: Option<crate::stitch_edit::StitchEdit>,
     /// The Lasso's loop as drawn so far (design units).
     pub lasso: Vec<P>,
     /// The look the Eyedropper last read.
@@ -89,6 +94,7 @@ pub struct ViewTools {
 impl Default for ViewTools {
     fn default() -> Self {
         ViewTools {
+            stitch_edit: None,
             grid: false,
             density: false,
             order_labels: false,
@@ -114,6 +120,7 @@ impl Default for ViewTools {
             type_slot: Tool::Text,
             build: Default::default(),
             curve: Default::default(),
+            column: Default::default(),
             lasso: Vec::new(),
             sample: None,
             rotate: Default::default(),
@@ -501,6 +508,7 @@ impl Studio {
             Tool::Eyedropper => self.eyedropper_canvas(ui, resp, painter, rect),
             Tool::Lasso => self.lasso_canvas(ui, resp, painter, rect),
             Tool::Curvature => self.curvature_canvas(ui, resp, painter, rect),
+            Tool::Column => self.column_canvas(ui, resp, painter, rect),
             Tool::Knife => self.knife_canvas(ui, resp, painter, rect),
             Tool::Blob => self.blob_canvas(ui, resp, painter, rect),
             Tool::ShapeBuilder => self.builder_canvas(ui, resp, painter, rect),
@@ -880,6 +888,8 @@ mod tests {
     fn start_and_end_markers_are_placed_and_dragged() {
         use egui_kittest::kittest::Queryable;
         let mut h = studio(Some("badge.svg"));
+        // (Tall enough for the panel's last rows, which these are.)
+        h.set_size(Vec2::new(1400.0, 940.0));
         h.state_mut().prefs.advanced = true;
         let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);

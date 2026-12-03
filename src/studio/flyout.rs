@@ -1,5 +1,5 @@
 //! Tool groups, Illustrator-style. A slot in the tool strip holds a group
-//! (Direct Selection's: with the Lasso; the Pen's: Pen, Curvature, Add
+//! (Direct Selection's: with the Lasso; the Pen's: Pen, Curvature, Satin Column, Add
 //! Anchor Point, Delete Anchor Point, Anchor Point; the Brush's: Brush,
 //! Blob Brush, Smooth, Path Eraser, Join; the shapes'; the Shape Builder's:
 //! with the Knife; the Eyedropper's: with Measure; Type's: with Type on a
@@ -28,9 +28,10 @@ pub const DIRECT_GROUP: [Entry; 2] = [
 ];
 
 /// Illustrator's Pen group, and its Curvature tool.
-pub const PEN_GROUP: [Entry; 5] = [
+pub const PEN_GROUP: [Entry; 6] = [
     (Tool::Pen, "Pen", "P", Icon::Pen),
     (Tool::Curvature, "Curvature", "Shift+`", Icon::Curvature),
+    (Tool::Column, "Satin Column", "Shift+P", Icon::Column),
     (Tool::AddAnchor, "Add Anchor Point", "+", Icon::PenAdd),
     (
         Tool::DeleteAnchor,

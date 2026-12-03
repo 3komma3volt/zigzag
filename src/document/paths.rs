@@ -3,6 +3,7 @@
 //! its id, paint and transform. Circles, rects and other basic shapes become
 //! `<path>` elements the first time they're edited, as in Illustrator.
 
+use super::effects::EFFECT;
 use super::{Document, xml_escape};
 use crate::bezier::{self, Anchor, BezPath, LiveCorners, SubPath};
 use crate::boolean::{self, PathOp};
@@ -175,7 +176,7 @@ impl Document {
     }
 
     /// The element behind shape `index`, as usvg sees it.
-    fn usvg_path(&self, tree: &usvg::Tree, index: usize) -> Result<(BezPath, Affine)> {
+    pub(super) fn usvg_path(&self, tree: &usvg::Tree, index: usize) -> Result<(BezPath, Affine)> {
         let s = self
             .shapes
             .get(index)
@@ -449,8 +450,9 @@ impl Document {
                 None => String::new(),
             };
             if n.tag_name().name() == "path" {
-                // Corners kept from before are for the path as it was.
-                if let Some(a) = n.attributes().find(|a| a.name() == CORNERS) {
+                // Corners kept from before are for the path as it was, and
+                // so is an effect (`effects.rs`).
+                for a in n.attributes().filter(|a| a.name() == CORNERS || a.name() == EFFECT) {
                     let r = a.range();
                     let space = self.xml[..r.start].ends_with(|c: char| c.is_ascii_whitespace());
                     writes.push((r.start - usize::from(space)..r.end, String::new()));
@@ -476,7 +478,8 @@ impl Document {
                 };
                 let mut el = String::from("<path");
                 for a in n.attributes() {
-                    if a.namespace().is_none() && (drop.contains(&a.name()) || a.name() == CORNERS)
+                    if a.namespace().is_none()
+                        && (drop.contains(&a.name()) || a.name() == CORNERS || a.name() == EFFECT)
                     {
                         continue;
                     }
@@ -633,6 +636,10 @@ fn fmt_len(v: f64) -> String {
 /// How closely the curves fitted to path operations' results follow them
 /// (design units: 0.06 mm, twice the 0.03 mm curves are flattened to).
 pub(super) const RESULT_TOL: f64 = 0.6;
+/// How wide a stroke narrowed to a satin's width is left, units: under the
+/// widest a satin's stitches go, by what fitting its new outline with
+/// curves can add back.
+const NARROWED: f64 = crate::stitch::satin::AUTO_MAX_WIDTH - 2.0;
 
 impl Document {
     /// The area an object covers: its fill, or its stroked line.
@@ -799,8 +806,7 @@ impl Document {
             .iter()
             .position(|s| s.id == id)
             .ok_or_else(|| anyhow!("the result has no area"))?;
-        self.shapes[i].color = color;
-        self.shapes[i].params = params;
+        Self::give_look(&mut self.shapes[i], color, params);
         // Into the SVG at once: the next shape made reads every shape back
         // from it, and this one would come back black with no settings.
         let uid = self.shapes[i].uid;
@@ -833,7 +839,27 @@ impl Document {
             // A satin line outlined is a narrow shape: satin across it.
             p.width = None;
         }
+        // (Its direction line is kept from its own origin, and what's made
+        // has another: here from the design's, for `give_look` to keep
+        // from the new shape's, where it lies.)
+        if let Some(line) = crate::design::fill_line_path(&self.shapes[i]) {
+            p.guide = crate::design::fill_line_from(&line, P::default());
+        }
         p
+    }
+
+    /// Give a shape just made the thread and the settings copied for it
+    /// (`fill_params`, `made_params`), its direction line where it was.
+    pub(super) fn give_look(s: &mut crate::svg::Shape, color: [u8; 3], mut params: crate::params::Params) {
+        if let Some(line) = &mut params.guide {
+            let r = |v: f64| (v * 100.0).round() / 100.0;
+            for q in line {
+                q.x = r(q.x - s.origin.x / 10.0);
+                q.y = r(q.y - s.origin.y / 10.0);
+            }
+        }
+        s.color = color;
+        s.params = params;
     }
 
     /// Illustrator's Offset Path: a new filled shape `d` units outside each
@@ -865,6 +891,109 @@ impl Document {
             bail!("nothing left after offsetting");
         }
         Ok(self.uid_indices(&made))
+    }
+
+    /// Follow Shape: each fill among `indices` is given a direction line
+    /// down its own middle, end to end (its biggest part's), so its rows
+    /// run the way the shape does, round its bends. The line is a path
+    /// like one laid across it by hand, of as few points as keep to the
+    /// middle. A shape with no bends to follow (a square, a disc, an
+    /// oval, a blot) is sewn straight, the long way across it: an angle,
+    /// and no line (see `turning::way_through`). How many were given
+    /// one. (Not lettering, whose letters are its font's; nor a shape
+    /// with no ends for a line to run between: a ring.)
+    pub fn follow_shape(&mut self, indices: &[usize]) -> Result<usize> {
+        /// The line keeps this close to the middle found, units: within
+        /// what its fill takes for a side its rows run along (see
+        /// `fill::Level`).
+        const KEEPS: f64 = 1.0;
+        let area = |part: &Vec<Polyline>| -> f64 {
+            part.first().map_or(0.0, |r| {
+                let n = r.len();
+                (0..n).map(|k| crate::geom::cross(r[k], r[(k + 1) % n])).sum::<f64>().abs()
+            })
+        };
+        let mut n = 0;
+        for &i in indices {
+            let Some(s) = self.shapes.get(i) else { continue };
+            let Geometry::Fill { rings, rule } = &s.geometry else {
+                continue;
+            };
+            if self.lettering(i).is_some() {
+                continue;
+            }
+            let part = boolean::parts(rings, *rule)
+                .into_iter()
+                .max_by(|a, b| area(a).total_cmp(&area(b)));
+            let Some(line) = part.and_then(|p| crate::stitch::turning::way_through(&p)) else {
+                continue;
+            };
+            let Some(path) = bezier::fit_stroke(&line, KEEPS, 0, false) else {
+                continue;
+            };
+            // (A straight middle is an angle: it follows its shape too.)
+            crate::design::set_fill_line(&mut self.shapes[i], Some(&path));
+            n += 1;
+        }
+        if n == 0 {
+            bail!("nothing selected has a way through it for its rows to follow");
+        }
+        Ok(n)
+    }
+
+    /// Object › Path › Narrow to Satin Width: each filled stroke among
+    /// `indices` that's wider in places than a satin's stitches go is
+    /// drawn in to that width there, both edges toward its middle, and
+    /// left as it is everywhere else: sewn as satin, a stitch right
+    /// across it, not in rows of shorter ones. How many were narrowed.
+    /// (Not lettering, whose letters are its font's; nor a shape that
+    /// isn't one stroke, which has no middle to draw in to.)
+    pub fn narrow_to_satin(&mut self, indices: &[usize]) -> Result<usize> {
+        let uids: Vec<usize> = indices
+            .iter()
+            .filter_map(|&i| self.shapes.get(i))
+            .map(|s| s.uid)
+            .collect();
+        self.sync()?;
+        let mut edits: Vec<(usize, BezPath)> = Vec::new();
+        for uid in uids {
+            let Some(i) = self.shapes.iter().position(|s| s.uid == uid) else {
+                continue;
+            };
+            let Geometry::Fill { rings, rule } = &self.shapes[i].geometry else {
+                continue;
+            };
+            if self.lettering(i).is_some() {
+                continue;
+            }
+            let mut narrowed = false;
+            let mut out: Vec<Polyline> = Vec::new();
+            for part in boolean::parts(rings, *rule) {
+                let over = crate::stitch::satin::AUTO_MAX_WIDTH;
+                match crate::stitch::turning::limit(&part, over, NARROWED) {
+                    Some(within) => {
+                        narrowed = true;
+                        out.extend(boolean::pathfinder(
+                            &[(part, FillRule::EvenOdd), (within, FillRule::EvenOdd)],
+                            PathOp::Intersect,
+                        ));
+                    }
+                    None => out.extend(part),
+                }
+            }
+            let path = bezier::from_rings(&out, RESULT_TOL);
+            if narrowed && !path.is_empty() {
+                edits.push((i, path));
+            }
+        }
+        if edits.is_empty() {
+            bail!(
+                "nothing selected is a stroke wider than satin stitches go ({:.0} mm)",
+                crate::stitch::satin::AUTO_MAX_WIDTH / 10.0
+            );
+        }
+        self.set_paths(&edits)?;
+        Ok(edits.len())
     }
 
     /// Illustrator's Outline Stroke: each stroked line becomes the filled
@@ -1788,6 +1917,116 @@ mod tests {
         for c in &colors {
             assert_eq!(again.shapes.iter().filter(|s| s.color == *c).count(), 2);
         }
+    }
+
+    /// A stroke along an arc 30 mm in radius, 4 mm wide at its ends and
+    /// `wide` mm in its middle, as an SVG.
+    fn swelling_stroke(wide: f64) -> String {
+        let n = 80;
+        let at = |k: usize, side: f64| {
+            let t = k as f64 / n as f64;
+            let a = (200.0 + 140.0 * t).to_radians();
+            let w = 4.0 + (wide - 4.0) * (t * std::f64::consts::PI).sin().powi(2);
+            let r = 30.0 + side * w / 2.0;
+            format!("{:.3},{:.3}", 50.0 + r * a.cos(), 50.0 + r * a.sin())
+        };
+        let pts: Vec<String> = (0..=n)
+            .map(|k| at(k, 1.0))
+            .chain((0..=n).rev().map(|k| at(k, -1.0)))
+            .collect();
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path id="stroke satin" fill="#c00" d="M{} Z"/><circle id="disc satin" cx="50" cy="70" r="12" fill="#00c"/></svg>"##,
+            pts.join(" L")
+        )
+    }
+
+    /// A stroke `wide` mm across with flat ends, along the line `at`
+    /// gives for 0 to 1, as an SVG.
+    fn bent_stroke(wide: f64, at: impl Fn(f64) -> (f64, f64)) -> String {
+        let n = 160;
+        let side = |k: usize, s: f64| {
+            let t = k as f64 / n as f64;
+            let ((x, y), (x0, y0), (x1, y1)) = (at(t), at(t - 1e-4), at(t + 1e-4));
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let l = dx.hypot(dy);
+            format!("{:.3},{:.3}", x - dy / l * s * wide / 2.0, y + dx / l * s * wide / 2.0)
+        };
+        let pts: Vec<String> = (0..=n).map(|k| side(k, 1.0)).chain((0..=n).rev().map(|k| side(k, -1.0))).collect();
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path id="stroke fill" fill="#c00" d="M{} Z"/></svg>"##,
+            pts.join(" L")
+        )
+    }
+
+    #[test]
+    fn a_fill_that_follows_its_shape_is_sewn_in_one_piece() {
+        // A horseshoe, and a stroke that waves: each as wide all the way
+        // along. Their rows run beside their sides from end to end, so
+        // none is cut short by a side into a piece of its own, to be
+        // trimmed to and from.
+        let shoe = bent_stroke(11.0, |t| {
+            let a = (100.0 + 280.0 * t).to_radians();
+            (50.0 + 16.0 * a.cos(), 50.0 + 16.0 * a.sin())
+        });
+        let wave = bent_stroke(10.0, |t| (15.0 + 70.0 * t, 50.0 + 9.0 * (std::f64::consts::TAU * t).sin()));
+        for (name, svg) in [("horseshoe", shoe), ("wave", wave)] {
+            let mut d = Document::from_svg(&svg, "t", None).unwrap();
+            assert_eq!(d.follow_shape(&[0]).unwrap(), 1, "{name}");
+            let line = crate::design::fill_line(&d.shapes[0]).expect("a line to follow");
+            assert!(line.len() > 2, "{name}: a bent one");
+            let opt = crate::design::PlanOptions::default();
+            let design = crate::design::plan("t", &d.shapes, &opt);
+            assert_eq!(design.trim_count(), 0, "{name}");
+            assert!(design.stitch_count() > 500, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_square_told_to_follow_its_shape_is_sewn_straight() {
+        // (It was given a line of ten points from corner to corner, by
+        // way of its middle.) An angle along its long side, and no line.
+        for (w, h, turn, angle) in [(52, 47, 0, 0.0), (50, 50, 0, 0.0), (47, 52, 0, 90.0), (60, 40, 25, 25.0)] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="box" x="20" y="20" width="{w}" height="{h}" transform="rotate({turn} 50 50)" fill="#222"/></svg>"##
+            );
+            let mut d = Document::from_svg(&svg, "t", None).unwrap();
+            d.shapes[0].params.angle = Some(45.0);
+            assert_eq!(d.follow_shape(&[0]).unwrap(), 1, "{w} x {h}");
+            assert!(crate::design::fill_line(&d.shapes[0]).is_none(), "{w} x {h}: a line");
+            let got = d.shapes[0].params.angle.unwrap();
+            let off = (got - angle).abs().min(180.0 - (got - angle).abs());
+            assert!(off < 0.5, "{w} x {h} turned {turn}: sewn at {got}");
+        }
+    }
+
+    #[test]
+    fn a_stroke_too_wide_for_satin_is_narrowed_to_what_satin_sews() {
+        use crate::checks::{SAID_FILLED, SAID_ROWS};
+        let said = |d: &Document, what: &str| {
+            let opt = crate::design::PlanOptions::default();
+            let design = crate::design::plan("t", &d.shapes, &opt);
+            crate::checks::check(&d.shapes, &design, &opt, None)
+                .iter()
+                .any(|i| i.shape == Some(0) && i.message.starts_with(what))
+        };
+        let mut d = Document::from_svg(&swelling_stroke(16.0), "t", None).unwrap();
+        assert_eq!(d.shapes[0].params.kind, Some(Kind::Satin));
+        assert!(said(&d, SAID_ROWS), "16 mm wide: sewn in rows");
+        let (before, was) = (area_mm2(&d, 0), bounds(&d, 0));
+
+        assert_eq!(d.narrow_to_satin(&[0, 1]).unwrap(), 1, "the stroke, not the disc");
+        assert!(!said(&d, SAID_ROWS) && !said(&d, SAID_FILLED), "satin now");
+        let (after, now) = (area_mm2(&d, 0), bounds(&d, 0));
+        assert!(after < 0.8 * before && after > 0.4 * before, "{after} of {before}");
+        // As long as it was, its narrow ends where they were.
+        assert!((now.width() - was.width()).abs() < 5.0, "{now:?} was {was:?}");
+        // And in the file.
+        let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        assert!((area_mm2(&again, 0) - after).abs() < 0.5);
+
+        // Narrow enough already, or no stroke at all: nothing to do, said.
+        assert!(d.narrow_to_satin(&[0]).is_err());
+        assert!(d.narrow_to_satin(&[1]).is_err());
     }
 
     #[test]

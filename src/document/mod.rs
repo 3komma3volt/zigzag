@@ -17,6 +17,7 @@ mod build;
 mod cleanup;
 mod columns;
 mod edit;
+mod effects;
 mod glyphs;
 mod groups;
 mod lettering;
@@ -24,9 +25,12 @@ mod pathfinder;
 mod paths;
 pub mod references;
 mod simplify;
+mod stitches;
+pub use stitches::NoStitchEdit;
 pub use build::Face;
 pub use cleanup::{CleanUp, CleanUpReport};
 pub use edit::Fragment;
+pub use effects::{Across, EffectTarget, effect_bounds};
 pub use glyphs::{Carets, GlyphBox};
 pub use lettering::{Align, Case, TextSpec, default_font, font_families, has_type_tokens};
 pub use pathfinder::Pathfinder;
@@ -491,6 +495,13 @@ impl Document {
     fn import(&mut self, old_uids: &HashMap<(String, Part), usize>) -> Result<()> {
         self.rev = next_rev();
         self.plan_rev = self.rev;
+        // (Stitches edited by hand, as each element keeps them: the ones
+        // read before are kept where the text hasn't changed, a long read.)
+        let had: HashMap<(&str, Part), &std::sync::Arc<crate::edited::Stitches>> = self
+            .shapes
+            .iter()
+            .filter_map(|s| Some(((s.id.as_str(), s.part), s.stitches.as_ref()?)))
+            .collect();
         // (The lettering ids come from the same parse as the shapes.)
         // (And the prompts agents made elements for.)
         let lettering_ids = |doc: &roxmltree::Document| {
@@ -522,11 +533,34 @@ impl Document {
                     (!name.is_empty()).then(|| (id.to_string(), name.to_string()))
                 })
                 .collect();
-            (ids, prompts, group_names)
+            let mut stitches = HashMap::new();
+            for n in doc.descendants().filter(|n| n.is_element()) {
+                for (attr, part) in [
+                    (crate::edited::ATTR, Part::Fill),
+                    (crate::edited::STROKE_ATTR, Part::Stroke),
+                ] {
+                    let (Some(text), Some(id)) = (n.attribute(attr), n.attribute("id")) else {
+                        continue;
+                    };
+                    let kept = match had.get(&(id, part)) {
+                        Some(s) if s.text() == text => Some((*s).clone()),
+                        _ => crate::edited::Stitches::parse(text),
+                    };
+                    if let Some(s) = kept {
+                        stitches.insert((id.to_string(), part), s);
+                    }
+                }
+            }
+            (ids, prompts, group_names, stitches)
         };
         let (mut shapes, tree, found) =
             svg::load_with_tree_and(self.xml.as_bytes(), lettering_ids)?;
-        let (ids, prompts, group_names) = found.unwrap_or_default();
+        let (ids, prompts, group_names, mut stitches) = found.unwrap_or_default();
+        if !stitches.is_empty() {
+            for s in &mut shapes {
+                s.stitches = stitches.remove(&(s.id.clone(), s.part));
+            }
+        }
         self.lettering_ids = ids;
         self.prompts = prompts;
         self.group_names = group_names;
@@ -1182,6 +1216,40 @@ impl Document {
                 kind: Some(Kind::Skip),
                 ..Params::default()
             };
+            // Stitches edited by hand, in an attribute of their own (far
+            // too many for an id): written where they've changed, taken
+            // out where the object has none any more.
+            for (attr, part) in [
+                (crate::edited::ATTR, fill),
+                (crate::edited::STROKE_ATTR, stroke),
+            ] {
+                let want = part.and_then(|i| self.shapes[i].stitches.as_deref());
+                match (n.attributes().find(|a| a.name() == attr), want) {
+                    (Some(a), Some(s)) if a.value() != s.text() => {
+                        edits.push((a.range_value(), s.text().to_string()));
+                    }
+                    (Some(a), None) => {
+                        // (With the space before it.)
+                        let r = a.range();
+                        let from = if self.xml.as_bytes().get(r.start.wrapping_sub(1))
+                            .is_some_and(u8::is_ascii_whitespace)
+                        {
+                            r.start - 1
+                        } else {
+                            r.start
+                        };
+                        edits.push((from..r.end, String::new()));
+                    }
+                    (None, Some(s)) => {
+                        let at = n.range().start
+                            + 1
+                            + n.tag_name().name().len()
+                            + root_prefix_len(&self.xml, n.range().start);
+                        edits.push((at..at, format!(" {attr}=\"{}\"", s.text())));
+                    }
+                    _ => {}
+                }
+            }
             let has_fill = fill.is_some() || fill_removed;
             let mut tokens = Vec::new();
             if let Some(i) = fill {
@@ -2197,8 +2265,8 @@ mod tests {
             assert_eq!(d.shapes.len(), 4);
             assert_eq!(d.shapes[0].params.via, None);
             assert_eq!(d.shapes[1].params.via, Some(Vec::new()));
-            assert_eq!(d.shapes[2].params.via, Some(vec![(10.0, 20.0)]));
-            assert_eq!(d.shapes[3].params.via, Some(vec![(30.0, 40.0)]));
+            assert_eq!(d.shapes[2].params.via, Some(vec![crate::params::LinePoint::corner(10.0, 20.0)]));
+            assert_eq!(d.shapes[3].params.via, Some(vec![crate::params::LinePoint::corner(30.0, 40.0)]));
         }
     }
 

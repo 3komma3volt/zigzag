@@ -148,6 +148,14 @@ pub struct Tabs {
     /// A tab being dragged to another place: (its index, the pointer's x
     /// offset from the tab's left edge).
     drag: Option<(usize, f32)>,
+    /// The tab opened last and the one that was in front when it was
+    /// (their recovery numbers), until another tab is brought forward:
+    /// closed before then, it gives way to the one it was opened from.
+    opened_from: Option<(u32, u32)>,
+    /// The first tab the strip shows, when they don't all fit: where it
+    /// was last frame, moved only as far as brings the tab in front into
+    /// view.
+    first: usize,
 }
 
 impl Default for Tabs {
@@ -160,6 +168,8 @@ impl Default for Tabs {
             asking: false,
             quit: Quit::No,
             drag: None,
+            opened_from: None,
+            first: 0,
         }
     }
 }
@@ -336,6 +346,8 @@ impl Studio {
         // (A path the Curvature tool is part way through is kept, in the
         // document it was drawn in; a loop or a drag in hand is let go.)
         self.finish_curvature(false);
+        self.finish_column();
+        self.view_tools.stitch_edit = None;
         self.view_tools.lasso.clear();
         self.view_tools.build.cancel();
         self.cancel_previews();
@@ -402,6 +414,9 @@ impl Studio {
         if j == self.tabs.active || j >= self.tab_count() {
             return;
         }
+        // (Another tab looked at: the one opened last is a tab like any
+        // other from here on.)
+        self.tabs.opened_from = None;
         self.leave_tab();
         let a = self.tabs.active;
         self.swap_live(a);
@@ -412,6 +427,7 @@ impl Studio {
 
     /// Open a new, empty tab after the one in front and bring it forward.
     pub fn new_tab(&mut self) {
+        let from = self.session.rec;
         self.leave_tab();
         let a = self.tabs.active;
         self.swap_live(a);
@@ -426,6 +442,7 @@ impl Studio {
         // (Swapping with `fresh` puts the empty document in front.)
         std::mem::swap(&mut self.tabs.list[at], &mut fresh);
         self.swap_live(at);
+        self.tabs.opened_from = Some((rec, from));
         self.enter_tab();
         self.start_on_machine();
     }
@@ -502,12 +519,18 @@ impl Studio {
         }
         let name = shown_name(self.tab_infos()[i].name.clone());
         if i == self.tabs.active {
-            // The next tab to the right comes forward (the left one at the end).
-            let next = if i + 1 < self.tab_count() {
-                i + 1
-            } else {
-                i - 1
-            };
+            // The tab it was opened from comes back, if no other has
+            // been looked at since (a new tab opened and closed again
+            // would otherwise leave the design to its right in front, a
+            // different one each time). Else the next tab to the right
+            // comes forward (the left one at the end).
+            let back = self
+                .tabs
+                .opened_from
+                .filter(|&(opened, _)| opened == rec)
+                .and_then(|(_, from)| self.tab_of(from))
+                .filter(|&k| k != i);
+            let next = back.unwrap_or(if i + 1 < self.tab_count() { i + 1 } else { i - 1 });
             self.switch_tab(next);
         }
         // Its chat goes with it, and an agent working on it stops.
@@ -637,10 +660,11 @@ impl Studio {
         let overflow = widths.iter().sum::<f32>() > room;
         let room = room - if overflow { BUTTON_W } else { 0.0 };
         let first = if overflow {
-            first_tab_shown(&widths, active, room)
+            first_tab_shown(&widths, active, room, self.tabs.first)
         } else {
             0
         };
+        self.tabs.first = first;
         // The strip's bottom edge, broken under the tab in front.
         let base = strip.bottom() - 0.5;
         let mut x = strip.left();
@@ -1103,12 +1127,25 @@ pub(crate) enum Quit {
     Go,
 }
 
-/// The first of tabs `widths` wide that the strip shows in `room`: the first
-/// one, or a later one so that the `active` tab fits.
-fn first_tab_shown(widths: &[f32], active: usize, room: f32) -> usize {
-    let mut first = 0;
+/// The first of tabs `widths` wide that the strip shows in `room`, having
+/// shown them from tab `was` on: the same one, or one as much earlier or
+/// later as brings the `active` tab into view. (Not worked out afresh from
+/// the tab in front each time: a click on a tab in view would then slide
+/// the whole strip along under the pointer, and a tab dragged from there
+/// be dropped among tabs that had moved.) And no later than leaves the
+/// strip full, after tabs to the right are closed.
+fn first_tab_shown(widths: &[f32], active: usize, room: f32, was: usize) -> usize {
+    let n = widths.len();
+    if n == 0 {
+        return 0;
+    }
+    let active = active.min(n - 1);
+    let mut first = was.min(active);
     while first < active && widths[first..=active].iter().sum::<f32>() > room {
         first += 1;
+    }
+    while first > 0 && widths[first - 1..].iter().sum::<f32>() <= room {
+        first -= 1;
     }
     first
 }
@@ -1407,6 +1444,154 @@ mod tests {
         s.close_tab(0);
         assert_eq!(s.tab_count(), 1);
         assert!(s.tab_is_blank());
+    }
+
+    /// A tab opened and closed again is back where it was opened from:
+    /// not on at the design to its right, a different one each time.
+    #[test]
+    fn a_tab_closed_goes_back_to_the_one_it_was_opened_from() {
+        let mut s = Studio::with_file(Some(example("badge.svg")), None);
+        for n in ["a.svg", "b.svg", "c.svg"] {
+            s.load(&svg_file("back", n));
+        }
+        // badge, a, b, c. From a: a new tab beside it, closed again.
+        s.switch_tab(1);
+        for _ in 0..3 {
+            s.new_tab();
+            assert_eq!((s.tab_count(), s.active_tab()), (5, 2));
+            s.close_tab(2);
+            assert_eq!(s.tab_count(), 4);
+            assert_eq!(s.doc.name, "a", "back on the design it was opened from");
+        }
+        // The same for a file opened and closed.
+        s.load(&svg_file("back", "d.svg"));
+        assert_eq!(s.doc.name, "d");
+        s.close_tab(s.active_tab());
+        assert_eq!(s.doc.name, "a");
+        // Once another tab has been looked at, closing is as ever: the
+        // tab to the right comes forward (the left one at the end).
+        s.new_tab();
+        s.switch_tab(0);
+        s.switch_tab(2);
+        s.close_tab(2);
+        assert_eq!(s.doc.name, "b");
+        // The one it was opened from closed first: the same.
+        s.switch_tab(0);
+        s.new_tab();
+        s.close_tab(0);
+        assert_eq!(s.active_tab(), 0);
+        s.close_tab(0);
+        assert_eq!(s.doc.name, "a");
+        let names: Vec<String> = s.tab_infos().into_iter().map(|t| t.name).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn the_strip_moves_only_as_far_as_shows_the_tab_in_front() {
+        let w = [100.0; 10];
+        // Everything from the first that fits; the tab in front brought
+        // into view from either side, by as little as does it.
+        assert_eq!(first_tab_shown(&w, 2, 500.0, 0), 0);
+        assert_eq!(first_tab_shown(&w, 7, 500.0, 0), 3);
+        assert_eq!(first_tab_shown(&w, 4, 500.0, 3), 3, "one in view: the strip stays put");
+        assert_eq!(first_tab_shown(&w, 3, 500.0, 3), 3);
+        assert_eq!(first_tab_shown(&w, 1, 500.0, 3), 1);
+        assert_eq!(first_tab_shown(&w, 9, 500.0, 3), 5);
+        // Tabs closed at the right: the strip is kept full.
+        assert_eq!(first_tab_shown(&w[..7], 6, 500.0, 5), 2);
+        assert_eq!(first_tab_shown(&w[..4], 3, 500.0, 5), 0);
+        assert_eq!(first_tab_shown(&[], 0, 500.0, 5), 0);
+    }
+
+    /// The tabs in view, left to right: (name, left edge).
+    fn in_view(h: &Harness<'_, Studio>) -> Vec<(String, i32)> {
+        use egui_kittest::kittest::NodeT;
+        let mut v: Vec<(String, i32)> = h
+            .query_all(egui_kittest::kittest::By::new().role(egui::accesskit::Role::Tab))
+            .filter_map(|n| {
+                let name = n.accesskit_node().label()?.strip_suffix(" tab")?.to_string();
+                let r = n.accesskit_node().bounding_box()?;
+                name.starts_with("design ").then_some((name, r.x0 as i32))
+            })
+            .collect();
+        v.sort_by_key(|t| t.1);
+        v
+    }
+
+    /// More tabs than fit, the last in front.
+    fn crowded() -> Harness<'static, Studio> {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 900.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(2);
+        for k in 0..14 {
+            let s = h.state_mut();
+            if k > 0 {
+                s.new_tab();
+            }
+            s.doc.name = format!("design {k:02}");
+            s.modified = true;
+        }
+        h.run_steps(3);
+        h
+    }
+
+    #[test]
+    fn a_click_on_a_tab_in_view_leaves_the_strip_where_it_is() {
+        let mut h = crowded();
+        let shown = in_view(&h);
+        assert!(shown.len() >= 4 && shown.len() < 14, "{shown:?}");
+        assert_eq!(shown.last().unwrap().0, "design 13");
+        // The second one in view, clicked: in front, and still there.
+        let name = shown[1].0.clone();
+        h.get_by_label(&format!("{name} tab")).click();
+        h.run_steps(3);
+        assert_eq!(display_name(&h.state().doc), name);
+        assert_eq!(in_view(&h), shown, "no tab has moved");
+        // One out of view brought forward: the strip moves that far, no further.
+        let first = h.state().tab_infos().iter().position(|t| t.name == shown[0].0).unwrap();
+        h.state_mut().switch_tab(first - 1);
+        h.run_steps(3);
+        let now = in_view(&h);
+        assert_eq!(now[0].0, format!("design {:02}", first - 1));
+        assert_eq!(now[1].0, shown[0].0);
+    }
+
+    #[test]
+    fn a_tab_dragged_one_place_along_a_crowded_strip_lands_there() {
+        use egui_kittest::kittest::NodeT;
+        let mut h = crowded();
+        let shown = in_view(&h);
+        let order = |h: &Harness<'_, Studio>| -> Vec<String> {
+            h.state().tab_infos().into_iter().map(|t| t.name).collect()
+        };
+        let before = order(&h);
+        // The second in view (not the one in front), onto the third.
+        let (name, x) = shown[1].clone();
+        let y = h
+            .get_by_label(&format!("{name} tab"))
+            .accesskit_node()
+            .bounding_box()
+            .unwrap()
+            .y0 as f32
+            + 10.0;
+        let from = Pos2::new(x as f32 + 40.0, y);
+        let to = Pos2::new(shown[2].1 as f32 + 60.0, y);
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        for t in [0.3, 0.6, 1.0] {
+            h.hover_at(from + (to - from) * t);
+            h.run_steps(1);
+        }
+        h.drop_at(to);
+        h.run_steps(3);
+        let at = before.iter().position(|n| *n == name).unwrap();
+        let mut want = before.clone();
+        want.swap(at, at + 1);
+        assert_eq!(order(&h), want, "it changed places with the tab it was dropped on");
+        assert_eq!(display_name(&h.state().doc), name, "and is in front");
     }
 
     #[test]

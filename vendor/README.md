@@ -34,4 +34,5 @@ copy of the two folders outside this workspace (`cargo test --release` in
 
 Ported pieces (not vendored) are credited where they live: CIEDE2000 in
 `src/formats/mod.rs`, curve fitting and corner cutting in `src/bezier.rs`,
-snap targets in `src/studio/snap.rs`.
+snap targets in `src/studio/snap.rs`, the Distort & Transform effects in
+`src/distort.rs`.

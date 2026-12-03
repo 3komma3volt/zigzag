@@ -126,7 +126,13 @@ impl Studio {
         }
         if let Some(path) = self.editable_path() {
             for (s, sp) in path.iter().enumerate() {
-                if sp.closed || sp.anchors.len() < 2 {
+                // (Not from the end of a fill's direction line or of a
+                // connection: the Pen goes on from an outline.)
+                if sp.closed
+                    || sp.anchors.len() < 2
+                    || self.path_edit.line == crate::path_edit::LineSlot::At(s)
+                    || self.path_edit.route.as_ref().is_some_and(|r| r.at == s)
+                {
                     continue;
                 }
                 if near(sp.anchors[0].p) && !alt {
@@ -647,11 +653,7 @@ impl Studio {
     }
 
     fn commit_pen_edit(&mut self, path: zigzag::bezier::BezPath, what: &str) {
-        let Some(i) = self.sel_index() else { return };
-        match self.structural(|d| d.set_path(i, &path)) {
-            Ok(()) => self.status = what.into(),
-            Err(e) => self.status = tr!("Couldn't edit the path: {error}", error = format!("{e:#}")),
-        }
+        self.commit_path(path, what);
     }
 
     /// Keys for the pen. Returns true when it used the key.

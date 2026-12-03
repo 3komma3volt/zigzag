@@ -199,6 +199,9 @@ mod tests {
         for k in crate::shapes::KINDS {
             add(None, k.name(), None, "src/studio/shapes.rs");
         }
+        for k in zigzag::distort::Kind::ALL {
+            add(None, crate::distort::label(k), None, "src/studio/distort.rs");
+        }
         for h in crate::app::HOOPS {
             add(None, h.1, None, "src/studio/app.rs");
         }
@@ -1232,6 +1235,18 @@ mod fits {
             ("Round Corners", |s| {
                 selected(s);
                 s.open_corner_dialog();
+            }),
+            ("Distort: Transform", |s| {
+                selected(s);
+                s.open_distort_dialog(zigzag::distort::Kind::Transform);
+            }),
+            ("Distort: Roughen", |s| {
+                selected(s);
+                s.open_distort_dialog(zigzag::distort::Kind::Roughen);
+            }),
+            ("Distort: Tweak", |s| {
+                selected(s);
+                s.open_distort_dialog(zigzag::distort::Kind::Tweak);
             }),
             ("Test Swatches", |s| {
                 selected(s);

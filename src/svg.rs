@@ -70,6 +70,9 @@ pub struct Shape {
     /// many of the geometry's subpaths are each column's, one after
     /// another. Only the planner makes these; empty for every element read.
     pub joined: Vec<usize>,
+    /// Its stitches as edited by hand, sewn instead of the ones its
+    /// outline and settings would be given (see [`crate::edited`]).
+    pub stitches: Option<std::sync::Arc<crate::edited::Stitches>>,
 }
 
 impl Shape {
@@ -1154,6 +1157,7 @@ fn push<'a>(
         outline: false,
         origin: P::default(),
         joined: Vec::new(),
+        stitches: None,
     });
     out.last_mut()
 }

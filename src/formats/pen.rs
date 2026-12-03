@@ -19,7 +19,9 @@ pub const COLOR_END: u16 = 0x03;
 pub const DATA_END: u16 = 0x05;
 
 /// Jumps longer than this (units) get lock stitches and a cut, whether or
-/// not the plan asked for one. (A trimmed move gets them at any length.)
+/// not the plan asked for one. A shorter one is never cut, trimmed in the
+/// plan or not: the thread is carried across, as Artspira's converter does
+/// (it cuts nothing under 5 mm, the shortest jump Brother's machines trim).
 const FEED_LENGTH: f64 = 50.0;
 const TARGET_LENGTH: f64 = 8.0;
 const MAX_POINTS: usize = 5;
@@ -38,6 +40,9 @@ pub struct InStitch {
 
 /// Command bits (pyembroidery/pystitch values, as used by Respira).
 pub const MOVE: u32 = 0x10;
+/// A move the plan cuts the thread for. The Skitch cuts it when it's
+/// longer than [`FEED_LENGTH`], and otherwise carries the thread like a
+/// [`TIE`].
 pub const TRIM: u32 = 0x20;
 /// A move the thread's carried over uncut, for snipping by hand (an
 /// object's `join=jump`): locked at both ends like a cut. Ours, not
@@ -237,8 +242,8 @@ pub fn encode(d: &Design) -> PenData {
 }
 
 /// Port of Respira's `encodeStitchesToPen`, kept structurally identical so the
-/// output matches it byte for byte, but for one thing: a short trimmed move
-/// is locked like a long one.
+/// output matches it byte for byte, but for one thing: a short move the plan
+/// trims (or ties) is locked at both ends, and carried across uncut.
 pub fn encode_stitches(ss: &[InStitch]) -> PenData {
     let mut out = Vec::with_capacity(ss.len() * 4 + 256);
     // Per record: the input stitch it came from, and its color.
@@ -266,11 +271,8 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
 
         if cmd & MOVE != 0 {
             let dist = (((x - px) as f64).powi(2) + ((y - py) as f64).powi(2)).sqrt();
-            // Every cut is locked on both sides, however short the hop. (Here
-            // we leave Respira, which cuts a short trimmed move bare: the
-            // loose tail then pulls back up as the next area starts and
-            // shreds at the needle bar guide.)
-            if !first && (dist > FEED_LENGTH || cmd & TRIM != 0) {
+            // A long jump is cut, locked on both sides.
+            if !first && dist > FEED_LENGTH {
                 locks(&mut out, px, py, lock_direction(ss, i - 1, false));
                 tag(&out, i.saturating_sub(1), color);
                 push(&mut out, x, y, 0, FEED | CUT);
@@ -281,11 +283,15 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
                 i += 1;
                 continue;
             }
-            // A short move left uncut on purpose: locked at both ends all
-            // the same, so the thread between can be snipped. (A long one
-            // is cut, above: the machine feeds no further with the thread
-            // in.)
-            if !first && cmd & TIE != 0 {
+            // A short move the plan trims, or leaves uncut on purpose: the
+            // thread is carried across, locked at both ends so it can be
+            // snipped. (Here we leave Respira, which cuts a short trimmed
+            // move bare: the loose tail then pulls back up as the next
+            // area starts and shreds at the needle bar guide. Artspira's
+            // own converter has no cut to make there: it cuts long jumps
+            // only, and a thread cut and started again within a few
+            // millimetres is one more start for the machine to miss.)
+            if !first && cmd & (TIE | TRIM) != 0 {
                 locks(&mut out, px, py, lock_direction(ss, i - 1, false));
                 tag(&out, i.saturating_sub(1), color);
                 push(&mut out, x, y, 0, FEED);
@@ -428,27 +434,31 @@ mod tests {
     }
 
     #[test]
-    fn every_cut_is_locked_both_sides_long_jump_or_short_trim() {
+    fn a_long_jump_is_cut_and_a_short_trim_carried_both_locked_at_each_end() {
         let input = [
             st(0.0, 0.0, 0, 0),
             st(10.0, 0.0, 0, 0),
             st(100.0, 0.0, MOVE, 0), // 9 mm jump: tie-off, cut, tie-in
             st(110.0, 0.0, 0, 0),
-            st(120.0, 0.0, MOVE | TRIM, 0), // 1 mm trimmed move: the same
+            st(120.0, 0.0, MOVE | TRIM, 0), // 1 mm trimmed move: carried, not cut
             st(130.0, 0.0, 0, 0),
+            st(190.0, 0.0, MOVE | TRIM, 0), // 6 mm trimmed move: cut
+            st(200.0, 0.0, 0, 0),
         ];
         let got = decode(&encode_stitches(&input).bytes);
         let cuts: Vec<_> = got.iter().filter(|s| s.3 & CUT != 0).collect();
         assert_eq!(
             cuts,
-            vec![&(100, 0, 0, FEED | CUT), &(120, 0, 0, FEED | CUT)]
+            vec![&(100, 0, 0, FEED | CUT), &(190, 0, 0, FEED | CUT)]
         );
-        // 1 + 8 (start) + 1, then twice 8 (tie-off) + 1 (cut) + 8 (tie-in) + 1.
-        assert_eq!(got.len(), 46);
+        // The short one is a feed with the thread in.
+        assert!(got.contains(&(120, 0, 0, FEED)));
+        // 1 + 8 (start) + 1, then three times 8 (tie-off) + 1 (move) + 8 (tie-in) + 1.
+        assert_eq!(got.len(), 64);
         assert_eq!(got.last().unwrap().2, DATA_END);
-        // Round each cut: eight stitches where the thread ends (±0.2 mm
+        // Round each move: eight stitches where the thread ends (±0.2 mm
         // back along what was sewn), eight where it starts again.
-        for k in (0..got.len()).filter(|&k| got[k].3 & CUT != 0) {
+        for k in (0..got.len()).filter(|&k| got[k].3 & FEED != 0) {
             let (from, to) = (got[k - 9], got[k]);
             for (j, s) in got[k - 8..k].iter().enumerate() {
                 let dx = if j % 2 == 0 { -2 } else { 2 };
@@ -459,6 +469,25 @@ mod tests {
                 assert_eq!(*s, (to.0 + dx, to.1, 0, 0), "tie-in at {k}");
             }
         }
+    }
+
+    /// Artspira's rule is "longer than 5 mm": a trim of just 5 mm is carried.
+    #[test]
+    fn a_trim_of_five_millimetres_is_carried_and_a_hair_more_is_cut() {
+        let cuts = |hop: f64| {
+            let input = [
+                st(0.0, 0.0, 0, 0),
+                st(10.0, 0.0, 0, 0),
+                st(10.0 + hop, 0.0, MOVE | TRIM, 0),
+                st(20.0 + hop, 0.0, 0, 0),
+            ];
+            decode(&encode_stitches(&input).bytes)
+                .iter()
+                .filter(|s| s.3 & CUT != 0)
+                .count()
+        };
+        assert_eq!(cuts(50.0), 0);
+        assert_eq!(cuts(51.0), 1);
     }
 
     #[test]

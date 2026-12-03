@@ -154,6 +154,15 @@ pub struct Prefs {
     /// Snap to other objects and the hoop while dragging (View › Smart
     /// Guides, ⌘U): kept the same way.
     pub smart_guides: bool,
+    /// Whether the pointer takes hold of the connections the thread is
+    /// carried between objects by (View › Editable Connections) and of a
+    /// selected fill's direction line or arrow (View › Editable Stitch
+    /// Direction): kept the same way. Off, they're drawn as ever and the
+    /// pointer goes through them to the shape, with any tool but the one
+    /// that's for them (Fill Angle); the panels and the menus change them
+    /// still.
+    pub edit_connections: bool,
+    pub edit_direction: bool,
     /// The preview fabrics are listed by name, not shown as pictures.
     pub fabric_list: bool,
     path: Option<PathBuf>,
@@ -185,6 +194,8 @@ impl Default for Prefs {
             advanced: true,
             show_jumps: true,
             smart_guides: true,
+            edit_connections: true,
+            edit_direction: true,
             fabric_list: false,
             path: None,
         }
@@ -246,6 +257,12 @@ impl Prefs {
         }
         if let Some(on) = v["smart_guides"].as_bool() {
             p.smart_guides = on;
+        }
+        if let Some(on) = v["edit_connections"].as_bool() {
+            p.edit_connections = on;
+        }
+        if let Some(on) = v["edit_direction"].as_bool() {
+            p.edit_direction = on;
         }
         if let Some(a) = v["appearance"]
             .as_str()
@@ -350,6 +367,8 @@ impl Prefs {
             "advanced": self.advanced,
             "show_jumps": self.show_jumps,
             "smart_guides": self.smart_guides,
+            "edit_connections": self.edit_connections,
+            "edit_direction": self.edit_direction,
             "fabric_list": self.fabric_list,
         });
         if let Some(dir) = path.parent() {
@@ -1835,6 +1854,9 @@ mod tests {
         p.show_jumps = false;
         assert!(p.smart_guides, "smart guides on unless they're turned off");
         p.smart_guides = false;
+        assert!(p.edit_connections && p.edit_direction, "editable unless they're turned off");
+        p.edit_connections = false;
+        p.edit_direction = false;
         p.set_fold("before-you-sew", false);
         p.set_fold("machine-details", true);
         assert!(!p.fold_open("before-you-sew", true) && p.fold_open("machine-details", false));

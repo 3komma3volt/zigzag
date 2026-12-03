@@ -140,6 +140,8 @@ pub enum Icon {
     Lasso,
     /// The Pen's nib over a curve through round points: Curvature.
     Curvature,
+    /// Two rails bending together with rungs across: the Satin Column.
+    Column,
     /// A pipette: the Eyedropper.
     Eyedropper,
     /// A blade on a handle: the Knife.
@@ -701,6 +703,20 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
             p.add(Shape::line(curve, s));
             for x in [0.08, 0.5, 0.92] {
                 p.circle_filled(at(x, 0.84), side * 0.075, c);
+            }
+        }
+        Icon::Column => {
+            // A ladder that bends: two rails, a quarter turn about the
+            // bottom left, and five rungs fanning between them.
+            let (cx, cy) = (0.04, 0.96);
+            arc(cx, cy, 0.9, -PI / 2.0, 0.0);
+            arc(cx, cy, 0.5, -PI / 2.0, 0.0);
+            for k in 0..5 {
+                let a = -PI / 2.0 + PI / 2.0 * (k as f32 + 0.5) / 5.0;
+                line(&[
+                    (cx + 0.5 * a.cos(), cy + 0.5 * a.sin()),
+                    (cx + 0.9 * a.cos(), cy + 0.9 * a.sin()),
+                ]);
             }
         }
         Icon::Eyedropper => {

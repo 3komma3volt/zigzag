@@ -51,7 +51,9 @@ pub struct Item {
     /// How big the design's file is (bytes).
     pub size: u64,
     pub has_preview: bool,
-    /// Others can see it (shared from File › Share…).
+    /// Others can see it: a design's page (File › Share…), which keeps a
+    /// file of its own. Not one of the window's designs (see
+    /// [`Studio::cloud_designs`]).
     pub shared: bool,
 }
 
@@ -1094,6 +1096,20 @@ impl Studio {
     }
 
     /// File › Open from Cloud…
+    /// The designs among the account's files: not the files of shared
+    /// pages. File › Share… uploads a copy of the design for its page, and
+    /// listed, that copy read as the design saved twice. A page is the
+    /// design's that it was shared from, and is changed and taken down
+    /// from File › Share… with that design open. What marks one: others
+    /// can see it, or (made private again) it's one this computer shared.
+    fn cloud_designs(&mut self, items: Vec<Item>) -> Vec<Item> {
+        let pages = &self.share.store().shares;
+        items
+            .into_iter()
+            .filter(|i| !i.shared && !pages.iter().any(|r| r.asset == i.id))
+            .collect()
+    }
+
     pub(crate) fn open_library(&mut self) {
         self.library.open = true;
         self.library.error = None;
@@ -1105,6 +1121,8 @@ impl Studio {
             && self.library.items.is_none()
             && let Some((items, used, quota)) = kept_list(&dir, &a.email)
         {
+            // (A list kept by a version that showed shared pages has them.)
+            let items = self.cloud_designs(items);
             self.library.items = Some(items);
             self.library.used = used;
             self.library.quota = quota;
@@ -1350,6 +1368,7 @@ impl Studio {
                     self.library.uploading.remove(&file);
                 }
                 Msg::Listed { items, used, quota } => {
+                    let items = self.cloud_designs(items);
                     self.library.items = Some(items);
                     self.library.used = used;
                     self.library.quota = quota;
@@ -1972,11 +1991,7 @@ impl Studio {
         painter.galley(egui::pos2(rect.left() + 2.0, pic.bottom() + 6.0), g, p.text);
         // The trash can, at the picture's top right corner.
         let off = self.library_trash(ui, item, egui::pos2(pic.right() - 18.0, pic.top() + 18.0), rect, 13.0);
-        let r = r.on_hover_text(if item.shared {
-            tr!("{name}: shared from File › Share…", name = item.name)
-        } else {
-            item.name.clone()
-        });
+        let r = r.on_hover_text(item.name.clone());
         (r, off)
     }
 
@@ -2075,11 +2090,7 @@ impl Studio {
             rect,
             11.0,
         );
-        let r = r.on_hover_text(if item.shared {
-            tr!("{name}: shared from File › Share…", name = item.name)
-        } else {
-            item.name.clone()
-        });
+        let r = r.on_hover_text(item.name.clone());
         (r, off)
     }
 
@@ -2204,7 +2215,7 @@ mod tests {
                             .map(|(id, a)| {
                                 json!({ "id": id, "name": a["name"], "kind": "design", "format": "svg",
                                         "etag": a["etag"], "hasPreview": a["preview"].is_string(),
-                                        "access": "private", "updated": 1 })
+                                        "access": a["access"].as_str().unwrap_or("private"), "updated": 1 })
                             })
                             .collect();
                         js(200, json!({ "assets": list, "used": 1234, "quota": 1_000_000_000u64 }))
@@ -2982,6 +2993,66 @@ mod tests {
         assert_eq!(copy_path(root, "../x", "../../etc/passwd"), Path::new("/r/x/_.._etc_passwd.svg"));
         assert_eq!(copy_path(root, "a", "///"), Path::new("/r/a/___.svg"));
         assert_eq!(copy_path(root, "a", ""), Path::new("/r/a/Design.svg"));
+    }
+
+    /// File › Share… keeps a file of its own for a design's page: it isn't
+    /// one of the designs listed, public or made private again, and one
+    /// kept in the list from before isn't shown either.
+    #[test]
+    fn a_shared_pages_file_is_not_listed_among_the_designs() {
+        let dir = std::env::temp_dir().join(format!("zigzag-cloud-pages-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = fake();
+        {
+            let mut st = f.state.lock().unwrap();
+            st["assets"]["a1"] = json!({ "name": "untitled", "etag": "e1", "svg": "<svg/>" });
+            st["assets"]["a2"] = json!({ "name": "untitled", "etag": "e2", "svg": "<svg/>", "access": "public" });
+            st["assets"]["a3"] = json!({ "name": "untitled", "etag": "e3", "svg": "<svg/>" });
+        }
+        // What the server lists says which are shared: opening one still
+        // finds it there.
+        match &go(&f, Job::List)[..] {
+            [Msg::Listed { items, .. }] => assert_eq!(items.iter().filter(|i| i.shared).count(), 1),
+            _ => panic!("no list"),
+        }
+        let ctx = egui::Context::default();
+        let cache = dir.join("cache");
+        // A list kept before, with the page's file in it.
+        let all: Vec<Item> = ["a1", "a2", "a3"].iter().map(|id| item(id, "untitled", 1, 1)).collect();
+        let mut public = all.clone();
+        public[1].shared = true;
+        keep_list(&cache, "kelly@example.com", &public, 0, 0);
+        let mut s = signed_in(&f, &dir, None);
+        s.library.cache = Some(cache.clone());
+        // (This computer shared a3's design, and made its page private.)
+        s.share.store().shares.push(crate::share::Record {
+            design: "d".into(),
+            asset: "a3".into(),
+            settings: crate::share::Settings {
+                name: "untitled".into(),
+                access: crate::share::Access::Private,
+                days: 0,
+                license: "CC-BY-4.0".into(),
+                editable: true,
+            },
+            url: None,
+            expires: None,
+            uploaded: 0,
+            hidden: false,
+            by: Some("kelly@example.com".into()),
+            file: None,
+        });
+        let ids = |s: &Studio| -> Vec<String> {
+            s.library.items.iter().flatten().map(|i| i.id.clone()).collect()
+        };
+        s.open_library();
+        assert_eq!(ids(&s), ["a1"], "what's kept, before the server answers");
+        settle(&mut s, &ctx);
+        assert!(s.library.listed);
+        // (And what's kept from now on is what's listed: the designs.)
+        assert_eq!(ids(&s), ["a1"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

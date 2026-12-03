@@ -5,13 +5,27 @@
 //! The Pen's group also has Add Anchor Point (+), Delete Anchor Point (-) and
 //! the Anchor Point tool (Shift+C).
 //! Every finished edit is one undo step, written into the SVG as path data.
+//!
+//! A fill's direction line (the line its rows follow, see
+//! `Params::guide`) is edited with the same tools while its fill is
+//! selected: it's handed out as one more subpath after the outline's own,
+//! and kept with the object, not in its outline, when the edit is
+//! committed. (As VectorCraft's Direct Selection edits a blend's spine or
+//! the path of type on a path: a path that's an object's, but not its
+//! outline.) The Fill Angle tool edits the line alone.
+//!
+//! So is the way the thread is sewn to the selected object from the one
+//! before it (its connection: see `Params::via`): one more subpath, last
+//! of all, whose two ends stay where the planner has them. The first
+//! change to a connection the planner made keeps it with the object.
 
 use crate::app::{Studio, Tool};
 use crate::layout::DragMods;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
 use std::rc::Rc;
-use zigzag::bezier::{self, AnchorRef, BezPath, LiveCorners};
+use zigzag::bezier::{self, AnchorRef, BezPath, LiveCorners, SubPath};
 use zigzag::geom::P;
+use zigzag::params::Kind;
 use zigzag::svg::Geometry;
 use zigzag::{i18n::tr, tr, trn};
 
@@ -36,6 +50,77 @@ pub struct PathEdit {
     /// The document revision the Selection tool's picked corners are of:
     /// they're let go of when it changes other than by rounding them.
     picks_at: u64,
+    /// Where the selected fill's direction line is among the subpaths of
+    /// the path last handed out for editing (see `Studio::editable_path`).
+    pub(crate) line: LineSlot,
+    /// That path is the line alone (the Fill Angle tool's): the outline
+    /// isn't its to change.
+    pub(crate) line_only: bool,
+    /// The path with its line as last put together, and what it was put
+    /// together from (see `Studio::with_line`).
+    with_line: Option<(LineKey, Rc<BezPath>)>,
+    /// The connection to the selected object in the path last handed out
+    /// for editing, if it's there.
+    pub(crate) route: Option<RouteSlot>,
+    /// The line handed out is a straight one, shown for a fill that has
+    /// just an angle, with a point at its middle that isn't the fill's
+    /// yet: where that point is. Pulled aside it bends the line, and is
+    /// kept; left where it is, it's no part of what's kept.
+    pub(crate) middle: Option<P>,
+    /// Points of the selected object's outline are picked with Direct
+    /// Selection, which edits its direction line and its connection as
+    /// well: those two are out of the way (not handed out, drawn or taken hold of)
+    /// until the points are let go of.
+    pub(crate) lines_away: bool,
+}
+
+/// An object's connection in the path being edited: the subpath it is
+/// (the last), the object it leads to (its uid), and the way as it was
+/// handed out.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RouteSlot {
+    pub at: usize,
+    pub uid: usize,
+    base: SubPath,
+}
+
+/// What of a connection is under the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum OnRoute {
+    /// A point it turns at: which of its path's anchors.
+    Point(usize),
+    /// A stretch between two.
+    Stretch,
+}
+
+/// Where an object's direction line is in the path being edited.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum LineSlot {
+    /// It has none, or it isn't shown with this tool.
+    #[default]
+    None,
+    /// This subpath (the last).
+    At(usize),
+    /// It was there, and the edit took it away (too few points left).
+    Gone,
+}
+
+/// What a path with its line was made from: the object, the document's
+/// revision, whether it's the line alone, and the line as the object
+/// keeps it (or, with none, the angle and the zoom a straight one is
+/// shown for).
+type LineKey = (usize, u64, bool, u64);
+
+/// The colour a direction line is drawn in (the angle arrow's): yellow.
+/// (Connections were yellow too, told from it only by being dashed:
+/// they're green now, see `tools::ROUTE_RGB`.)
+pub(crate) const LINE_COLOR: Color32 = Color32::from_rgb(255, 200, 60);
+
+pub(crate) use zigzag::design::set_fill_line;
+
+/// Said when an end of a connection is asked to go.
+fn locked_end() -> String {
+    tr("A connection's ends stay where the thread leaves one object and begins the next.").into()
 }
 
 /// An object's corners as their widgets show them.
@@ -178,20 +263,359 @@ impl Studio {
         if let Some(d) = &self.path_edit.drag {
             return Some(Rc::new(d.path.clone()));
         }
-        let i = self.sel_index()?;
+        // (An object whose stitches are being edited: its needle points
+        // are the path, with no line, connection or corners to it.)
+        self.path_edit.lines_away = false;
+        if let Some(path) = self.stitch_edit_path() {
+            self.path_edit.line = LineSlot::None;
+            self.path_edit.line_only = false;
+            self.path_edit.route = None;
+            self.path_edit.middle = None;
+            self.path_edit.corners = None;
+            return path;
+        }
+        let Some(i) = self.sel_index() else {
+            self.path_edit.line = LineSlot::None;
+            self.path_edit.route = None;
+            self.path_edit.middle = None;
+            return None;
+        };
         let uid = self.doc.shapes[i].uid;
         if self.path_edit.points_of != Some(uid) {
             self.path_edit.selected.clear();
             self.path_edit.points_of = Some(uid);
         }
-        let path = self.outline_of(i);
+        let outline = self.outline_of(i);
+        let path = self.with_line(i, outline.clone());
         if let Some(p) = &path {
             self.path_edit
                 .selected
                 .retain(|&(s, k)| p.get(s).is_some_and(|sp| k < sp.anchors.len()));
         }
-        self.refresh_corners(i, path.as_deref());
+        self.refresh_corners(i, outline.as_deref());
         path
+    }
+
+    /// Whether object `i` is sewn as a fill whose rows a line can lead.
+    pub(crate) fn is_fill(&self, i: usize) -> bool {
+        self.doc.shapes.get(i).is_some_and(|s| {
+            s.params.kind.unwrap_or(Kind::Fill) == Kind::Fill
+                && matches!(s.geometry, Geometry::Fill { .. })
+        })
+    }
+
+    /// Whether the tool in hand edits a selected fill's direction line
+    /// along with its outline.
+    pub(crate) fn line_tools(&self) -> bool {
+        matches!(
+            self.tool,
+            Tool::Direct | Tool::Pen | Tool::Curvature | Tool::AddAnchor | Tool::DeleteAnchor | Tool::Anchor
+        )
+    }
+
+    /// The straight line the Fill Angle tool shows across fill `i` that
+    /// has no line of its own: through its middle at its angle, as long
+    /// as the angle's arrow. Three points: its ends, which turn it, and
+    /// its middle, which bends it (see `PathEdit::middle`).
+    fn straight_line(&self, i: usize) -> SubPath {
+        let s = &self.doc.shapes[i];
+        let b = crate::app::shape_bounds(s);
+        let c = b.center();
+        let scale = (self.view.scale as f64).max(1e-6);
+        let half = (0.3 * b.width().hypot(b.height())).clamp(240.0 / scale, 1600.0 / scale);
+        let a = s.params.fill_angle().to_radians();
+        let d = P::new(a.cos(), a.sin()) * half;
+        SubPath {
+            anchors: vec![bezier::Anchor::corner(c - d), bezier::Anchor::corner(c), bezier::Anchor::corner(c + d)],
+            closed: false,
+        }
+    }
+
+    /// The way the thread is sewn to object `i` from the one before it, as
+    /// a path: the route kept with it (as it's sewn: its ends are the
+    /// plan's), or the connection the planner made, in as few points as go
+    /// the same way. None where the thread is cut before it, or it's the
+    /// first thing sewn.
+    pub(crate) fn route_of(&self, i: usize) -> Option<SubPath> {
+        let s = &self.doc.shapes[i];
+        if let Some(via) = &s.params.via {
+            let (from, to) = match self.design.routes.iter().find(|(si, _)| *si == i) {
+                Some((_, way)) => (*way.first()?, *way.last()?),
+                // (A plan a step behind the document hasn't the route of
+                // a connection only just made the object's: between the
+                // ends it was last shown with, until the plan has.)
+                None if !self.plan_is_current() => {
+                    let (_, from, to) = self.route_last.get().filter(|l| l.0 == s.uid)?;
+                    (from, to)
+                }
+                None => return None,
+            };
+            self.route_last.set(Some((s.uid, from, to)));
+            return Some(zigzag::design::route_path(from, via, to));
+        }
+        if !self.plan_is_current() {
+            return None;
+        }
+        let ways = self.connections();
+        let c = ways.iter().find(|c| c.uid == s.uid && !c.kept)?;
+        let way = crate::tools::simplified(&c.way, 1.5);
+        if let (Some(&from), Some(&to)) = (way.first(), way.last()) {
+            self.route_last.set(Some((s.uid, from, to)));
+        }
+        (way.len() >= 2).then(|| SubPath {
+            anchors: way.iter().map(|&q| bezier::Anchor::corner(q)).collect(),
+            closed: false,
+        })
+    }
+
+    /// Whether `q` is on a point, a handle or a segment of `path`, the
+    /// one being edited.
+    pub(crate) fn on_path(&self, path: Option<&BezPath>, q: P, tol: f64) -> bool {
+        path.is_some()
+            && matches!(
+                self.direct_hit(path, q, tol),
+                Hit::Anchor(_) | Hit::Handle(..) | Hit::Corner(_) | Hit::Segment(..)
+            )
+    }
+
+    /// What of the one selected object's connection is at `q`, where the
+    /// Selection tool shows it (a route kept with the object, or the
+    /// planner's connection once it's been clicked): one of the points it
+    /// turns at (which, among its path's), or a stretch of it. Not its
+    /// two ends, which aren't its to move.
+    pub(crate) fn on_connection(&self, q: P, tol: f64) -> Option<OnRoute> {
+        if !self.prefs.edit_connections || self.shows_shapes() {
+            return None;
+        }
+        let [i] = self.sel_indices()[..] else { return None };
+        let s = &self.doc.shapes[i];
+        if s.params.via.is_none() && self.route_taken != Some(s.uid) {
+            return None;
+        }
+        let path = vec![self.route_of(i)?];
+        let last = path[0].anchors.len().saturating_sub(1);
+        if let Some((_, k)) = bezier::hit_anchor(&path, q, tol) {
+            return (k > 0 && k < last).then_some(OnRoute::Point(k));
+        }
+        bezier::hit_segment(&path, q, tol).map(|_| OnRoute::Stretch)
+    }
+
+    /// A press at `q` on the selected object's connection, with Direct
+    /// Selection in hand (the Selection tool takes it up for as long as
+    /// the drag lasts): a point of it is moved, a straight stretch has a
+    /// point pulled out of it, a curved one bends. True when it took the
+    /// press.
+    pub(crate) fn press_connection(&mut self, q: P, tol: f64, mods: DragMods) -> bool {
+        let Some(path) = self.editable_path() else { return false };
+        let Some(n) = self.path_edit.route.as_ref().map(|r| r.at) else { return false };
+        let Some(sub) = path.get(n) else { return false };
+        let alone = vec![sub.clone()];
+        if let Some((_, k)) = bezier::hit_anchor(&alone, q, tol) {
+            if self.locked(&path, (n, k)) {
+                return false;
+            }
+            self.path_edit.selected = vec![(n, k)];
+            self.begin_point_drag((*path).clone(), q, Grab::Anchors, Some((n, k)));
+            return true;
+        }
+        if let Some((_, a, t)) = bezier::hit_segment(&alone, q, tol) {
+            self.press_segment((*path).clone(), (n, a, t), q, mods);
+            return self.path_edit.drag.is_some();
+        }
+        false
+    }
+
+    /// The object whose connection is in the path being edited (its uid).
+    pub(crate) fn edited_route(&mut self) -> Option<usize> {
+        if !self.line_tools() {
+            return None;
+        }
+        self.editable_path();
+        self.path_edit.route.as_ref().map(|r| r.uid)
+    }
+
+    /// Object `i`'s path as the tool in hand edits it: its outline, after
+    /// it the direction line of a fill that has one, and last the
+    /// connection the thread is sewn to it by; for the Fill Angle tool,
+    /// the line alone (a straight one, where the fill has just an angle).
+    /// Says where the line and the connection are in `PathEdit::line` and
+    /// `PathEdit::route`.
+    fn with_line(&mut self, i: usize, outline: Option<Rc<BezPath>>) -> Option<Rc<BezPath>> {
+        let alone = self.tool == Tool::Angle;
+        self.path_edit.line_only = alone;
+        self.path_edit.line = LineSlot::None;
+        self.path_edit.route = None;
+        self.path_edit.middle = None;
+        // (The outline's own points picked with Direct Selection: it's the
+        // outline being edited, and the line and the connection that
+        // cross it would only be caught by mistake. They're back when the
+        // points are let go of: a click on the object, or off it. The
+        // other path tools pick no points to let go of, and keep all
+        // three in reach.)
+        let own = outline.as_ref().map_or(0, |p| p.len());
+        let picked = &self.path_edit.selected;
+        self.path_edit.lines_away =
+            self.tool == Tool::Direct && !picked.is_empty() && picked.iter().all(|&(s, _)| s < own);
+        let tools = self.line_tools() && !self.path_edit.lines_away;
+        // (And neither is there to take hold of with View › Editable
+        // Stitch Direction or View › Editable Connections off, but the
+        // line for the tool that's for it: they're drawn, see
+        // `angle_indicator` and `show_routes`, and that's all.)
+        // (Nor in the Shapes view, which is the shapes alone: neither is
+        // drawn there.)
+        let stitches = !self.shows_shapes();
+        let (edit_line, edit_route) =
+            (self.prefs.edit_direction && stitches, self.prefs.edit_connections && stitches);
+        let s = &self.doc.shapes[i];
+        let has = s.params.guide.as_ref().is_some_and(|g| g.len() >= 2);
+        // (With a path tool, a fill that has just an angle has its straight
+        // line to take hold of too, where the arrow is drawn: by its ends
+        // and its middle, see `direct_hit`.)
+        let straight = matches!(self.tool, Tool::Direct | Tool::Anchor);
+        let lined =
+            self.is_fill(i) && (alone || ((has || straight) && tools && edit_line && outline.is_some()));
+        if lined && !has {
+            self.path_edit.middle = Some(crate::app::shape_bounds(s).center());
+        }
+        let route = if tools && edit_route { self.route_of(i) } else { None };
+        if !lined && route.is_none() {
+            return if alone { None } else { outline };
+        }
+        // (What the line and the connection are made from, in a number:
+        // their points, or the angle and the zoom of a straight line.)
+        let mut made: u64 = 0xcbf29ce484222325;
+        let mut mix = |v: f64| made = (made ^ v.to_bits()).wrapping_mul(0x100000001b3);
+        match &s.params.guide {
+            _ if !lined => mix(0.5),
+            Some(g) if has => {
+                for q in g {
+                    for v in [q.x, q.y, q.h_in.0, q.h_in.1, q.h_out.0, q.h_out.1] {
+                        mix(v);
+                    }
+                }
+                mix(s.origin.x);
+                mix(s.origin.y);
+            }
+            _ => {
+                mix(s.params.fill_angle());
+                mix(self.view.scale as f64);
+                let b = crate::app::shape_bounds(s);
+                for v in [b.min.x, b.min.y, b.max.x, b.max.y] {
+                    mix(v);
+                }
+            }
+        }
+        for a in route.iter().flat_map(|r| &r.anchors) {
+            for v in [a.p.x, a.p.y, a.h_in.x, a.h_in.y, a.h_out.x, a.h_out.y] {
+                mix(v);
+            }
+        }
+        let key: LineKey = (s.uid, self.doc.rev(), alone, made);
+        // (With no outline to edit, as text has none: the connection alone.)
+        let own = if alone { None } else { outline };
+        self.path_edit.line_only = own.is_none();
+        let mut at = own.as_ref().map_or(0, |p| p.len());
+        if lined {
+            self.path_edit.line = LineSlot::At(at);
+            at += 1;
+        }
+        if let Some(r) = &route {
+            self.path_edit.route = Some(RouteSlot { at, uid: s.uid, base: r.clone() });
+        }
+        if let Some((k, p)) = &self.path_edit.with_line
+            && *k == key
+        {
+            return Some(p.clone());
+        }
+        let mut path = own.map_or(Vec::new(), |p| (*p).clone());
+        if lined {
+            path.push(zigzag::design::fill_line_path(s).unwrap_or_else(|| self.straight_line(i)));
+        }
+        path.extend(route);
+        let path = Rc::new(path);
+        self.path_edit.with_line = Some((key, path.clone()));
+        Some(path)
+    }
+
+    /// Whether `(s, k)` is one of the two ends of the connection in the
+    /// path being edited: they're where the thread leaves one object and
+    /// begins the next, not the path's to move or take out.
+    fn locked(&self, path: &BezPath, (s, k): AnchorRef) -> bool {
+        self.path_edit.route.as_ref().is_some_and(|r| {
+            r.at == s && path.get(s).is_some_and(|sp| k == 0 || k + 1 == sp.anchors.len())
+        })
+    }
+
+    /// Add a point to the path being edited, on its segment from anchor
+    /// `a` of subpath `s`, at `t` along it (as `bezier::split`). On a
+    /// straight stretch of a connection, a corner: the thread turns there.
+    fn add_point(&self, path: &mut BezPath, s: usize, a: usize, t: f64) -> AnchorRef {
+        let b = (a + 1) % path[s].anchors.len();
+        let c = path[s].cubic(a, b);
+        let straight = c[1] == c[0] && c[2] == c[3];
+        let r = bezier::split(path, s, a, t);
+        if straight && self.path_edit.route.as_ref().is_some_and(|x| x.at == s) {
+            let n = path[s].anchors.len();
+            for (k, both, out) in [(r.1, true, true), (a, false, true), ((r.1 + 1) % n, false, false)] {
+                let q = &mut path[s].anchors[k];
+                if both || out {
+                    q.h_out = q.p;
+                }
+                if both || !out {
+                    q.h_in = q.p;
+                }
+            }
+        }
+        r
+    }
+
+    /// Take points out of the path being edited (as `bezier::delete`,
+    /// which drops a subpath left with too few), keeping track of where
+    /// its direction line and its connection end up: a line left with one
+    /// point is gone; a connection keeps its two ends.
+    fn delete_points(&mut self, path: &mut BezPath, which: &[AnchorRef]) {
+        // The connection (the last subpath) out of the way first.
+        let mut route = None;
+        if let Some(n) = self.path_edit.route.as_ref().map(|r| r.at)
+            && n < path.len()
+        {
+            let of_route: Vec<AnchorRef> = which
+                .iter()
+                .filter(|&&r| r.0 == n && !self.locked(path, r))
+                .map(|&(_, k)| (0, k))
+                .collect();
+            let mut sub = vec![path.remove(n)];
+            bezier::delete(&mut sub, &of_route);
+            route = sub.pop().map(|sp| (n, sp));
+        }
+        let which: Vec<AnchorRef> = match &route {
+            Some((n, _)) => which.iter().copied().filter(|r| r.0 != *n).collect(),
+            None => which.to_vec(),
+        };
+        match self.path_edit.line {
+            LineSlot::At(n) if n < path.len() => {
+                let mut line = vec![path.remove(n)];
+                let of_line: Vec<AnchorRef> =
+                    which.iter().filter(|r| r.0 == n).map(|&(_, k)| (0, k)).collect();
+                let rest: Vec<AnchorRef> = which.iter().copied().filter(|r| r.0 != n).collect();
+                bezier::delete(path, &rest);
+                bezier::delete(&mut line, &of_line);
+                self.path_edit.line = match line.pop() {
+                    Some(l) => {
+                        path.push(l);
+                        LineSlot::At(path.len() - 1)
+                    }
+                    None => LineSlot::Gone,
+                };
+            }
+            _ => bezier::delete(path, &which),
+        }
+        if let Some((_, sp)) = route {
+            path.push(sp);
+            if let Some(r) = &mut self.path_edit.route {
+                r.at = path.len() - 1;
+            }
+        }
     }
 
     /// Read object `i`'s corners for their widgets, if the document has
@@ -346,6 +770,7 @@ impl Studio {
     pub fn select_corners(&self) -> bool {
         self.tool == Tool::Select
             && !self.playing
+            && self.layout.distort_dialog.is_none()
             && self.subjects().len() == 1
             && self.sel_index().is_some_and(|i| {
                 let id = &self.doc.shapes[i].id;
@@ -418,7 +843,8 @@ impl Studio {
     /// The handles drawn and grabbable: the selected points' (and their
     /// neighbours'); with the Anchor Point tool, every one.
     fn shown_handles(&self, path: &BezPath) -> Vec<(AnchorRef, bool)> {
-        if self.tool == Tool::Anchor || self.path_edit.show_all {
+        // (The Fill Angle tool's line is a few points: all their handles.)
+        if matches!(self.tool, Tool::Anchor | Tool::Angle) || self.path_edit.show_all {
             visible_handles(path, &all_anchors(path))
         } else {
             visible_handles(path, &self.path_edit.selected)
@@ -438,9 +864,21 @@ impl Studio {
             if let Some(a) = bezier::hit_anchor(path, q, tol) {
                 return Hit::Anchor(a);
             }
-            if let Some((s, a, t)) = bezier::hit_segment(path, q, tol) {
+            if let Some((s, a, t)) = bezier::hit_segment(path, q, tol)
+                // (The straight line of a fill that has just an angle is
+                // held by its points alone: between them, the fill is
+                // the fill, to pick up and move as ever.)
+                && !(self.path_edit.middle.is_some()
+                    && !self.path_edit.line_only
+                    && self.path_edit.line == LineSlot::At(s))
+            {
                 return Hit::Segment(s, a, t);
             }
+        }
+        // (While an object's stitches are edited, nothing else is there
+        // to pick up, nor is the object itself to drag about.)
+        if self.stitch_edit_index().is_some() {
+            return Hit::Nothing;
         }
         // (An outline's points are its shape's: over it, the shape.)
         match crate::canvas::hit_test(&self.doc.shapes, q, tol) {
@@ -449,16 +887,109 @@ impl Studio {
         }
     }
 
-    /// Commit a new outline for the selected object as one undo step.
-    fn commit_path(&mut self, path: BezPath, what: &str) {
+    /// Commit a new outline for the selected object as one undo step:
+    /// `path` as `editable_path` handed it out and an edit left it. A
+    /// fill's direction line among its subpaths is kept with the fill (and
+    /// with the others selected that are sewn as it is), not in the
+    /// outline.
+    pub(crate) fn commit_path(&mut self, path: BezPath, what: &str) {
+        // (Needle points being edited are kept as the object's stitches,
+        // not as its outline.)
+        let Some(mut path) = self.keep_stitch_edit(path, what) else {
+            return;
+        };
         let Some(i) = self.sel_index() else { return };
-        if path.is_empty() {
+        // (The connection is the last of its subpaths. It's the object's
+        // to keep only when the edit changed the way it goes: its ends
+        // are the plan's.)
+        let mut route = None;
+        if let Some(r) = &self.path_edit.route
+            && r.at < path.len()
+        {
+            let via = zigzag::design::route_from(&path.remove(r.at));
+            if via != zigzag::design::route_from(&r.base) {
+                route = Some((r.uid, via));
+            }
+        }
+        let line: Option<Option<SubPath>> = match self.path_edit.line {
+            LineSlot::None => None,
+            LineSlot::At(n) if n < path.len() => {
+                let mut line = path.remove(n);
+                // A straight line's middle point that wasn't pulled aside
+                // (it has no handles, and is where it was, or between two
+                // ends alone) was only shown: it isn't kept.
+                let last = line.anchors.len().saturating_sub(1);
+                if let Some(c) = self.path_edit.middle
+                    && let Some(m) = (1..last).find(|&k| {
+                        let a = &line.anchors[k];
+                        !a.has_handles() && (last == 2 || a.p.dist(c) < 1e-6)
+                    })
+                {
+                    line.anchors.remove(m);
+                    self.path_edit.selected.retain(|&(s, k)| s != n || k != m);
+                    for r in self.path_edit.selected.iter_mut().filter(|r| r.0 == n && r.1 > m) {
+                        r.1 -= 1;
+                    }
+                }
+                Some(Some(line))
+            }
+            LineSlot::At(_) | LineSlot::Gone => Some(None),
+        };
+        let outline_too = !self.path_edit.line_only;
+        if outline_too && path.is_empty() {
             self.delete_selection();
             self.path_edit.selected.clear();
             return;
         }
-        match self.structural(|d| d.set_path(i, &path)) {
-            Ok(()) => self.status = what.into(),
+        // (An edit of the line alone leaves the outline as it's written.)
+        let outline = (outline_too && self.outline_of(i).as_deref() != Some(&path)).then_some(path);
+        let mut lined = Vec::new();
+        if line.is_some() {
+            lined.push(self.doc.shapes[i].uid);
+            lined.extend(
+                self.sewn_alike(i)
+                    .into_iter()
+                    .filter(|&j| self.is_fill(j))
+                    .map(|j| self.doc.shapes[j].uid),
+            );
+        }
+        let routed = route.is_some();
+        // (Nothing of it changed, as when a straight line's middle point,
+        // which was only shown, is taken out: no step to undo.)
+        let same_line = line.as_ref().is_none_or(|line| {
+            self.doc.shapes.iter().filter(|s| lined.contains(&s.uid)).all(|s| {
+                let mut as_set = s.clone();
+                set_fill_line(&mut as_set, line.as_ref());
+                as_set.params.guide == s.params.guide
+                    && as_set.params.fill_angle() == s.params.fill_angle()
+            })
+        });
+        if outline.is_none() && !routed && same_line {
+            return;
+        }
+        let done = self.structural(|d| {
+            if let Some(p) = &outline {
+                d.set_path(i, p)?;
+            }
+            if let Some(line) = &line {
+                for s in d.shapes.iter_mut().filter(|s| lined.contains(&s.uid)) {
+                    set_fill_line(s, line.as_ref());
+                }
+            }
+            if let Some((uid, via)) = route
+                && let Some(s) = d.shapes.iter_mut().find(|s| s.uid == uid)
+            {
+                s.params.via = Some(via);
+            }
+            Ok(())
+        });
+        match done {
+            Ok(()) => {
+                self.status = what.into();
+                if routed {
+                    self.names = self.doc.object_names();
+                }
+            }
             Err(e) => self.status = tr!("Couldn't edit the path: {error}", error = format!("{e:#}")),
         }
     }
@@ -585,6 +1116,17 @@ impl Studio {
             Grab::Segment { .. } | Grab::Corner => {}
         }
         let px = 10.0 / self.view.scale as f64;
+        // (A connection's two ends stay where they are, whatever is
+        // dragged, and take no handles.)
+        let ends = self.path_edit.route.as_ref().and_then(|r| {
+            let sp = base_path.get(r.at)?;
+            Some((r.at, *sp.anchors.first()?, *sp.anchors.last()?))
+        });
+        // (A straight line's middle point, while it isn't the fill's yet.)
+        let middle = match (self.path_edit.middle, self.path_edit.line) {
+            (Some(_), LineSlot::At(n)) => Some(n),
+            _ => None,
+        };
         let Some(d) = &mut self.path_edit.drag else {
             return;
         };
@@ -667,6 +1209,29 @@ impl Studio {
         // designs. The document changes once, on release. (A corner being
         // rounded shows in the stitches too, without the SVG: see
         // `show_corner_drag`.)
+        if let Some((at, first, last)) = ends
+            && let Some(sp) = path.get_mut(at)
+            && let [a, .., b] = &mut sp.anchors[..]
+        {
+            (*a, *b) = (first, last);
+        }
+        // A straight line's middle point: pulled aside, the line bends
+        // through it, smoothly (it leaves the way the line goes from end
+        // to end); with an end pulled, it stays in the middle of a line
+        // that's straight still.
+        if let Some(n) = middle
+            && matches!(d.grab, Grab::Anchors)
+            && let Some(sp) = path.get_mut(n)
+            && let [a, m, b] = &mut sp.anchors[..]
+        {
+            if selected.contains(&(n, 1)) {
+                let way = (b.p - a.p).norm();
+                m.h_in = m.p - way * (m.p.dist(a.p) / 3.0);
+                m.h_out = m.p + way * (m.p.dist(b.p) / 3.0);
+            } else {
+                *m = bezier::Anchor::corner(a.p.lerp(b.p, 0.5));
+            }
+        }
         let same = d.path == path;
         d.path = path;
         if matches!(grab, Grab::Corner) && !same {
@@ -952,12 +1517,20 @@ impl Studio {
                     // had been selected already (VectorCraft, Illustrator).
                     Some((path, Hit::Anchor(a))) => {
                         self.set_selection(&[i]);
+                        self.path_edit.line = LineSlot::None;
+                        self.path_edit.line_only = false;
+                        self.path_edit.route = None;
+                        self.path_edit.middle = None;
                         self.path_edit.points_of = Some(self.doc.shapes[i].uid);
                         self.path_edit.selected = vec![a];
                         self.begin_point_drag((*path).clone(), q, Grab::Anchors, Some(a));
                     }
                     Some((path, Hit::Segment(s, a, t))) => {
                         self.set_selection(&[i]);
+                        self.path_edit.line = LineSlot::None;
+                        self.path_edit.line_only = false;
+                        self.path_edit.route = None;
+                        self.path_edit.middle = None;
                         self.path_edit.points_of = Some(self.doc.shapes[i].uid);
                         self.path_edit.selected.clear();
                         self.press_segment((*path).clone(), (s, a, t), q, mods);
@@ -1053,9 +1626,64 @@ impl Studio {
                     self.path_edit.selected = picked;
                 }
                 Hit::Nothing => {
-                    self.set_selection(&[]);
+                    // (Editing an object's stitches: its points are let
+                    // go of, not the object.)
+                    if self.stitch_edit_index().is_none() {
+                        self.set_selection(&[]);
+                    }
                     self.path_edit.selected.clear();
                 }
+            }
+        }
+        // A double-click on an object goes into its stitches, as with the
+        // Selection tool: on its fill, or on its outline between two
+        // points. (Not on a point, a handle or a corner's widget, which
+        // are clicked one after another; not on its direction line or the
+        // connection to it; and text is text.)
+        // In an object's stitches already: a double-click off the object,
+        // clear of its stitches, comes back out, as it comes out of a group
+        // (and out of VectorCraft's and Illustrator's isolation mode; one
+        // click there only lets go of the points picked). Off the object
+        // itself, not off the box round it: beside an L or in the middle of
+        // a ring is outside too. (And that is all the double-click does:
+        // see `canvas`, where the Selection tool handed back doesn't take
+        // it for its own and go into whatever is under the pointer.)
+        if resp.double_clicked()
+            && !mods.shift
+            && let Some(i) = self.stitch_edit_index()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let q = self.view.to_design(rect, pos);
+            let path = self.editable_path();
+            let on_object = crate::canvas::hit_test_where(&self.doc.shapes, q, tol, |k| k == i).is_some();
+            if !on_object && matches!(self.direct_hit(path.as_deref(), q, tol), Hit::Nothing) {
+                self.exit_stitch_edit();
+            }
+        } else if resp.double_clicked()
+            && !mods.shift
+            && self.stitch_edit_index().is_none()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            let q = self.view.to_design(rect, pos);
+            let path = self.editable_path();
+            let on = match self.direct_hit(path.as_deref(), q, tol) {
+                Hit::Object(i) => Some(i),
+                Hit::Segment(s, ..)
+                    if self.path_edit.line != LineSlot::At(s)
+                        && self.path_edit.route.as_ref().is_none_or(|r| r.at != s) =>
+                {
+                    self.sel_index()
+                }
+                _ => None,
+            };
+            if let Some(i) = on
+                && !matches!(
+                    self.doc.stitches_editable(i),
+                    Err(zigzag::document::NoStitchEdit::Text)
+                )
+            {
+                self.set_selection(&[i]);
+                self.enter_stitch_edit();
             }
         }
         // The hollow arrow; a square beside it over a point or handle.
@@ -1069,6 +1697,104 @@ impl Studio {
         });
         let _ = ctx;
         self.want_cursor(crate::cursors::Glyph::Hollow(on_point));
+    }
+
+    /// Canvas input for the Fill Angle tool on the line across the
+    /// selected fill (a straight one, where the fill has just an angle):
+    /// click it to add a point, drag a point or a handle to move it (the
+    /// line bends with it), click a point to pick it (Delete takes it
+    /// away). True when the pointer was the line's: a drag from anywhere
+    /// else, the line itself between its points too, is the tool's own, a
+    /// new angle (a drag across the middle of a fill is how its angle is
+    /// set, and its line runs through there).
+    pub(crate) fn angle_line_canvas(
+        &mut self,
+        ctx: &egui::Context,
+        resp: &egui::Response,
+        rect: Rect,
+        tol: f64,
+        mods: DragMods,
+    ) -> bool {
+        let Some(path) = self.editable_path() else {
+            return false;
+        };
+        let hit = |s: &Self, q: P| -> Hit {
+            for (a, out) in s.shown_handles(&path) {
+                if path[a.0].anchors[a.1].has_handles() && (handle_pos(&path, a, out) - q).len() <= tol {
+                    return Hit::Handle(a, out);
+                }
+            }
+            if let Some(a) = bezier::hit_anchor(&path, q, tol) {
+                return Hit::Anchor(a);
+            }
+            match bezier::hit_segment(&path, q, tol) {
+                Some((s, a, t)) => Hit::Segment(s, a, t),
+                None => Hit::Nothing,
+            }
+        };
+        let mut used = false;
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            let start = ctx
+                .input(|i| i.pointer.press_origin())
+                .or(resp.interact_pointer_pos())
+                .unwrap_or(rect.center());
+            let q = self.view.to_design(rect, start);
+            match hit(self, q) {
+                Hit::Handle(at, out) => {
+                    let smooth = path[at.0].anchors[at.1].is_smooth();
+                    self.begin_point_drag((*path).clone(), q, Grab::Handle { at, out, smooth }, None);
+                }
+                Hit::Anchor(a) => {
+                    if !self.path_edit.selected.contains(&a) {
+                        if !mods.shift {
+                            self.path_edit.selected.clear();
+                        }
+                        self.path_edit.selected.push(a);
+                    }
+                    self.begin_point_drag((*path).clone(), q, Grab::Anchors, Some(a));
+                }
+                _ => {}
+            }
+        }
+        if resp.dragged_by(egui::PointerButton::Primary)
+            && self.path_edit.drag.is_some()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            self.update_point_drag(self.view.to_design(rect, pos), mods);
+            ctx.request_repaint();
+            used = true;
+        }
+        if resp.drag_stopped() && self.path_edit.drag.is_some() {
+            self.end_point_drag();
+            used = true;
+        }
+        if resp.clicked()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            match hit(self, self.view.to_design(rect, pos)) {
+                Hit::Anchor(a) => {
+                    let sel = &mut self.path_edit.selected;
+                    match sel.iter().position(|x| *x == a) {
+                        Some(k) if mods.shift => {
+                            sel.remove(k);
+                        }
+                        None if mods.shift => sel.push(a),
+                        _ => *sel = vec![a],
+                    }
+                    used = true;
+                }
+                Hit::Segment(s, a, t) => {
+                    let mut path = (*path).clone();
+                    let r = bezier::split(&mut path, s, a, t);
+                    self.path_edit.selected = vec![r];
+                    self.commit_path(path, tr("Added a point."));
+                    used = true;
+                }
+                Hit::Handle(..) => used = true,
+                _ => self.path_edit.selected.clear(),
+            }
+        }
+        used || self.path_edit.drag.is_some()
     }
 
     /// Object `i` selected too. The one whose points show stays the one it
@@ -1096,6 +1822,13 @@ impl Studio {
         if curved || mods.alt {
             self.path_edit.selected.clear();
             self.begin_point_drag(path, q, Grab::Segment { s, a, t }, None);
+        } else if self.path_edit.route.as_ref().is_some_and(|r| r.at == s) {
+            // A straight stretch of a connection: a point pulled out of
+            // it where it was pressed (its ends can't go with it).
+            let mut path = path;
+            let r = self.add_point(&mut path, s, a, t);
+            self.path_edit.selected = vec![r];
+            self.begin_point_drag(path, q, Grab::Anchors, Some(r));
         } else {
             if !mods.shift {
                 self.path_edit.selected.clear();
@@ -1224,7 +1957,11 @@ impl Studio {
                     self.path_edit.selected.clear();
                 }
                 Hit::Nothing => {
-                    self.set_selection(&[]);
+                    // (Editing an object's stitches: its points are let
+                    // go of, not the object.)
+                    if self.stitch_edit_index().is_none() {
+                        self.set_selection(&[]);
+                    }
                     self.path_edit.selected.clear();
                 }
                 Hit::Segment(..) | Hit::Corner(_) => {}
@@ -1270,7 +2007,7 @@ impl Studio {
                 bezier::hit_anchor(p, q, tol).is_some()
             }
         });
-        if !on_selected {
+        if !on_selected && self.stitch_edit_index().is_none() {
             let hit = crate::canvas::hit_test(&self.doc.shapes, q, tol).map(|i| self.shape_of(i));
             match hit {
                 Some(i) if self.sel_index() != Some(i) => {
@@ -1294,14 +2031,18 @@ impl Studio {
         let mut path = (*path).clone();
         if add {
             if let Some((s, a, t)) = bezier::hit_segment(&path, q, tol) {
-                let r = bezier::split(&mut path, s, a, t);
+                let r = self.add_point(&mut path, s, a, t);
                 self.path_edit.selected = vec![r];
                 self.commit_path(path, tr("Added a point."));
             } else {
                 self.status = tr("Click on the outline to add a point there.").into();
             }
         } else if let Some(a) = bezier::hit_anchor(&path, q, tol) {
-            bezier::delete(&mut path, &[a]);
+            if self.locked(&path, a) {
+                self.status = locked_end();
+                return;
+            }
+            self.delete_points(&mut path, &[a]);
             self.path_edit.selected.clear();
             self.commit_path(path, tr("Deleted a point."));
         } else {
@@ -1413,15 +2154,36 @@ impl Studio {
 
     /// Outline, anchors and handles of the object being edited.
     pub fn draw_path_edit(&mut self, painter: &egui::Painter, rect: Rect) {
-        if self.drag.is_some() {
+        // (Nor under a Distort & Transform window, which previews another
+        // outline than the file's.)
+        if self.drag.is_some() || self.layout.distort_dialog.is_some() {
             return;
         }
         let Some(path) = self.editable_path() else {
             return;
         };
+        // (Stitches being edited: needle points along their thread.)
+        if self.stitch_edit_index().is_some() {
+            self.draw_stitch_edit(painter, rect, &path);
+            return;
+        }
         let to = |p: P| self.view.to_screen(rect, p);
+        // (A fill's direction line, in its own colour and with its arrow.)
+        let line_at = match self.path_edit.line {
+            LineSlot::At(n) => Some(n),
+            _ => None,
+        };
+        // (And the connection the thread is sewn to it by, as connections
+        // are drawn.)
+        let route_at = self.path_edit.route.as_ref().map(|r| r.at);
+        // (Neither, while points of the outline are dragged: they're out
+        // of the way from the first of them picked, see `with_line`.)
+        let shown = match [line_at, route_at].into_iter().flatten().min() {
+            Some(n) if !self.path_edit.selected.is_empty() && self.path_edit.selected.iter().all(|&(s, _)| s < n) => n,
+            _ => path.len(),
+        };
         // Each subpath as one line, a curve sampled by its size on screen.
-        for sp in path.iter() {
+        for (s, sp) in path.iter().enumerate().take(shown) {
             let mut pts: Vec<Pos2> = Vec::new();
             for (a, b) in sp.segments() {
                 let c = sp.cubic(a, b);
@@ -1438,7 +2200,17 @@ impl Studio {
                 let skip = usize::from(!pts.is_empty());
                 pts.extend(s.into_iter().skip(skip).map(to));
             }
-            if pts.len() >= 2 {
+            if pts.len() >= 2 && line_at == Some(s) {
+                crate::app::draw_line_arrow(painter, &pts, Stroke::new(2.0, LINE_COLOR));
+                // (A straight one is the fill's angle: rows have no
+                // direction, so it points both ways.)
+                if self.path_edit.middle.is_some() && self.path_edit.drag.is_none() {
+                    let back: Vec<Pos2> = pts.iter().rev().copied().collect();
+                    crate::app::draw_line_arrow(painter, &back, Stroke::new(2.0, LINE_COLOR));
+                }
+            } else if pts.len() >= 2 && route_at == Some(s) {
+                crate::app::draw_route(painter, &pts);
+            } else if pts.len() >= 2 {
                 painter.add(egui::Shape::line(pts, Stroke::new(1.0, BLUE)));
             }
         }
@@ -1451,10 +2223,15 @@ impl Studio {
         let selected: std::collections::HashSet<AnchorRef> =
             self.path_edit.selected.iter().copied().collect();
         let seen = rect.expand(4.0);
-        for (s, sp) in path.iter().enumerate() {
+        for (s, sp) in path.iter().enumerate().take(shown) {
             for (k, a) in sp.anchors.iter().enumerate() {
                 let c = to(a.p);
                 if !seen.contains(c) {
+                    continue;
+                }
+                // (A connection's ends are drawn with it: they aren't
+                // points to take hold of.)
+                if route_at == Some(s) && (k == 0 || k + 1 == sp.anchors.len()) {
                     continue;
                 }
                 let r = Rect::from_center_size(c, Vec2::splat(6.0));
@@ -1466,7 +2243,9 @@ impl Studio {
                 }
             }
         }
-        self.draw_corner_widgets(painter, rect);
+        if !self.path_edit.line_only {
+            self.draw_corner_widgets(painter, rect);
+        }
     }
 
     /// The Selection tool's corner widgets, on the one shape selected.
@@ -1518,7 +2297,7 @@ impl Studio {
     /// Keys for the Direct Selection tool: Delete removes the selected
     /// points, arrows nudge them, Esc deselects them. True when used.
     pub fn direct_keys(&mut self, ctx: &egui::Context) -> bool {
-        if self.tool != Tool::Direct
+        if !matches!(self.tool, Tool::Direct | Tool::Angle)
             || ctx.egui_wants_keyboard_input()
             || self.path_edit.selected.is_empty()
             // (The stitch-out bar with the keyboard: the arrows are its.)
@@ -1555,15 +2334,27 @@ impl Studio {
         };
         if del {
             let mut path = (*path).clone();
+            self.path_edit.selected.retain(|&r| {
+                !self.path_edit.route.as_ref().is_some_and(|x| {
+                    x.at == r.0 && (r.1 == 0 || r.1 + 1 == path[r.0].anchors.len())
+                })
+            });
             let n = self.path_edit.selected.len();
-            bezier::delete(&mut path, &self.path_edit.selected);
-            self.path_edit.selected.clear();
+            if n == 0 {
+                self.status = locked_end();
+                return true;
+            }
+            let gone = std::mem::take(&mut self.path_edit.selected);
+            self.delete_points(&mut path, &gone);
             self.commit_path(path, &trn!("Deleted {n} point.", "Deleted {n} points.", n = n));
             return true;
         }
         if nudge.len() > 0.0 {
             let mut path = (*path).clone();
             for &(s, k) in &self.path_edit.selected {
+                if self.locked(&path, (s, k)) {
+                    continue;
+                }
                 let a = &mut path[s].anchors[k];
                 a.p = a.p + nudge;
                 a.h_in = a.h_in + nudge;
@@ -1583,6 +2374,10 @@ impl Studio {
             return false;
         };
         if let Some((s, k)) = bezier::hit_anchor(&path, q, tol) {
+            if self.locked(&path, (s, k)) {
+                self.status = locked_end();
+                return true;
+            }
             let mut path = (*path).clone();
             if alt {
                 let a = &mut path[s].anchors[k];
@@ -1594,7 +2389,7 @@ impl Studio {
                 }
                 self.commit_path(path, tr("Converted the point."));
             } else {
-                bezier::delete(&mut path, &[(s, k)]);
+                self.delete_points(&mut path, &[(s, k)]);
                 self.path_edit.selected.clear();
                 self.commit_path(path, tr("Deleted a point."));
             }
@@ -1602,7 +2397,7 @@ impl Studio {
         }
         if !alt && let Some((s, a, t)) = bezier::hit_segment(&path, q, tol) {
             let mut path = (*path).clone();
-            let r = bezier::split(&mut path, s, a, t);
+            let r = self.add_point(&mut path, s, a, t);
             self.path_edit.selected = vec![r];
             self.commit_path(path, tr("Added a point."));
             return true;
@@ -2809,6 +3604,310 @@ mod tests {
         assert_eq!(h.state().undo.len(), 5, "each edit one undo step");
     }
 
+    /// The square, selected and sewn as a fill whose rows follow a line
+    /// of three points across it; and the line's points, where they are.
+    fn lined_square() -> (Harness<'static, Studio>, Vec<P>) {
+        let mut h = square();
+        h.state_mut().prefs.smart_guides = false;
+        h.state_mut().request_fit();
+        h.state_mut().select_index(Some(0));
+        h.run_steps(3);
+        let b = shape_bounds(&h.state().doc.shapes[0]);
+        let (c, w) = (b.center(), b.width());
+        let at = [
+            P::new(c.x - 0.3 * w, c.y),
+            P::new(c.x, c.y - 0.2 * w),
+            P::new(c.x + 0.3 * w, c.y),
+        ];
+        let line = SubPath {
+            anchors: at.iter().map(|&p| bezier::Anchor::corner(p)).collect(),
+            closed: false,
+        };
+        h.state_mut()
+            .structural(|d| {
+                d.shapes[0].params.kind = Some(Kind::Fill);
+                set_fill_line(&mut d.shapes[0], Some(&line));
+                Ok(())
+            })
+            .unwrap();
+        h.run_steps(2);
+        (h, at.to_vec())
+    }
+
+    fn line_of(h: &Harness<'_, Studio>) -> Vec<P> {
+        zigzag::design::fill_line_path(&h.state().doc.shapes[0])
+            .map_or(Vec::new(), |l| l.anchors.iter().map(|a| a.p).collect())
+    }
+
+    #[test]
+    fn the_path_tools_edit_a_fills_direction_line_with_its_outline() {
+        let (mut h, at) = lined_square();
+        let outline = h.state().doc.edit_path(0).unwrap();
+        let steps = h.state().undo.len();
+        // Not with the Selection tool: the line is seen, not edited.
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 1);
+        assert_eq!(h.state().path_edit.line, LineSlot::None);
+
+        // Direct Selection: its points after the outline's, dragged as
+        // they are. The outline stays as it's written.
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        let p = h.state_mut().editable_path().unwrap();
+        assert_eq!(p.len(), 2, "the outline, then the line");
+        assert_eq!(h.state().path_edit.line, LineSlot::At(1));
+        assert_eq!(p[1].anchors.len(), 3);
+        let (from, to) = (screen(&h, at[1]), screen(&h, at[1] + P::new(0.0, -60.0)));
+        drag(&mut h, from, to);
+        let now = line_of(&h);
+        assert!(now[1].dist(at[1] + P::new(0.0, -60.0)) < 2.0, "{:?}", now[1]);
+        assert!(now[0].dist(at[0]) < 0.6 && now[2].dist(at[2]) < 0.6, "the others stay");
+        assert_eq!(h.state().doc.edit_path(0).unwrap(), outline);
+        assert_eq!(h.state().undo.len(), steps + 1, "one undo step");
+
+        // An outline point dragged leaves the line where it is.
+        let corner = outline[0].anchors[0].p;
+        let (from, to) = (screen(&h, corner), screen(&h, corner + P::new(-30.0, -30.0)));
+        drag(&mut h, from, to);
+        assert_ne!(h.state().doc.edit_path(0).unwrap(), outline, "the outline moved");
+        assert_eq!(line_of(&h), now);
+
+        // Add Anchor Point on the line: a point more. The Anchor Point
+        // tool pulls handles out of it; Delete Anchor Point takes points
+        // away, until what's left is no line.
+        h.state_mut().tool = Tool::AddAnchor;
+        h.run_steps(2);
+        let mid = now[0].lerp(now[1], 0.5);
+        let on = screen(&h, mid);
+        click(&mut h, on);
+        let four = line_of(&h);
+        assert_eq!(four.len(), 4);
+        assert!(four[1].dist(mid) < 2.0);
+
+        h.state_mut().tool = Tool::Anchor;
+        h.run_steps(2);
+        let (from, to) = (screen(&h, four[1]), screen(&h, four[1] + P::new(40.0, 0.0)));
+        drag(&mut h, from, to);
+        let g = h.state().doc.shapes[0].params.guide.clone().unwrap();
+        assert!(g[1].h_out.0 > 2.0 && g[1].h_in.0 < -2.0, "smooth handles: {:?}", g[1]);
+        assert_eq!(line_of(&h), four, "its points where they were");
+
+        h.state_mut().tool = Tool::DeleteAnchor;
+        h.run_steps(2);
+        let on = screen(&h, line_of(&h)[1]);
+        click(&mut h, on);
+        assert_eq!(line_of(&h).len(), 3);
+        // Undo brings the point back.
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+        assert_eq!(line_of(&h).len(), 4);
+    }
+
+    #[test]
+    fn the_line_is_out_of_the_way_while_points_of_the_outline_are_picked() {
+        let (mut h, at) = lined_square();
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 2, "the outline, then the line");
+        assert!(!h.state().path_edit.lines_away);
+        // A click on a corner of the outline picks it: the outline is
+        // what's edited now, and the line isn't there to catch.
+        let outline = h.state().doc.edit_path(0).unwrap();
+        let corner = screen(&h, outline[0].anchors[0].p);
+        click(&mut h, corner);
+        assert_eq!(h.state().path_edit.selected, vec![(0, 0)]);
+        let p = h.state_mut().editable_path().unwrap();
+        assert_eq!(p.len(), 1, "the outline alone");
+        assert!(h.state().path_edit.lines_away);
+        assert_eq!(h.state().path_edit.line, LineSlot::None);
+        let rect = h.state().canvas_rect;
+        let on_line = screen(&h, at[0].lerp(at[1], 0.5));
+        assert!(!h.state().over_direction_line(rect, on_line), "nor the arrow drawn in its place");
+        // Its points where they were: a click on one of them is a click
+        // on the fill, which lets the corner go, and the line is back.
+        let on_point = screen(&h, at[1]);
+        click(&mut h, on_point);
+        assert!(h.state().path_edit.selected.is_empty());
+        assert_eq!(h.state().sel_index(), Some(0));
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
+        assert!(!h.state().path_edit.lines_away);
+        assert!(line_of(&h).iter().zip(&at).all(|(a, b)| a.dist(*b) < 0.01), "nothing moved");
+        // The other path tools pick no points: all of it stays in reach.
+        click(&mut h, corner);
+        assert!(h.state().path_edit.lines_away);
+        h.state_mut().tool = Tool::AddAnchor;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_direction_line_that_isnt_editable_is_drawn_and_the_pointer_goes_through_it() {
+        use crate::commands::Action;
+        let (mut h, at) = lined_square();
+        let rect = h.state().canvas_rect;
+        let on_line = screen(&h, at[0].lerp(at[1], 0.5));
+        assert!(h.state().over_direction_line(rect, on_line));
+        // View › Editable Stitch Direction off: the line is drawn, and
+        // isn't the pointer's with the Selection tools.
+        assert_eq!(h.state().action_checked(Action::ToggleEditDirection), Some(true));
+        h.state_mut().run_action(Action::ToggleEditDirection);
+        assert!(!h.state().prefs.edit_direction);
+        h.run_steps(2);
+        assert!(h.state().angle_indicator(rect, 0).is_some(), "drawn still");
+        assert!(!h.state().over_direction_line(rect, on_line));
+        // Nor a path tool's: Direct Selection has the outline alone, and
+        // a drag from a point of the line moves no point of it.
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 1, "the outline alone");
+        assert_eq!(h.state().path_edit.line, LineSlot::None);
+        assert!(h.state().angle_indicator(rect, 0).is_some(), "drawn still");
+        let shape = |h: &Harness<'_, Studio>| {
+            let l = line_of(h);
+            (l[1] - l[0], l[2] - l[1])
+        };
+        let was = shape(&h);
+        let (from, to) = (screen(&h, at[1]), screen(&h, at[1] + P::new(0.0, 30.0)));
+        drag(&mut h, from, to);
+        let now = shape(&h);
+        assert!(now.0.dist(was.0) < 0.01 && now.1.dist(was.1) < 0.01, "{now:?} from {was:?}");
+        // The Fill Angle tool is for the line, and has it whatever the
+        // switch says.
+        h.state_mut().tool = Tool::Angle;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 1);
+        assert!(h.state().path_edit.line_only);
+        assert_ne!(h.state().path_edit.line, LineSlot::None);
+        // On again, Direct Selection has it with the outline.
+        h.state_mut().run_action(Action::ToggleEditDirection);
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
+    }
+
+    /// The Shapes view is the shapes alone: no direction line across a
+    /// selected fill, to see or to take hold of. The Fill Angle tool is
+    /// for the line, and has it there too.
+    #[test]
+    fn the_shapes_view_shows_no_direction_line() {
+        use crate::canvas::StitchView;
+        let (mut h, at) = lined_square();
+        let rect = h.state().canvas_rect;
+        let on_line = screen(&h, at[0].lerp(at[1], 0.5));
+        assert!(h.state().angle_indicator(rect, 0).is_some());
+        assert!(h.state().over_direction_line(rect, on_line));
+        h.state_mut().set_stitch_view(StitchView::Shapes);
+        h.run_steps(2);
+        assert!(h.state().shows_shapes());
+        assert!(h.state().angle_indicator(rect, 0).is_none(), "not drawn");
+        assert!(!h.state().over_direction_line(rect, on_line));
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 1, "the outline alone");
+        assert_eq!(h.state().path_edit.line, LineSlot::None);
+        assert!(h.state().angle_indicator(rect, 0).is_none(), "not drawn");
+        h.state_mut().tool = Tool::Angle;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 1);
+        assert!(h.state().path_edit.line_only);
+        assert_ne!(h.state().path_edit.line, LineSlot::None);
+        // Back among the stitches, it's back.
+        h.state_mut().set_stitch_view(StitchView::Thread);
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
+        h.state_mut().tool = Tool::Select;
+        h.run_steps(2);
+        assert!(h.state().angle_indicator(rect, 0).is_some());
+    }
+
+    #[test]
+    fn a_line_left_with_one_point_is_gone_and_its_fill_stays() {
+        let (mut h, at) = lined_square();
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(2);
+        h.state_mut().editable_path().unwrap();
+        // Two of its three points picked, and deleted.
+        h.state_mut().path_edit.selected = vec![(1, 0), (1, 1)];
+        h.key_press(Key::Delete);
+        h.run_steps(3);
+        let _ = at;
+        assert_eq!(h.state().doc.shapes[0].params.guide, None, "one point is no line");
+        assert_eq!(h.state().doc.shapes.len(), 1, "the fill is still there");
+        // (Direct Selection has the straight line of its angle to hold
+        // instead, as the Fill Angle tool shows it.)
+        let p = h.state_mut().editable_path().unwrap();
+        assert_eq!(p.len(), 2, "its outline, and the straight line of its angle");
+        assert_eq!(p[0].anchors.len(), 4);
+        assert_eq!(p[1].anchors.len(), 3);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+        assert_eq!(line_of(&h).len(), 3, "undo brings the line back");
+    }
+
+    #[test]
+    fn direct_selection_takes_hold_of_a_fills_straight_direction_line_by_its_points() {
+        let mut h = square();
+        h.state_mut().prefs.smart_guides = false;
+        h.state_mut().request_fit();
+        h.state_mut().select_index(Some(0));
+        h.state_mut()
+            .structural(|d| {
+                d.shapes[0].params.kind = Some(Kind::Fill);
+                d.shapes[0].params.angle = Some(0.0);
+                Ok(())
+            })
+            .unwrap();
+        h.state_mut().tool = Tool::Direct;
+        h.run_steps(3);
+        // The arrow drawn across the fill is a path of three points.
+        let p = h.state_mut().editable_path().unwrap();
+        assert_eq!(h.state().path_edit.line, LineSlot::At(1));
+        let line: Vec<P> = p[1].anchors.iter().map(|a| a.p).collect();
+        assert_eq!(line.len(), 3);
+        let undo = h.state().undo.len();
+        // A press on it between its points is on the fill, which moves.
+        let was = shape_bounds(&h.state().doc.shapes[0]).center();
+        let on = screen(&h, line[0].lerp(line[1], 0.5));
+        drag(&mut h, on, on + Vec2::new(30.0, 0.0));
+        let now = shape_bounds(&h.state().doc.shapes[0]).center();
+        assert!(now.x > was.x + 1.0, "the fill moved: {was:?} to {now:?}");
+        assert_eq!(h.state().doc.shapes[0].params.guide, None);
+        assert_eq!(h.state().doc.shapes[0].params.fill_angle(), 0.0);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(3);
+        assert_eq!(h.state().undo.len(), undo);
+        // An end dragged round turns the rows: still a straight line, so
+        // an angle.
+        let p = h.state_mut().editable_path().unwrap();
+        let line: Vec<P> = p[1].anchors.iter().map(|a| a.p).collect();
+        let half = line[2].dist(line[1]);
+        let (from, to) = (screen(&h, line[2]), screen(&h, line[1] + P::new(half * 0.7, half * 0.7)));
+        drag(&mut h, from, to);
+        let s = &h.state().doc.shapes[0];
+        assert_eq!(s.params.guide, None, "a straight line is an angle");
+        let a = s.params.fill_angle().rem_euclid(180.0);
+        assert!(a > 10.0 && a < 80.0, "turned: {a}");
+        // Its middle pulled aside bends them: the fill has a line now.
+        let p = h.state_mut().editable_path().unwrap();
+        let line: Vec<P> = p[1].anchors.iter().map(|a| a.p).collect();
+        let (from, to) = (screen(&h, line[1]), screen(&h, line[1]) + Vec2::new(40.0, -40.0));
+        drag(&mut h, from, to);
+        assert_eq!(line_of(&h).len(), 3, "a line of three points");
+        assert_eq!(h.state().doc.shapes.len(), 1);
+    }
+
+    #[test]
+    fn a_line_made_straight_is_an_angle() {
+        let (mut h, at) = lined_square();
+        h.state_mut().tool = Tool::DeleteAnchor;
+        h.run_steps(2);
+        let on = screen(&h, at[1]);
+        click(&mut h, on);
+        let s = &h.state().doc.shapes[0];
+        assert_eq!(s.params.guide, None, "two points, nothing between them: straight");
+        assert_eq!(s.params.angle, Some(0.0));
+    }
+
     #[test]
     fn add_and_delete_anchor_point_tools() {
         let mut h = square();
@@ -3002,6 +4101,49 @@ mod tests {
         let moved = shape_bounds(&h.state().doc.shapes[0]);
         assert!((moved.width() - before.width()).abs() < 1e-6);
         assert!(moved.min.x > before.min.x + 1.0);
+    }
+
+    /// The direction line and the connection of the object that was
+    /// selected aren't the next one's: a point of another path dragged
+    /// right away leaves that path its hole, and gives it no line.
+    #[test]
+    fn a_point_dragged_on_another_path_keeps_that_paths_hole() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="a" x="5" y="5" width="30" height="30" fill="#c00"/><path id="b" fill-rule="evenodd" d="M50 50L90 50L90 90L50 90Z M60 60L60 80L80 80L80 60Z" fill="#06c"/></svg>"##;
+        let doc = Document::from_svg(svg, "two", None).unwrap();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().set_document(doc);
+        h.run_steps(3);
+        h.state_mut().prefs.smart_guides = false;
+        h.state_mut().request_fit();
+        h.run_steps(3);
+        let (a, b) = (0, 1);
+        assert_eq!(h.state().names[..2], ["a", "b"]);
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[a]);
+        h.run_steps(3);
+        // (The selected fill's straight line is in its path, after its
+        // outline: where the other path has its hole.)
+        h.state_mut().editable_path();
+        assert_eq!(h.state().path_edit.line, LineSlot::At(1));
+        let rings = |h: &Harness<'_, Studio>| match &h.state().doc.shapes[1].geometry {
+            Geometry::Fill { rings, .. } => rings.len(),
+            _ => 0,
+        };
+        assert_eq!(rings(&h), 2);
+        let was = shape_bounds(&h.state().doc.shapes[b]);
+        let corner = screen(&h, was.max);
+        drag(&mut h, corner, corner + Vec2::new(20.0, 20.0));
+        assert_eq!(h.state().sel_index(), Some(b));
+        assert_eq!(rings(&h), 2, "its hole is still a hole");
+        assert!(h.state().doc.shapes[b].params.guide.is_none(), "and no line of its own");
+        let now = shape_bounds(&h.state().doc.shapes[b]);
+        assert!(now.max.x > was.max.x + 1.0 && now.max.y > was.max.y + 1.0, "the corner moved");
+        assert!((now.min.x - was.min.x).abs() < 1e-6, "the rest stayed");
     }
 
     #[test]

@@ -170,6 +170,7 @@ impl Studio {
             }
         }
         self.view_tools.curve.call_off();
+        self.view_tools.column.call_off();
     }
 }
 

@@ -251,7 +251,7 @@ pub fn to_svg_d(path: &BezPath) -> String {
 }
 
 /// The anchor nearest `q` within `tol`.
-pub fn hit_anchor(path: &BezPath, q: P, tol: f64) -> Option<AnchorRef> {
+pub fn hit_anchor(path: &[SubPath], q: P, tol: f64) -> Option<AnchorRef> {
     let mut best: Option<(f64, AnchorRef)> = None;
     for (s, sp) in path.iter().enumerate() {
         for (k, a) in sp.anchors.iter().enumerate() {
@@ -266,11 +266,20 @@ pub fn hit_anchor(path: &BezPath, q: P, tol: f64) -> Option<AnchorRef> {
 
 /// The nearest point on the outline within `tol`: (subpath, segment start
 /// anchor, t along the segment).
-pub fn hit_segment(path: &BezPath, q: P, tol: f64) -> Option<(usize, usize, f64)> {
+pub fn hit_segment(path: &[SubPath], q: P, tol: f64) -> Option<(usize, usize, f64)> {
     let mut best: Option<(f64, (usize, usize, f64))> = None;
     for (s, sp) in path.iter().enumerate() {
         for (a, b) in sp.segments() {
             let c = sp.cubic(a, b);
+            // (A curve lies within the box round its four control points:
+            // one further off than `tol` has nothing to find, and with an
+            // object's needle points to look through, that's nearly all.)
+            let (lo, hi) = c.iter().fold((c[0], c[0]), |(lo, hi), p| {
+                (P::new(lo.x.min(p.x), lo.y.min(p.y)), P::new(hi.x.max(p.x), hi.y.max(p.y)))
+            });
+            if q.x < lo.x - tol || q.x > hi.x + tol || q.y < lo.y - tol || q.y > hi.y + tol {
+                continue;
+            }
             const N: usize = 48;
             for k in 0..N {
                 let (t0, t1) = (k as f64 / N as f64, (k + 1) as f64 / N as f64);
@@ -360,10 +369,11 @@ pub fn split(path: &mut BezPath, s: usize, a: usize, t: f64) -> AnchorRef {
 /// Remove anchors. Subpaths left with too few points go too (an open path
 /// needs 2, a closed one 3).
 pub fn delete(path: &mut BezPath, which: &[AnchorRef]) {
+    let drop: std::collections::HashSet<AnchorRef> = which.iter().copied().collect();
     for (s, sp) in path.iter_mut().enumerate() {
         let mut k = 0;
         sp.anchors.retain(|_| {
-            let keep = !which.contains(&(s, k));
+            let keep = !drop.contains(&(s, k));
             k += 1;
             keep
         });
@@ -1955,6 +1965,389 @@ pub fn curvature_spline(points: &[(P, bool)], closed: bool) -> SubPath {
     SubPath { anchors, closed }
 }
 
+// ---- The Curvature tool on a path that's already drawn. After
+// VectorCraft's (`crates/tools/src/draw2/curvature.rs`): each edit keeps
+// the path's shape except at the point edited, whatever tool drew it.
+
+/// How the end a path goes on from bends into the new segment
+/// ([`curvature_extend`], [`curvature_close`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndCurve {
+    /// The segment it ends keeps its shape: the new handle goes on along
+    /// its handle, or along the curve where it has none.
+    Keep,
+    /// Smooth through its neighbours, as [`curvature_spline`] curves a
+    /// point (one the Curvature tool placed: its segment re-curves).
+    Smooth,
+    /// A corner, without handles.
+    Corner,
+}
+
+/// The anchors before and after anchor `i` of `sp` (round the start of a
+/// closed one).
+fn neighbours(sp: &SubPath, i: usize) -> [Option<usize>; 2] {
+    let n = sp.anchors.len();
+    let wrap = sp.closed && n > 1;
+    let prev = if i > 0 { Some(i - 1) } else { wrap.then(|| n - 1) };
+    let next = if i + 1 < n { Some(i + 1) } else { wrap.then_some(0) };
+    [prev, next]
+}
+
+/// Whether anchor `i` is an end of the open subpath `sp`.
+pub fn open_end(sp: &SubPath, i: usize) -> bool {
+    !sp.closed && (i == 0 || i + 1 == sp.anchors.len())
+}
+
+/// Whether the Curvature tool takes anchor `i` of `sp` for a smooth point:
+/// its handles in one line, or for an end of an open path (which has one
+/// segment) a handle at all.
+pub fn curvature_is_smooth(sp: &SubPath, i: usize) -> bool {
+    sp.anchors.get(i).is_some_and(|a| {
+        if open_end(sp, i) {
+            a.has_handles()
+        } else {
+            a.is_smooth()
+        }
+    })
+}
+
+/// Move anchor `i` of `sp` to `q` as the Curvature tool drags a point: only
+/// the two segments at it change. A smooth anchor takes the tool's own
+/// handles ([`smooth_handles`], each no longer than [`fit_to_tangent`]
+/// allows against the neighbour's handle on its segment, so a point dragged
+/// far out narrows toward it instead of swinging wide). The neighbours'
+/// handles on those segments, and a corner's own, keep their directions,
+/// their lengths scaling with their segment's chord: the segments beyond
+/// don't move, and a corner without handles keeps none. False when there
+/// is no anchor `i`.
+pub fn curvature_move(sp: &mut SubPath, i: usize, q: P) -> bool {
+    let Some(&a) = sp.anchors.get(i) else {
+        return false;
+    };
+    let smooth = !open_end(sp, i) && a.is_smooth();
+    let mut own = [a.h_in - a.p, a.h_out - a.p];
+    // Each neighbour, its handle on the segment to `a` scaled.
+    let mut ends: [Option<Anchor>; 2] = [None; 2];
+    for (side, j) in neighbours(sp, i).into_iter().enumerate() {
+        let Some(b) = j.filter(|&j| j != i).and_then(|j| sp.anchors.get_mut(j)) else {
+            continue;
+        };
+        let old = a.p.dist(b.p);
+        let s = if old > 1e-9 { q.dist(b.p) / old } else { 1.0 };
+        let h = if side == 0 { &mut b.h_out } else { &mut b.h_in };
+        *h = b.p + (*h - b.p) * s;
+        own[side] = own[side] * s;
+        ends[side] = Some(*b);
+    }
+    let mut m = Anchor {
+        p: q,
+        h_in: q + own[0],
+        h_out: q + own[1],
+    };
+    if smooth
+        && let [Some(prev), Some(next)] = ends
+        && let Some((h_in, h_out)) = smooth_handles(prev.p, q, next.p)
+    {
+        m.h_in = fit_to_tangent(q, h_in, prev.p, prev.h_out);
+        m.h_out = fit_to_tangent(q, h_out, next.p, next.h_in);
+    }
+    sp.anchors[i] = m;
+    true
+}
+
+/// cos 75°: [`fit_to_tangent`] shortens a handle in full up to a turn of
+/// 150°, and less toward a half turn.
+const FADE_HALF_TURN: f64 = 0.258_819_045_102_520_8;
+
+/// Handle `h` of the point `q` on its segment to `b`, whose handle there is
+/// `hb`, shortened toward the handle of the circular arc tangent to both
+/// handle lines: `2/3 · (1 − tan²(θ/4))` of `q`'s distance to where the
+/// lines meet, `θ` the turn between them. (A longer handle swings the
+/// segment out past `b`'s tangent line.) In full while the lines meet at
+/// least half the chord ahead of `b` and the turn is at most 150°, fading
+/// to none as the meeting point comes back to `b` or the turn nears a half
+/// turn, so the handle changes smoothly as `q` moves.
+fn fit_to_tangent(q: P, h: P, b: P, hb: P) -> P {
+    let (d, t) = (h - q, hb - b);
+    let (ld, lt) = (d.len(), t.len());
+    let w = b - q;
+    let chord = w.len();
+    if !(ld > 1e-9 && lt > 1e-9 && chord > 1e-9) {
+        return h;
+    }
+    let (d, t) = (d * (1.0 / ld), t * (1.0 / lt));
+    let den = cross(d, t);
+    if den.abs() <= 1e-12 {
+        return h;
+    }
+    // q + r·d = b + s·t.
+    let (r, s) = (cross(w, t) / den, cross(w, d) / den);
+    // The curve leaves `b` along `t` and comes into `q` along −d.
+    let cos_half = ((1.0 - t.dot(d)) / 2.0).clamp(0.0, 1.0).sqrt();
+    let weight = (2.0 * s / chord).clamp(0.0, 1.0) * (cos_half / FADE_HALF_TURN).min(1.0);
+    let tan2 = (1.0 - cos_half) / (1.0 + cos_half);
+    let cap = 2.0 / 3.0 * (1.0 - tan2) * r.abs();
+    if !(weight > 0.0 && cap.is_finite() && ld > cap) {
+        return h;
+    }
+    q + d * (ld + (cap - ld) * weight)
+}
+
+/// Add a smooth anchor at `t` on the segment after anchor `seg` of `sp`
+/// without changing its shape: the new anchor's index. On a straight
+/// segment its handles lie along it ([`curvature_smooth`]: a line is a
+/// circle's limit), so a drag bends the line evenly. None when there is no
+/// such segment.
+pub fn curvature_insert(sp: &mut SubPath, seg: usize, t: f64) -> Option<usize> {
+    let &(a, b) = sp.segments().get(seg)?;
+    let c = sp.cubic(a, b);
+    let line = c[1] == c[0] && c[2] == c[3];
+    let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.5 };
+    let mut path = vec![std::mem::replace(sp, SubPath { anchors: Vec::new(), closed: false })];
+    let (_, i) = split(&mut path, 0, a, t);
+    *sp = path.remove(0);
+    if line {
+        curvature_smooth(sp, i);
+    }
+    Some(i)
+}
+
+/// Make anchor `i` of `sp` smooth as the Curvature tool curves a point:
+/// [`smooth_handles`] from its neighbours, or at an end of an open path the
+/// one [`end_handle`] into the curve. False, and `sp` unchanged, when
+/// there is no anchor `i` or no direction to take: the neighbours are on
+/// it or fold back on it, or an end's neighbour has no handle.
+pub fn curvature_smooth(sp: &mut SubPath, i: usize) -> bool {
+    let at = |j: Option<usize>| j.filter(|&j| j != i).and_then(|j| sp.anchors.get(j)).copied();
+    let [prev, next] = neighbours(sp, i).map(at);
+    let Some(a) = sp.anchors.get(i).copied() else {
+        return false;
+    };
+    let m = match (prev, next) {
+        (Some(b), Some(c)) => {
+            smooth_handles(b.p, a.p, c.p).map(|(h_in, h_out)| Anchor { p: a.p, h_in, h_out })
+        }
+        (None, Some(c)) => end_handle(a.p, &c, true).map(|h_out| Anchor { h_out, ..Anchor::corner(a.p) }),
+        (Some(b), None) => end_handle(a.p, &b, false).map(|h_in| Anchor { h_in, ..Anchor::corner(a.p) }),
+        (None, None) => None,
+    };
+    match m {
+        Some(m) => {
+            sp.anchors[i] = m;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Remove anchor `i` of `sp` as the Curvature tool deletes a point: the
+/// curve where it was follows the remaining points. Each neighbour that
+/// curves by the tool's rule ([`curvature_is_smooth`]) takes new handles
+/// from its new neighbours, and so does an end beyond one of them, whose
+/// handle mirrors its tangent. A corner neighbour keeps its handles'
+/// directions, the one on the new segment scaled with its chord. With two
+/// anchors left the subpath is open, and those that curved are a straight
+/// line's ends. False, and `sp` unchanged, when there is no anchor `i`.
+pub fn curvature_remove(sp: &mut SubPath, i: usize) -> bool {
+    let n = sp.anchors.len();
+    let Some(a) = sp.anchors.get(i).copied() else {
+        return false;
+    };
+    let closed = sp.closed;
+    let is_end = |j: usize| !closed && (j == 0 || j + 1 == n);
+    // (An end without a handle beside a corner without handles is stored
+    // the same whether it was made a corner or not: it curves, as an end
+    // the tool places does. Beside a tangent, no handle means a corner.)
+    let flags: Vec<bool> = sp
+        .anchors
+        .iter()
+        .enumerate()
+        .map(|(j, b)| {
+            if !is_end(j) {
+                return b.is_smooth();
+            }
+            let near = sp.anchors.get(if j == 0 { 1 } else { n.saturating_sub(2) });
+            b.has_handles() || near.is_none_or(|q| end_handle(b.p, q, j == 0).is_none())
+        })
+        .collect();
+    let curved = |j: usize| flags.get(j).copied().unwrap_or(false);
+    let [prev, next] = neighbours(sp, i);
+    // A corner beside the removed point: its handle on the new segment
+    // scales with it.
+    if let (Some(pi), Some(ni)) = (prev, next)
+        && pi != ni
+    {
+        for (j, other, out) in [(pi, ni, true), (ni, pi, false)] {
+            if curved(j) {
+                continue;
+            }
+            let Some(to) = sp.anchors.get(other).map(|o| o.p) else {
+                continue;
+            };
+            let Some(b) = sp.anchors.get_mut(j) else {
+                continue;
+            };
+            let old = b.p.dist(a.p);
+            let s = if old > 1e-9 { b.p.dist(to) / old } else { 1.0 };
+            let h = if out { &mut b.h_out } else { &mut b.h_in };
+            *h = b.p + (*h - b.p) * s;
+        }
+    }
+    let mut again: Vec<usize> = [prev, next]
+        .into_iter()
+        .flatten()
+        .filter(|&j| j != i && curved(j))
+        .collect();
+    // An end beside a smooth neighbour mirrors that neighbour's tangent,
+    // which changes.
+    for j in again.clone() {
+        if !is_end(j) {
+            again.extend(
+                neighbours(sp, j)
+                    .into_iter()
+                    .flatten()
+                    .filter(|&k| k != i && is_end(k) && curved(k)),
+            );
+        }
+    }
+    sp.anchors.remove(i);
+    let mut again: Vec<usize> = again.into_iter().map(|j| if j > i { j - 1 } else { j }).collect();
+    again.sort_unstable();
+    again.dedup();
+    let m = sp.anchors.len();
+    if m < 3 {
+        sp.closed = false;
+    }
+    if !sp.closed {
+        // A new end has nothing beyond it.
+        if let Some(e) = sp.anchors.first_mut() {
+            e.h_in = e.p;
+        }
+        if let Some(e) = sp.anchors.last_mut() {
+            e.h_out = e.p;
+        }
+    }
+    let end = |j: usize| !sp.closed && (j == 0 || j + 1 == m);
+    let (ends, inner): (Vec<usize>, Vec<usize>) = again.into_iter().partition(|&j| end(j));
+    // The inner anchors first: an end's handle mirrors its neighbour's.
+    for j in inner {
+        let [b, c] = neighbours(sp, j).map(|k| k.and_then(|k| sp.anchors.get(k)).map(|x| x.p));
+        let Some(x) = sp.anchors.get(j).map(|x| x.p) else {
+            continue;
+        };
+        let fresh = match (b, c) {
+            (Some(b), Some(c)) => smooth_handles(b, x, c).map(|(h_in, h_out)| Anchor { p: x, h_in, h_out }),
+            _ => None,
+        };
+        sp.anchors[j] = fresh.unwrap_or_else(|| Anchor::corner(x));
+    }
+    for j in ends {
+        let first = j == 0;
+        let near = if first {
+            sp.anchors.get(1)
+        } else {
+            j.checked_sub(1).and_then(|k| sp.anchors.get(k))
+        }
+        .copied();
+        let Some(x) = sp.anchors.get(j).map(|x| x.p) else {
+            continue;
+        };
+        // Two points are a line.
+        let h = near
+            .filter(|_| m >= 3)
+            .and_then(|q| end_handle(x, &q, first))
+            .unwrap_or(x);
+        sp.anchors[j] = if first {
+            Anchor { h_out: h, ..Anchor::corner(x) }
+        } else {
+            Anchor { h_in: h, ..Anchor::corner(x) }
+        };
+    }
+    true
+}
+
+/// Go on from an end of the open subpath `sp` (its start with `start`) to a
+/// new end at `p`; the old end bends into the new segment as `how` says.
+/// The new end has no handle on the outer side and, unless it's a `corner`,
+/// the one [`end_handle`] into the curve, so its segment curves as the last
+/// one of a path drawn from scratch does.
+pub fn curvature_extend(sp: &mut SubPath, start: bool, p: P, how: EndCurve, corner: bool) {
+    if start {
+        *sp = reversed(sp);
+    }
+    bend_last(sp, p, how);
+    let mut end = Anchor::corner(p);
+    if !corner && let Some(old) = sp.anchors.last() {
+        end.h_in = end_handle(p, old, false).unwrap_or(p);
+    }
+    sp.anchors.push(end);
+    if start {
+        *sp = reversed(sp);
+    }
+}
+
+/// Close the open subpath `sp` from its end (its start with `start`): that
+/// end bends into the closing segment as `how` says, and the other keeps
+/// its curve.
+pub fn curvature_close(sp: &mut SubPath, start: bool, how: EndCurve) {
+    if start {
+        *sp = reversed(sp);
+    }
+    if let (Some(first), Some(last)) = (
+        sp.anchors.first().map(|a| a.p),
+        sp.anchors.last().map(|a| a.p),
+    ) {
+        bend_last(sp, first, how);
+        *sp = reversed(sp);
+        bend_last(sp, last, EndCurve::Keep);
+        *sp = reversed(sp);
+        sp.closed = true;
+    }
+    if start {
+        *sp = reversed(sp);
+    }
+}
+
+/// Bend the last anchor of `sp` into a new segment on to `to`, as `how`
+/// says.
+fn bend_last(sp: &mut SubPath, to: P, how: EndCurve) {
+    let prev = sp
+        .anchors
+        .len()
+        .checked_sub(2)
+        .and_then(|j| sp.anchors.get(j))
+        .copied();
+    let Some(e) = sp.anchors.last_mut() else {
+        return;
+    };
+    match how {
+        EndCurve::Corner => *e = Anchor::corner(e.p),
+        EndCurve::Smooth => {
+            *e = match prev.and_then(|b| smooth_handles(b.p, e.p, to)) {
+                Some((h_in, h_out)) => Anchor { p: e.p, h_in, h_out },
+                // Nothing before it, or no direction: two points are a line.
+                None => Anchor::corner(e.p),
+            }
+        }
+        EndCurve::Keep => {
+            // The way the curve comes in: from its handle, or else the
+            // segment's tangent there.
+            let back = if e.h_in != e.p {
+                Some(e.h_in)
+            } else {
+                prev.map(|b| if b.h_out.dist(e.p) > 1e-9 { b.h_out } else { b.p })
+            };
+            let d = back.map_or(P::default(), |b| e.p - b);
+            let l = d.len();
+            e.h_out = if l > 1e-9 {
+                e.p + d * (e.p.dist(to) / 3.0 / l)
+            } else {
+                e.p
+            };
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2605,5 +2998,149 @@ mod tests {
         }
         assert!(m.part(f64::NAN, 0.5).is_none());
         assert!(m.part(0.2, f64::NAN).is_none());
+    }
+}
+
+#[cfg(test)]
+mod curvature_edit_tests {
+    use super::*;
+
+    fn drawn(closed: bool) -> (Vec<(P, bool)>, SubPath) {
+        let pts: Vec<(P, bool)> = [(0.0, 0.0), (100.0, -80.0), (220.0, -20.0), (300.0, 90.0), (180.0, 160.0)]
+            .iter()
+            .map(|&(x, y)| (P::new(x, y), false))
+            .collect();
+        let sp = curvature_spline(&pts, closed);
+        (pts, sp)
+    }
+
+    fn same(a: &SubPath, b: &SubPath) {
+        assert_eq!(a.closed, b.closed);
+        assert_eq!(a.anchors.len(), b.anchors.len());
+        for (k, (x, y)) in a.anchors.iter().zip(&b.anchors).enumerate() {
+            assert!(
+                x.p.dist(y.p) < 1e-6 && x.h_in.dist(y.h_in) < 1e-6 && x.h_out.dist(y.h_out) < 1e-6,
+                "anchor {k}: {x:?} vs {y:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_removed_point_leaves_the_curve_through_the_rest() {
+        for closed in [false, true] {
+            for i in 0..5 {
+                let (mut pts, mut sp) = drawn(closed);
+                assert!(curvature_remove(&mut sp, i));
+                pts.remove(i);
+                same(&sp, &curvature_spline(&pts, closed));
+            }
+        }
+        // Down to two points: a line, open.
+        let (_, mut sp) = drawn(true);
+        for _ in 0..3 {
+            curvature_remove(&mut sp, 0);
+        }
+        assert!(!sp.closed && sp.anchors.iter().all(|a| !a.has_handles()));
+        assert!(!curvature_remove(&mut sp, 9));
+    }
+
+    #[test]
+    fn going_on_from_a_placed_end_is_the_curve_drawn_in_one_go() {
+        let (pts, _) = drawn(false);
+        let mut sp = curvature_spline(&pts[..3], false);
+        curvature_extend(&mut sp, false, pts[3].0, EndCurve::Smooth, false);
+        same(&sp, &curvature_spline(&pts[..4], false));
+        curvature_extend(&mut sp, false, pts[4].0, EndCurve::Smooth, false);
+        same(&sp, &curvature_spline(&pts, false));
+        // From the start: the same path, the other way round.
+        let back: Vec<(P, bool)> = pts.iter().rev().copied().collect();
+        let mut sp = curvature_spline(&back[..4], false);
+        let mut fwd = reversed(&sp);
+        curvature_extend(&mut fwd, true, back[4].0, EndCurve::Smooth, false);
+        curvature_extend(&mut sp, false, back[4].0, EndCurve::Smooth, false);
+        same(&reversed(&fwd), &sp);
+        // An end that keeps its curve: the stretches already there don't move.
+        let mut kept = curvature_spline(&pts[..4], false);
+        let was = kept.clone();
+        curvature_extend(&mut kept, false, pts[4].0, EndCurve::Keep, true);
+        assert_eq!(kept.anchors.len(), 5);
+        for (a, b) in was.segments() {
+            assert_eq!(was.cubic(a, b), kept.cubic(a, b));
+        }
+        assert!(!kept.anchors[4].has_handles(), "a corner");
+        // Closed: every stretch that was there is as it was.
+        let mut ring = was.clone();
+        curvature_close(&mut ring, false, EndCurve::Keep);
+        assert!(ring.closed && ring.anchors.len() == 4);
+        for (a, b) in was.segments() {
+            assert_eq!(was.cubic(a, b), ring.cubic(a, b));
+        }
+    }
+
+    #[test]
+    fn a_moved_point_recurves_only_the_two_stretches_at_it() {
+        let (_, was) = drawn(false);
+        let mut sp = was.clone();
+        let q = P::new(240.0, -90.0);
+        assert!(curvature_move(&mut sp, 2, q));
+        assert_eq!(sp.anchors[2].p, q);
+        assert!(sp.anchors[2].is_smooth());
+        // The stretches beyond its neighbours are untouched.
+        assert_eq!(sp.cubic(0, 1), was.cubic(0, 1));
+        assert_eq!(sp.cubic(3, 4), was.cubic(3, 4));
+        // Its neighbours keep the way they point, on its side too.
+        for (j, out) in [(1, true), (3, false)] {
+            let h = |s: &SubPath| {
+                let a = s.anchors[j];
+                (if out { a.h_out } else { a.h_in }) - a.p
+            };
+            assert!(cross(h(&sp), h(&was)).abs() < 1e-6 && h(&sp).dot(h(&was)) > 0.0);
+        }
+        // A corner stays one, and a point that isn't there is no move.
+        let mut v = curvature_spline(&[(P::new(0.0, 0.0), false), (P::new(50.0, 50.0), true), (P::new(100.0, 0.0), false)], false);
+        curvature_move(&mut v, 1, P::new(50.0, 90.0));
+        assert!(!v.anchors[1].has_handles());
+        assert!(!curvature_move(&mut v, 7, q));
+    }
+
+    #[test]
+    fn a_point_added_on_a_stretch_keeps_its_shape() {
+        let (_, was) = drawn(true);
+        for seg in 0..5 {
+            let mut sp = was.clone();
+            let (a, b) = was.segments()[seg];
+            let at = cubic_at(&was.cubic(a, b), 0.4);
+            let i = curvature_insert(&mut sp, seg, 0.4).unwrap();
+            assert_eq!(sp.anchors.len(), 6);
+            assert!(sp.anchors[i].p.dist(at) < 1e-9);
+            assert!(sp.anchors[i].is_smooth());
+            for t in [0.1, 0.4, 0.9] {
+                let p = cubic_at(&was.cubic(a, b), t);
+                assert!(hit_segment(&vec![sp.clone()], p, 1e-3).is_some(), "stretch {seg} at {t}");
+            }
+        }
+        assert!(curvature_insert(&mut was.clone(), 5, 0.5).is_none());
+        // On a straight stretch: handles along it, so a drag bends it evenly.
+        let mut l = curvature_spline(&[(P::new(0.0, 0.0), false), (P::new(90.0, 0.0), false)], false);
+        let i = curvature_insert(&mut l, 0, 0.5).unwrap();
+        let a = l.anchors[i];
+        assert!(a.is_smooth() && a.h_in.y.abs() < 1e-9 && a.h_out.y.abs() < 1e-9);
+        // Smooth, then a corner's ends: a point with no direction stays.
+        assert!(curvature_is_smooth(&l, i) && !curvature_is_smooth(&l, 0));
+        let mut dot = SubPath { anchors: vec![Anchor::corner(P::new(1.0, 1.0))], closed: false };
+        assert!(!curvature_smooth(&mut dot, 0));
+        // A point added on a straight segment is where it was clicked, and
+        // a click out of reach of the segment finds nothing.
+        for x in [10.0, 25.0, 50.0, 90.0] {
+            let mut line = vec![SubPath {
+                anchors: vec![Anchor::corner(P::new(0.0, 0.0)), Anchor::corner(P::new(100.0, 0.0))],
+                closed: false,
+            }];
+            let (s, a, t) = hit_segment(&line, P::new(x, 1.0), 5.0).unwrap();
+            let at = split(&mut line, s, a, t);
+            assert!((line[at.0].anchors[at.1].p.x - x).abs() < 0.05, "{x}: {:?}", line[at.0].anchors[at.1].p);
+            assert!(hit_segment(&line, P::new(x, 10.0), 5.0).is_none());
+            assert!(hit_segment(&line, P::new(106.0, 0.0), 5.0).is_none());
+        }
     }
 }

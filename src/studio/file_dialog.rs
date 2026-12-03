@@ -9,8 +9,20 @@
 //!
 //! So on macOS the panel is a sheet on the window instead: it returns at
 //! once, and the choice comes back through the ordinary event loop, picked
-//! up by [`Studio::poll_file_dialog`] on a later frame. Elsewhere the
-//! blocking dialogs work, and stay as they were (answered the same frame).
+//! up by [`Studio::poll_file_dialog`] on a later frame.
+//!
+//! On Linux the panel is the desktop's own file chooser: another program's
+//! window, asked for over D-Bus. Waiting for it on the UI thread (as
+//! `rfd::FileDialog` does, with no limit) left ZigZag's window unable to
+//! draw or answer for as long as the chooser was open; and the chooser,
+//! told of no window it belonged to, went behind ours at a click on it,
+//! where nobody found it: ZigZag "froze". So there the chooser is waited
+//! for off the UI thread too, it's given our window as its parent (the
+//! desktop keeps it in front of it), nothing in our window answers
+//! meanwhile but Esc, and Esc lets go of a chooser that never came.
+//!
+//! On Windows the blocking dialog runs its own loop over our window, which
+//! goes on drawing: it stays as it was (answered the same frame).
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -19,6 +31,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
 
 use crate::app::Studio;
+use zigzag::i18n::tr;
 use zigzag::tr;
 
 /// What to do with the path once it's chosen.
@@ -30,6 +43,26 @@ pub(crate) enum Then {
     SaveAs,
     Export(&'static str),
 }
+
+/// How this system shows a panel.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    /// A sheet on our window (macOS), answered later.
+    Sheet,
+    /// A dialog that blocks until it's answered (Windows).
+    Blocking,
+    /// Another program's window (the desktop's chooser, on Linux and the
+    /// like), answered later.
+    Apart,
+}
+
+const SHOWN: Shown = if cfg!(target_os = "macos") {
+    Shown::Sheet
+} else if cfg!(windows) {
+    Shown::Blocking
+} else {
+    Shown::Apart
+};
 
 /// A panel to show: the open kind, or the save kind.
 pub(crate) struct Request {
@@ -72,8 +105,7 @@ impl Request {
         self
     }
 
-    /// The blocking dialog (not on macOS: see the module notes).
-    #[cfg(not(target_os = "macos"))]
+    /// The blocking dialog (Windows only: see the module notes).
     fn run(self) -> Option<PathBuf> {
         let mut d = rfd::FileDialog::new();
         for (name, exts) in &self.filters {
@@ -92,10 +124,13 @@ impl Request {
         }
     }
 
-    /// A sheet on the window, answered later.
-    #[cfg(target_os = "macos")]
-    fn begin(self) -> Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
+    /// A panel answered later: a sheet on the window, or the desktop's
+    /// chooser, kept in front of `parent` (our window).
+    fn begin(self, parent: Option<&eframe::Frame>) -> Waiting {
         let mut d = rfd::AsyncFileDialog::new();
+        if let Some(parent) = parent {
+            d = d.set_parent(parent);
+        }
         for (name, exts) in &self.filters {
             d = d.add_filter(name, exts);
         }
@@ -116,17 +151,28 @@ impl Request {
     }
 }
 
+type Waiting = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
+
 /// A panel on screen, or one answered and not yet acted on.
 pub(crate) struct Pending {
     then: Then,
     answer: Answer,
+    /// The status line as it was, while it says that a chooser is open
+    /// (`Shown::Apart`).
+    status: Option<String>,
 }
 
 enum Answer {
-    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Ready(Option<PathBuf>),
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    Waiting(Pin<Box<dyn Future<Output = Option<PathBuf>>>>),
+    /// Not shown yet: it's shown from the next frame, which has the window
+    /// it's kept in front of.
+    Asked(Request),
+    Waiting(Waiting),
+}
+
+/// The status line while the desktop's chooser is open.
+fn chooser_open() -> &'static str {
+    tr("A file dialog is open. Press Esc here to cancel it.")
 }
 
 /// Wakes the UI when the sheet closes (the frame is idle until then).
@@ -147,12 +193,20 @@ impl Studio {
         if self.file_dialog.is_some() {
             return;
         }
-        #[cfg(target_os = "macos")]
-        let answer = Answer::Waiting(req.begin());
-        #[cfg(not(target_os = "macos"))]
-        let answer = Answer::Ready(req.run());
-        self.file_dialog = Some(Pending { then, answer });
-        self.poll_file_dialog();
+        let mut status = None;
+        let answer = match SHOWN {
+            Shown::Sheet => Answer::Waiting(req.begin(None)),
+            Shown::Blocking => Answer::Ready(req.run()),
+            Shown::Apart => {
+                status = Some(std::mem::replace(&mut self.status, chooser_open().to_string()));
+                if let Some(ctx) = &self.egui_ctx {
+                    ctx.request_repaint();
+                }
+                Answer::Asked(req)
+            }
+        };
+        self.file_dialog = Some(Pending { then, answer, status });
+        self.poll_file_dialog(None);
     }
 
     /// A panel is open: the window is the panel's until it closes.
@@ -160,31 +214,80 @@ impl Studio {
         self.file_dialog.is_some()
     }
 
-    /// Act on the panel's answer once there is one.
-    pub(crate) fn poll_file_dialog(&mut self) {
-        let Some(mut p) = self.file_dialog.take() else {
+    /// Act on the panel's answer once there is one. `window` is ours, when
+    /// the caller has it: a panel that waits for it is shown.
+    pub(crate) fn poll_file_dialog(&mut self, window: Option<&eframe::Frame>) {
+        let Some(Pending { then, answer, status }) = self.file_dialog.take() else {
             return;
         };
-        let path = match &mut p.answer {
-            Answer::Ready(path) => path.take(),
-            Answer::Waiting(f) => {
-                let waker = Waker::from(Arc::new(Repaint(self.egui_ctx.clone())));
-                match f.as_mut().poll(&mut Context::from_waker(&waker)) {
-                    Poll::Ready(path) => path,
-                    Poll::Pending => {
-                        self.file_dialog = Some(p);
-                        return;
-                    }
+        let mut waiting = match answer {
+            Answer::Ready(path) => return self.file_chosen(then, path, status),
+            Answer::Asked(req) => match window {
+                Some(window) => req.begin(Some(window)),
+                None => {
+                    let answer = Answer::Asked(req);
+                    self.file_dialog = Some(Pending { then, answer, status });
+                    return;
                 }
-            }
+            },
+            Answer::Waiting(f) => f,
         };
+        let waker = Waker::from(Arc::new(Repaint(self.egui_ctx.clone())));
+        match waiting.as_mut().poll(&mut Context::from_waker(&waker)) {
+            Poll::Ready(path) => self.file_chosen(then, path, status),
+            Poll::Pending => {
+                let answer = Answer::Waiting(waiting);
+                self.file_dialog = Some(Pending { then, answer, status });
+            }
+        }
+    }
+
+    /// While the desktop's chooser is open, nothing in our window answers
+    /// (the chooser is another program's window: ours would go on taking
+    /// clicks and keys beside it, changing the design a Save As is about to
+    /// write). Esc lets go of the chooser: one that never came, or went
+    /// where it can't be found, isn't waited for any longer. What ends a
+    /// press that began before (a key or button let go) still arrives.
+    pub(crate) fn file_dialog_holds_input(&mut self, input: &mut eframe::egui::RawInput) {
+        use eframe::egui::{Event, Key};
+        if !self.file_dialog.as_ref().is_some_and(|p| p.status.is_some()) {
+            return;
+        }
+        let esc = input.events.iter().any(|e| {
+            matches!(e, Event::Key { key: Key::Escape, pressed: true, .. })
+        });
+        input.events.retain(|e| match e {
+            Event::Key { pressed, .. } | Event::PointerButton { pressed, .. } => !pressed,
+            Event::PointerGone | Event::WindowFocused(_) => true,
+            _ => false,
+        });
+        input.dropped_files.clear();
+        input.hovered_files.clear();
+        if esc && let Some(p) = self.file_dialog.take() {
+            self.chooser_closed(p.status);
+        }
+    }
+
+    /// The status line goes back to what it was before the chooser opened
+    /// (unless something else has been said since).
+    fn chooser_closed(&mut self, status: Option<String>) {
+        if let Some(was) = status
+            && self.status == chooser_open()
+        {
+            self.status = was;
+        }
+    }
+
+    /// The panel closed, with a path or without.
+    fn file_chosen(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
+        self.chooser_closed(status);
         let Some(path) = path else {
             return;
         };
         // (An export changes nothing: planning it all again after one, on
         // top of the plan the export itself made, was for nothing.)
-        let changes = !matches!(p.then, Then::Export(_));
-        match p.then {
+        let changes = !matches!(then, Then::Export(_));
+        match then {
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
             Then::ImportReference => self.import_reference(path),
@@ -201,5 +304,119 @@ impl Studio {
         if changes {
             self.dirty = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{self, Event, Key, Modifiers, PointerButton, RawInput};
+
+    fn key(key: Key, pressed: bool) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    fn button(pressed: bool) -> Event {
+        Event::PointerButton {
+            pos: egui::pos2(300.0, 300.0),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// A studio with the desktop's chooser open (and never answered).
+    fn choosing() -> Studio {
+        let mut s = Studio::with_file(None, None);
+        s.file_dialog = Some(Pending {
+            then: Then::Open,
+            answer: Answer::Waiting(Box::pin(std::future::pending())),
+            status: Some("Before.".to_string()),
+        });
+        s.status = chooser_open().to_string();
+        s
+    }
+
+    /// With the chooser open the window takes no clicks or keys (it's kept
+    /// drawing, and would otherwise go on editing beside the chooser); a key
+    /// or button held from before is still let go.
+    #[test]
+    fn the_window_waits_for_the_chooser() {
+        let mut s = choosing();
+        let mut input = RawInput {
+            events: vec![
+                Event::PointerMoved(egui::pos2(300.0, 300.0)),
+                button(true),
+                button(false),
+                key(Key::A, true),
+                key(Key::A, false),
+                Event::Text("a".to_string()),
+            ],
+            ..Default::default()
+        };
+        s.file_dialog_holds_input(&mut input);
+        assert_eq!(input.events, vec![button(false), key(Key::A, false)]);
+        assert!(s.file_dialog_open());
+        // (Waiting on, frame after frame, changes nothing.)
+        s.poll_file_dialog(None);
+        assert!(s.file_dialog_open());
+        assert_eq!(s.status, chooser_open());
+    }
+
+    /// Esc in the window lets go of a chooser that never came (or went
+    /// where it can't be found): the commands work again, and the status
+    /// line says what it said.
+    #[test]
+    fn esc_lets_go_of_the_chooser() {
+        let mut s = choosing();
+        let mut input = RawInput {
+            events: vec![key(Key::Escape, true)],
+            ..Default::default()
+        };
+        s.file_dialog_holds_input(&mut input);
+        assert!(input.events.is_empty());
+        assert!(!s.file_dialog_open());
+        assert_eq!(s.status, "Before.");
+    }
+
+    /// A chooser closed without a file leaves the status line as it was;
+    /// one not shown yet waits for the frame that has the window.
+    #[test]
+    fn a_cancelled_chooser_leaves_no_trace() {
+        let mut s = choosing();
+        s.file_dialog.as_mut().unwrap().answer = Answer::Ready(None);
+        s.poll_file_dialog(None);
+        assert!(!s.file_dialog_open());
+        assert_eq!(s.status, "Before.");
+
+        let mut s = choosing();
+        s.file_dialog.as_mut().unwrap().answer = Answer::Asked(Request::open());
+        s.poll_file_dialog(None);
+        assert!(matches!(
+            s.file_dialog.as_ref().map(|p| &p.answer),
+            Some(Answer::Asked(_))
+        ));
+    }
+
+    /// A sheet on the window (macOS) holds the window itself: nothing is
+    /// taken from the input, and Esc there is the sheet's own.
+    #[test]
+    fn a_sheet_holds_nothing_back() {
+        let mut s = choosing();
+        s.file_dialog.as_mut().unwrap().status = None;
+        let events = vec![button(true), key(Key::Escape, true)];
+        let mut input = RawInput {
+            events: events.clone(),
+            ..Default::default()
+        };
+        s.file_dialog_holds_input(&mut input);
+        assert_eq!(input.events, events);
+        assert!(s.file_dialog_open());
     }
 }

@@ -151,6 +151,9 @@ impl Studio {
     /// A click that isn't a loop: everything deselected, unless adding or
     /// taking away (then nothing).
     fn lasso_click(&mut self, mode: Mode) {
+        if self.lasso_needle_points(&[], mode) {
+            return;
+        }
         if mode == Mode::Set {
             self.set_selection(&[]);
             self.path_edit.selected.clear();
@@ -208,7 +211,60 @@ impl Studio {
     }
 
     /// The loop drawn: select by it.
+    /// While an object's stitches are being edited, the loop picks among
+    /// its needle points (a click that isn't a loop: none of them), and
+    /// the object stays the one selected. False when no stitches are
+    /// being edited.
+    fn lasso_needle_points(&mut self, drawn: &[P], mode: Mode) -> bool {
+        if self.stitch_edit_index().is_none() {
+            return false;
+        }
+        let Some(path) = self.editable_path() else {
+            return true;
+        };
+        let ring = [drawn.to_vec()];
+        let caught: std::collections::HashSet<AnchorRef> = if drawn.len() < 3 {
+            Default::default()
+        } else {
+            path.iter()
+                .enumerate()
+                .flat_map(|(s, sp)| {
+                    let ring = &ring;
+                    sp.anchors
+                        .iter()
+                        .enumerate()
+                        .filter(move |(_, a)| point_inside(ring, FillRule::EvenOdd, a.p))
+                        .map(move |(k, _)| (s, k))
+                })
+                .collect()
+        };
+        let sel = &mut self.path_edit.selected;
+        match mode {
+            Mode::Set => {
+                *sel = caught.into_iter().collect();
+                sel.sort_unstable();
+            }
+            Mode::Add => {
+                let had: std::collections::HashSet<AnchorRef> = sel.iter().copied().collect();
+                let mut more: Vec<AnchorRef> = caught.into_iter().filter(|r| !had.contains(r)).collect();
+                more.sort_unstable();
+                sel.extend(more);
+            }
+            Mode::Subtract => sel.retain(|r| !caught.contains(r)),
+        }
+        let n = self.path_edit.selected.len();
+        self.status = zigzag::trn!(
+            "{n} needle point selected.",
+            "{n} needle points selected.",
+            n = n
+        );
+        true
+    }
+
     fn finish_lasso(&mut self, drawn: &[P], mode: Mode) {
+        if self.lasso_needle_points(drawn, mode) {
+            return;
+        }
         let caught = self.lasso_catch(drawn);
         // The selection as it is: each object whole, but the one whose
         // points are selected.

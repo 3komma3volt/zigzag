@@ -114,6 +114,15 @@ pub struct Fragment {
     arc: Option<String>,
 }
 
+impl Fragment {
+    /// Whether it's one element of its own: not in a group that was copied
+    /// whole, and not text with its baseline. (Such a one can be put into a
+    /// group as it is, see `Document::regroup`.)
+    pub fn alone(&self) -> bool {
+        self.groups.is_empty() && self.arc.is_none()
+    }
+}
+
 pub(super) fn fmt_matrix(m: Affine) -> String {
     let f = |v: f64| {
         let s = format!("{:.6}", v);
@@ -272,6 +281,15 @@ impl Document {
             })
             .map(|s| (s.uid, s.params.fill_angle()))
             .collect();
+        // A direction line drawn across a fill turns and stretches with it.
+        // (It's kept from the element's own origin, which moves with it:
+        // only the turn and the stretch are the line's to follow.)
+        let lines: Vec<(usize, Vec<crate::params::LinePoint>)> = self
+            .shapes
+            .iter()
+            .filter(|s| affected.contains(s.id.as_str()))
+            .filter_map(|s| Some((s.uid, s.params.guide.clone()?)))
+            .collect();
         // A path with live corners that's stretched (scaled unevenly) keeps
         // its corners round, as a rounded rectangle does in Illustrator and
         // VectorCraft: once its element is stretched like any other, its
@@ -315,6 +333,38 @@ impl Document {
                 let b = turned_angle(a, m);
                 if (b - a).abs() > 0.05 {
                     s.params.angle = Some(b);
+                }
+            }
+        }
+        for (uid, line) in lines {
+            if let Some(s) = self.shapes.iter_mut().find(|s| s.uid == uid) {
+                let turn = [m[0], m[1], m[2], m[3], 0.0, 0.0];
+                let round = |v: f64| (v * 100.0).round() / 100.0;
+                let turned = |(x, y): (f64, f64)| {
+                    let q = affine_apply(turn, P::new(x, y));
+                    (round(q.x), round(q.y))
+                };
+                s.params.guide = Some(
+                    line.iter()
+                        .map(|q| {
+                            let (x, y) = turned((q.x, q.y));
+                            crate::params::LinePoint {
+                                x,
+                                y,
+                                h_in: turned(q.h_in),
+                                h_out: turned(q.h_out),
+                            }
+                        })
+                        .collect(),
+                );
+            }
+        }
+        // Stitches edited by hand turn and stretch with their object (they're
+        // kept from its origin, as a direction line is).
+        if (m[0], m[1], m[2], m[3]) != (1.0, 0.0, 0.0, 1.0) {
+            for s in self.shapes.iter_mut().filter(|s| affected.contains(s.id.as_str())) {
+                if let Some(edited) = &s.stitches {
+                    s.stitches = edited.turned([m[0], m[1], m[2], m[3]]);
                 }
             }
         }
@@ -616,6 +666,49 @@ mod tests {
     }
 
     #[test]
+    fn a_fills_direction_line_moves_scales_and_turns_with_it() {
+        let mut d = Document::from_svg(ART, "t", None).unwrap();
+        use crate::params::LinePoint;
+        d.shapes[0].params.guide = Some(vec![
+            LinePoint::corner(0.0, 0.0),
+            LinePoint { x: 5.0, y: 2.0, h_in: (-2.0, 0.0), h_out: (2.0, 0.0) },
+            LinePoint::corner(10.0, 0.0),
+        ]);
+        // (Its points and their handles, each as a place on the canvas.)
+        let at = |d: &Document| -> Vec<P> {
+            crate::design::fill_line_path(&d.shapes[0])
+                .unwrap()
+                .anchors
+                .iter()
+                .flat_map(|a| [a.p, a.h_in, a.h_out])
+                .collect()
+        };
+        let before = at(&d);
+        assert_eq!(before.len(), 9);
+
+        d.transform(&[0], translation(P::new(30.0, -20.0))).unwrap();
+        for (a, b) in before.iter().zip(at(&d)) {
+            assert!((b - (*a + P::new(30.0, -20.0))).len() < 0.01, "moved with it");
+        }
+
+        let c = bounds(&d, 0).center();
+        let m = affine_mul(rotate_about(c, 90.0), scale_about(c, 2.0, 2.0));
+        let was = at(&d);
+        d.transform(&[0], m).unwrap();
+        for (a, b) in was.iter().zip(at(&d)) {
+            assert!((b - affine_apply(m, *a)).len() < 0.2, "{b:?} vs {a:?}");
+        }
+
+        let e = reopen(&d);
+        for (a, b) in at(&d).iter().zip(at(&e)) {
+            assert!((b - *a).len() < 0.2, "saved with the fill: {b:?} vs {a:?}");
+        }
+        // The rows follow the curve between its points, not their chords.
+        let line = crate::design::fill_line(&e.shapes[0]).unwrap();
+        assert!(line.len() > 3, "{}", line.len());
+    }
+
+    #[test]
     fn move_scale_rotate_persist_in_svg() {
         let mut d = Document::from_svg(ART, "t", None).unwrap();
         let b0 = bounds(&d, 0);
@@ -741,5 +834,22 @@ mod tests {
             (bo.center().x - b.center().x).abs() < 0.1 && (bo.width() - b.width()).abs() < 0.1,
             "{bo:?} vs {b:?}"
         );
+    }
+
+    #[test]
+    fn transform_also_transforms_sibling_outline_edited_stitches() {
+        let mut d = Document::from_svg(ART, "t", None).unwrap();
+        let dot: Vec<usize> = (0..d.shapes.len())
+            .filter(|&i| d.shapes[i].id == "dot")
+            .collect();
+        assert_eq!(dot.len(), 2, "fill + stroke");
+        let run = vec![P::new(0.0, 0.0), P::new(10.0, 0.0), P::new(20.0, 5.0)];
+        d.set_stitches(dot[1], crate::edited::Stitches::new(std::slice::from_ref(&run)));
+        // Mirror only the fill index; the stroke shares the element and its edited stitches must follow.
+        d.transform(&dot[..1], scale_about(P::new(0.0, 0.0), -1.0, 1.0))
+            .unwrap();
+        let st = d.shapes[dot[1]].stitches.as_ref().unwrap();
+        let pts = st.placed(d.shapes[dot[1]].origin);
+        assert!(pts[0][1].x < pts[0][0].x, "mirrored x order: {:?}", pts[0]);
     }
 }

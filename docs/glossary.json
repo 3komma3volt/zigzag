@@ -112,7 +112,10 @@
         "Click an object to select it; {Shift}-click to add another, or take one away.",
         "Drag a box around objects to select them all.",
         "Drag a selected object to move it. Drag a handle on its box to resize it, or just outside a corner to turn it.",
-        "Double-click a group to work inside it; double-click empty canvas to come back out. Double-click lettering to edit its text."
+        "Double-click a group to work inside it; double-click empty canvas to come back out. Double-click lettering to edit its text.",
+        "Double-click any other object to edit its stitches (see Direct Selection); {Esc} comes back out.",
+        "Double-click a selected fill's yellow direction line to edit it with the Fill Angle tool.",
+        "A connection between two objects lights up under the pointer. Click it, then drag one of its points, or a stretch of it for a new point. Double-click a point to take it out."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"6,1.92 6,19.68 10.32,15.6 13.44,22.8 16.32,21.6 13.2,14 19.2,14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
       "id": "select",
@@ -125,7 +128,12 @@
       "how": [
         "Click an object to see its points. Drag a point, or a curve's handle, to reshape it.",
         "Drag a segment between two points to move it.",
-        "{Shift}-click to select more than one point, then drag them together."
+        "{Shift}-click to select more than one point, then drag them together.",
+        "A selected fill's direction line, and the green connection the thread arrives by, are paths too: reshape them the same way. A connection's two ends stay put.",
+        "While points of the outline are picked, the direction line and the connection are out of the way: click the object, or off it, and they're back. With **View › Editable Stitch Direction** or **View › Editable Connections** off they're drawn still, and the pointer goes through them to the shape.",
+        "**Object › Edit Stitches**, or a double-click on an object, shows its needle points instead, the rest of the design dimmed. Drag one to move it, {Delete} takes the picked ones out, and the Add and Delete Anchor Point tools and the Lasso work on them too. {Esc}, or a double-click off the object, when done.",
+        "The points shown are the stitching on top. Tick **Underlay** in the bar above the canvas to edit the underlay and the thread carried under the object as well.",
+        "An object with edited stitches is sewn as you left them, and has a blue mark in Layers. Changing its shape or a stitch setting makes its stitches again; **Object › Discard Stitch Edits** does so on purpose."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"4,1.44 4,16.8 7.92,13.44 10.56,19.2 12.96,18.24 10.56,12 15.36,12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><rect x=\"15.84\" y=\"16.32\" width=\"6.24\" height=\"6.24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
       "id": "direct",
@@ -178,13 +186,31 @@
         "Click points and the curve runs smoothly through them.",
         "{alt}-click for a sharp corner. Double-click a point to change it between smooth and corner.",
         "Drag a point and the whole curve follows.",
-        "Click the first point to close the shape, or press {Return} to end the line."
+        "Click the first point to close the shape, or press {Return} to end the line.",
+        "With a path selected: drag its points, double-click one to change it, click its outline to add a point, and press {Delete} to take the picked one out.",
+        "Click an end of an open path, then click on: the path goes on from there. Click its other end to close it."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"16.08,0.79 20.83,7.13 17.98,14.5 14.18,14.5 11.33,7.13\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/><polyline points=\"16.5,0.79 16.5,8.24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/><circle cx=\"16.08\" cy=\"9.19\" r=\"0.95\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/><polyline points=\"1.92,20.16 3.18,19.24 4.44,18.46 5.7,17.94 6.96,17.76 8.22,17.94 9.48,18.46 10.74,19.24 12,20.16 13.26,21.08 14.52,21.86 15.78,22.38 17.04,22.56 18.3,22.38 19.56,21.86 20.82,21.08 22.08,20.16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><circle cx=\"1.92\" cy=\"20.16\" r=\"1.8\" fill=\"currentColor\"/><circle cx=\"12\" cy=\"20.16\" r=\"1.8\" fill=\"currentColor\"/><circle cx=\"22.08\" cy=\"20.16\" r=\"1.8\" fill=\"currentColor\"/></svg>",
       "id": "curvature",
       "key": "Shift+`",
       "name": "Curvature",
       "summary": "Draw smooth curves by clicking, with no handles to pull."
+    },
+    {
+      "group": "Pen Tools",
+      "how": [
+        "Click one edge of the column, then the other, and go on down it pair by pair.",
+        "Each pair is a rung: a stitch lies along it, and the stitches between turn from one rung to the next.",
+        "On Windows and Linux the clicks are Wilcom's and Hatch's: click for a corner point, right-click (or {alt}-click) for a curve point.",
+        "On a Mac they're Embrilliance's: click for a curve point, {alt}-click or Control-click for a corner; a right-click ends the column.",
+        "Drag a point to move it. Double-click it to turn it between corner and curve.",
+        "Press {Return} to end the column. Afterwards, Direct Selection moves a rung's ends or an edge's points."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"0.96,1.44 3.08,1.54 5.17,1.86 7.23,2.37 9.23,3.08 11.14,3.99 12.96,5.08 14.66,6.34 16.23,7.77 17.66,9.34 18.92,11.04 20.01,12.86 20.92,14.77 21.63,16.77 22.14,18.83 22.46,20.92 22.56,23.04\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"0.96,11.04 2.14,11.1 3.3,11.27 4.44,11.56 5.55,11.95 6.62,12.46 7.63,13.06 8.57,13.76 9.45,14.55 10.24,15.43 10.94,16.37 11.54,17.38 12.05,18.45 12.44,19.56 12.73,20.7 12.9,21.86 12.96,23.04\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"2.84,11.19 4.34,1.71\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"6.41,12.35 10.77,3.79\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"9.45,14.55 16.23,7.77\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"11.65,17.59 20.21,13.23\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"12.81,21.16 22.29,19.66\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
+      "id": "column",
+      "key": "Shift+P",
+      "name": "Satin Column",
+      "summary": "Draw a satin as a ladder: its two edges, and the way its stitches lean."
     },
     {
       "group": "Pen Tools",
@@ -338,7 +364,9 @@
       "group": null,
       "how": [
         "Select a fill, then drag across it in the direction you want the stitches to go.",
-        "{Shift} keeps to 15° steps. {Esc} when you're done.",
+        "Its line has a point at each end and one in its middle. Drag an end to turn the line, or the middle to bend it: the rows follow it, along a leaf, round a bend, in waves. Click the line for another point.",
+        "The line is a path. Direct Selection and the Pen's tools edit it too, and Follow Shape in the Stitch panel lays it down the middle of the shape.",
+        "{Shift} keeps the drag to 15° steps. {Esc} when you're done.",
         "Stitches that follow the shape's direction, like the length of a leaf, catch the light better."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"2.4,21 22.08,21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"2.4,21.12 18.72,4.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"10.04,13.48 10.4,13.87 10.75,14.27 11.07,14.69 11.38,15.12 11.66,15.57 11.92,16.03 12.16,16.5 12.38,16.99 12.57,17.48 12.73,17.98 12.88,18.5 12.99,19.01 13.08,19.54 13.15,20.06 13.19,20.59 13.2,21.12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
@@ -402,5 +430,5 @@
       "summary": "Add lettering along a path."
     }
   ],
-  "version": "0.1.16"
+  "version": "0.1.17"
 }

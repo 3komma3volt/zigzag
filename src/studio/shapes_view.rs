@@ -557,10 +557,12 @@ mod tests {
         h.state_mut().set_selection(&[i]);
         h.run_steps(2);
         let rect = h.state().canvas_rect;
+        // (Not from its very middle: a point of its fill's direction
+        // line is there, and a drag from that bends the line.)
         let at = h.state().view.to_screen(
             rect,
             crate::app::shape_bounds(&h.state().doc.shapes[i]).center(),
-        );
+        ) + egui::Vec2::new(0.0, 14.0);
         let (before, stitches) = (made(&h), h.state().replans);
         h.hover_at(at);
         h.run_steps(1);

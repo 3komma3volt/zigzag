@@ -556,13 +556,15 @@ impl Studio {
 
     /// The anchors of a path, except the ones listed (extra snap targets).
     pub fn anchors_except(path: &BezPath, skip: &[bezier::AnchorRef]) -> Vec<P> {
+        let skipped: std::collections::HashSet<bezier::AnchorRef> = skip.iter().copied().collect();
         path.iter()
             .enumerate()
             .flat_map(|(s, sp)| {
+                let skipped = &skipped;
                 sp.anchors
                     .iter()
                     .enumerate()
-                    .filter(move |(k, _)| !skip.contains(&(s, *k)))
+                    .filter(move |(k, _)| !skipped.contains(&(s, *k)))
                     .map(|(_, a)| a.p)
             })
             .collect()

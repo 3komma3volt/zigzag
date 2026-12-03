@@ -186,6 +186,31 @@ pub fn polyline_length(pts: &[P]) -> f64 {
     pts.windows(2).map(|w| w[0].dist(w[1])).sum()
 }
 
+/// The convex hull of `pts`, its corners in order round it (Andrew's
+/// monotone chain): none in a straight line between two others.
+pub fn convex_hull(pts: &[P]) -> Polyline {
+    let mut pts: Vec<P> = pts.iter().copied().filter(|q| q.x.is_finite() && q.y.is_finite()).collect();
+    pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    pts.dedup_by(|a, b| a.dist(*b) < 1e-12);
+    if pts.len() < 3 {
+        return pts;
+    }
+    let mut hull: Polyline = Vec::with_capacity(pts.len() + 1);
+    for half in 0..2 {
+        let start = hull.len();
+        let walk: Box<dyn Iterator<Item = &P>> =
+            if half == 0 { Box::new(pts.iter()) } else { Box::new(pts.iter().rev()) };
+        for &q in walk {
+            while hull.len() >= start + 2 && cross(hull[hull.len() - 1] - hull[hull.len() - 2], q - hull[hull.len() - 1]) <= 0.0 {
+                hull.pop();
+            }
+            hull.push(q);
+        }
+        hull.pop();
+    }
+    hull
+}
+
 /// Flatten a quadratic Bézier into `out` (excluding the start point).
 pub fn flatten_quad(p0: P, p1: P, p2: P, tol: f64, out: &mut Polyline) {
     // Wang's formula for degree 2.

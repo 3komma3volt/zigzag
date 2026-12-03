@@ -299,6 +299,74 @@ fn pieces_of(shape: &crate::svg::Shape, order: &[(usize, bool)]) -> Pieces {
     Pieces { paths }
 }
 
+/// A satin column drawn as pairs of points, one on each edge of it (the
+/// Satin Column tool's, each point with whether it's a corner): rail a
+/// through the first of every pair and rail b through the second, curved
+/// as the Curvature tool curves through points, then a rung across at each
+/// pair between the first and the last, which are the column's ends. A
+/// stitch lies along each rung, and the ones between turn from one to the
+/// next. None with fewer than two pairs, or when the column has no width
+/// or no length.
+pub fn column_from_pairs(pairs: &[[(P, bool); 2]]) -> Option<BezPath> {
+    if pairs.len() < 2 {
+        return None;
+    }
+    let side = |k: usize| -> Vec<(P, bool)> { pairs.iter().map(|p| p[k]).collect() };
+    let (a, b) = (side(0), side(1));
+    let length = |pts: &[(P, bool)]| -> f64 { pts.windows(2).map(|w| w[0].0.dist(w[1].0)).sum() };
+    let wide = pairs.iter().any(|p| p[0].0.dist(p[1].0) > 1.0);
+    if !wide || length(&a) < 1.0 || length(&b) < 1.0 {
+        return None;
+    }
+    let mut path = vec![
+        bezier::curvature_spline(&a, false),
+        bezier::curvature_spline(&b, false),
+    ];
+    for p in &pairs[1..pairs.len() - 1] {
+        let (a, b) = (p[0].0, p[1].0);
+        if a.dist(b) < 1e-6 {
+            continue;
+        }
+        let over = (b - a) * RUNG_OVER;
+        path.push(open(&[a - over, b + over]));
+    }
+    Some(path)
+}
+
+impl Document {
+    /// Add a satin column drawn as pairs of points (design units; see
+    /// [`column_from_pairs`]): one two-rail satin object, as Break into
+    /// Columns makes them, which says which of its subpaths are its rails.
+    /// Returns its index.
+    pub fn add_column(&mut self, pairs: &[[(P, bool); 2]], color: [u8; 3]) -> Result<usize> {
+        let path = column_from_pairs(pairs)
+            .ok_or_else(|| anyhow!("a column needs two pairs of points, some way apart"))?;
+        self.sync()?;
+        let m = self.mm_to_user()?;
+        // Design units → mm, inside a group that maps mm to the document.
+        let d = bezier::to_svg_d(&bezier::transform(&path, [0.1, 0.0, 0.0, 0.1, 0.0, 0.0]));
+        let hex = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
+        self.next_group += 1;
+        let n = self.next_group;
+        let id = format!("column_{n}_satin_rails=1+2");
+        let group = format!(
+            "<g id=\"tl-drawing-{n}\" transform=\"{}\"><path id=\"{id}\" d=\"{d}\" fill=\"none\" stroke=\"{hex}\" stroke-width=\"0.2\" stroke-linejoin=\"round\"/></g>\n",
+            super::edit::fmt_matrix(m),
+        );
+        let close = self
+            .xml
+            .rfind("</svg>")
+            .ok_or_else(|| anyhow!("document has no closing </svg>"))?;
+        self.xml.insert_str(close, &group);
+        let map = self.uid_map(&HashMap::new());
+        self.import(&map)?;
+        self.shapes
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or_else(|| anyhow!("the column has no area"))
+    }
+}
+
 /// A piece of satin as a path: rail a, rail b, then its rungs, each a
 /// little longer than the column is wide there.
 fn rails_path(r: &Rails) -> BezPath {
@@ -335,6 +403,58 @@ mod tests {
     const H: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
       <path id="H_satin" fill="#123456" d="M10 10 L13 10 L13 19 L27 19 L27 10 L30 10 L30 30 L27 30 L27 21 L13 21 L13 30 L10 30 Z"/>
     </svg>"##;
+
+    #[test]
+    fn a_column_drawn_as_pairs_is_a_two_rail_satin_that_sews_along_its_rungs() {
+        let mut d = Document::from_svg(H, "t", None).unwrap();
+        let n = d.shapes.len();
+        // A bend, 4 mm wide: three pairs, the middle one leaning.
+        let pt = |x: f64, y: f64| (P::new(x, y), false);
+        let pairs = [
+            [pt(-300.0, 200.0), pt(-300.0, 240.0)],
+            [pt(-150.0, 120.0), pt(-120.0, 150.0)],
+            [pt(0.0, 200.0), pt(0.0, 240.0)],
+        ];
+        let i = d.add_column(&pairs, [200, 0, 0]).unwrap();
+        assert_eq!(d.shapes.len(), n + 1);
+        let s = &d.shapes[i];
+        assert_eq!(s.params.kind, Some(Kind::Satin));
+        assert_eq!(s.params.rails, Some((1, 2)));
+        assert_eq!(s.color, [200, 0, 0]);
+        // Its path: the two rails through the points, and one rung (the
+        // ends need none), a little longer than the column is wide.
+        let path = d.edit_path(i).unwrap();
+        assert_eq!(path.len(), 3);
+        for (k, rail) in path[..2].iter().enumerate() {
+            assert_eq!(rail.anchors.len(), 3);
+            for (a, p) in rail.anchors.iter().zip(&pairs) {
+                assert!(a.p.dist(p[k].0) < 0.1, "rail {k}: {:?} vs {:?}", a.p, p[k].0);
+            }
+            assert!(rail.anchors[1].is_smooth(), "curved through the middle point");
+        }
+        let rung = &path[2].anchors;
+        let across = pairs[1][0].0.dist(pairs[1][1].0);
+        assert!((rung[0].p.dist(rung[1].p) - across * (1.0 + 2.0 * RUNG_OVER)).abs() < 0.1);
+        // Read as a column: the stitch at the rung lies along it.
+        let mut read = crate::design::satin_rails(&d.shapes[i]);
+        assert_eq!(read.len(), 1, "one column");
+        let r = read.remove(0).expect("read as a column");
+        assert_eq!(r.sync.len(), 1, "the rung holds a stitch");
+        let lean = (pairs[1][1].0 - pairs[1][0].0) * (1.0 / across);
+        let near = satin::pairs(&r, 2.0)
+            .into_iter()
+            .min_by(|x, y| x.0.dist(pairs[1][0].0).total_cmp(&y.0.dist(pairs[1][0].0)))
+            .unwrap();
+        let dir = (near.1 - near.0) * (1.0 / near.0.dist(near.1));
+        assert!(dir.dot(lean).abs() > 0.99, "{dir:?} along {lean:?}");
+        // It holds through a save and reopen.
+        let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        assert_eq!(again.shapes[i].params.rails, Some((1, 2)));
+        assert_eq!(again.edit_path(i).unwrap().len(), 3);
+        // Too little to be a column.
+        assert!(d.add_column(&pairs[..1], [0; 3]).is_err());
+        assert!(column_from_pairs(&[[pt(0.0, 0.0), pt(0.0, 0.0)], [pt(50.0, 0.0), pt(50.0, 0.0)]]).is_none());
+    }
 
     #[test]
     fn a_satin_breaks_into_its_columns_and_sews_as_it_did() {

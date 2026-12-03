@@ -32,6 +32,9 @@ pub(crate) const SAID_PIECES: &str = "hard to trim";
 /// and sewn in another, so it's a warning, and the studio says it beside
 /// the stitch types.
 pub const SAID_FILLED: &str = "Sewn as a fill, not satin";
+/// And how the note begins on a satin stroke too wide for one stitch
+/// across it, sewn in rows of shorter ones that turn with it.
+pub const SAID_ROWS: &str = "Sewn in rows that turn with it";
 
 /// What a check's message is about, in a few words, where there isn't
 /// room for all of it. Each message says that first, then, after a colon,
@@ -1121,6 +1124,20 @@ pub fn check(
                     continue;
                 };
                 match s.params.satin_split() {
+                    // (However its splitting is set: a filled shape's
+                    // column that wide is sewn in rows.)
+                    _ if max > satin::AUTO_MAX_WIDTH / 10.0
+                        && matches!(s.geometry, Geometry::Fill { .. }) =>
+                    {
+                        add(
+                            Some(i),
+                            Level::Info,
+                            format!(
+                                "{SAID_ROWS}: this satin is up to {max:.1} mm wide, and stitches over {:.0} mm would snag, so each row across it is sewn in shorter ones, as a fill's are.",
+                                satin::AUTO_MAX_WIDTH / 10.0
+                            ),
+                        )
+                    }
                     Some(split) if max > split => add(
                         Some(i),
                         Level::Info,
@@ -1206,6 +1223,7 @@ mod tests {
             outline: false,
             origin: P::default(),
             joined: Vec::new(),
+            stitches: None,
         }
     }
 

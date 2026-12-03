@@ -433,8 +433,7 @@ impl Document {
         for (idx, color, params) in assigns {
             match idx {
                 Some(i) => {
-                    self.shapes[i].color = color;
-                    self.shapes[i].params = params;
+                    Self::give_look(&mut self.shapes[i], color, params);
                     uids.push(Some(self.shapes[i].uid));
                 }
                 None => uids.push(None),
@@ -894,6 +893,38 @@ mod tests {
         let f = faces(&[sq(0.0, 0.0, 100.0), sq(40.0, 40.0, 20.0)]);
         assert_eq!(f.len(), 2);
         assert!(f.iter().any(|x| x.sources == [0] && x.rings.len() == 2));
+    }
+
+    #[test]
+    fn what_is_made_of_a_fill_keeps_its_direction_line_where_it_lies() {
+        // A fill that's been moved (its element has an origin of its own),
+        // with a line bent across its middle.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><g transform="translate(40,30)"><path id="blob_fill_guide=0:10+10:14:-3:0:3:0+20:10" d="M0 0 H20 V20 H0 Z" fill="#c00"/></g></svg>"##;
+        let ends = |s: &crate::svg::Shape| {
+            let line = crate::design::fill_line(s).expect("a line");
+            (line[0], line[line.len() - 1])
+        };
+        let same = |a: (P, P), b: (P, P)| a.0.dist(b.0) < 0.2 && a.1.dist(b.1) < 0.2;
+        // Cut in two: the line lies across both pieces as it did.
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        let was = ends(&d.shapes[0]);
+        let mid = was.0.lerp(was.1, 0.5);
+        let made = d.knife(&[0], &[mid + P::new(0.0, -300.0), mid + P::new(0.0, 300.0)]).unwrap();
+        assert_eq!(made.len(), 2);
+        for &i in &made {
+            assert!(same(ends(&d.shapes[i]), was), "{:?} vs {was:?}", ends(&d.shapes[i]));
+        }
+        // And after a save and reopen.
+        let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        for s in &again.shapes {
+            assert!(same(ends(s), was), "reopened: {:?} vs {was:?}", ends(s));
+        }
+        // Offset Path: the new shape's line is the old one's.
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        let made = d.offset_path(&[0], 20.0).unwrap();
+        for &i in &made {
+            assert!(same(ends(&d.shapes[i]), was), "offset: {:?} vs {was:?}", ends(&d.shapes[i]));
+        }
     }
 
     #[test]
