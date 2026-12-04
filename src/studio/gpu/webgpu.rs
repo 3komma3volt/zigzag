@@ -61,7 +61,7 @@ struct SegOut {
     @location(0) t: f32,
     @location(1) s: f32,
     @location(2) @interpolate(flat) len: f32,
-    @location(3) @interpolate(flat) hi: f32,
+    @location(3) @interpolate(flat) seed: f32,
 };
 
 @vertex
@@ -69,47 +69,92 @@ fn seg_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>, @location(1
     let cr = corner(vi);
     let end = cr.x;
     let side = cr.y;
-    let sa = to_canvas(a);
-    let sb = to_canvas(b);
+    let reverse = a.x > b.x || (a.x == b.x && a.y > b.y);
+    let sa = to_canvas(select(a, b, reverse));
+    let sb = to_canvas(select(b, a, reverse));
     let d = sb - sa;
     let len = length(d);
     let dir = select(vec2<f32>(1.0, 0.0), d / max(len, 1e-5), len > 1e-5);
     let n = vec2<f32>(-dir.y, dir.x);
-    // Each stitch a little shorter than its span, so the needle points
-    // show between them (thread only); half a pixel past that for the
-    // feathered ends.
-    let inset = u.shade * min((u.hw - 0.5 * u.px) * 0.6, len * 0.2);
-    let along = end * 2.0 - 1.0;
-    let p = mix(sa, sb, end) + dir * (along * (0.5 * u.px - inset)) + n * (u.hw * side);
+    let radius = max(u.hw - 0.5 * u.px, 1e-4);
+    let shadow_pad = u.shade * step(0.55, radius / u.px) * radius * 0.65;
+    let pad = u.hw + shadow_pad;
+    let along_pad = 0.5 * u.px + shadow_pad;
+    let along = mix(-along_pad, len + along_pad, end);
+    let p = sa + dir * along + n * (pad * side);
     var o: SegOut;
     o.pos = to_clip(p);
-    o.t = side;
-    o.len = len - 2.0 * inset;
-    o.s = end * (o.len + u.px) - 0.5 * u.px;
-    // Light from the top left: the highlight sits on that side.
-    o.hi = select(0.28, -0.28, n.x + n.y > 0.0);
+    o.t = pad * side;
+    o.len = len;
+    o.s = along;
+    o.seed = dot(min(a, b), vec2<f32>(0.071, 0.113));
     return o;
+}
+
+fn coverage(x: f32, lo: f32, hi: f32) -> f32 {
+    return clamp((min(x + 0.5 * u.px, hi) - max(x - 0.5 * u.px, lo)) / u.px, 0.0, 1.0);
 }
 
 @fragment
 fn seg_fs(i: SegOut) -> @location(0) vec4<f32> {
-    let t = abs(i.t);
-    var a = (1.0 - smoothstep(1.0 - u.aa, 1.0, t)) * u.color.a;
-    // Feathered ends, one pixel wide, centered on the stitch's end.
-    a *= smoothstep(-0.5 * u.px, 0.5 * u.px, i.s) * smoothstep(-0.5 * u.px, 0.5 * u.px, i.len - i.s);
-    var c = u.color.rgb;
-    // The painter's thread: a darker line at full width, the color at
-    // 72% of it, and a lighter line 22% wide (at least 0.8 pt), offset
-    // toward the light, over the middle 70% of the stitch.
-    let edge = smoothstep(0.72 - u.aa, 0.72 + u.aa, t);
-    c = mix(c, c * 0.5, edge * u.shade);
-    let hw = max(0.22, 0.4 / u.hw);
-    var hi = 1.0 - smoothstep(hw - u.aa, hw + u.aa, abs(i.t - i.hi));
-    let safe_len = max(i.len, 1e-3);
-    let along = i.s / safe_len;
-    hi *= smoothstep(0.15 - u.px / safe_len, 0.15, along) * (1.0 - smoothstep(0.85, 0.85 + u.px / safe_len, along));
-    c = mix(c, mix(u.color.rgb, vec3<f32>(1.0), 0.45), hi * u.shade * (1.0 - edge));
-    return out_color(c, a);
+    if i.len < 1e-5 {
+        return vec4<f32>(0.0);
+    }
+    let radius = max(u.hw - 0.5 * u.px, 1e-4);
+    if u.shade == 0.0 {
+        let a = (1.0 - smoothstep(1.0 - u.aa, 1.0, abs(i.t) / u.hw))
+            * smoothstep(-0.5 * u.px, 0.5 * u.px, i.s)
+            * smoothstep(-0.5 * u.px, 0.5 * u.px, i.len - i.s) * u.color.a;
+        return out_color(u.color.rgb, a);
+    }
+    let pixels = radius / u.px;
+    let end_dist = min(i.s, i.len - i.s);
+    let cap = coverage(i.s, 0.0, i.len);
+    var a = coverage(i.t, -radius, radius) * cap;
+    let lod = smoothstep(0.55, 1.8, pixels) * u.shade;
+    if lod <= 0.0 {
+        return out_color(u.color.rgb, a * u.color.a);
+    }
+
+    let dive_len = max(min(radius * 1.6, i.len * 0.45), 1e-4);
+    let t = clamp(end_dist / dive_len, 0.0, 1.0);
+    let rise = t * t * (3.0 - 2.0 * t);
+    let r = radius * mix(0.48, 1.0, rise * lod + (1.0 - lod));
+    let x = clamp(i.t / r, -1.0, 1.0);
+    let z = sqrt(max(0.0, 1.0 - x * x));
+    let slope = 0.52 * radius / dive_len * 6.0 * t * (1.0 - t);
+    a = coverage(i.t, -r, r) * cap;
+
+    let detail = smoothstep(2.0, 5.0, pixels);
+    let fine_detail = smoothstep(5.0, 12.0, pixels);
+    var ply = 0.0;
+    var fine = 0.0;
+    var bump = 0.0;
+    if detail > 0.0 {
+        let phase = 6.2831853 * (i.s / (7.0 * radius) + 1.15 * x) + i.seed;
+        ply = cos(phase) * detail;
+        bump = 0.055 * sin(phase) * detail * z;
+        if fine_detail > 0.0 {
+            fine = cos(phase * 2.3 + 0.8) * fine_detail;
+        }
+    }
+    let N = normalize(vec3<f32>(slope * z, 0.52 * x + bump, max(z, 0.01)));
+    let diffuse = 0.42 + 0.58 * N.z;
+    let valley = mix(0.63, 1.0, rise);
+    let filament = 1.0 + 0.045 * ply + 0.025 * fine;
+    let sheen = 0.09 * pow(N.z, 7.0) * rise * (0.8 + 0.2 * ply);
+    let dye = u.color.rgb * u.color.rgb;
+    let lit = dye * diffuse * valley * filament + sheen * (vec3<f32>(0.12) + 0.88 * dye);
+    let c = mix(u.color.rgb, sqrt(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0))), lod);
+
+    let axial = i.s - clamp(i.s, 0.0, i.len);
+    let d = length(vec2<f32>(i.t, axial * 2.0)) / radius;
+    let hole = length(vec2<f32>(i.t, end_dist)) / radius;
+    let shadow = max(0.10 * (1.0 - smoothstep(0.72, 1.55, d)),
+                     0.16 * (1.0 - smoothstep(0.15, 0.85, hole))) * lod * u.color.a;
+    a *= u.color.a;
+    let body = out_color(c, a);
+    return vec4<f32>(body.rgb, a + shadow * (1.0 - a));
 }
 
 struct PtOut {
@@ -577,7 +622,9 @@ mod tests {
     #[test]
     fn shader_guards_zero_length_and_premultiplies_in_linear_space() {
         assert!(!SHADER.contains("/ i.len"));
-        assert!(SHADER.contains("let safe_len = max(i.len, 1e-3);"));
+        assert!(SHADER.contains("if i.len < 1e-5"));
+        assert!(SHADER.contains("coverage(i.s, 0.0, i.len)"));
+        assert!(SHADER.contains("o.len = len;"));
         assert!(SHADER.contains("rgb = linear(c);"));
         assert!(SHADER.contains("return vec4<f32>(rgb * a, a);"));
     }

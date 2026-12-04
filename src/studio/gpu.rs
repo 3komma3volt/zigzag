@@ -371,7 +371,7 @@ impl StitchGpu {
             .unwrap_or(&[]);
 
         let s = view.scale as f64 / 10.0;
-        let w = (opt.thread_mm * view.scale).max(1.0);
+        let w = opt.thread_mm * view.scale;
         let lines = opt.view == StitchView::Lines;
         let ppp = painter.ctx().pixels_per_point();
         let detail = crate::canvas::detail(painter.ctx());
@@ -484,7 +484,7 @@ impl StitchGpu {
             } else {
                 w / 2.0 + 0.5 / ppp.max(0.5)
             },
-            shade: !lines && crate::canvas::shaded(detail, w),
+            shade: !lines,
             point_r,
         };
         let shape = match &self.backend {

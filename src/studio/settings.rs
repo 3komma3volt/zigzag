@@ -151,6 +151,8 @@ pub struct Prefs {
     /// Draw the jump stitches between parts of a design (View › Jump
     /// Stitches): for every document, and kept from one launch to the next.
     pub show_jumps: bool,
+    /// Visual thread diameter in mm; never a stitch-planning parameter.
+    pub preview_thread_mm: f32,
     /// Snap to other objects and the hoop while dragging (View › Smart
     /// Guides, ⌘U): kept the same way.
     pub smart_guides: bool,
@@ -193,6 +195,7 @@ impl Default for Prefs {
             share_defaults: None,
             advanced: true,
             show_jumps: true,
+            preview_thread_mm: 0.25,
             smart_guides: true,
             edit_connections: true,
             edit_direction: true,
@@ -254,6 +257,13 @@ impl Prefs {
         }
         if let Some(on) = v["fabric_list"].as_bool() {
             p.fabric_list = on;
+        }
+        if let Some(mm) = v["preview_thread_mm"]
+            .as_f64()
+            .map(|v| v as f32)
+            .filter(|v| (0.10..=0.60).contains(v))
+        {
+            p.preview_thread_mm = mm;
         }
         if let Some(on) = v["smart_guides"].as_bool() {
             p.smart_guides = on;
@@ -366,6 +376,7 @@ impl Prefs {
             "last_font": self.last_font,
             "advanced": self.advanced,
             "show_jumps": self.show_jumps,
+            "preview_thread_mm": self.preview_thread_mm,
             "smart_guides": self.smart_guides,
             "edit_connections": self.edit_connections,
             "edit_direction": self.edit_direction,
@@ -1560,6 +1571,18 @@ impl Studio {
             note(ui, crate::ai::about_off());
         }
 
+        group(ui, tr("Preview"), false);
+        row(ui, tr("Thread"), |ui, lid| {
+            ui.add(
+                egui::DragValue::new(&mut prefs.preview_thread_mm)
+                    .range(0.10..=0.60)
+                    .speed(0.01)
+                    .fixed_decimals(2)
+                    .suffix(" mm"),
+            )
+            .labelled_by(lid);
+        });
+
         // (Only where there's a choice: see `platform`.)
         if crate::platform::STITCH_RENDERER_CHOICE {
             group(ui, tr("Performance"), false);
@@ -1852,6 +1875,8 @@ mod tests {
         p.auto_update = false;
         assert!(p.show_jumps, "jump stitches drawn unless they're turned off");
         p.show_jumps = false;
+        assert_eq!(p.preview_thread_mm, 0.25);
+        p.preview_thread_mm = 0.60;
         assert!(p.smart_guides, "smart guides on unless they're turned off");
         p.smart_guides = false;
         assert!(p.edit_connections && p.edit_direction, "editable unless they're turned off");
@@ -1869,7 +1894,7 @@ mod tests {
         // as it comes.
         std::fs::write(
             &file,
-            r#"{"appearance":"plaid","gpu":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan"}"#,
+            r#"{"appearance":"plaid","gpu":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan","preview_thread_mm":2.0}"#,
         )
         .unwrap();
         let odd = Prefs::load_from(Some(file.clone()));
@@ -1887,6 +1912,7 @@ mod tests {
         assert_eq!(odd.appearance, Appearance::System);
         assert_eq!(odd.ui_size, 100, "a size that isn't offered");
         assert!(odd.gpu);
+        assert_eq!(odd.preview_thread_mm, 0.25);
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
         let _ = std::fs::remove_file(&file);

@@ -61,29 +61,36 @@ in vec2 a_b;
 out float v_t;
 out float v_s;
 flat out float v_len;
-flat out float v_hi;
+flat out float v_seed;
 void main() {
     // The quad's corner: which end of the segment (0 or 1), which side (±1).
     float end = a_corner.x;
     float side = a_corner.y;
     vec2 sa = u_lin * a_a + u_origin;
     vec2 sb = u_lin * a_b + u_origin;
+    if (a_a.x > a_b.x || (a_a.x == a_b.x && a_a.y > a_b.y)) {
+        vec2 tmp = sa;
+        sa = sb;
+        sb = tmp;
+    }
     vec2 d = sb - sa;
     float len = length(d);
     vec2 dir = len > 1e-5 ? d / len : vec2(1.0, 0.0);
     vec2 n = vec2(-dir.y, dir.x);
-    // Each stitch a little shorter than its span, so the needle points
-    // show between them (thread only); half a pixel past that for the
-    // feathered ends.
-    float inset = u_shade * min((u_half - 0.5 * u_px) * 0.6, len * 0.2);
-    float along = end * 2.0 - 1.0;
-    vec2 p = mix(sa, sb, end) + dir * (along * (0.5 * u_px - inset)) + n * (u_half * side);
+    // A single instance composites the contact shadow and the thread over
+    // earlier stitches. Extra space is only for the shadow, not thread width.
+    float radius = max(u_half - 0.5 * u_px, 1e-4);
+    float shadow_pad = u_shade * step(0.55, radius / u_px) * radius * 0.65;
+    float pad = u_half + shadow_pad;
+    float along_pad = 0.5 * u_px + shadow_pad;
+    float along = mix(-along_pad, len + along_pad, end);
+    vec2 p = sa + dir * along + n * (pad * side);
     gl_Position = vec4(p.x / u_size.x * 2.0 - 1.0, 1.0 - p.y / u_size.y * 2.0, 0.0, 1.0);
-    v_t = side;
-    v_len = len - 2.0 * inset;
-    v_s = end * (v_len + u_px) - 0.5 * u_px;
-    // Light from the top left: the highlight sits on that side.
-    v_hi = (n.x + n.y > 0.0) ? -0.28 : 0.28;
+    v_t = pad * side;
+    v_len = len;
+    v_s = along;
+    // Stable in document space, not screen space: no crawling when panning.
+    v_seed = dot(min(a_a, a_b), vec2(0.071, 0.113));
 }
 "#;
 
@@ -96,26 +103,84 @@ uniform float u_shade;
 in float v_t;
 in float v_s;
 flat in float v_len;
-flat in float v_hi;
+flat in float v_seed;
 out vec4 f_color;
+// Integrate the overlap with a one-pixel footprint. In particular, a
+// subpixel thread must not acquire a wider, solid-looking plateau.
+float coverage(float x, float lo, float hi) {
+    return clamp((min(x + 0.5 * u_px, hi) - max(x - 0.5 * u_px, lo)) / u_px, 0.0, 1.0);
+}
 void main() {
-    float t = abs(v_t);
-    float a = (1.0 - smoothstep(1.0 - u_aa, 1.0, t)) * u_color.a;
-    // Feathered ends, one pixel wide, centered on the stitch's end.
-    a *= smoothstep(-0.5 * u_px, 0.5 * u_px, v_s) * smoothstep(-0.5 * u_px, 0.5 * u_px, v_len - v_s);
-    vec3 c = u_color.rgb;
-    // The painter's thread: a darker line at full width, the color at
-    // 72% of it, and a lighter line 22% wide (at least 0.8 pt), offset
-    // toward the light, over the middle 70% of the stitch.
-    float edge = smoothstep(0.72 - u_aa, 0.72 + u_aa, t);
-    c = mix(c, c * 0.5, edge * u_shade);
-    float hw = max(0.22, 0.4 / u_half);
-    float hi = 1.0 - smoothstep(hw - u_aa, hw + u_aa, abs(v_t - v_hi));
-    float safe_len = max(v_len, 1e-3);
-    float along = v_s / safe_len;
-    hi *= smoothstep(0.15 - u_px / safe_len, 0.15, along) * (1.0 - smoothstep(0.85, 0.85 + u_px / safe_len, along));
-    c = mix(c, mix(u_color.rgb, vec3(1.0), 0.45), hi * u_shade * (1.0 - edge));
-    f_color = vec4(c * a, a);
+    if (v_len < 1e-5) {
+        f_color = vec4(0.0);
+        return;
+    }
+    float radius = max(u_half - 0.5 * u_px, 1e-4);
+    if (u_shade == 0.0) {
+        float a = (1.0 - smoothstep(1.0 - u_aa, 1.0, abs(v_t) / u_half))
+            * smoothstep(-0.5 * u_px, 0.5 * u_px, v_s)
+            * smoothstep(-0.5 * u_px, 0.5 * u_px, v_len - v_s) * u_color.a;
+        f_color = vec4(u_color.rgb * a, a);
+        return;
+    }
+    float pixels = radius / u_px;
+    float end_dist = min(v_s, v_len - v_s);
+    float cap = coverage(v_s, 0.0, v_len);
+    float a = coverage(v_t, -radius, radius) * cap;
+    float lod = smoothstep(0.55, 1.8, pixels) * u_shade;
+    if (lod <= 0.0) {
+        a *= u_color.a;
+        f_color = vec4(u_color.rgb * a, a);
+        return;
+    }
+
+    // Model a flattened yarn under tension, with an axial slope into the
+    // needle penetration. Width is the projected width, not its height.
+    float dive_len = max(min(radius * 1.6, v_len * 0.45), 1e-4);
+    float t = clamp(end_dist / dive_len, 0.0, 1.0);
+    float rise = t * t * (3.0 - 2.0 * t);
+    float r = radius * mix(0.48, 1.0, rise * lod + (1.0 - lod));
+    float x = clamp(v_t / r, -1.0, 1.0);
+    float z = sqrt(max(0.0, 1.0 - x * x));
+    float slope = 0.52 * radius / dive_len * 6.0 * t * (1.0 - t);
+    a = coverage(v_t, -r, r) * cap;
+
+    // Fine, gently twisted filaments rather than a repeated rope pattern.
+    // Frequencies are faded before they exceed the pixel footprint.
+    float detail = smoothstep(2.0, 5.0, pixels);
+    float fine_detail = smoothstep(5.0, 12.0, pixels);
+    float ply = 0.0;
+    float fine = 0.0;
+    float bump = 0.0;
+    if (detail > 0.0) {
+        float phase = 6.2831853 * (v_s / (7.0 * radius) + 1.15 * x) + v_seed;
+        ply = cos(phase) * detail;
+        bump = 0.055 * sin(phase) * detail * z;
+        if (fine_detail > 0.0) {
+            fine = cos(phase * 2.3 + 0.8) * fine_detail;
+        }
+    }
+    vec3 N = normalize(vec3(slope * z, 0.52 * x + bump, max(z, 0.01)));
+    // Soft overhead lighting, symmetric in stitch direction. A narrow
+    // fiber lobe is added in light space, not a white stripe in sRGB.
+    float diffuse = 0.42 + 0.58 * N.z;
+    float valley = mix(0.63, 1.0, rise);
+    float filament = 1.0 + 0.045 * ply + 0.025 * fine;
+    float sheen = 0.09 * pow(N.z, 7.0) * rise * (0.8 + 0.2 * ply);
+    vec3 dye = u_color.rgb * u_color.rgb;
+    vec3 lit = dye * diffuse * valley * filament + sheen * (0.12 + 0.88 * dye);
+    vec3 c = mix(u_color.rgb, sqrt(clamp(lit, 0.0, 1.0)), lod);
+
+    // Narrow contact penumbra and a depression at the actual needle
+    // coordinates. Both follow sewing order and fade with resolution.
+    float axial = v_s - clamp(v_s, 0.0, v_len);
+    float d = length(vec2(v_t, axial * 2.0)) / radius;
+    float hole = length(vec2(v_t, end_dist)) / radius;
+    float shadow = max(0.10 * (1.0 - smoothstep(0.72, 1.55, d)),
+                       0.16 * (1.0 - smoothstep(0.15, 0.85, hole))) * lod;
+    a *= u_color.a;
+    shadow *= u_color.a;
+    f_color = vec4(c * a, a + shadow * (1.0 - a));
 }
 "#;
 
@@ -514,6 +579,8 @@ mod tests {
     #[test]
     fn fragment_shader_guards_zero_length_stitches() {
         assert!(!SEG_FRAG.contains("/ v_len"));
-        assert!(SEG_FRAG.contains("float safe_len = max(v_len, 1e-3);"));
+        assert!(SEG_FRAG.contains("if (v_len < 1e-5)"));
+        assert!(SEG_FRAG.contains("coverage(v_s, 0.0, v_len)"));
+        assert!(SEG_VERT.contains("v_len = len;"));
     }
 }

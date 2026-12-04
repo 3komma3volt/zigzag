@@ -59,12 +59,6 @@ pub fn detail(ctx: &egui::Context) -> f32 {
     ctx.zoom_factor()
 }
 
-/// Whether thread `w` points wide is drawn shaded, as a round thread (any
-/// thinner and it's a flat line: there's nowhere to put the shading).
-pub fn shaded(detail: f32, w: f32) -> bool {
-    w * detail >= 2.2
-}
-
 /// Whether the Lines view shows needle points at `view`: once there's room
 /// to see them.
 pub fn needle_points(detail: f32, view: &View) -> bool {
@@ -160,31 +154,88 @@ pub fn contrasting(thread: [u8; 3], background: [u8; 3]) -> Color32 {
     mix(thread, toward, 0.55)
 }
 
-/// One stitch as shaded thread: shadow, body and a highlight, with the ends
-/// pulled in a little where the needle goes through.
-fn thread_segment(out: &mut Vec<egui::Shape>, a: Pos2, b: Pos2, w: f32, shade: &[Color32; 3]) {
+/// Low-detail approximation of the GPU yarn lighting for the CPU fallback.
+fn thread_color(color: [u8; 3], x: f32, taper: f32) -> Color32 {
+    let z = (1.0 - x * x).max(0.0).sqrt().max(0.01);
+    let nz = z / (z * z + 0.52 * 0.52 * x * x).sqrt();
+    let body = (0.42 + 0.58 * nz) * (0.63 + 0.37 * taper);
+    let shine = 0.072 * nz.powi(7) * taper;
+    let channel = |c: u8| {
+        let dye = (c as f32 / 255.0).powi(2);
+        let lit = dye * body + shine * (0.12 + 0.88 * dye);
+        (255.0 * lit.clamp(0.0, 1.0).sqrt()).round() as u8
+    };
+    Color32::from_rgb(channel(color[0]), channel(color[1]), channel(color[2]))
+}
+
+const THREAD_ACROSS: [f32; 7] = [-1., -0.75, -0.4, 0., 0.4, 0.75, 1.];
+
+/// The three cross-sections of a stitch, shared by every stitch in a block.
+fn thread_colors(color: [u8; 3]) -> [[Color32; 7]; 3] {
+    [0., 0.5, 1.].map(|taper| THREAD_ACROSS.map(|x| thread_color(color, x, taper)))
+}
+
+/// Sample the tapered yarn for the cached CPU mesh.
+/// The stitch centerline still starts and ends at the actual needle points.
+fn thread_segment(
+    out: &mut Vec<egui::Shape>,
+    a: Pos2,
+    b: Pos2,
+    w: f32,
+    colors: &[[Color32; 7]; 3],
+    px: f32,
+) {
     let d = b - a;
     let len = d.length();
-    if len < 0.5 {
+    if len < 1e-5 {
         return;
     }
     let u = d / len;
-    let inset = (w * 0.3).min(len * 0.2);
-    let (a, b) = (a + u * inset, b - u * inset);
-    out.push(egui::Shape::line_segment([a, b], Stroke::new(w, shade[0])));
-    out.push(egui::Shape::line_segment(
-        [a, b],
-        Stroke::new(w * 0.72, shade[1]),
-    ));
-    // Light from the top left: the highlight sits on that side of the thread.
     let n = Vec2::new(-u.y, u.x);
-    let n = if n.x + n.y > 0.0 { -n } else { n };
-    let off = n * (w * 0.14);
-    let (ha, hb) = (a.lerp(b, 0.15) + off, a.lerp(b, 0.85) + off);
-    out.push(egui::Shape::line_segment(
-        [ha, hb],
-        Stroke::new((w * 0.22).max(0.8), shade[2]),
-    ));
+    let radius = w * 0.5;
+    let taper_len = (radius * 1.6).min(len * 0.45);
+    // Approximate contact shading on CPU with a small translucent feathered stroke.
+    // It is painted immediately before the body, preserving sewing order.
+    let shadow = ((radius / px - 0.8) / 1.2).clamp(0.0, 1.0);
+    let alpha = (28.0 * shadow * shadow * (3.0 - 2.0 * shadow)) as u8;
+    if alpha > 0 {
+        out.push(egui::Shape::line_segment(
+            [a, b],
+            Stroke::new(w * 1.28, Color32::from_black_alpha(alpha)),
+        ));
+    }
+    let mut mesh = egui::Mesh::default();
+    let sections = [
+        (-px * 0.5, 0, 0.0),
+        (0.0, 0, 0.5),
+        (taper_len * 0.5, 1, 1.0),
+        (taper_len, 2, 1.0),
+        (len - taper_len, 2, 1.0),
+        (len - taper_len * 0.5, 1, 1.0),
+        (len, 0, 0.5),
+        (len + px * 0.5, 0, 0.0),
+    ];
+    const STRIDE: u32 = THREAD_ACROSS.len() as u32 + 2;
+    mesh.vertices.reserve(sections.len() * STRIDE as usize);
+    mesh.indices.reserve((sections.len() - 1) * (STRIDE as usize - 1) * 6);
+    for (along, section, alpha) in sections {
+        let r = radius * (0.48 + 0.26 * section as f32);
+        let center = a + u * along;
+        mesh.colored_vertex(center - n * (r + px * 0.5), Color32::TRANSPARENT);
+        for (x, color) in THREAD_ACROSS.into_iter().zip(colors[section]) {
+            let edge = if x.abs() == 1.0 { 0.5 } else { 1.0 };
+            mesh.colored_vertex(center + n * (r * x), color.gamma_multiply(alpha * edge));
+        }
+        mesh.colored_vertex(center + n * (r + px * 0.5), Color32::TRANSPARENT);
+    }
+    for row in 0..sections.len() as u32 - 1 {
+        for col in 0..STRIDE - 1 {
+            let i = row * STRIDE + col;
+            mesh.add_triangle(i, i + 1, i + STRIDE);
+            mesh.add_triangle(i + 1, i + STRIDE + 1, i + STRIDE);
+        }
+    }
+    out.push(egui::Shape::mesh(mesh));
 }
 
 /// A tessellated stitch plan, kept between frames (see [`draw_design_cached`]).
@@ -401,6 +452,7 @@ pub fn draw_design_cached(
                 let mut shapes = Vec::new();
                 let end = design_shapes(
                     detail(ctx),
+                    ppp,
                     rect,
                     view,
                     d,
@@ -447,6 +499,7 @@ pub fn draw_design_cached(
                 let flags = one(k);
                 design_shapes(
                     detail(ctx),
+                    ppp,
                     rect,
                     view,
                     d,
@@ -555,6 +608,7 @@ fn partial_block(
         let mut shapes = Vec::new();
         design_shapes(
             detail(ctx),
+            ppp,
             rect,
             view,
             &piece,
@@ -579,6 +633,7 @@ fn partial_block(
 /// `blocks`: draw only the blocks whose flag is (or isn't) set.
 fn design_shapes(
     detail: f32,
+    ppp: f32,
     rect: Rect,
     view: &View,
     d: &Design,
@@ -587,7 +642,7 @@ fn design_shapes(
     blocks: Option<(&[bool], bool)>,
     out: &mut Vec<egui::Shape>,
 ) -> Option<Pos2> {
-    let w = (opt.thread_mm * view.scale).max(1.0);
+    let w = opt.thread_mm * view.scale;
     let mut remaining = opt.limit;
     let mut last: Option<Pos2> = None;
     let jump_stroke = Stroke::new(1.0, Color32::from_gray(140));
@@ -610,11 +665,8 @@ fn design_shapes(
             .as_ref()
             .and_then(|(on, m)| on.get(k).copied().unwrap_or(false).then_some(*m));
         let base = color32(blk.color);
-        let shade = [
-            mix(blk.color, [0, 0, 0], 0.5),
-            base,
-            mix(blk.color, [255, 255, 255], 0.45),
-        ];
+        let colors = (opt.view != StitchView::Lines && w * ppp >= 2.0)
+            .then(|| thread_colors(blk.color));
         let line = contrasting(blk.color, opt.background);
         for run in &blk.runs {
             if remaining == 0 {
@@ -654,11 +706,18 @@ fn design_shapes(
                         }
                     }
                 }
-                // (Shapes aren't drawn here: see `of_stitches`.)
-                StitchView::Thread | StitchView::Shapes if shaded(detail, w) => {
+                // (Shapes are drawn separately: see of_stitches.)
+                StitchView::Thread | StitchView::Shapes if colors.is_some() => {
                     for s in pts.windows(2) {
                         if seen(s[0]) || seen(s[1]) {
-                            thread_segment(out, s[0], s[1], w, &shade);
+                            thread_segment(
+                                out,
+                                s[0],
+                                s[1],
+                                w,
+                                colors.as_ref().unwrap(),
+                                1.0 / ppp.max(0.5),
+                            );
                         }
                     }
                 }
@@ -1161,6 +1220,79 @@ mod tests {
         // This headless test inspects geometry without uploading textures.
         out.textures_delta.clear();
         (vertices, needle)
+    }
+
+    #[test]
+    fn shaded_thread_preserves_needle_span_and_tapers_without_gaps() {
+        let a = Pos2::new(10., 20.);
+        let b = Pos2::new(50., 20.);
+        let mut out = Vec::new();
+        thread_segment(&mut out, a, b, 8., &thread_colors([100, 80, 40]), 1.);
+        let egui::Shape::Mesh(m) = out.last().unwrap() else {
+            panic!("thread mesh")
+        };
+        let bounds = m.calc_bounds();
+        assert_eq!(bounds.min.x, a.x - 0.5);
+        assert_eq!(bounds.max.x, b.x + 0.5);
+        assert_eq!(bounds.min.y, a.y - 4.5);
+        assert_eq!(bounds.max.y, a.y + 4.5);
+        assert!(m.is_valid());
+        // The center of each real needle point is covered; the ends
+        // become narrower instead of stopping short of their coordinates.
+        for p in [a, b] {
+            assert!(m.vertices.iter().any(|v| v.pos == p && v.color.a() > 0));
+        }
+        let count = out.len();
+        thread_segment(&mut out, a, a, 8., &thread_colors([100, 80, 40]), 1.);
+        assert_eq!(out.len(), count);
+    }
+
+    #[test]
+    fn thread_material_keeps_dark_dyes_and_needle_depressions() {
+        let black = thread_color([0, 0, 0], 0., 1.);
+        assert!(black.r() < 30 && black.r() == black.g() && black.g() == black.b());
+        let red = thread_color([180, 30, 20], 0., 1.);
+        let hole = thread_color([180, 30, 20], 0., 0.);
+        assert!(red.r() > red.g() && red.g() >= red.b());
+        assert!(hole.r() < red.r());
+        // Very short stitches still have a finite, non-inverted body.
+        let mut shapes = Vec::new();
+        thread_segment(
+            &mut shapes,
+            Pos2::ZERO,
+            Pos2::new(0.1, 0.),
+            8.,
+            &thread_colors([20, 40, 60]),
+            1.,
+        );
+        let egui::Shape::Mesh(mesh) = shapes.last().unwrap() else {
+            panic!("thread mesh")
+        };
+        assert!(mesh.is_valid());
+        assert!(
+            mesh.vertices
+                .iter()
+                .all(|v| v.pos.x.is_finite() && v.pos.y.is_finite())
+        );
+    }
+
+    #[test]
+    fn thread_lighting_is_continuous_and_direction_independent() {
+        let color = [180, 90, 45];
+        for x in [-1., -0.7, -0.4, 0., 0.4, 0.7, 1.] {
+            assert_eq!(
+                thread_color(color, x, 1.),
+                thread_color(color, -x, 1.)
+            );
+        }
+        assert_ne!(
+            thread_color(color, 0., 1.),
+            thread_color(color, 0.2, 1.)
+        );
+        assert_ne!(
+            thread_color(color, 0., 0.),
+            thread_color(color, 0., 1.)
+        );
     }
 
     #[test]
