@@ -1303,7 +1303,7 @@ impl Studio {
         {
             return gpu
                 .borrow_mut()
-                .draw(painter, rect, view, d, opt, slot, generation);
+                .draw(painter, rect, view, d, opt, slot, generation, self.prefs.realistic_thread);
         }
         if slot >= 2 && opt.limit == usize::MAX {
             let mut panes = self.review.meshes.borrow_mut();
@@ -4062,7 +4062,7 @@ impl Studio {
         let opts = DrawOptions {
             show_jumps: self.prefs.show_jumps && self.drag.is_none() && !self.plan_cut,
             limit: self.player.unwrap_or(usize::MAX),
-            thread_mm: self.prefs.preview_thread_mm,
+            thread_mm: 0.4,
             view: self.view_tools.stitch_view.of_stitches(),
             background: self.doc.settings.cloth,
             hidden: self.hidden_text(),

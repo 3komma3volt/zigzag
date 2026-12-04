@@ -3020,7 +3020,7 @@ msgstr ""
 msgid "Playback speed"
 msgstr ""
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr ""
 
@@ -6691,6 +6691,14 @@ msgstr ""
 
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
+msgstr ""
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr ""
+
+#: src/studio/settings.rs
+msgid "Simple"
 msgstr ""
 
 #: src/studio/settings.rs

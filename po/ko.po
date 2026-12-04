@@ -3012,7 +3012,7 @@ msgstr "이 정지의 끝, 기계가 멈추는 곳으로 이동 (.)"
 msgid "Playback speed"
 msgstr "재생 속도"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "실"
 
@@ -6617,6 +6617,14 @@ msgstr "이 컴퓨터의 그래픽으로는 그릴 수 없어 CPU로 그립니�
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "큰 디자인에서 더 빠릅니다. 이 컴퓨터에서 스티치가 보이지 않거나 잘못 보이면 끄십시오."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "사실적"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "단순"
 
 #: src/studio/settings.rs
 msgid "Renderer"

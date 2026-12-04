@@ -3012,7 +3012,7 @@ msgstr "前往此停止的结尾，即机器停下处 (.)"
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "绣线"
 
@@ -6617,6 +6617,14 @@ msgstr "这台电脑的显卡无法绘制：由 CPU 绘制。"
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "大图案时更快。如果这台电脑上针迹不显示或显示错误，请关闭它。"
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "逼真"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "简单"
 
 #: src/studio/settings.rs
 msgid "Renderer"

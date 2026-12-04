@@ -3023,7 +3023,7 @@ msgstr "Weiter zum Ende dieses Stopps, wo die Maschine anhält (.)"
 msgid "Playback speed"
 msgstr "Tempo"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Garn"
 
@@ -6695,6 +6695,14 @@ msgstr "Die Grafik dieses Computers kann sie nicht zeichnen: Die CPU zeichnet si
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "Schneller bei großen Designs. Schalte es aus, wenn Stiche auf diesem Computer nicht oder falsch erscheinen."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Realistisch"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Einfach"
 
 #: src/studio/settings.rs
 msgid "Renderer"

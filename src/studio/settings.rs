@@ -106,6 +106,8 @@ pub struct Prefs {
     pub compact: bool,
     /// Draw stitches on the GPU when there is one.
     pub gpu: bool,
+    /// Realistic thread shading on the GPU (CPU drawing is always simple).
+    pub realistic_thread: bool,
     /// What draws the window, from the next launch.
     pub renderer: RendererChoice,
     /// The AI features: the Agent panel and the server agents connect to
@@ -151,8 +153,6 @@ pub struct Prefs {
     /// Draw the jump stitches between parts of a design (View › Jump
     /// Stitches): for every document, and kept from one launch to the next.
     pub show_jumps: bool,
-    /// Visual thread diameter in mm; never a stitch-planning parameter.
-    pub preview_thread_mm: f32,
     /// Snap to other objects and the hoop while dragging (View › Smart
     /// Guides, ⌘U): kept the same way.
     pub smart_guides: bool,
@@ -179,6 +179,7 @@ impl Default for Prefs {
             ui_size: crate::platform::FIRST_UI_SIZE,
             compact: crate::platform::COMPACT_FIRST,
             gpu: true,
+            realistic_thread: true,
             renderer: RendererChoice::Automatic,
             ai: true,
             agent_server: true,
@@ -195,7 +196,6 @@ impl Default for Prefs {
             share_defaults: None,
             advanced: true,
             show_jumps: true,
-            preview_thread_mm: 0.25,
             smart_guides: true,
             edit_connections: true,
             edit_direction: true,
@@ -252,18 +252,14 @@ impl Prefs {
         if let Some(on) = v["advanced"].as_bool() {
             p.advanced = on;
         }
+        if let Some(on) = v["realistic_thread"].as_bool() {
+            p.realistic_thread = on;
+        }
         if let Some(on) = v["show_jumps"].as_bool() {
             p.show_jumps = on;
         }
         if let Some(on) = v["fabric_list"].as_bool() {
             p.fabric_list = on;
-        }
-        if let Some(mm) = v["preview_thread_mm"]
-            .as_f64()
-            .map(|v| v as f32)
-            .filter(|v| (0.10..=0.60).contains(v))
-        {
-            p.preview_thread_mm = mm;
         }
         if let Some(on) = v["smart_guides"].as_bool() {
             p.smart_guides = on;
@@ -360,6 +356,7 @@ impl Prefs {
             "interface_size": self.ui_size,
             "layout": if self.compact { "compact" } else { "standard" },
             "gpu": self.gpu,
+            "realistic_thread": self.realistic_thread,
             "renderer": self.renderer.id(),
             "ai_features": self.ai,
             "agent_server": self.agent_server,
@@ -376,7 +373,6 @@ impl Prefs {
             "last_font": self.last_font,
             "advanced": self.advanced,
             "show_jumps": self.show_jumps,
-            "preview_thread_mm": self.preview_thread_mm,
             "smart_guides": self.smart_guides,
             "edit_connections": self.edit_connections,
             "edit_direction": self.edit_direction,
@@ -1571,18 +1567,6 @@ impl Studio {
             note(ui, crate::ai::about_off());
         }
 
-        group(ui, tr("Preview"), false);
-        row(ui, tr("Thread"), |ui, lid| {
-            ui.add(
-                egui::DragValue::new(&mut prefs.preview_thread_mm)
-                    .range(0.10..=0.60)
-                    .speed(0.01)
-                    .fixed_decimals(2)
-                    .suffix(" mm"),
-            )
-            .labelled_by(lid);
-        });
-
         // (Only where there's a choice: see `platform`.)
         if crate::platform::STITCH_RENDERER_CHOICE {
             group(ui, tr("Performance"), false);
@@ -1599,6 +1583,16 @@ impl Studio {
                 ui,
                 tr("Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."),
             );
+            row(ui, tr("Thread"), |ui, _| {
+                ui.add_enabled_ui(gpu && prefs.gpu, |ui| {
+                    crate::theme::segmented(
+                        ui,
+                        "settings-thread",
+                        &mut prefs.realistic_thread,
+                        &[(true, tr("Realistic")), (false, tr("Simple"))],
+                    );
+                });
+            });
             let running = self.renderer;
             row(ui, tr("Renderer"), |ui, lid| {
                 let label = |r: RendererChoice| match r {
@@ -1865,6 +1859,8 @@ mod tests {
         p.compact = true;
         p.appearance = Appearance::Dark;
         p.gpu = false;
+        assert!(p.realistic_thread);
+        p.realistic_thread = false;
         assert_eq!(p.renderer, RendererChoice::Automatic);
         p.renderer = RendererChoice::OpenGl;
         assert!(p.ai, "the AI features, unless they're turned off");
@@ -1875,8 +1871,6 @@ mod tests {
         p.auto_update = false;
         assert!(p.show_jumps, "jump stitches drawn unless they're turned off");
         p.show_jumps = false;
-        assert_eq!(p.preview_thread_mm, 0.25);
-        p.preview_thread_mm = 0.60;
         assert!(p.smart_guides, "smart guides on unless they're turned off");
         p.smart_guides = false;
         assert!(p.edit_connections && p.edit_direction, "editable unless they're turned off");
@@ -1894,7 +1888,7 @@ mod tests {
         // as it comes.
         std::fs::write(
             &file,
-            r#"{"appearance":"plaid","gpu":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan","preview_thread_mm":2.0}"#,
+            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan"}"#,
         )
         .unwrap();
         let odd = Prefs::load_from(Some(file.clone()));
@@ -1912,7 +1906,7 @@ mod tests {
         assert_eq!(odd.appearance, Appearance::System);
         assert_eq!(odd.ui_size, 100, "a size that isn't offered");
         assert!(odd.gpu);
-        assert_eq!(odd.preview_thread_mm, 0.25);
+        assert!(odd.realistic_thread);
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
         let _ = std::fs::remove_file(&file);

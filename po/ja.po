@@ -3012,7 +3012,7 @@ msgstr "このストップの終わり、ミシンが止まる所へ進む (.)"
 msgid "Playback speed"
 msgstr "再生速度"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "糸"
 
@@ -6617,6 +6617,14 @@ msgstr "このコンピュータのグラフィックスでは描画できない
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "大きなデザインで高速です。このコンピュータでステッチが表示されない、または正しく表示されない場合はオフにしてください。"
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "リアル"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "シンプル"
 
 #: src/studio/settings.rs
 msgid "Renderer"

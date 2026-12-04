@@ -3023,7 +3023,7 @@ msgstr "Jusqu’à la fin de cet arrêt, où la machine s’arrête (.)"
 msgid "Playback speed"
 msgstr "Vitesse de lecture"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Fil"
 
@@ -6695,6 +6695,14 @@ msgstr "La carte graphique de cet ordinateur ne peut pas les dessiner : ils sont
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "Plus rapide pour les grands dessins. Désactivez-le si les points ne s’affichent pas, ou mal, sur cet ordinateur."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Réaliste"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Simple"
 
 #: src/studio/settings.rs
 msgid "Renderer"

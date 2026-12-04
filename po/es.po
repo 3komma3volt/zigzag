@@ -3023,7 +3023,7 @@ msgstr "Ir al final de esta parada, donde se detiene la máquina (.)"
 msgid "Playback speed"
 msgstr "Velocidad de reproducción"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Hilo"
 
@@ -6695,6 +6695,14 @@ msgstr "Los gráficos de este ordenador no pueden dibujarlas: las dibuja la CPU.
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "Más rápido con diseños grandes. Desactívalo si las puntadas no se ven, o se ven mal, en este ordenador."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Realista"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Simple"
 
 #: src/studio/settings.rs
 msgid "Renderer"

@@ -3023,7 +3023,7 @@ msgstr "Bu duruşun sonuna, makinenin durduğu yere git (.)"
 msgid "Playback speed"
 msgstr "Oynatma hızı"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "İplik"
 
@@ -6695,6 +6695,14 @@ msgstr "Bu bilgisayarın grafik birimi bunları çizemiyor: CPU ile çiziliyor."
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "Büyük tasarımlarda daha hızlı. Bu bilgisayarda dikişler görünmüyorsa ya da yanlış görünüyorsa kapatın."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Gerçekçi"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Basit"
 
 #: src/studio/settings.rs
 msgid "Renderer"

@@ -1883,7 +1883,7 @@ impl Studio {
         let opts = DrawOptions {
             show_jumps: self.prefs.show_jumps,
             limit: usize::MAX,
-            thread_mm: self.prefs.preview_thread_mm,
+            thread_mm: 0.4,
             view: self.view_tools.stitch_view.of_stitches(),
             background: cloth,
             hidden: None,

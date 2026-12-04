@@ -3023,7 +3023,7 @@ msgstr "Door naar het einde van deze stop, waar de machine stopt (.)"
 msgid "Playback speed"
 msgstr "Afspeelsnelheid"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Garen"
 
@@ -6695,6 +6695,14 @@ msgstr "De grafische kaart van deze computer kan ze niet tekenen: ze worden door
 #: src/studio/settings.rs
 msgid "Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."
 msgstr "Sneller bij grote ontwerpen. Zet het uit als steken op deze computer niet of verkeerd verschijnen."
+
+#: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Realistisch"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Eenvoudig"
 
 #: src/studio/settings.rs
 msgid "Renderer"

@@ -178,6 +178,7 @@ struct FrameDraw {
     half: f32,
     /// Round-thread shading (else a flat line).
     shade: bool,
+    realistic: bool,
     /// Needle points' radius (points), in the Lines view when zoomed in.
     point_r: Option<f32>,
 }
@@ -354,6 +355,7 @@ impl StitchGpu {
         opt: &DrawOptions,
         slot: usize,
         generation: u64,
+        realistic_thread: bool,
     ) -> Option<Pos2> {
         // (The window's frame, however many times a frame draws stitches:
         // the sewing view and review panes draw more than once.)
@@ -371,7 +373,7 @@ impl StitchGpu {
             .unwrap_or(&[]);
 
         let s = view.scale as f64 / 10.0;
-        let w = opt.thread_mm * view.scale;
+        let w = (opt.thread_mm * view.scale).max(1.0);
         let lines = opt.view == StitchView::Lines;
         let ppp = painter.ctx().pixels_per_point();
         let detail = crate::canvas::detail(painter.ctx());
@@ -484,7 +486,9 @@ impl StitchGpu {
             } else {
                 w / 2.0 + 0.5 / ppp.max(0.5)
             },
-            shade: !lines,
+            // Unresolved realistic threads use the original flat shader.
+            shade: !lines && !realistic_thread && crate::canvas::shaded(detail, w),
+            realistic: !lines && realistic_thread && w * ppp.max(0.5) > 2.0,
             point_r,
         };
         let shape = match &self.backend {

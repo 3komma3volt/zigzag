@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- Thread view shades each stitch with a softer yarn profile, needle
-  depressions, contact shadows and fine fiber detail at close zooms.
-  Settings › General › Preview adjusts the displayed thread width
-  without changing the stitches sewn by the machine.
+- Thread view on the GPU has softer round-thread shading and needle
+  detail at close zooms. Settings › General › Performance › Thread
+  switches between Realistic (default) and the previous Simple shading.
+  CPU drawing and the thread width are unchanged.
 
 - New "Underlay inset" setting per object (Advanced mode; `underlay_inset_mm` in the agent tools):
   how far inside the edge a satin's contour and zigzag underlay, or a fill's
