@@ -888,8 +888,8 @@ mod tests {
     fn start_and_end_markers_are_placed_and_dragged() {
         use egui_kittest::kittest::Queryable;
         let mut h = studio(Some("badge.svg"));
-        // (Tall enough for the panel's last rows, which these are.)
-        h.set_size(Vec2::new(1400.0, 940.0));
+        // (Tall enough for the advanced Stitch panel's last rows, with its Inset row, to show Start.)
+        h.set_size(Vec2::new(1400.0, 1000.0));
         h.state_mut().prefs.advanced = true;
         let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);

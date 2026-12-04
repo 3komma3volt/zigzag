@@ -47,6 +47,8 @@ pub struct SatinParams {
     pub pull: f64,
     /// Underlay passes (`params::underlay` flags).
     pub underlay: u8,
+    /// How far inside the rails the contour and zigzag underlay run, units.
+    pub underlay_inset: f64,
     /// Underlay stitch length, units.
     pub run_len: f64,
     /// Shorten alternate stitches where needle points on a rail crowd together.
@@ -109,8 +111,9 @@ impl SatinStyle {
 /// rail doesn't advance at all (the stitches fan from a corner), the
 /// stitches either side of it are a full step apart half way across.
 const SHORT_MOST: f64 = 0.5;
-/// Underlay sits this far inside the rails (units), at most a quarter of the width.
-const UNDERLAY_INSET: f64 = 4.0;
+/// Underlay sits this far inside the rails (units) unless `underlay_inset`
+/// says; never more than a quarter of the width.
+pub const UNDERLAY_INSET: f64 = 4.0;
 /// Zigzag underlay peak spacing, units.
 const ZIGZAG_UNDERLAY_SPACING: f64 = 30.0;
 
@@ -997,7 +1000,9 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     let mut at_end = false;
     let inset = |a: P, b: P| {
         let w = a.dist(b);
-        let d = UNDERLAY_INSET.min(w * 0.25);
+        // A quarter of the width at most: past it the two sides would meet
+        // or cross in the middle and the pass would stop being an outline.
+        let d = p.underlay_inset.min(w * 0.25);
         (a + (b - a).norm() * d, b + (a - b).norm() * d)
     };
 
@@ -2228,6 +2233,7 @@ mod tests {
             spacing: 4.0,
             pull: 0.0,
             underlay,
+            underlay_inset: UNDERLAY_INSET,
             run_len: 25.0,
             short_stitches: true,
             split: None,
@@ -2236,6 +2242,30 @@ mod tests {
             even: false,
             rows: None,
         }
+    }
+
+    #[test]
+    fn contour_underlay_sits_the_set_inset_inside_the_rails_capped_on_narrow_columns() {
+        let straight = |w: f64| Rails {
+            a: vec![P::new(0.0, 0.0), P::new(100.0, 0.0)],
+            b: vec![P::new(0.0, w), P::new(100.0, w)],
+            closed: false,
+            sync: vec![(0.0, 0.0), (100.0, 100.0)],
+        };
+        // The contour pass alone: its points are all under the underlay's
+        // distance from a rail (top stitches lie on the rails).
+        let inner = |w: f64, inset: f64| {
+            let p = SatinParams { underlay_inset: inset, ..params(underlay::CONTOUR) };
+            let pts = underlay_and_top(&straight(w), &p).0;
+            assert!(!pts.is_empty());
+            pts.iter().map(|q| q.y.min(w - q.y)).fold(f64::MAX, f64::min)
+        };
+        assert!((inner(40.0, 8.0) - 8.0).abs() < 1e-9);
+        assert!((inner(40.0, 0.0) - 0.0).abs() < 1e-9);
+        // 12 wide: a quarter is 3, not 8.
+        assert!((inner(12.0, 8.0) - 3.0).abs() < 1e-9);
+        // None (the stock inset) is what it always was.
+        assert!((inner(40.0, UNDERLAY_INSET) - 4.0).abs() < 1e-9);
     }
 
     #[test]
@@ -3300,6 +3330,7 @@ mod tests {
                             spacing: 4.0,
                             pull: 1.5,
                             underlay: ul,
+                            underlay_inset: UNDERLAY_INSET,
                             run_len: 20.0,
                             short_stitches: true,
                             split,

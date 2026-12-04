@@ -270,6 +270,9 @@ impl Document {
             .collect();
         let ids = self.element_ids(&idx);
         let affected: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        // The whole design moved: hand-drawn thread routes go with it. (One
+        // object moved alone keeps its route where it is, its ends following.)
+        let whole = self.shapes.iter().all(|s| affected.contains(s.id.as_str()));
         // Every part of a moved element turns its fill angle.
         let angles: Vec<(usize, f64)> = self
             .shapes
@@ -329,6 +332,21 @@ impl Document {
         self.import(&map)?;
         let angles: HashMap<usize, f64> = angles.into_iter().collect();
         for s in &mut self.shapes {
+            // A hand-drawn thread route is in mm from the hoop centre: it
+            // follows the design, rounded to 0.1 mm as `set_object` writes it.
+            // (A point's handles are reaches from it: turned and scaled, not moved.)
+            if let (true, Some(via)) = (whole, s.params.via.as_mut()) {
+                let mm = |m: [f64; 6], (x, y): (f64, f64)| {
+                    let q = affine_apply(m, P::new(x * 10.0, y * 10.0));
+                    (q.x.round() / 10.0, q.y.round() / 10.0)
+                };
+                let turn = [m[0], m[1], m[2], m[3], 0.0, 0.0];
+                for p in via.iter_mut() {
+                    (p.x, p.y) = mm(m, (p.x, p.y));
+                    p.h_in = mm(turn, p.h_in);
+                    p.h_out = mm(turn, p.h_out);
+                }
+            }
             if let Some(&a) = angles.get(&s.uid) {
                 let b = turned_angle(a, m);
                 if (b - a).abs() > 0.05 {

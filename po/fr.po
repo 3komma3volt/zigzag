@@ -4002,6 +4002,14 @@ msgid "What this fabric needs: rows"
 msgstr "Ce qu’il faut à ce tissu : rangs"
 
 #: src/studio/dock.rs
+msgid "Inset"
+msgstr "Retrait"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "À quelle distance à l'intérieur du bord passe la sous-couche ; 0 la met sur le bord"
+
+#: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "Point le plus long le long du motif"
 

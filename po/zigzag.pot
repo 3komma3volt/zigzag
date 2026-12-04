@@ -3999,6 +3999,14 @@ msgid "What this fabric needs: rows"
 msgstr ""
 
 #: src/studio/dock.rs
+msgid "Inset"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr ""
+
+#: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr ""
 

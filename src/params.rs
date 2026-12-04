@@ -15,6 +15,7 @@
 //!   ul=LIST    satin underlay: center+contour+zigzag, or none
 //!   fu=LIST    fill underlay: walk+rows, or none (the fabric's unless it's said)
 //!   pc=MM      pull compensation per side
+//!   ui=MM      how far inside the edge the underlay runs (0 to 3; the stock 0.4 if not said)
 //!   r=N        running-stitch passes (3 = bean)
 //!   w=MM       satin width (overrides stroke width)
 //!   border     satin on a filled shape follows its outline instead of filling it
@@ -252,6 +253,9 @@ impl Join {
     }
 }
 
+/// The most an underlay may be set back from the edge, mm.
+pub const MAX_UNDERLAY_INSET_MM: f64 = 3.0;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Params {
     pub kind: Option<Kind>,
@@ -263,6 +267,10 @@ pub struct Params {
     /// A fill's passes (see [`fill_underlay`]); None: the fabric's.
     pub fill_underlay: Option<u8>,
     pub pull: Option<f64>,
+    /// How far inside the shape's edge the underlay runs, mm (satin contour
+    /// and zigzag, fill rows and edge walk); None: [`defaults::UNDERLAY_INSET_MM`].
+    /// `ui=0.8` in an id.
+    pub underlay_inset: Option<f64>,
     pub repeats: Option<u32>,
     pub width: Option<f64>,
     pub border: Option<bool>,
@@ -526,6 +534,9 @@ pub const MIN_LEN: f64 = 0.3;
 
 /// Fixed defaults that don't depend on fabric (mm / degrees).
 pub mod defaults {
+    /// How far inside the edge an underlay runs, mm (the satin's; a fill's
+    /// rows too, its edge walk 0.5).
+    pub const UNDERLAY_INSET_MM: f64 = 0.4;
     pub const FILL_ANGLE: f64 = 0.0;
     /// Width of a satin border that follows a filled shape's outline.
     pub const OUTLINE_SATIN_WIDTH: f64 = 2.0;
@@ -632,6 +643,10 @@ impl Params {
     }
     pub fn run_repeats(&self) -> u32 {
         self.repeats.unwrap_or(defaults::RUN_REPEATS)
+    }
+    /// The underlay's inset in mm: what's said, or the stock 0.4.
+    pub fn underlay_inset_mm(&self) -> f64 {
+        self.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET_MM)
     }
     pub fn underlay_on(&self) -> bool {
         self.underlay.unwrap_or(defaults::UNDERLAY)
@@ -747,6 +762,7 @@ impl Params {
             satin_underlay: child.satin_underlay.or(self.satin_underlay),
             fill_underlay: child.fill_underlay.or(self.fill_underlay),
             pull: child.pull.or(self.pull),
+            underlay_inset: child.underlay_inset.or(self.underlay_inset),
             repeats: child.repeats.or(self.repeats),
             width: child.width.or(self.width),
             border: child.border.or(self.border),
@@ -876,6 +892,7 @@ impl Params {
             "ul" => self.satin_underlay = underlay::parse(v),
             "fu" => self.fill_underlay = fill_underlay::parse(v),
             "pc" | "pull" => self.pull = num.filter(|v| *v >= 0.0),
+            "ui" => self.underlay_inset = num.map(|v| v.clamp(0.0, MAX_UNDERLAY_INSET_MM)),
             "r" | "repeats" => self.repeats = num.map(|v| v.clamp(1.0, 9.0) as u32),
             "w" | "width" => self.width = num.filter(|v| *v > 0.0),
             "border" => self.border = flag,
@@ -1009,6 +1026,7 @@ impl Params {
         num("s", self.spacing);
         num("l", self.len);
         num("pc", self.pull);
+        num("ui", self.underlay_inset);
         num("w", self.width);
         num("r", self.repeats.map(|r| r as f64));
         num("split", self.split);
@@ -1505,6 +1523,23 @@ mod tests {
             assert_eq!(p.fill_fade(), 0.0, "{kind:?}");
             assert!(p.fill_hides(f, 10.0));
         }
+    }
+
+    #[test]
+    fn underlay_inset_round_trips_defaults_to_none_and_merges() {
+        assert_eq!(Params::parse("satin").underlay_inset, None);
+        assert!(!Params::parse("satin").tokens().iter().any(|t| t.starts_with("ui=")));
+        let p = Params::parse("satin_ui=0.8");
+        assert_eq!(p.underlay_inset, Some(0.8));
+        assert!(p.tokens().contains(&"ui=0.8".to_string()), "{:?}", p.tokens());
+        assert_eq!(Params::parse("ui=0").underlay_inset, Some(0.0));
+        assert_eq!(Params::parse("ui=9").underlay_inset, Some(MAX_UNDERLAY_INSET_MM));
+        assert_eq!(Params::parse("ui=x").underlay_inset, None);
+        let parent = Params { underlay_inset: Some(1.0), ..Params::default() };
+        assert_eq!(parent.merged(&Params::default()).underlay_inset, Some(1.0));
+        let own = Params { underlay_inset: Some(0.2), ..Params::default() };
+        assert_eq!(parent.merged(&own).underlay_inset, Some(0.2));
+        assert_eq!(Params::default().underlay_inset_mm(), 0.4);
     }
 
     #[test]

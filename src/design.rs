@@ -2169,7 +2169,7 @@ fn fill_runs(
     // (A fill that fades has no underlay: see `Params::fill_underlay_on`.)
     let passes = p.fill_underlay_for(f);
     if passes & fill_underlay::WALK != 0 {
-        let inset = boolean::offset(rings, rule, -5.0);
+        let inset = boolean::offset(rings, rule, -p.underlay_inset.map_or(5.0, mm));
         let walk: Vec<Piece> = inset
             .iter()
             .filter(|r| r.len() >= 3 && boolean::ring_area(r) > 100.0)
@@ -2185,7 +2185,7 @@ fn fill_runs(
             angle: angle + across,
             spacing: mm(f.fill_underlay_spacing),
             len: mm(3.0),
-            inset: mm(0.4),
+            inset: mm(p.underlay_inset_mm()),
             pull: 0.0,
             stagger: 1,
             bottom_up: opt.hat_order,
@@ -2381,6 +2381,7 @@ fn satin_pieces_strip(
                     spacing: mm(spacing),
                     pull: mm(p.satin_pull(f)),
                     underlay: p.satin_underlay_for(f, w / 10.0),
+                    underlay_inset: mm(p.underlay_inset_mm()),
                     run_len: mm(2.5),
                     short_stitches: p.short_stitches_on(),
                     split: p.satin_split().map(mm),
@@ -2696,6 +2697,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         spacing: 25.0,
         pull: 0.0,
         underlay: 0,
+        underlay_inset: satin::UNDERLAY_INSET,
         run_len: 25.0,
         short_stitches: false,
         split: None,
@@ -2718,6 +2720,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         spacing: mm(p.satin_spacing_for(f, w / 10.0)),
         pull: mm(p.satin_pull(f)),
         underlay: if p.underlay_on() { underlay::CENTER } else { 0 },
+        underlay_inset: satin::UNDERLAY_INSET,
         run_len: mm(2.5),
         short_stitches: p.short_stitches_on(),
         split: None,
@@ -7447,6 +7450,37 @@ mod tests {
             rings: vec![r],
             rule: FillRule::NonZero,
         }
+    }
+
+    /// A rectangle of `w` by `h` with its corner at (x, y).
+    fn rect(x: f64, y: f64, w: f64, h: f64) -> Polyline {
+        vec![P::new(x, y), P::new(x + w, y), P::new(x + w, y + h), P::new(x, y + h)]
+    }
+
+    #[test]
+    fn a_fills_underlay_inset_moves_its_edge_walk_and_rows_and_none_is_as_it_was() {
+        use crate::params::fill_underlay;
+        let rings = vec![rect(0.0, 0.0, 100.0, 400.0)];
+        let opt = PlanOptions::default();
+        // How near the edge the first group's pieces come: the walk's x, and
+        // the rows' y (they run across the top fill's, which is at 0 degrees).
+        let left = |inset: Option<f64>, passes: u8| {
+            let mut sh = shape(fill(rings[0].clone()), Kind::Fill, [0; 3]);
+            sh.params.underlay = Some(true);
+            sh.params.fill_underlay = Some(passes);
+            sh.params.underlay_inset = inset;
+            let groups = fill_runs(&rings, FillRule::NonZero, &sh, &opt);
+            groups[0]
+                .iter()
+                .flat_map(|pc| pc.pts.iter().map(|q| if passes == fill_underlay::WALK { q.x } else { q.y }))
+                .fold(f64::MAX, f64::min)
+        };
+        // None: the walk 0.5 mm in, rows 0.4 mm in (as before).
+        assert!((left(None, fill_underlay::WALK) - 5.0).abs() < 1e-6);
+        assert!((left(None, fill_underlay::ROWS) - 4.0).abs() < 1e-6);
+        assert!((left(Some(1.0), fill_underlay::WALK) - 10.0).abs() < 1e-6);
+        assert!((left(Some(1.0), fill_underlay::ROWS) - 10.0).abs() < 1e-6);
+        assert!(left(Some(0.0), fill_underlay::ROWS) < 1e-6);
     }
 
     fn same_stitches(a: &Design, b: &Design) -> bool {

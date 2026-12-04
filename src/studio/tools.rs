@@ -1345,15 +1345,19 @@ fn rails_count(s: &zigzag::svg::Shape) -> usize {
     }
 }
 
-/// More of `set_object`'s settings, its motif's among them, added to its
-/// schema (a `json!` that big runs out of macro recursion).
+/// More of `set_object`'s settings, its motif's among them (and start_mm and
+/// end_mm), added to its schema (a `json!` that big runs out of macro
+/// recursion).
 fn with_more_props(mut tool: Value) -> Value {
     let extra = json!({
         "fill_underlay": { "description": "Fill underlay passes: \"walk\", a run just inside the edge, and \"rows\", sparse rows across the fill's. Or \"auto\": what the fabric needs, rows on standard and both on the others. An empty list is none.", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["walk", "rows"] } }, { "type": "string", "enum": ["auto"] }] },
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
+        "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
         "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow"] }, { "type": "null" }] },
+        "start_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing starts, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as start. Null: the planner chooses." },
+        "end_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing ends, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as end. Null: the planner chooses (for a join or a link, the point nearest the next object)." },
     });
     if let (Some(props), Value::Object(extra)) =
         (tool["inputSchema"]["properties"].as_object_mut(), extra)
@@ -1550,6 +1554,7 @@ impl Studio {
                 }
                 settings.insert("length_mm".into(), json!(p.fill_len(&f)));
                 settings.insert("pull_mm".into(), json!(p.fill_pull(&f)));
+                settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
                 // (What's sewn: none under a fill that fades.)
                 let passes = p.fill_underlay_for(&f);
                 settings.insert("underlay".into(), json!(passes != 0));
@@ -1581,6 +1586,7 @@ impl Studio {
                 }
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
                 settings.insert("pull_mm".into(), json!(p.satin_pull(&f)));
+                settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
                 settings.insert("satin_underlay".into(), json!(names));
                 settings.insert(
                     "satin_underlay_auto".into(),
@@ -1732,6 +1738,15 @@ impl Studio {
         // that would make them again isn't made without knowing.)
         if s.stitches.is_some() && kind != Kind::Skip {
             out["stitches_edited_by_hand"] = json!(true);
+        }
+        // Where it starts and ends, when marked, as the points start and
+        // end stand for.
+        if kind != Kind::Skip {
+            for (k, v) in [("start_mm", p.start), ("end_mm", p.end)] {
+                if let Some(q) = v.and_then(|t| zigzag::design::outline_at(&s.geometry, t)) {
+                    out[k] = json!([mm(q.x / 10.0), mm(q.y / 10.0)]);
+                }
+            }
         }
         out
     }
@@ -4409,6 +4424,9 @@ impl Studio {
         if let Some(v) = num("pull_mm")? {
             p.pull = v.map(|x| x.clamp(0.0, 1.0));
         }
+        if let Some(v) = num("underlay_inset_mm")? {
+            p.underlay_inset = v.map(|x| x.clamp(0.0, zigzag::params::MAX_UNDERLAY_INSET_MM));
+        }
         if let Some(v) = num("width_mm")? {
             p.width = v.map(|x| x.clamp(0.3, 15.0));
         }
@@ -4488,6 +4506,28 @@ impl Studio {
         }
         if let Some(v) = num("end")? {
             p.end = v.map(along);
+        }
+        // A point in mm, kept as where along the outline is nearest it (not
+        // an agent_set mark: it's a place, not a cut or a join).
+        for (k, slot) in [("start_mm", &mut p.start), ("end_mm", &mut p.end)] {
+            match args.get(k) {
+                None => {}
+                Some(Value::Null) => *slot = None,
+                Some(v) => {
+                    let q = v
+                        .as_array()
+                        .filter(|q| q.len() == 2)
+                        .and_then(|q| {
+                            let n = |v: &Value| v.as_f64().filter(|x| x.abs() <= 1000.0);
+                            Some(P::new(n(&q[0])? * 10.0, n(&q[1])? * 10.0))
+                        })
+                        .ok_or(format!("{k} must be a point [x, y] in mm, or null"))?;
+                    *slot = Some(
+                        zigzag::design::outline_param(&self.doc.shapes[i].geometry, q)
+                            .ok_or(format!("{} has no outline to put {k} on", self.names[i]))?,
+                    );
+                }
+            }
         }
         if let Some(v) = flag("trim_before")? {
             p.trim_before = v.and_then(|on| shape.trim_before_setting(on));
@@ -7184,6 +7224,35 @@ mod tests {
         serde_json::from_str(&text(&r)).unwrap_or(Value::Null)
     }
 
+    /// Two 20 mm squares of one color: "a" on the left and "b" on the right, 30 mm apart.
+    const TWO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+        <rect id="a" x="0" y="15" width="20" height="20" fill="#336699"/>
+        <rect id="b" x="50" y="15" width="20" height="20" fill="#336699"/>
+    </svg>"##;
+
+    fn studio_with(svg: &str) -> Studio {
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        s.replan();
+        s
+    }
+
+    #[test]
+    fn set_object_end_mm_snaps_to_the_outline() {
+        let mut s = studio_with(TWO);
+        let at = |s: &Studio, n: &str| s.names.iter().position(|x| x == n).unwrap();
+        // A point off the outline of "a": kept as the outline point nearest it.
+        let r = s.run_tool("set_object", &json!({ "object": "a", "end_mm": [-12.0, 0.0] }));
+        assert!(!r.is_error, "{r:?}");
+        let sh = &s.doc.shapes[at(&s, "a")];
+        assert_eq!(sh.params.end, zigzag::design::outline_param(&sh.geometry, P::new(-120.0, 0.0)));
+        let v = ok(s.run_tool("get_design", &json!({})));
+        assert!(v["objects"][at(&s, "a")]["end_mm"].is_array());
+        let r = s.run_tool("set_object", &json!({ "object": "a", "end_mm": null }));
+        assert!(!r.is_error);
+        assert_eq!(s.doc.shapes[at(&s, "a")].params.end, None);
+    }
+
     #[test]
     fn place_file_adds_a_machine_file_as_one_group_named_for_it() {
         use zigzag::design::{Block, Design, Run};
@@ -8780,6 +8849,23 @@ mod tests {
         let lines = names("lines_on_ground");
         assert!(lines.iter().any(|n| n.starts_with("Road")), "{v}");
         assert!(!lines.iter().any(|n| n.starts_with("Eye")), "on the flower: {v}");
+    }
+
+    #[test]
+    fn underlay_inset_is_set_clamped_and_reported() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+            <rect id="leaf" x="5" y="5" width="20" height="20" fill="#206020"/>
+        </svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        assert_eq!(s.object_json(0)["settings"]["underlay_inset_mm"], json!(0.4));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": 0.8 })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, Some(0.8));
+        assert_eq!(s.object_json(0)["settings"]["underlay_inset_mm"], json!(0.8));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": 9 })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, Some(3.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": null })));
+        assert_eq!(s.doc.shapes[0].params.underlay_inset, None);
     }
 
     #[test]
