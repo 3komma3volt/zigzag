@@ -3973,6 +3973,14 @@ msgid "What this fabric needs: rows"
 msgstr "この生地に必要なもの：列"
 
 #: src/studio/dock.rs
+msgid "Inset"
+msgstr "内寄せ"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "下縫いが縁からどれだけ内側を通るか。0 で縁の上"
+
+#: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "モチーフに沿った最長の針目"
 

@@ -2271,6 +2271,57 @@ mod tests {
     }
 
     #[test]
+    fn a_thread_route_moves_with_the_whole_design_only() {
+        use crate::params::LinePoint;
+        // Two rectangles; the second gets the thread by a way drawn by hand.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="a" x="0" y="0" width="10" height="10" fill="#aa0000"/>
+            <rect id="b_via=10:0+20:5" x="40" y="0" width="10" height="10" fill="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        let route = |d: &Document| d.shapes.iter().find_map(|s| s.params.via.clone());
+        let b = d.shapes.iter().position(|s| s.params.via.is_some()).unwrap();
+        // 5 mm to the right (50 drawing units): the second alone keeps its route.
+        let right = crate::geom::translation(P::new(50.0, 0.0));
+        d.transform(&[b], right).unwrap();
+        assert_eq!(route(&d), Some(vec![LinePoint::corner(10.0, 0.0), LinePoint::corner(20.0, 5.0)]));
+        // Both: the route goes with them, and is saved so.
+        d.transform(&[0, 1], right).unwrap();
+        let moved = Some(vec![LinePoint::corner(15.0, 0.0), LinePoint::corner(25.0, 5.0)]);
+        assert_eq!(route(&d), moved);
+        assert_eq!(route(&Document::from_svg(&d.to_svg().unwrap(), "routes", None).unwrap()), moved);
+    }
+
+    #[test]
+    fn a_thread_route_turns_with_its_object() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="b_via=10:0+20:5:-2:0:2:0" x="40" y="0" width="10" height="10" fill="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        // 90 degrees about (5 mm, 0): (x, y) goes to (5 - y, x - 5), exact on
+        // the 0.1 mm grid a route is kept to; a handle (a reach from its
+        // point) only turns: (x, y) to (-y, x).
+        d.transform(&[0], crate::geom::rotate_about(P::new(50.0, 0.0), 90.0)).unwrap();
+        let curved = crate::params::LinePoint { x: 0.0, y: 15.0, h_in: (0.0, -2.0), h_out: (0.0, 2.0) };
+        assert_eq!(d.shapes[0].params.via, Some(vec![crate::params::LinePoint::corner(5.0, 5.0), curved]));
+    }
+
+    #[test]
+    fn the_routes_of_both_parts_of_an_element_move_with_it() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect id="both_via=10:20_stroke.via=30:40" x="40" y="5" width="10" height="10" fill="#aa0000" stroke="#aa0000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "routes", None).unwrap();
+        assert_eq!(d.shapes.len(), 2);
+        // Only the fill part asked for: the element, and so the outline's route, moves.
+        let fill = d.shapes.iter().position(|s| s.part == Part::Fill).unwrap();
+        d.transform(&[fill], crate::geom::translation(P::new(50.0, 0.0))).unwrap();
+        let routes: Vec<_> = d.shapes.iter().map(|s| s.params.via.clone()).collect();
+        assert!(routes.contains(&Some(vec![crate::params::LinePoint::corner(15.0, 20.0)])), "{routes:?}");
+        assert!(routes.contains(&Some(vec![crate::params::LinePoint::corner(35.0, 40.0)])), "{routes:?}");
+    }
+
+    #[test]
     fn settings_round_trip_through_ids() {
         let mut d = Document::from_svg(ILLUSTRATOR, "t", None).unwrap();
         let sun = d.shapes.iter().position(|s| s.id == "sun").unwrap();

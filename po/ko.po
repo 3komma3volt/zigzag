@@ -3973,6 +3973,14 @@ msgid "What this fabric needs: rows"
 msgstr "이 원단에 필요한 것: 줄"
 
 #: src/studio/dock.rs
+msgid "Inset"
+msgstr "안쪽 간격"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "언더레이가 가장자리에서 얼마나 안쪽으로 지나가는지. 0이면 가장자리 위"
+
+#: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "모티프를 따라 가장 긴 스티치"
 

@@ -6513,6 +6513,22 @@ impl Studio {
                         mixed.set(Setting::Underlay, true);
                     }
                 }
+                if fm.advanced(pr.underlay_inset.is_some() || mixed.has(Setting::UnderlayInset))
+                    && (pr.fill_underlay_for(&f) != 0 || mixed.has(Setting::UnderlayInset))
+                {
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::UnderlayInset,
+                        tr("Inset"),
+                        &mut pr.underlay_inset,
+                        zigzag::params::defaults::UNDERLAY_INSET_MM,
+                        0.0..=zigzag::params::MAX_UNDERLAY_INSET_MM,
+                        " mm",
+                        0.05,
+                        tr("How far inside the edge the underlay runs; 0 puts it on the edge"),
+                    );
+                }
                 if fm.basic() {
                     motif_rows(fm, pr, true, &mixed);
                 }
@@ -6756,6 +6772,22 @@ impl Studio {
                         pr.underlay = None;
                         mixed.set(Setting::Underlay, true);
                     }
+                }
+                if fm.advanced(pr.underlay_inset.is_some() || mixed.has(Setting::UnderlayInset))
+                    && (pr.satin_underlay_for(&f, satin_width) & (underlay::CONTOUR | underlay::ZIGZAG) != 0 || mixed.has(Setting::UnderlayInset))
+                {
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::UnderlayInset,
+                        tr("Inset"),
+                        &mut pr.underlay_inset,
+                        zigzag::params::defaults::UNDERLAY_INSET_MM,
+                        0.0..=zigzag::params::MAX_UNDERLAY_INSET_MM,
+                        " mm",
+                        0.05,
+                        tr("How far inside the edge the underlay runs; 0 puts it on the edge"),
+                    );
                 }
                 if fm.advanced(pr.short_stitches.is_some() || mixed.has(Setting::ShortStitches)) {
                     fm.row(tr("Curves"), |ui, _| {

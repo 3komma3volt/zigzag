@@ -4553,6 +4553,7 @@ pub(crate) enum Setting {
     Cell,
     Fade,
     Underlay,
+    UnderlayInset,
     Border,
     Overlap,
     Corners,
@@ -4563,7 +4564,7 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 23] = [
+    pub(crate) const ALL: [Setting; 24] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -4580,6 +4581,7 @@ impl Setting {
         Setting::Cell,
         Setting::Fade,
         Setting::Underlay,
+        Setting::UnderlayInset,
         Setting::Border,
         Setting::Overlap,
         Setting::Corners,
@@ -4648,6 +4650,7 @@ impl Setting {
             }
             Setting::Fade => p.fill_fade() != q.fill_fade(),
             Setting::Underlay => underlay(p) != underlay(q),
+            Setting::UnderlayInset => p.underlay_inset_mm() != q.underlay_inset_mm(),
             Setting::Border => both(&filled) && p.is_border() != q.is_border(),
             Setting::Overlap => both(&filled) && p.satin_overlap() != q.satin_overlap(),
             Setting::Corners => {
@@ -4777,7 +4780,7 @@ pub(crate) fn share_changes_with(
         };
     }
     share!(
-        angle: Angle, spacing: Spacing, len: Len, pull: Pull, repeats: Repeats,
+        angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset, repeats: Repeats,
         short_stitches: ShortStitches, split: Split, lean: Lean, even: Even, spiral: Spiral,
         style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade
     );

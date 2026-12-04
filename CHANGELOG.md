@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- New "Underlay inset" setting per object (Advanced mode; `underlay_inset_mm` in the agent tools):
+  how far inside the edge a satin's contour and zigzag underlay, or a fill's
+  edge walk and underlay rows, run, 0 to 3 mm. Unset sews as before.
+- A thread route drawn by hand (`route_mm`) turns, moves and scales with
+  the design when the whole design is moved, turned or scaled, instead of
+  staying where it was. (An object moved alone still keeps its route.)
+- The agent sets where an object starts and ends in mm (`set_object`'s
+  `start_mm` and `end_mm`) and reads them back in `get_design`.
+
 ## 0.1.17 — 2026-12-02
 
 - A stroke set to Satin that's wider than 8 mm is sewn in rows that turn

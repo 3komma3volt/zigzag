@@ -1633,7 +1633,14 @@ impl Document {
             let j = self.settle_new_text(j, params, i);
             let angle = angles.get(&id).copied().unwrap_or(0.0);
             if angle.abs() > 0.05 {
+                // The recorded route is already where it goes: the rotation
+                // that turns the text into place mustn't turn it again.
+                let via = self.shapes[j].params.via.take();
+                let uid = self.shapes[j].uid;
                 self.transform(&[j], crate::geom::rotate_about(c, angle))?;
+                if let Some(k) = self.shapes.iter().position(|s| s.uid == uid) {
+                    self.shapes[k].params.via = via;
+                }
             }
         }
         Ok(())
@@ -2148,6 +2155,21 @@ mod tests {
         // Its cap height is what was recorded (10 mm, design units ×10).
         let b = svg::shapes_bounds(&d.shapes[i..=i]);
         assert!((b.height() - 100.0).abs() < 15.0, "{b:?}");
+    }
+
+    #[test]
+    fn a_route_on_live_text_back_from_illustrator_isnt_rotated_twice() {
+        // The route is already in the hoop's mm; the rotation that turns the
+        // text into place mustn't carry it round again.
+        let spec = TextSpec { text: "CAMP".into(), size_mm: 10.0, kind: Kind::Satin, ..TextSpec::default() };
+        let id = illustrator_id(&format!("text_CAMP_satin_via=10:20+20:20_{}", spec.id_tokens().join("_")));
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><text id="{id}" transform="matrix(0 1 -1 0 30 50)" font-family="{}" font-size="14" fill="#123456">CAMP</text></svg>"##,
+            spec.font
+        );
+        let d = Document::from_svg(&svg, "t", None).unwrap();
+        let i = (0..d.shapes.len()).find(|&i| d.lettering(i).is_some()).expect("the text is text");
+        assert_eq!(d.shapes[i].params.via, Some(vec![crate::params::LinePoint::corner(10.0, 20.0), crate::params::LinePoint::corner(20.0, 20.0)]));
     }
 
     #[test]

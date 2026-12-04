@@ -3371,7 +3371,6 @@ mod tests {
         (dir, app, opener)
     }
 
-    #[cfg(unix)]
     fn wait_for(what: impl Fn() -> bool) -> bool {
         (0..200).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(100));
