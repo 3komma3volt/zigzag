@@ -64,6 +64,8 @@ struct Shown {
     /// Every needle point, run by run, and what each is of.
     runs: Vec<Vec<P>>,
     layers: Vec<Vec<Layer>>,
+    /// The runs the machine stops before (an appliqué's steps).
+    stops: Vec<bool>,
     /// The stretches that are the path's subpaths, in their order: (run,
     /// from, to).
     sections: Vec<(usize, usize, usize)>,
@@ -73,7 +75,8 @@ struct Shown {
 }
 
 impl Shown {
-    fn new(runs: Vec<Vec<P>>, mut layers: Vec<Vec<Layer>>, all: bool) -> Self {
+    fn new(runs: Vec<Vec<P>>, mut layers: Vec<Vec<Layer>>, mut stops: Vec<bool>, all: bool) -> Self {
+        stops.resize(runs.len(), false);
         layers.resize(runs.len(), Vec::new());
         for (of, run) in layers.iter_mut().zip(&runs) {
             of.resize(run.len(), Layer::Top);
@@ -108,7 +111,7 @@ impl Shown {
                 closed: false,
             })
             .collect();
-        Shown { runs, layers, sections, path: Rc::new(path), under }
+        Shown { runs, layers, stops, sections, path: Rc::new(path), under }
     }
 
     /// What point `k` of subpath `s` is of, for a path that's this one
@@ -283,10 +286,22 @@ impl Studio {
         // object stays selected.)
         self.path_edit.selected.clear();
         self.view_tools.stitch_edit = Some(StitchEdit { uid, back_to, all: false, path: None });
-        self.status = tr!(
-            "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done.",
-            name = self.names.get(i).cloned().unwrap_or_default()
-        );
+        let name = self.names.get(i).cloned().unwrap_or_default();
+        // (An appliqué's stitching on top is its cover: the two steps
+        // sewn before it are with its underlay.)
+        let applique = self.doc.shapes[i].params.kind == Some(Kind::Applique)
+            && self.doc.shapes[i].stitches.as_ref().is_none_or(|e| e.stops().contains(&true));
+        self.status = if applique {
+            tr!(
+                "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done.",
+                name = name
+            )
+        } else {
+            tr!(
+                "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done.",
+                name = name
+            )
+        };
     }
 
     /// Hand the point tools the underlay and the thread carried under the
@@ -366,7 +381,11 @@ impl Studio {
                     Some(e) => (e.placed(s.origin), e.layers().to_vec()),
                     None => self.design.shape_stitches_marked(i).into_iter().unzip(),
                 };
-                let shown = Rc::new(Shown::new(runs, layers, all));
+                let stops = match &s.stitches {
+                    Some(e) => e.stops().to_vec(),
+                    None => self.design.shape_stitch_stops(i),
+                };
+                let shown = Rc::new(Shown::new(runs, layers, stops, all));
                 let path = shown.path.clone();
                 if let Some(e) = &mut self.view_tools.stitch_edit {
                     e.path = Some((key, shown));
@@ -415,10 +434,12 @@ impl Studio {
         // (No needle point moved, added or taken out: a stitch bent, or a
         // handle pulled out of a point, which stitches don't have. Nothing
         // to keep, and the object isn't one edited by hand for it.)
-        if shown.is_some_and(|shown| shown.runs == runs && shown.layers == layers) {
+        if shown.as_ref().is_some_and(|shown| shown.runs == runs && shown.layers == layers) {
             return None;
         }
-        let Some(stitches) = Stitches::marked_at_origin(&runs, &layers, s.origin) else {
+        // (The stops between an appliqué's steps stay between them.)
+        let stops = shown.map(|shown| shown.stops.clone()).unwrap_or_default();
+        let Some(stitches) = Stitches::stepped_at_origin(&runs, &layers, &stops, s.origin) else {
             self.status = tr("An object keeps at least two needle points. To leave it out, set it to Don't Stitch.").to_string();
             self.path_edit.selected.clear();
             return None;
@@ -972,6 +993,92 @@ mod tests {
         assert_eq!(h.state().undo.len(), undo + 1);
     }
 
+    /// As it was reported: a rectangle made an appliqué, then a
+    /// double-click on it, or Object › Edit Stitches.
+    #[test]
+    fn an_appliques_stitches_are_edited_and_its_stops_stay() {
+        let (mut h, i) = studio();
+        h.state_mut().run_action(Action::Kind(Kind::Applique));
+        planned(&mut h);
+        assert_eq!(h.state().doc.shapes[i].params.kind, Some(Kind::Applique));
+        // (The square beside it and its placement line, a stop, its
+        // tack-down, a stop, its cover.)
+        assert_eq!(h.state().design.blocks.len(), 3);
+        assert_eq!(h.state().design.shape_stitch_stops(i), [false, true, true]);
+        assert!(h.state().can_edit_stitches(), "Object › Edit Stitches is there for it");
+        let own = sewn(&h, i);
+        let undo = h.state().undo.len();
+
+        h.state_mut().set_tool(Tool::Select);
+        h.state_mut().set_selection(&[]);
+        h.run_steps(3);
+        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let at = on_screen(&h, b.min.lerp(b.max, 0.3));
+        h.hover_at(at);
+        h.run_steps(30);
+        for _ in 0..2 {
+            h.drag_at(at);
+            h.run_steps(1);
+            h.drop_at(at);
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+        assert_eq!(h.state().stitch_edit_index(), Some(i), "{}", h.state().status);
+        assert!(h.state().status.contains("satin cover"), "{}", h.state().status);
+        // What's handed over is its cover; the steps under it wait for
+        // the Underlay switch.
+        let (top, under) = on_top(&h, i);
+        assert_eq!(points(&mut h), top);
+        assert!(top.iter().flatten().all(|q| own[2].contains(q)), "all of the cover's");
+        assert!(under >= own[0].len() + own[1].len());
+        assert!(h.state().doc.shapes[i].stitches.is_none(), "looking changes nothing");
+
+        // A point of the cover moved: sewn as edited, in its three steps.
+        let (_, _, q) = lone_point(&mut h);
+        let to = q + P::new(3.0, -4.0);
+        let (from, onto) = (on_screen(&h, q), on_screen(&h, to));
+        drag(&mut h, from, onto);
+        assert_eq!(h.state().undo.len(), undo + 1, "{}", h.state().status);
+        let kept = h.state().doc.shapes[i].stitches.clone().expect("kept as edited");
+        assert_eq!(kept.stops(), [false, true, true]);
+        planned(&mut h);
+        assert_eq!(h.state().design.blocks.len(), 3, "the machine still stops twice");
+        let now = sewn(&h, i);
+        assert_eq!(now.len(), 3);
+        assert_eq!((now[0].len(), now[1].len(), now[2].len()), (own[0].len(), own[1].len(), own[2].len()));
+        assert!(now[2].iter().any(|p| p.dist(to) < 0.1) && !now[2].iter().any(|p| p.dist(q) < 0.1));
+        // Saved and opened again, the stops are still between them.
+        let svg = h.state().doc.to_svg().unwrap();
+        let again = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
+        let j = again.shapes.iter().position(|s| s.stitches.is_some()).expect("its stitches");
+        assert_eq!(again.shapes[j].stitches.as_ref().unwrap().stops(), [false, true, true]);
+        assert_eq!(again.plan().blocks.len(), 3);
+
+        // With Underlay ticked, the placement line and tack-down too; a
+        // point of the placement line moved leaves the stops where they were.
+        h.state_mut().show_stitch_underlay(true);
+        h.run_steps(3);
+        let all = points(&mut h);
+        assert_eq!(all.len(), 3, "its three steps");
+        let q = all[0][2];
+        let to = q + P::new(0.0, -6.0);
+        let (from, onto) = (on_screen(&h, q), on_screen(&h, to));
+        drag(&mut h, from, onto);
+        assert_eq!(h.state().undo.len(), undo + 2, "{}", h.state().status);
+        let kept = h.state().doc.shapes[i].stitches.clone().unwrap();
+        assert_eq!(kept.stops(), [false, true, true]);
+        planned(&mut h);
+        assert_eq!(h.state().design.blocks.len(), 3);
+        assert!(sewn(&h, i)[0].iter().any(|p| p.dist(to) < 0.1));
+
+        // Discarded: an appliqué as its shape and settings make it.
+        h.state_mut().discard_stitch_edits();
+        planned(&mut h);
+        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert_eq!(h.state().design.blocks.len(), 3);
+        assert_eq!(sewn(&h, i), own);
+    }
+
     #[test]
     fn a_double_click_on_an_object_goes_into_its_stitches() {
         let (mut h, i) = studio();
@@ -1312,7 +1419,7 @@ mod tests {
         let of0 = vec![Underlay, Underlay, Underlay, Top, Top, Top, Top, Travel, Travel, Top, Top, Top];
         let runs = vec![(0..12).map(|k| at(k as f64 * 10.0)).collect::<Vec<P>>(), vec![at(200.0), at(210.0)]];
         let layers = vec![of0.clone(), vec![Top, Top]];
-        let shown = Shown::new(runs.clone(), layers.clone(), false);
+        let shown = Shown::new(runs.clone(), layers.clone(), Vec::new(), false);
         assert!(shown.under);
         assert_eq!(shown.sections, vec![(0, 3, 7), (0, 9, 12), (1, 0, 2)]);
         let line = |pts: &[P]| SubPath {
@@ -1351,7 +1458,7 @@ mod tests {
 
         // All of them asked for: a line a run, and each point edited is
         // still of what it was; one added is of what the one before it is.
-        let shown = Shown::new(runs.clone(), layers.clone(), true);
+        let shown = Shown::new(runs.clone(), layers.clone(), Vec::new(), true);
         assert_eq!(shown.sections, vec![(0, 0, 12), (1, 0, 2)]);
         // (One thing at a time, as the tools do it.)
         let mut path: BezPath = (*shown.path).clone();
@@ -1370,7 +1477,7 @@ mod tests {
         assert_eq!(r[0].len(), 10);
         assert_eq!(l[0], [vec![Underlay; 2], vec![Top; 4], vec![Travel; 1], vec![Top; 3]].concat());
         // Nothing but top stitching: there's nothing to ask for.
-        let plain = Shown::new(vec![runs[1].clone()], Vec::new(), false);
+        let plain = Shown::new(vec![runs[1].clone()], Vec::new(), Vec::new(), false);
         assert!(!plain.under);
         assert_eq!(plain.sections, vec![(0, 0, 2)]);
     }

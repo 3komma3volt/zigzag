@@ -16,6 +16,8 @@ pub const INSTRUCTIONS: &str = "ZigZag is a machine-embroidery editor showing li
 Coordinates are millimetres from the hoop center (+x right, +y down). The person watching sees every change, and each tool call is one undo step. \
 Typical flow: get_design → add_svg (any SVG artwork) and add_text (lettering) → transform_objects to size and place → set_object to choose stitch types → render_preview to look at the stitches (artwork: true shows the drawing itself; region or object zooms in on details) → review_design (cost to sew and clarity, with what to fix) → check_design. Changes that are the person's to decide (how it looks against what it costs to sew) go to them as offer_choices, a question they answer with a click → save, or export (machine file or html worksheet). \
 Where a tool takes `objects` as one name or a list, \"all\" is every object; set_object takes `objects` too, to change several the same way at once (delete_object takes a list). combine_shapes is Illustrator's Pathfinder: it merges or cuts filled shapes (unite, minus_front, intersect, exclude, minus_back) or divides, trims, merges, crops or outlines them, so overlapping shapes aren't sewn twice or under one another. get_design's `selected` is what the person has selected on the canvas: what they mean by \"this\". \
+The person may want to learn to do a thing themselves, not only have it done: when they ask how, or where something is, gui_guide says which tool, menu command, panel row and key does it by hand (and what each of these tools is by hand), so tell them that, and do it for them only if they ask. \
+To show them rather than tell them, teach carries the steps out in the window with a pointer of its own, as a lesson they can play, pause and step through; when their message says teaching mode is on, answer what they ask with a lesson (teach) instead of making the change with the editing tools. \
 Stitch types: fill (tatami rows; areas wider than ~7 mm), satin (glossy zigzag columns 1–7 mm wide; works on strokes, and on narrow filled shapes like letters, bars and rings), run (thin running stitch for details), \
 contour (rows following the outline inward), blanket (E-stitch edge), applique (placement line, stop, tack-down, stop, satin cover) and manual (every path point is a needle point). \
 Settings can also be preset in SVG element ids, e.g. id=\"logo_fill_a=45\" or id=\"border_satin_w=2\". \
@@ -366,6 +368,96 @@ fn apply_text_args(spec: &mut zigzag::document::TextSpec, args: &Value) -> Resul
 }
 
 /// The `tools/list` result.
+/// The tools the teacher is given (see `agent::Role`): the ones that
+/// read the design, the guide to the app by hand, and `teach`. Nothing
+/// that changes the design, its files or what's selected: the teacher
+/// shows, in lessons.
+pub fn teacher_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "get_design"
+            | "get_path"
+            | "get_stitches"
+            | "get_svg"
+            | "get_cuts"
+            | "get_annotations"
+            | "render_preview"
+            | "check_design"
+            | "review_design"
+            | "measure_stitching"
+            | "list_fonts"
+            | "list_machines"
+            | "list_documents"
+            | "gui_guide"
+            | "teach"
+    )
+}
+
+/// Why the Agent panel's agent in `role` isn't given the tool `name`, if
+/// it isn't: the work agent gives no lessons, and the teacher changes
+/// nothing. (An agent that isn't the panel's has no role, and every tool.)
+pub fn role_refuses(role: crate::agent::Role, name: &str) -> Option<String> {
+    use crate::agent::Role;
+    match role {
+        Role::Work if name == "teach" => Some(
+            "Lessons are the teacher's work, another agent with a conversation of its own: you have no teach tool. If the person may want to be shown how, ask with ask_teach_or_do (Teach me goes to the teacher); otherwise make the change, or say in words how it's done by hand (gui_guide)."
+                .into(),
+        ),
+        Role::Teacher if !teacher_tool(name) => Some(format!(
+            "You're the teacher: you show how a thing is done and never change the design, and {name} isn't among your tools (it's the work agent's). Show the step in a lesson (teach), or tell the person that the work agent does it for them with teaching mode off."
+        )),
+        _ => None,
+    }
+}
+
+/// The tool list as the panel's agent in `role` is given it (all of it,
+/// for an agent that isn't the panel's): the teacher's tools alone for the
+/// teacher, and for the work agent every tool but `teach`, the card that
+/// asks Teach me or Do it worded for an agent that doesn't teach.
+pub fn specs_for(tools: &Value, role: Option<crate::agent::Role>) -> Value {
+    use crate::agent::Role;
+    let Some(role) = role else { return tools.clone() };
+    let list = tools.as_array().cloned().unwrap_or_default();
+    Value::Array(
+        list.into_iter()
+            .filter(|t| t["name"].as_str().is_some_and(|n| role_refuses(role, n).is_none()))
+            .map(|mut t| {
+                if role == Role::Work
+                    && t["name"] == "ask_teach_or_do"
+                    && let Some(d) = t["description"].as_str()
+                {
+                    t["description"] = d
+                        .replace("go straight to teach", "such a message goes to the teacher, another agent, and not to you; if one reaches you all the same, this card is the way to the teacher, so ask with it")
+                        .replace(
+                            "Teach me (show it with teach) or Do it (make the change with the tools)",
+                            "Do it (make the change with the tools). If they choose Teach me, the teacher, another agent with its own conversation, takes it from there: you aren't asked to show it",
+                        )
+                        .into();
+                }
+                t
+            })
+            .collect(),
+    )
+}
+
+/// The sentence of [`INSTRUCTIONS`] on lessons, which an agent with the
+/// `teach` tool is given.
+const TEACH_SENTENCE: &str = "To show them rather than tell them, teach carries the steps out in the window with a pointer of its own, as a lesson they can play, pause and step through; when their message says teaching mode is on, answer what they ask with a lesson (teach) instead of making the change with the editing tools. ";
+
+/// The server's instructions as the panel's agent in `role` is given them.
+pub fn instructions_for(instructions: &str, role: Option<crate::agent::Role>) -> String {
+    use crate::agent::Role;
+    match role {
+        None => instructions.to_string(),
+        Some(Role::Work) => instructions.replace(
+            TEACH_SENTENCE,
+            "Showing them how in the window, as a lesson, is another agent's work (ZigZag's teacher, which has its own conversation with the person): you have no tool for it. ask_teach_or_do asks which they'd like. ",
+        ),
+        Some(Role::Teacher) => "ZigZag is a machine-embroidery editor showing live documents on a hoop, one per tab. You are its teacher: your tools read the document in front (get_design and the rest), say how the app is used by hand (gui_guide) and give a lesson (teach), which is carried out in the window with a pointer of its own as the person watches. Nothing among them changes the design: that's another agent's work. Coordinates are millimetres from the hoop center (+x right, +y down). get_design's `selected` is what the person has selected on the canvas: what they mean by \"this\"."
+            .to_string(),
+    }
+}
+
 pub fn tool_specs() -> Value {
     let fabrics: Vec<&str> = FABRICS.iter().map(|f| f.id).collect();
     let hoops: Vec<&str> = HOOPS.iter().map(|h| h.0).collect();
@@ -403,7 +495,7 @@ pub fn tool_specs() -> Value {
                     "cell_mm": { "type": ["number", "null"], "description": "Cross stitch: the size of each X's cell (1 to 10)." },
                     "fade": { "type": ["number", "null"], "description": "Fill: fades it across the shape, at right angles to its rows. Percent, 0 to 100 (0: no fade): the rows open up from the fill's spacing on one side to bare cloth on the other at 100 (50 ends at twice the spacing). Negative: from the other side. What's sewn under it shows through the open rows, so a darker or lighter shape laid on a base fill and faded reads as soft shading (shaded fills, a gradient); with nothing under it, cloth shows: a traced shape that sits in a hole of its base needs the base made whole beneath it first (combine_shapes unite of the base with a copy of it, the result set back to the base's color), never a separate layer of patches, which is cut to and from at every one. It sews without underlay and without a pattern." },
                     "kind": { "type": "string", "enum": ["fill", "satin", "run", "contour", "blanket", "applique", "meander", "ripple", "cross", "tartan", "motif", "manual", "skip"] },
-                    "angle": { "type": ["number", "null"], "description": "Fill row direction in degrees (0 = horizontal, 90 = vertical)." },
+                    "angle": { "type": ["number", "null"], "description": "Fill row direction in degrees (0 = horizontal, 90 = vertical). A fill's direction line goes round with it: an arc, peak or wave laid again at the new angle, any other line turned about the middle of its ends." },
                     "spacing_mm": { "type": ["number", "null"], "description": "Fill/contour row spacing, satin zigzag spacing, or blanket prong spacing." },
                     "length_mm": { "type": ["number", "null"], "description": "Max stitch length for fill and run." },
                     "pull_mm": { "type": ["number", "null"], "description": "Pull compensation per side." },
@@ -426,7 +518,7 @@ pub fn tool_specs() -> Value {
                     "trim_before": { "type": ["boolean", "null"], "description": "Cut before this object if a thread is running, overriding route_mm. False allows automatic planning, overriding an inherited request if needed; null clears the explicit setting." },
                     "trim": { "type": ["boolean", "null"], "description": "Cut the thread after this object even if the next one is close. (To do the opposite, never cut after it, see join.)" },
                     "join": { "type": ["string", "null"], "enum": ["jump", "run", null], "description": "Never cut after this object: the thread goes on to the next object in the same color block however far it is. \"jump\": the needle is carried there, leaving a loose thread (tied at both ends) to snip by hand. \"run\": sewn straight there, which shows unless something sewn later covers it. Null: the planner decides. A trim or a stop on this object, or trim_before on the next, still cuts; setting it clears trim." },
-                    "route_mm": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 40, "description": "Route the thread to this object by hand, from the object sewn before it in the same thread: the points [[x, y], …] (mm from the hoop center) it's sewn through with running stitches, instead of being cut (or going the planner's way). A point it curves through is [x, y, in_x, in_y, out_x, out_y]: its two handles, each from the point (as a person leaves it, reshaping the route with the path tools). Lay it where it won't be seen: along the edge of something in a like color, under what's sewn later, down a seam. [] sews straight there. Null: the planner decides again. get_cuts says where the thread is cut and where each cut's ends are; set start (and the object before's end) to choose where the way begins and ends. A trim on the object before still cuts." },
+                    "route_mm": { "type": ["array", "null"], "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 40, "description": "Route the thread to this object by hand, from the object sewn before it in the same thread: the points [[x, y], …] (mm from the hoop center) it's sewn through with running stitches, instead of being cut (or going the planner's way). A point it curves through is [x, y, in_x, in_y, out_x, out_y]: its two handles, each from the point (as a person leaves it, reshaping the route with the path tools). Lay it where it won't be seen: along the edge of something in a like color, under what's sewn later, down a seam. A way that shows 2 mm or more is named in new_problems (and get_cuts gives shows_mm): redraw it or clear it. [] sews straight there. Null: the planner decides again. get_cuts says where the thread is cut and where each cut's ends are; set start (and the object before's end) to choose where the way begins and ends: it's joined straight to them, so keep them near its first and last points. A trim on the object before still cuts." },
                     "stop": { "type": ["boolean", "null"], "description": "Pause the machine after this object (to lay foam, or trim appliqué fabric)." },
                     "hidden": { "type": ["boolean", "null"], "description": "Hide the object: it isn't shown or sewn, and keeps its stitch settings for when it's shown again." },
                     "locked": { "type": ["boolean", "null"], "description": "Lock the object: the person can't select or move it on the canvas (a background, so dragging over it selects what's on top). It sews as usual, and these tools still change it." }
@@ -607,6 +699,44 @@ pub fn tool_specs() -> Value {
             "annotations": { "readOnlyHint": true }
         }),
         json!({
+            "name": "gui_guide",
+            "description": "How the person does something by hand in ZigZag's window: which tool, menu command, panel row or key. Call it when they ask how to do something themselves, where a setting is, or what a tool is for, and to say where a change you made can be found by hand; don't guess at the window from these tools' names. With no arguments: the window's layout, every tool in the tool strip with its key, the menus, the panels and the stitch types. `find` gives everything that matches a word or two (\"rung\", \"fill angle\", \"trim\"): a tool's steps, a menu command's path and key, the panel row a set_object setting is in, and what each of these tools is by hand. `topic` gives one part in full; its `screen` is the window as it is now: every control in sight by its exact name, with its kind, where it is (the tool strip, a panel, what's open in front), which choice is the one chosen and what's greyed (with `find`, those with that in their name). Read it before writing a lesson's steps, with what the lesson works on selected, so no name is a guess. Keys and names are those of the system and language the person's window is in.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "find": { "type": "string", "description": "A word or two to look for, in any case; every word has to be in an entry. With `topic`, only in that part." },
+                    "topic": { "type": "string", "enum": ["tools", "menus", "panels", "stitch_types", "settings", "by_hand", "windows", "screen"], "description": "One part in full: screen (what's on screen in the window now, by name: see above), tools (each with its steps), menus (every command with its key), panels, stitch_types, settings (each set_object setting by hand), by_hand (each of these tools by hand), windows (what each of the app's own windows and dialogs holds, by its controls' names, and how it's closed: Settings with its machines and Min stitch, Issues, Simplify Design, Trace Image, the Edit Stitches mode, zooming the view)." }
+                }
+            }
+        }),
+        json!({
+            "name": "teach",
+            "description": "Show the person how to do something by hand: a lesson carried out in the window by a teacher's pointer (blue), which glides to each tool, menu command, panel control or spot on the canvas, outlines it and really uses it, as the person watches, or takes it a step at a time (a bar over the canvas: play, pause, next step, back a step). The steps change the design as the person's own would, and they can undo them, so the lesson is also how the thing gets done: use it instead of the editing tools when teaching mode is on (get_design says so) or when they ask to be shown how. First work the steps out: gui_guide for which tool, command and panel row, its screen topic for the exact names of what's on screen now (a control is clicked by the name it has there: \"Thread color\", not a description of it), get_design for the objects. Each step has `say` (one short sentence shown in the bar: what's done, and why) and `do`, its actions in order, each one of: {\"tool\": \"Fill Angle\"} takes a tool in the tool strip (one behind another in its slot is taken from the slot's flyout; a shape is taken by its own name, \"Ellipse\", \"Rectangle\", \"Polygon\", \"Star\" or \"Line\", which are the Shapes tool's); {\"menu\": \"Object › Path › Add Outline\"} opens the menus to a command and chooses it (a path that ends at a menu or a submenu, \"Object › Path\", opens that and leaves it open, to point at what's in it; a command that asks for a file, File › Open…, File › Place… or File › Import Reference Image…, takes it as \"file\": \"/full/path.png\", since the dialog it opens is the system's, where the teacher's pointer and keys don't go: without `file` the dialog opens and the lesson waits for the person to choose in it); {\"panel\": \"Stitch\"} shows a panel, opening, unfolding or bringing it to the front of its tabs as a person would, and points at it; {\"click\": place} clicks (\"double\": true, \"right\": true, \"shift\" / \"alt\" / \"cmd\": true); {\"drag\": {\"from\": place, \"to\": place}} drags; {\"type\": \"3.5\"} types into the field just clicked, in place of what it held, and enters it (with Enter; in a dialog or a window, where Enter would be its main button and close it, with Tab, so it stays open for the lesson: its OK or Done is clicked when the lesson gets there; \"enter\": false leaves the entering out); {\"key\": \"Escape\"} presses a key (with its modifiers, \"Shift+Tab\"; a command's own keys, \"Cmd+D\", run the command); {\"point\": place} only points at it (and shows what appears only under the pointer: the pencil beside a part of Settings); {\"zoom\": {\"object\": \"leaf\"}} or {\"zoom\": {\"mm\": [x, y], \"across_mm\": 10}} draws the view in on an object or a spot, the pointer over it, as a pinch or the wheel does (or out, when that's wider than the view): do it before working on points too close together to tell apart, and {\"menu\": \"View › Zoom to Fit\"} after. Any action may carry a `tip`, a note shown beside the control while it's used: what it is, or why this value, in a sentence or two. A place is a control's name as the window shows it, alone (\"Satin\") or as {\"label\": \"Angle\", \"panel\": \"Stitch\", \"kind\": \"field\"} (`panel` says where to look; `kind`, when one name is two controls: button, drop-down, field (a box a number or text is typed in), slider, checkbox, menu item, tab, row, text); or on the canvas {\"object\": \"leaf\"} (where a click takes that object; \"at\": [0.5, 0.1] for a spot across its box. As by hand, a click on an object in a group takes the whole group, and \"cmd\": true beside the click, {\"click\": {\"object\": \"leaf\"}, \"cmd\": true}, the one object; one too small to click as the view is, the teacher zooms in on first, and puts the view back when the lesson is over; one under others is clicked by its Layers row instead) or {\"mm\": [x, y]}, any spot of the design in view (the points get_path and get_stitches give are such spots: a point is clicked or dragged there with the tool that edits it; with View › Smart Guides on, what's dragged snaps to the points and lines near it, as by hand, so turn it off first where the exact spot matters); or {\"layer\": \"leaf\"}, the object's row in the Layers panel (in the Sequence panel when that's the one in front; the list is scrolled to the row, and a group or color block it's under is opened); or {\"connection\": \"leaf\"}, the green line the thread is sewn to that object by (with Select: a click takes hold of it, then a drag from it pulls a point out of it to bend it). Where the thread is cut before an object there is no connection, and the step says so; an object a step names that the design doesn't have is answered as an error before any of the lesson is shown (as far as the lesson hasn't yet drawn or made objects of its own: after that a name is found when its step comes), so give the names as get_design has them; and the lesson is rehearsed out of sight before it's shown, by a ZigZag with no window, on a copy of the design with the panels as they are: if a step can't be shown there, the answer is an error that says which step and what was on screen, nothing has been shown to the person, and the lesson is given again whole, put right (a rehearsal takes a few seconds; it goes as far as the lesson's first command on files or documents, the Agent panel or a system dialog, and what comes after is found in the window); never aim at a connection by its mm, where a drag with Select moves whatever object lies under the pointer. To set a number, click its field and then type; to choose from a drop-down, click it and then click the choice. A setting's row is only there while an object it applies to is selected: select first. Stitch settings are set one object at a time: with several objects selected, the Stitch panel has their settings only when all of them share a stitch type (a value typed then sets them all); with different types it shows a Multiple tile and no settings at all. get_design's `selected` and gui_guide's screen say what is selected now (often everything, after a Select All), so a lesson that changes a setting starts by selecting the one object, alone (a plain click on it, or on its layer's row, takes it alone, whatever was selected), says in that step's `say` that it's selected alone, and gives several objects a step each unless they share a type. A control in a panel that's closed, folded or behind another's tab needs no step of its own: the teacher opens the panel on its way, in sight, and presses the panel's More for a row that's put away under it. A stitch type's tile in the Stitch panel is clicked to change the type: the one the object already has (a new closed shape is a Fill) is left alone, since a second click on it turns the object's stitching off and its settings go from the panel (the teacher leaves that press out and says so; Object › Stitch Type sets a type whatever it was). A thread in the picker goes by its name and number (\"Red (800)\", \"Dark Brown (058)\"): its name alone does where only one thread has it, and gui_guide's screen lists the picker's threads by name. What's just been drawn stays selected, so its stitch type, settings and thread can be set at once, with no click on it; and with a path selected, a Pen or Curvature click on its outline or on one of its points edits that path (adds a point, takes one out) and draws nothing new: before drawing the next shape let go of the selection, {\"menu\": \"Edit › Deselect All\"}. New objects are named as get_design then has them: drawing 1, drawing 2…, a copy \"drawing 1 (2)\", an outline \"drawing 1 (outline)\"; words typed with the Type tool are \"text Text\" whatever they say (get_design has what they say under lettering). Words go onto the canvas with {\"tool\": \"Type\"}, a click where they start, {\"type\": \"SUNNY\", \"enter\": false} (Return there would start a new line) and {\"key\": \"Escape\"} to finish: the text stays selected, and its Lettering panel (Height, Font) is there from then. The thread picker stays open after a thread is clicked in it: {\"key\": \"Escape\"} closes it where the next step needs what's under it. A shown lesson's answer says the steps were carried out, not that each value took: read the result back with get_design. A size or a position (the Transform panel, Lettering's Height) is typed in the window's unit, which may be inches (gui_guide's screen says): write the unit with the number, {\"type\": \"9 mm\"}; stitch settings are in mm and take a bare number. A drag takes the same modifiers as a click, beside it (\"alt\": true). A step holds 30 actions at most: one thing done, in a few actions, is a step a person can follow. A lesson in how to design, draw or make something shows it made with the app's own tools, as a person would build it up (shapes, Pen or Curvature, the brushes, Shape Builder, Type, then the Stitch panel): not a picture generated, placed or traced in its place, unless a picture is what they asked about (how to import, place or trace an image), when the lesson shows that and may use one you generate. Keep a lesson to what was asked, and give all of it as one lesson where you can (its bar says the lesson is whole only once you've stopped working). The teacher waits while the app works (an image being traced). What's under a window, a dialog or a list that's open (Issues, over the panels) can't be pressed until that's closed, and the step says so rather than press through it: close it in a step first (its own button, or Escape, which also lets go of the selection). gui_guide's windows topic says what each of the app's windows and dialogs holds before it's opened. The answer comes when it has played through (a lesson longer than about a minute and a half is answered while it's still playing, and says so; one whose window is covered, minimised or hidden waits for the person to look at it, and the answer says that), and names what the lesson left open (a window, a dialog, a list, the Edit Stitches mode) with what's in it, to teach on from; or it says which step couldn't be shown and what is on screen there, the steps before it done, so that step can be put right and the rest taught in another call (what the failed step had opened, a menu or the thread picker, may still be open, and the answer names it: the next lesson starts with it open, where a click on what opened it would close it); or that the person has taken to stepping through it themselves. A lesson plays through by itself, one step after another; with Autoplay unticked on its bar the teacher shows a step and waits for the person to ask for the next, and the answer says they're taking it a step at a time. With Split on (the lesson's bar) the lesson is given on a copy beside the person's design, which stays theirs to try each step on: the answer says so, and their design is then not changed by the lesson. A lesson stays with the document it was given in: if the person goes to another it waits there, paused, and the answer says so. The person can save a lesson as a video themselves (Video… on its bar, once it has played, in the window's shape or square, portrait or vertical for a phone): it's theirs to press, there's no tool for it. The video has each step's `say` in large words over the picture and is played fast enough to fit a minute, so a lesson someone means to share is better for short sentences and few steps. If the person presses End on the lesson's bar the lesson is over and they're back at what they were doing: the answer says so, and teach is refused from then until they ask for something again. {\"stop\": true} closes a lesson. Don't keep the person waiting for a long lesson to be written: nothing is on screen until the first call. For a lesson of more than three or four steps, call teach with the first two or three as soon as they're worked out, with `more` true: they start at once, the call answers straight away, and the person watches them while the next steps are written. Then call teach again with only the steps that follow (`more` true again while there are more to come, and left out with the last ones): they join the lesson where the others end, counted on as one lesson. Each part is rehearsed out of sight first, behind the steps before it; if a step in it can't be shown, the steps before that one are shown anyway and the answer says which step to put right and give again, with the ones after it. A step that fails in the window after a `more` call was answered is told to the next call. An answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it: look at it, and put right in the steps that follow whatever isn't where it belongs. A lesson that draws something out of several shapes (a truck, a cup, a logo: parts that must sit right against each other) is drafted first, not started at once: call teach with `draft` true and every step. It's carried out out of sight, nothing is shown, and the answer is the picture; if a part is wrong, correct the steps and draft once more, then {\"show_draft\": true} starts the lesson at once, as drafted. Only a drawing is drafted. The person has nothing on screen meanwhile: write a draft's steps without delay.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "title": { "type": "string", "description": "What the lesson is, in a few words: \"A satin border round the leaf\"." },
+                    "video_title": { "type": "string", "description": "What a video of the lesson opens on, alone on screen in large words: one short line, eight words at most, that tells someone who hasn't asked anything what they're about to learn. \"Learn how to make a Santa ornament\", \"How to turn a fill into a satin border\". Given with the lesson's first steps." },
+                    "steps": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "say": { "type": "string", "description": "One short sentence, shown while the step is done." },
+                                "do": { "type": "array", "items": { "type": "object" }, "description": "The step's actions, in order (see above)." },
+                                "fixes": { "type": "object", "description": "Only on a step that puts right something an earlier step of this lesson did wrong (a part drawn in the wrong place): `step`, that earlier step's number, and `do`, its actions as they should have been (`say` too, to change its sentence). The lesson in the window is shown as given; a video of it shows the earlier step done right and leaves this one out.", "properties": { "step": { "type": "integer" }, "do": { "type": "array", "items": { "type": "object" } }, "say": { "type": "string" } }, "required": ["step", "do"] }
+                            },
+                            "required": ["say"]
+                        }
+                    },
+                    "more": { "type": "boolean", "description": "More steps follow in another call: these start now and the call answers at once, so the rest is written while they're shown. Leave it out with the last steps." },
+                    "draft": { "type": "boolean", "description": "Carry the whole lesson out out of sight, on a copy of the design, and show the person nothing yet: the answer is a picture of what the steps leave on the canvas, to look at and correct. For a lesson that draws something. Give every step, without `more`." },
+                    "show_draft": { "type": "boolean", "description": "Show the lesson last drafted, as it was drafted: nothing else is given with it." },
+                    "stop": { "type": "boolean", "description": "Close the lesson that's open." }
+                }
+            }
+        }),
+        json!({
             "name": "render_preview",
             "description": "Render the stitches as they'll be sewn (PNG), on the preview fabric color with the hoop outline. With artwork true, render the drawing itself (the shapes as drawn, in their thread colors) instead, to tell a crude drawing from detail the stitching loses. Zoom in with region or object to check small details closely.",
             "inputSchema": {
@@ -679,6 +809,17 @@ pub fn tool_specs() -> Value {
             "description": "Review the whole design as an embroiderer would before it's sewn, and say what to fix: the sewing basics first (objects with no underlay where they need it, rows too far apart to cover the cloth, fills running the same way as what they sit on or touch, thread sewn across finished fill, satin underlay that doesn't suit its width, shapes sewn only as an empty outline, a patch border not sewn last or too narrow, lettering too small to read, lines sewn across a plain ground, specks the trace left sewn as loops), then what it costs to sew (threads, thread changes, trims and the objects behind most of them, threads sewn in more than one block, time), what may not read clearly (pieces under 1.5 mm, gaps sewn across in plain view, threads too close to the fabric's color, touching objects in threads too alike to tell apart), stitch types that may suit a shape better (a narrow band filled that satin would sew cleaner, a satin too wide) and fill angles for flow (rows along a piece's length) and dimension (touching pieces set apart), and the problems check_design finds. What document settings would save trims (what_ifs) is tried on copies. With a picture of the stitches at about their real size on a screen, to judge whether it reads. Use it after generating or changing artwork, and fix what costs or reads badly without taking out shading, highlights or features.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
+        }),
+        json!({
+            "name": "ask_teach_or_do",
+            "description": "Ask the person whether they'd like to be shown how to do what they asked for by hand, or to have it done: a card in the chat with two buttons, Teach me and Do it. Only when there's a reasonable chance they want to learn it: they ask how something is done, why something is as it is, or how they'd put it right (\"how do I make this line straight?\", \"why can't this be satin?\", \"how do I fix these issues?\"). Not when they simply want the result (\"make this line straight\", \"clean up the trims\", \"add a border\": do it, without asking); not when they ask to be taught or shown (\"teach me\", \"show me how\": go straight to teach); not while teaching mode is on; not for a question that words alone answer; and not twice for one request. Call it before doing or showing anything, then end your reply in a line at most: their answer comes as their next message, Teach me (show it with teach) or Do it (make the change with the tools).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "What they asked for, in a few words they'd recognise, as a title: \"Straighten this line\"." }
+                },
+                "required": ["task"]
+            }
         }),
         json!({
             "name": "offer_choices",
@@ -907,7 +1048,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "get_stitches",
-            "description": "An object's needle points as they'll be sewn, to read before edit_stitches (Object › Edit Stitches): each run of them (one piece of thread), each point as [number, x, y] in mm, numbered from 1 along its run. By default only the stitching on top (a fill's rows, the stitches across a satin); with underlay true, the underlay beneath it and the thread carried under the object from one part to the next as well, marked [number, x, y, \"underlay\"] or […, \"travel\"]. Points are numbered among all of the run's either way. An object has hundreds or thousands: give near_mm (and radius_mm) for the ones round a spot; at most 800 come back.",
+            "description": "An object's needle points as they'll be sewn, to read before edit_stitches (Object › Edit Stitches): each run of them (one piece of thread), each point as [number, x, y] in mm, numbered from 1 along its run. By default only the stitching on top (a fill's rows, the stitches across a satin); with underlay true, the underlay beneath it and the thread carried under the object from one part to the next as well, marked [number, x, y, \"underlay\"] or […, \"travel\"]. Points are numbered among all of the run's either way. An appliqué's top stitching is its satin cover; its placement line and tack-down come with underlay true, and a run sewn after one of its machine stops says after_stop. An object has hundreds or thousands: give near_mm (and radius_mm) for the ones round a spot; at most 800 come back.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -922,7 +1063,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "edit_stitches",
-            "description": "Move, add or take out an object's needle points one by one (Object › Edit Stitches), all in one undo step: for a stitch that lands badly, a gap, a point poking out of an edge, not for reshaping, which is the outline's or a setting's to do. The object stays what it is (a fill, a satin, with its shape and settings) and from then on is sewn exactly as edited: get_design lists it with `stitches_edited_by_hand`, and changing its outline or a stitch setting afterwards makes its stitches again and loses the edits. Read the points with get_stitches first; numbers are as it gives them, and each edit sees the ones before it. At most 2,000 edits a call. discard true gives the object's stitches back to its shape and settings instead. Not for text, appliqué, tartan or objects sewn in several threads; a manual-stitch object's points are its outline (edit_path).",
+            "description": "Move, add or take out an object's needle points one by one (Object › Edit Stitches), all in one undo step: for a stitch that lands badly, a gap, a point poking out of an edge, not for reshaping, which is the outline's or a setting's to do. The object stays what it is (a fill, a satin, with its shape and settings) and from then on is sewn exactly as edited: get_design lists it with `stitches_edited_by_hand`, and changing its outline or a stitch setting afterwards makes its stitches again and loses the edits. Read the points with get_stitches first; numbers are as it gives them, and each edit sees the ones before it. At most 2,000 edits a call. discard true gives the object's stitches back to its shape and settings instead. An appliqué keeps the machine stops between its steps. Not for text, tartan or objects sewn in several threads; a manual-stitch object's points are its outline (edit_path).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1109,6 +1250,7 @@ fn only_reads(name: &str) -> bool {
             | "get_svg"
             | "list_documents"
             | "list_machines"
+            | "gui_guide"
             | "get_annotations"
             | "measure_stitching"
             | "get_cuts"
@@ -1355,7 +1497,7 @@ fn with_more_props(mut tool: Value) -> Value {
         "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
-        "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow"] }, { "type": "null" }] },
+        "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). \"arc\", \"peak\" or \"wave\": a line of that shape laid across the fill at its angle, from side to side through its middle, so its rows run in arcs (an arc of a circle, as far round as its rows follow, up to half a circle), chevrons or an S; the same again on that fill lays it the other way (the Stitch panel's Arc, Peak and Wave). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow", "arc", "peak", "wave"] }, { "type": "null" }] },
         "start_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing starts, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as start. Null: the planner chooses." },
         "end_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing ends, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as end. Null: the planner chooses (for a join or a link, the point nearest the next object)." },
     });
@@ -1424,6 +1566,7 @@ pub(crate) fn is_read_only_tool(name: &str) -> bool {
             | "measure_stitching"
             | "list_documents"
             | "list_machines"
+            | "gui_guide"
             | "list_fonts"
             | "render_preview"
             | "get_annotations"
@@ -2060,10 +2203,8 @@ impl Studio {
             .iter()
             .filter_map(|&i| {
                 let (rings, rule) = coverage(&self.doc.shapes[i])?;
-                let mut b = zigzag::geom::Bounds::empty();
-                rings.iter().flatten().for_each(|&q| b.add(q));
                 names.push(i);
-                Some((b, rings, rule, self.doc.shapes[i].color))
+                Some((std::rc::Rc::new(zigzag::geom::Banded::new(&rings, rule)), self.doc.shapes[i].color))
             })
             .collect();
         let ground = Backdrop {
@@ -2077,14 +2218,8 @@ impl Studio {
         let over = |q: P| -> (Option<usize>, [u8; 3]) {
             under
                 .iter()
-                .position(|(b, rings, rule, _)| {
-                    q.x >= b.min.x
-                        && q.x <= b.max.x
-                        && q.y >= b.min.y
-                        && q.y <= b.max.y
-                        && zigzag::geom::point_inside(rings, *rule, q)
-                })
-                .map_or((None, ground.cloth), |k| (Some(names[k]), under[k].3))
+                .position(|(covers, _)| covers.inside(q))
+                .map_or((None, ground.cloth), |k| (Some(names[k]), under[k].1))
         };
         let gap = from.dist(to);
         let n = (gap / 5.0).ceil().max(1.0) as usize;
@@ -2182,16 +2317,26 @@ impl Studio {
                 cuts.push(cut);
             }
         }
+        // How much of each way drawn by hand shows, as sewn now.
+        let seen = zigzag::checks::route_seen(d, self.doc.settings.cloth);
         json!({
             "cuts": cuts,
-            "routed_by_hand": d.routes.iter().map(|(i, r)| json!({
-                "to": name(*i),
-                "way_mm": r.iter().map(|&q| at(q)).collect::<Vec<_>>(),
-            })).collect::<Vec<_>>(),
+            "routed_by_hand": d.routes.iter().map(|(i, r)| {
+                let mut way = json!({
+                    "to": name(*i),
+                    "way_mm": r.iter().map(|&q| at(q)).collect::<Vec<_>>(),
+                });
+                if let Some(t) = seen.iter().find(|t| t.shape == *i) {
+                    way["sewn_mm"] = json!(mm(t.mm));
+                    way["shows_mm"] = json!(mm(t.seen_mm));
+                    way["on_cloth_mm"] = json!(mm(t.cloth_mm));
+                }
+                way
+            }).collect::<Vec<_>>(),
             "blended_gaps": d.blends.iter().map(|w| json!({
                 "way_mm": w.iter().map(|&q| at(q)).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
-            "note": "A cut between two objects is saved by giving the one it begins on a route_mm; one inside an object (same_object) is the document's connect_mm, blend_mm or over_sewn to save. straight_crosses is what the thread would lie on sewn straight across (shows: 0 can't be seen, 1 as plain as it gets). least_seen_way is the way round that shows least: pass its way_mm as route_mm to take it, or set blend_mm to at least its needs_blend_mm for the planner to take it (and others like it) by itself. No least_seen_way: every way crosses something the thread stands out on, and the cut is better kept.",
+            "note": "A cut between two objects is saved by giving the one it begins on a route_mm; one inside an object (same_object) is the document's connect_mm, blend_mm or over_sewn to save. straight_crosses is what the thread would lie on sewn straight across (shows: 0 can't be seen, 1 as plain as it gets). least_seen_way is the way round that shows least: pass its way_mm as route_mm to take it, or set blend_mm to at least its needs_blend_mm for the planner to take it (and others like it) by itself. No least_seen_way: every way crosses something the thread stands out on, and the cut is better kept. routed_by_hand: each way drawn by hand as it's sewn now (sewn_mm, from where the object before ends to where this one begins), how much of it stands out against what it lies on (shows_mm: 2 or more is a problem, and check_design names it) and how much lies on bare cloth (on_cloth_mm). A way that shows: redraw it, or set its route_mm to null to cut there instead.",
         })
     }
 
@@ -2232,7 +2377,7 @@ impl Studio {
         let total = self.design.stitch_count();
         let (hw, hh) = self.hoop_dims();
         let fabric = self.doc.settings.fabric();
-        json!({
+        let mut v = json!({
             "coordinates": "millimetres; origin = hoop center; +x right, +y down",
             "document": {
                 "name": self.doc.name,
@@ -2270,7 +2415,13 @@ impl Studio {
             "objects": objects,
             "prompts": prompts,
             "design_problems": self.issues.iter().filter(|x| x.shape.is_none()).map(|x| issue_json(x, &self.names)).collect::<Vec<_>>(),
-        })
+        });
+        // (The person's switch in the Agent panel, for an agent that isn't
+        // the panel's and so isn't told with each message.)
+        if self.prefs.teaching {
+            v["teaching_mode"] = "on: the person wants to be shown how. Use teach to carry the steps out in the window instead of making the change with the editing tools.".into();
+        }
+        v
     }
 
     /// `run_tool`, with a panic inside it answered as a tool error rather
@@ -2483,6 +2634,11 @@ impl Studio {
             },
             "list_documents" => Ok(ToolResult::json(&self.documents_json())),
             "list_machines" => Ok(ToolResult::json(&self.machines_json())),
+            "gui_guide" if args.get("topic").and_then(Value::as_str) == Some("screen") => {
+                Err("gui_guide's screen topic is called by itself, not as a step of batch or of a choice".into())
+            }
+            "gui_guide" => crate::guide::gui_guide(args).map(|v| ToolResult::json(&v)),
+            "teach" => self.tool_teach(args),
             "switch_document" => {
                 let infos = self.tab_infos();
                 let i = match (
@@ -2547,6 +2703,7 @@ impl Studio {
             "show_comparison" => self.tool_show_comparison(args),
             "review_design" => self.tool_review_design(),
             "offer_choices" => self.tool_offer_choices(args),
+            "ask_teach_or_do" => self.tool_ask_teach_or_do(args),
             "check_design" => {
                 let v: Vec<Value> = self
                     .issues
@@ -2987,6 +3144,7 @@ impl Studio {
                     | "save_variant"
                     | "start_variants"
                     | "offer_choices"
+                    | "ask_teach_or_do"
             ) && let Some(name) = steps[k].get("tool").and_then(Value::as_str)
             {
                 outside.push(name);
@@ -3938,13 +4096,14 @@ impl Studio {
         })))
     }
 
-    /// Object `i`'s needle points, run by run, and what each is of: its
-    /// stitches as edited by hand, or as planned.
+    /// Object `i`'s needle points, run by run, what each is of, and which
+    /// runs the machine stops before (an appliqué's steps): its stitches
+    /// as edited by hand, or as planned.
     #[allow(clippy::type_complexity)]
     fn stitches_of(
         &self,
         i: usize,
-    ) -> Result<(Vec<Vec<P>>, Vec<Vec<zigzag::edited::Layer>>), String> {
+    ) -> Result<(Vec<Vec<P>>, Vec<Vec<zigzag::edited::Layer>>, Vec<bool>), String> {
         use zigzag::document::NoStitchEdit;
         let s = &self.doc.shapes[i];
         let name = &self.names[i];
@@ -3954,7 +4113,7 @@ impl Studio {
             ),
             NoStitchEdit::NotSewn => format!("{name} isn't sewn: it has no stitches"),
             NoStitchEdit::ManyThreads => format!(
-                "{name} is sewn in several threads or steps: its stitches can't be edited one by one"
+                "{name} is sewn in several threads: its stitches can't be edited one by one"
             ),
             NoStitchEdit::Unnamed => format!("{name}'s stitches can't be edited one by one"),
         })?;
@@ -3967,11 +4126,16 @@ impl Studio {
             Some(e) => (e.placed(s.origin), e.layers().to_vec()),
             None => self.design.shape_stitches_marked(i).into_iter().unzip(),
         };
+        let mut stops = match &s.stitches {
+            Some(e) => e.stops().to_vec(),
+            None => self.design.shape_stitch_stops(i),
+        };
+        stops.resize(runs.len(), false);
         layers.resize(runs.len(), Vec::new());
         for (of, run) in layers.iter_mut().zip(&runs) {
             of.resize(run.len(), Default::default());
         }
-        Ok((runs, layers))
+        Ok((runs, layers, stops))
     }
 
     fn tool_get_stitches(&mut self, args: &Value) -> Result<ToolResult, String> {
@@ -3979,7 +4143,7 @@ impl Studio {
         /// The most points one call gives back.
         const MOST: usize = 800;
         let i = self.resolve(args.get("object"))?;
-        let (runs, layers) = self.stitches_of(i)?;
+        let (runs, layers, stops) = self.stitches_of(i)?;
         let all = args.get("underlay").and_then(Value::as_bool) == Some(true);
         let near = Self::pair(args, "near_mm")?.map(|(x, y)| P::new(x * 10.0, y * 10.0));
         let radius = match args.get("radius_mm") {
@@ -4013,7 +4177,11 @@ impl Studio {
                 });
             }
             if !pts.is_empty() {
-                out.push(json!({ "run": r + 1, "points": run.len(), "stitches": pts }));
+                let mut one = json!({ "run": r + 1, "points": run.len(), "stitches": pts });
+                if stops[r] {
+                    one["after_stop"] = json!(true);
+                }
+                out.push(one);
             }
         }
         let mut r = json!({
@@ -4056,7 +4224,7 @@ impl Studio {
         if edits.len() > MAX_EDITS {
             return Err(format!("`edits` accepts at most {MAX_EDITS} edits per call"));
         }
-        let (mut runs, mut layers) = self.stitches_of(i)?;
+        let (mut runs, mut layers, stops) = self.stitches_of(i)?;
         if runs.is_empty() {
             return Err(format!(
                 "{} has no stitches to edit (it may be hidden or covered by overlap removal)",
@@ -4140,7 +4308,7 @@ impl Studio {
             }
         }
         let origin = self.doc.shapes[i].origin;
-        let stitches = zigzag::edited::Stitches::marked_at_origin(&runs, &layers, origin).ok_or(
+        let stitches = zigzag::edited::Stitches::stepped_at_origin(&runs, &layers, &stops, origin).ok_or(
             "an object keeps at least two needle points (to leave it out, set_object kind skip)",
         )?;
         let points = stitches.count();
@@ -4582,6 +4750,7 @@ impl Studio {
             Keep,
             None,
             Follow,
+            Shape(zigzag::document::RowShape),
             Along(zigzag::bezier::SubPath),
         }
         let line = match args.get("direction_mm") {
@@ -4589,6 +4758,9 @@ impl Studio {
             Some(Value::Null) => Line::None,
             Some(Value::Array(a)) if a.is_empty() => Line::None,
             Some(Value::String(w)) if w == "follow" => Line::Follow,
+            Some(Value::String(w)) if zigzag::document::RowShape::from_name(w).is_some() => {
+                Line::Shape(zigzag::document::RowShape::from_name(w).unwrap())
+            }
             Some(Value::Array(a)) if (2..=zigzag::params::MAX_LINE).contains(&a.len()) => {
                 let anchors: Option<Vec<zigzag::bezier::Anchor>> = a
                     .iter()
@@ -4613,7 +4785,7 @@ impl Studio {
             }
             Some(_) => {
                 return Err(
-                    "direction_mm must be 2 to 64 points [[x, y], …], \"follow\", [] or null".into(),
+                    "direction_mm must be 2 to 64 points [[x, y], …], \"follow\", \"arc\", \"peak\", \"wave\", [] or null".into(),
                 );
             }
         };
@@ -4827,13 +4999,21 @@ impl Studio {
             .as_ref()
             .filter(|_| !self.batching)
             .map(|listed| self.block_pin(listed, &[i]));
+        let angle_was = self.doc.shapes[i].params.fill_angle();
         self.structural(|d| {
             d.shapes[i].params = p;
             d.shapes[i].color = color;
+            // (A line kept goes round with an angle set: see `turn_line`.)
+            if matches!(line, Line::Keep) && d.shapes[i].params.fill_angle() != angle_was {
+                d.turn_line(i, angle_was);
+            }
             match &line {
                 Line::Along(path) => zigzag::design::set_fill_line(&mut d.shapes[i], Some(path)),
                 Line::Follow => {
                     d.follow_shape(&[i])?;
+                }
+                Line::Shape(shape) => {
+                    d.lay_rows(&[i], *shape)?;
                 }
                 Line::Keep | Line::None => {}
             }
@@ -5759,7 +5939,7 @@ impl Studio {
         }
         if !self.issues.is_empty() {
             findings.push(format!(
-                "The Issues button shows the person {} issue(s): {} error(s), {} warning(s), {} note(s) (each in problems, with its object). Fix the errors and warnings you can. Fix the notes that are about the sewing: needle holes bunched in one spot, thread piled thick, an object covered so it won't sew, thread crossing stitching already sewn. Notes that only say what the planner did (a wide satin split), or come from a trim setting the person chose (Sew over fill, Connect, Blend), can stay. If a fix doesn't work, or only swaps one issue for another, undo it and leave that issue: try twice at most. Run review_design once more after your fixes, then finish, and say in your summary which issues are left and why.",
+                "The Issues button shows the person {} issue(s): {} error(s), {} warning(s), {} note(s) (each in problems, with its object). Fix the errors and warnings you can. Tiny stitches one after another break the thread: set_document min_stitch_mm to 0.3 joins them into longer ones (or, where one small or narrow object makes them all, make it bigger, or a run). Fix the notes that are about the sewing: needle holes bunched in one spot, thread piled thick, an object covered so it won't sew, thread crossing stitching already sewn. Notes that only say what the planner did (a wide satin split), or come from a trim setting the person chose (Sew over fill, Connect, Blend), can stay. If a fix doesn't work, or only swaps one issue for another, undo it and leave that issue: try twice at most. Run review_design once more after your fixes, then finish, and say in your summary which issues are left and why.",
                 self.issues.len(),
                 count(Level::Error),
                 count(Level::Warning),
@@ -5916,10 +6096,60 @@ impl Studio {
         step
     }
 
+    /// ask_teach_or_do: a card in the chat asking whether to show how the
+    /// thing is done or to do it (see `Studio::answer_teach_or_do`). Not
+    /// asked where the answer is known already.
+    fn tool_ask_teach_or_do(&mut self, args: &Value) -> Result<ToolResult, String> {
+        use crate::agent::{Asked, Entry};
+        let task = args
+            .get("task")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .ok_or("needs `task`: what they asked for, in a few words")?;
+        let not = |why: &str| Ok(ToolResult::json(&json!({ "asked": false, "note": why })));
+        if self.prefs.teaching {
+            return not("Teaching mode is on, so there's nothing to ask: show it with teach.");
+        }
+        let log = &self.agent.log;
+        // Their last message, and what stood just before it.
+        let you = log.iter().rposition(|e| matches!(e, Entry::You(_)));
+        if let Some(Entry::You(text)) = you.map(|i| &log[i])
+            && crate::teach::asks_to_be_taught(text)
+        {
+            return not("They asked to be taught, so there's nothing to ask: show it with teach.");
+        }
+        match you.and_then(|i| i.checked_sub(1)).map(|i| &log[i]) {
+            Some(Entry::TeachOrDo { asked: Asked::Teach, .. }) => {
+                return not("They've just answered that: Teach me. Show it with teach.");
+            }
+            Some(Entry::TeachOrDo { asked: Asked::Do, .. }) => {
+                return not("They've just answered that: Do it. Make the change with the tools.");
+            }
+            _ => {}
+        }
+        if log[you.map_or(0, |i| i + 1)..]
+            .iter()
+            .any(|e| matches!(e, Entry::TeachOrDo { asked: Asked::Open, .. }))
+        {
+            return not("That's asked already, in this reply: end it, and wait for their answer.");
+        }
+        self.agent.log.push(Entry::TeachOrDo {
+            task: task.to_string(),
+            asked: Asked::Open,
+        });
+        Ok(ToolResult::json(&json!({
+            "asked": true,
+            "note": "The question is in the chat, with a button for each answer. End your reply now, in a line at most, without doing or showing anything: their answer comes as their next message.",
+        })))
+    }
+
     fn tool_offer_choices(&mut self, args: &Value) -> Result<ToolResult, String> {
         /// Steps a choice can't have: what reaches outside this document
         /// or its history.
-        const NOT: [&str; 13] = [
+        const NOT: [&str; 15] = [
+            "teach",
+            "ask_teach_or_do",
             "redo",
             "open_file",
             "new_document",
@@ -6816,7 +7046,7 @@ impl Studio {
             .collect()
     }
 
-    fn tool_render(&mut self, args: &Value) -> Result<ToolResult, String> {
+    pub(crate) fn tool_render(&mut self, args: &Value) -> Result<ToolResult, String> {
         let width = args
             .get("width_px")
             .and_then(Value::as_u64)
@@ -7940,6 +8170,20 @@ mod tests {
         assert!(s.doc.to_svg().unwrap().contains("via=-10:12+10:12"));
         let cuts = ok(s.run_tool("get_cuts", &json!({})));
         assert_eq!(cuts["routed_by_hand"][0]["to"], "right");
+        // Laid across the open cloth, it shows: how much, and the object
+        // it's drawn to has a problem saying so.
+        let way = &cuts["routed_by_hand"][0];
+        assert!(way["shows_mm"].as_f64().unwrap() > 10.0, "{way}");
+        assert!(way["on_cloth_mm"].as_f64().unwrap() > 10.0, "{way}");
+        assert!(way["sewn_mm"].as_f64().unwrap() >= way["shows_mm"].as_f64().unwrap());
+        let right = s.names.iter().position(|n| n == "right");
+        assert!(
+            s.issues
+                .iter()
+                .any(|i| i.shape == right && i.message.starts_with("The thread route drawn")),
+            "{:?}",
+            s.issues
+        );
         ok(s.run_tool(
             "set_object",
             &json!({ "object": "right", "route_mm": null }),
@@ -10024,6 +10268,88 @@ mod tests {
         assert_eq!(studio.doc.shapes.len(), n - 1, "only the outside agent's was run");
     }
 
+    /// The Agent panel's two agents are given a tool list each, and
+    /// instructions each, by the role in the address they reach the
+    /// studio by; any other agent is given everything.
+    #[test]
+    fn the_teacher_and_the_work_agent_are_given_their_own_tools() {
+        use crate::agent::Role;
+        use std::io::{Read, Write};
+        let all = tool_specs();
+        let names = |v: &Value| -> Vec<String> {
+            v.as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect()
+        };
+        let every = names(&all);
+        // The teacher: what reads, the guide and teach. Nothing that edits.
+        let teacher = names(&specs_for(&all, Some(Role::Teacher)));
+        assert!(teacher.iter().all(|n| teacher_tool(n)) && teacher.len() == 15, "{teacher:?}");
+        for n in ["teach", "gui_guide", "get_design", "render_preview"] {
+            assert!(teacher.iter().any(|t| t == n), "{n}");
+        }
+        for n in ["set_object", "add_svg", "delete_object", "edit_path", "save", "export", "undo", "select", "batch", "open_file", "ask_teach_or_do"] {
+            assert!(!teacher.iter().any(|t| t == n), "{n}");
+            assert!(role_refuses(Role::Teacher, n).is_some(), "{n}");
+        }
+        // The work agent: everything but teach, and a card that doesn't
+        // send it to a tool it hasn't got.
+        let work = specs_for(&all, Some(Role::Work));
+        let listed = names(&work);
+        assert_eq!(listed.len(), every.len() - 1);
+        assert!(!listed.iter().any(|n| n == "teach") && role_refuses(Role::Work, "teach").is_some());
+        assert!(role_refuses(Role::Work, "set_object").is_none());
+        let card = work.as_array().unwrap().iter().find(|t| t["name"] == "ask_teach_or_do").unwrap()["description"].as_str().unwrap();
+        assert!(!card.contains("go straight to teach") && !card.contains("show it with teach"), "{card}");
+        assert!(card.contains("the teacher, another agent"), "{card}");
+        // Any other agent: all of it, as it was.
+        assert_eq!(specs_for(&all, None), all);
+        // Their instructions: the work agent's say nothing of how lessons
+        // are given, and the teacher's nothing of how designs are made.
+        assert!(INSTRUCTIONS.contains(TEACH_SENTENCE));
+        let w = instructions_for(INSTRUCTIONS, Some(Role::Work));
+        assert!(!w.contains("teaching mode") && !w.contains("teach carries") && w.contains("another agent's work"), "{w}");
+        let t = instructions_for(INSTRUCTIONS, Some(Role::Teacher));
+        assert!(t.contains("You are its teacher") && !t.contains("add_svg") && !t.contains("set_object"), "{t}");
+        assert_eq!(instructions_for(INSTRUCTIONS, None), INSTRUCTIONS);
+        // Over the wire: by the role in the address, for the panel's own
+        // agents only.
+        let server = crate::mcp::start(0, tool_specs(), INSTRUCTIONS.into(), || {}).unwrap();
+        let port = server.addr.port();
+        let ask = |to: &str, method: &str| -> Value {
+            let body = json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}}).to_string();
+            let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(sock, "POST {to} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            let mut out = String::new();
+            sock.read_to_string(&mut out).unwrap();
+            // (The body alone: a long one comes in chunks, each after
+            // its length in hex on a line of its own.)
+            let (head, mut rest) = out.split_at(out.find("\r\n\r\n").unwrap() + 4);
+            let mut body = String::new();
+            if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+                while let Some((len, after)) = rest.split_once("\r\n") {
+                    let n = usize::from_str_radix(len.trim(), 16).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    body.push_str(&after[..n]);
+                    rest = &after[n + 2..];
+                }
+            } else {
+                body.push_str(rest);
+            }
+            serde_json::from_str(&body).unwrap()
+        };
+        let listed = |to: &str| names(&ask(to, "tools/list")["result"]["tools"]);
+        assert_eq!(listed("/mcp?panel=1&role=teacher"), teacher);
+        assert_eq!(listed("/mcp?panel=1&role=work").len(), every.len() - 1);
+        assert_eq!(listed("/mcp?panel=1"), every);
+        assert_eq!(listed("/mcp"), every);
+        assert_eq!(listed("/mcp?role=teacher"), every, "a role is the panel's agents' alone");
+        let told = |to: &str| ask(to, "initialize")["result"]["instructions"].as_str().unwrap().to_string();
+        assert!(told("/mcp?panel=1&role=teacher").contains("You are its teacher"));
+        assert!(!told("/mcp?panel=1&role=work").contains("teaching mode"));
+        assert_eq!(told("/mcp"), INSTRUCTIONS);
+    }
+
     /// "$N.name" names what step N added, when it added one object (as an
     /// agent writes it for combine_shapes, say); with more, the error says
     /// what the result has and how to name one.
@@ -10388,6 +10714,31 @@ mod tests {
         assert!(r.is_error && text(&r).contains("width_mm"), "{}", text(&r));
     }
 
+    /// The guide to the window is a tool like the rest: asked for by
+    /// name, it answers, and changes nothing.
+    #[test]
+    fn the_guide_to_the_window_is_a_tool_that_only_reads() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": BADGE, "replace": true })));
+        let (undo, modified) = (s.undo.len(), s.modified);
+        let found = ok(s.run_tool("gui_guide", &json!({ "find": "break into columns" })));
+        assert_eq!(found["menus"][0]["command"], "Object › Break into Columns", "{found}");
+        assert!(
+            found["by_hand"].as_array().unwrap().iter().any(|t| t["agent_tool"] == "break_into_columns"),
+            "{found}"
+        );
+        let whole = ok(s.run_tool("gui_guide", &json!({})));
+        assert!(whole["tools"].as_array().unwrap().len() > 20);
+        assert!(s.run_tool("gui_guide", &json!({ "topic": "nothing" })).is_error);
+        assert_eq!((s.undo.len(), s.modified), (undo, modified), "nothing changed");
+        assert!(only_reads("gui_guide") && is_read_only_tool("gui_guide"));
+        assert!(INSTRUCTIONS.contains("gui_guide"));
+        let specs = tool_specs();
+        let spec = specs.as_array().unwrap().iter().find(|t| t["name"] == "gui_guide").unwrap();
+        assert_eq!(spec["annotations"]["readOnlyHint"], true);
+        assert!(spec["inputSchema"]["properties"].get("terse").is_none());
+    }
+
     #[test]
     fn tools_say_which_only_read() {
         let tools = tool_specs();
@@ -10587,6 +10938,46 @@ mod tests {
     }
 
     #[test]
+    fn agents_edit_an_appliques_stitches_and_its_stops_stay() {
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_svg", &json!({ "svg": LEAF, "replace": true })));
+        ok(s.run_tool("set_object", &json!({ "object": "leaf", "kind": "applique" })));
+        s.plan_now();
+        let blocks = s.design.blocks.len();
+        // On top, its cover: the last of its steps, sewn after a stop.
+        let top = ok(s.run_tool("get_stitches", &json!({ "object": "leaf" })));
+        let runs = top["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 1, "{}", top["needle_points"]);
+        assert_eq!((runs[0]["run"].as_u64(), runs[0]["after_stop"].as_bool()), (Some(3), Some(true)));
+        // With underlay, the placement line and the tack-down before it.
+        let all = ok(s.run_tool("get_stitches", &json!({ "object": "leaf", "underlay": true })));
+        let stops: Vec<bool> = all["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["after_stop"].as_bool() == Some(true))
+            .collect();
+        assert_eq!(stops, [false, true, true]);
+        // A point of the cover moved, one of the placement line taken out.
+        let k = runs[0]["stitches"][20][0].as_u64().unwrap();
+        let o = ok(s.run_tool(
+            "edit_stitches",
+            &json!({ "object": "leaf", "edits": [
+                { "op": "move", "run": 3, "point": k, "by_mm": [0.5, 0.5] },
+                { "op": "delete", "run": 1, "point": 2 },
+            ] }),
+        ));
+        assert_eq!(o["stitches_edited_by_hand"], true);
+        let i = s.names.iter().position(|n| n == "leaf").unwrap();
+        assert_eq!(s.doc.shapes[i].stitches.as_ref().unwrap().stops(), [false, true, true]);
+        s.plan_now();
+        assert_eq!(s.design.blocks.len(), blocks, "the machine stops where it did");
+        let again = ok(s.run_tool("get_stitches", &json!({ "object": "leaf", "underlay": true })));
+        assert_eq!(again["runs"][2]["after_stop"], true);
+        assert_eq!(again["runs"][0]["points"].as_u64().unwrap() + 1, all["runs"][0]["points"].as_u64().unwrap());
+    }
+
+    #[test]
     fn agents_lay_a_fills_direction_line_and_take_it_away() {
         let mut s = Studio::with_file(None, None);
         ok(s.run_tool("add_svg", &json!({ "svg": LEAF, "replace": true })));
@@ -10631,13 +11022,46 @@ mod tests {
         // Follow Shape: down the middle of a straight bar is an angle too.
         let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": "follow" })));
         assert_eq!(o["settings"]["angle"], 0.0);
+        // Arc: an arc across it, its ends and its middle.
+        let o = ok(s.run_tool(
+            "set_object",
+            &json!({ "object": "leaf", "direction_mm": "arc" }),
+        ));
+        let arc = o["settings"]["direction_mm"].as_array().unwrap();
+        assert_eq!(arc.len(), 3);
+        assert_eq!(o["settings"]["angle"], 0.0);
+        let middle_y = |o: &Value| o["settings"]["direction_mm"][1][1].as_f64().unwrap();
+        let ends_y = arc[0][1].as_f64().unwrap();
+        assert!(middle_y(&o) < ends_y, "up the canvas: {o}");
+        // Again, the other way.
+        let o = ok(s.run_tool(
+            "set_object",
+            &json!({ "object": "leaf", "direction_mm": "arc" }),
+        ));
+        assert!(
+            middle_y(&o) > o["settings"]["direction_mm"][0][1].as_f64().unwrap(),
+            "down: {o}"
+        );
+        // An angle set: the arc is laid again that way, not dropped.
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "angle": 30 })));
+        assert_eq!(o["settings"]["angle"], 30.0);
+        assert_eq!(o["settings"]["direction_mm"].as_array().map(Vec::len), Some(3), "{o}");
+        ok(s.run_tool("set_object", &json!({ "object": "leaf", "angle": 0 })));
+        // A peak, its point a corner; a wave, of five points.
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": "peak" })));
+        let peak = o["settings"]["direction_mm"].as_array().unwrap();
+        assert_eq!(peak.len(), 3);
+        assert!(peak.iter().all(|q| q.as_array().unwrap().len() == 2), "corners: {o}");
+        let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": "wave" })));
+        assert_eq!(o["settings"]["direction_mm"].as_array().unwrap().len(), 5);
+        assert_eq!(o["settings"]["angle"], 0.0);
         // And none: straight rows again.
         ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": bent })));
         let o = ok(s.run_tool("set_object", &json!({ "object": "leaf", "direction_mm": [] })));
         assert!(o["settings"].get("direction_mm").is_none());
         assert!(!rows_bend(&mut s));
         // Only a fill has rows to lead.
-        for bad in [json!("follow"), bent.clone()] {
+        for bad in [json!("follow"), json!("arc"), json!("wave"), bent.clone()] {
             let r = s.run_tool("set_object", &json!({ "object": "band", "direction_mm": bad }));
             assert!(r.is_error && text(&r).contains("fill"), "{}", text(&r));
         }

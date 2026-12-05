@@ -102,6 +102,10 @@ pub enum Tool {
     ShapeBuilder,
     /// Knife (K): draw a cut across filled shapes.
     Knife,
+    /// Scissors: click a path to cut it there.
+    Scissors,
+    /// Eraser (Shift+E): rub out part of shapes and lines.
+    Eraser,
     /// Rectangle, Ellipse, Polygon, Star and Line.
     Shape,
     /// Rotate (Shift+R): turn the selection about a point you place.
@@ -259,6 +263,8 @@ pub struct Studio {
     /// An MCP call whose edit is made, its answer waiting for the worker's
     /// plan (see `handle_mcp`).
     pub(crate) mcp_waiting: Option<WaitingCall>,
+    /// Teaching mode: the lesson being given, if one is (see `teach`).
+    pub teach: crate::teach::Teach,
     /// When the menu bar's states were last brought up to date (egui time).
     pub(crate) menu_synced: f64,
     /// The stitches, tessellated (see `canvas::draw_design_cached`).
@@ -1001,6 +1007,7 @@ impl Studio {
             batching: false,
             planner: Default::default(),
             mcp_waiting: None,
+            teach: Default::default(),
             menu_synced: f64::NEG_INFINITY,
             stitch_mesh: Default::default(),
             shape_meshes: Default::default(),
@@ -1126,6 +1133,9 @@ impl Studio {
 
     /// Replace the whole document (open, new). Clears history.
     pub fn set_document(&mut self, doc: Document) {
+        // (Another design in a lesson's place: the lesson is over, unless
+        // opening it was a step of the lesson.)
+        self.teach_replaced();
         self.images.cancel_import_for(self.session.rec);
         self.dock_ui.image_drag = None;
         self.hoop_custom = false;
@@ -1226,6 +1236,7 @@ impl Studio {
                 &design,
                 &self.doc.plan_options(),
                 Some(self.hoop_dims()),
+                self.doc.settings.cloth,
             );
             (design, issues)
         });
@@ -1612,6 +1623,7 @@ impl Studio {
 
     /// Save the document; false if it couldn't be written (the status says why).
     pub fn save(&mut self, path: Option<&Path>) -> bool {
+        self.teach_own_design();
         // (What's kept as saved is the document, not a corner drag's preview.)
         self.cancel_point_drag();
         let before = self.doc.clone();
@@ -1654,7 +1666,7 @@ impl Studio {
     }
 
     /// The open document's folder, where its panels start.
-    fn doc_dir(&self) -> Option<PathBuf> {
+    pub(crate) fn doc_dir(&self) -> Option<PathBuf> {
         self.doc
             .path
             .as_ref()
@@ -1663,6 +1675,7 @@ impl Studio {
     }
 
     pub fn export_to(&mut self, ext: &str, path: &Path) -> anyhow::Result<()> {
+        self.teach_own_design();
         self.plan_now();
         if ext == "html" {
             std::fs::write(path, self.worksheet_html()?)?;
@@ -2130,6 +2143,13 @@ impl eframe::App for Studio {
             c.frame(ctx);
         }
         let calls_done = self.handle_mcp(Some(ctx));
+        self.rehearse_poll(ctx);
+        // (A call that waits on the window: looked at again soon, drawn
+        // or not, so it's answered if the window is out of sight.)
+        if self.teach_asked() {
+            self.teach_unseen(ctx);
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
         let handed_done = self.take_handed_over(ctx);
         if !(calls_done && handed_done) {
             // Calls (or files from another launch) may be waiting on a
@@ -2139,7 +2159,19 @@ impl eframe::App for Studio {
         }
         if let Some(mut m) = self.native_menu.take() {
             for a in m.poll() {
-                if !self.previewing() {
+                // (Nor while the teacher has the pointer: a step isn't
+                // broken into, but for the person's files and documents,
+                // which are theirs at any time: the step is taken back and
+                // the lesson waits.)
+                // (Quit is never lost: it ends the lesson, as closing
+                // the window does.)
+                if a == crate::commands::Action::Quit {
+                    self.teach_end();
+                }
+                if self.teach.busy() && crate::teach::of_files(a) {
+                    self.teach_interrupt();
+                }
+                if !self.previewing() && !self.teach.busy() {
                     self.run_action(a);
                 }
             }
@@ -2163,6 +2195,12 @@ impl eframe::App for Studio {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        // (The person's own design back in front, if a lesson's copy is.)
+        self.teach_end();
+        // (A lesson being rehearsed out of sight: the copy at it goes too.)
+        self.teach.rehearsal = None;
+        // (And one making a lesson's video.)
+        self.teach.making = None;
         // A launch from now on opens a window of its own once this one is
         // gone, rather than handing it files that would never open.
         if let Some(i) = &self.inbox {
@@ -2251,12 +2289,18 @@ impl Studio {
                 self.answer_waiting(w);
             }
         }
-        if self.mid_gesture() {
+        if self.mid_gesture_own() {
             return !self.mcp.as_ref().is_some_and(|s| s.has_pending());
         }
+        // The window is a lesson's for now (a step being shown, or the
+        // teacher's copy in front): the lesson's own calls are taken all
+        // the same (its next steps, what's on screen, the guide), and any
+        // other is told the lesson is playing, not left to wait out its
+        // client's patience.
+        let in_lesson = self.teach.busy();
         // One at a time: a call that leaves its answer waiting on the
         // worker holds the rest back, in order.
-        while let Some(call) = self.mcp.as_ref().and_then(|s| s.try_recv()) {
+        while let Some(mut call) = self.next_call(in_lesson) {
             let at = Instant::now();
             // Its client gave up waiting (a dialog was open): it was told
             // the call failed, so running it now would surprise it.
@@ -2272,6 +2316,19 @@ impl Studio {
                     || crate::agent::run_ended_at().is_some_and(|ended| call.sent() <= ended))
             {
                 let _ = call.reply.send(crate::mcp::ToolResult::error("That turn has ended."));
+                continue;
+            }
+            // (A lesson of its own, given while a step of another is
+            // shown: it waits for the step, as it would for a drag.)
+            if in_lesson && call.name == "teach" && self.teach_waits_its_turn(&call.args) {
+                self.teach.held = Some(call);
+                continue;
+            }
+            if in_lesson && !matches!(call.name.as_str(), "teach" | "gui_guide") {
+                let result = self.teach_playing_answer(&call.name);
+                self.mcp_ui.note(&call.name, &call.args, at, &result);
+                self.log_call(&call.name, &call.args, at, &result);
+                let _ = call.reply.send(result);
                 continue;
             }
             if let Some(ctx) = ctx
@@ -2312,12 +2369,52 @@ impl Studio {
                 self.answer_waiting(w);
                 continue;
             }
+            // What's on screen: answered once the window has been read.
+            if call.name == "gui_guide" && call.args.get("topic").and_then(serde_json::Value::as_str) == Some("screen") {
+                self.teach_look(call, at);
+                continue;
+            }
+            // A lesson is rehearsed out of sight first, where it can be:
+            // it's shown, or its agent told what stopped it, when that's
+            // done (see `teach::rehearse`).
+            if call.name == "teach" {
+                match self.rehearse_start(call, at) {
+                    Ok(()) => continue,
+                    Err(back) => call = back,
+                }
+            }
             let result = self.answer_call(&call.name, &call.args, call.panel);
+            // A lesson started: its answer is how it went, once it's over
+            // (or the person takes it up themselves).
+            if call.name == "teach" && !result.is_error && self.teach.is_open() {
+                if let Some(run) = &mut self.teach.open {
+                    run.from_panel = call.panel;
+                }
+                // (With more steps to come it's answered now: they're
+                // written while these are shown.)
+                if !crate::teach::more_follows(&call.args) {
+                    self.teach.parked = Some(crate::teach::Parked { call, at });
+                    continue;
+                }
+            }
             self.mcp_ui.note(&call.name, &call.args, at, &result);
             self.log_call(&call.name, &call.args, at, &result);
             let _ = call.reply.send(result);
         }
         true
+    }
+
+    /// The next call to answer: one a lesson's step held back, once the
+    /// window is free again, before the ones that came after it.
+    fn next_call(&mut self, in_lesson: bool) -> Option<crate::mcp::Call> {
+        if !in_lesson && let Some(held) = self.teach.held.take() {
+            return Some(held);
+        }
+        if in_lesson && self.teach.held.is_some() {
+            // (In order: nothing overtakes it.)
+            return None;
+        }
+        self.mcp.as_ref().and_then(|s| s.try_recv())
     }
 
     /// Whether `call` is one [`handle_mcp`] answers once the worker has
@@ -2329,7 +2426,7 @@ impl Studio {
         self.planner.slow
             && call.args.get("terse").and_then(serde_json::Value::as_bool) == Some(true)
             && !crate::tools::reads_stitches(tool)
-            && !matches!(tool, "batch" | "trace_image" | "undo" | "redo")
+            && !matches!(tool, "batch" | "trace_image" | "undo" | "redo" | "teach")
             && !changes_tabs(tool, &call.args)
             && self
                 .agent_tab()
@@ -2370,6 +2467,12 @@ impl Studio {
     /// document as it was when it began, and would drop an edit made under
     /// it).
     pub(crate) fn mid_gesture(&self) -> bool {
+        self.mid_gesture_own() || self.teach.busy()
+    }
+
+    /// The person's own: a drag, a dialog, a preview (not a lesson's hold
+    /// on the window).
+    pub(crate) fn mid_gesture_own(&self) -> bool {
         self.previewing()
             || self.file_dialog_open()
             || self.drag.is_some()
@@ -2678,6 +2781,8 @@ impl Studio {
         egui::CentralPanel::no_frame().show(ui, |ui| {
             if self.review.showing.is_some() {
                 self.review_canvas(ui);
+            } else if self.teach.beside() {
+                self.teach_canvas(ui);
             } else {
                 self.canvas(ui);
             }
@@ -2717,6 +2822,10 @@ impl Studio {
         self.about_window(&ctx);
         self.support_window(&ctx);
         self.font_warning_window(&ctx);
+        // A lesson, over all of it: the teacher's next move, then its
+        // bar, pointer and notes.
+        self.teach_tick(&ctx);
+        self.teach_overlay(&ctx);
 
         // (Not on every frame of dragging a panel or a divider: when it's let go.)
         if self.dock != self.dock_saved && !ctx.input(|i| i.pointer.any_down()) {
@@ -3028,9 +3137,20 @@ impl Studio {
                     .filter(|(k, _)| *k > 0 && *k < last)
                     .map(|(_, a)| self.view.to_screen(rect, a.p))
                     .collect();
-                for (line, _) in zigzag::svg::flatten_bez(&vec![path]) {
+                for (line, _) in zigzag::svg::flatten_bez(&vec![path.clone()]) {
                     let pts: Vec<Pos2> = line.iter().map(|&q| self.view.to_screen(rect, q)).collect();
                     draw_route(painter, &pts);
+                }
+                // The middle of each straight stretch, to pull a new turn
+                // out of (where there's room between its ends).
+                if sel.len() == 1 && editable && self.drag.is_none() && self.path_edit.drag.is_none() {
+                    for (a, m) in crate::path_edit::route_middles(&path) {
+                        let ends = (path.anchors[a].p, path.anchors[(a + 1) % path.anchors.len()].p);
+                        let (e0, e1) = (self.view.to_screen(rect, ends.0), self.view.to_screen(rect, ends.1));
+                        if crate::path_edit::middle_has_room(e0, e1) {
+                            crate::path_edit::draw_route_middle(painter, self.view.to_screen(rect, m));
+                        }
+                    }
                 }
                 for (k, at) in turns.into_iter().enumerate().filter(|_| sel.len() == 1 && editable) {
                     painter.circle_filled(at, 4.5, edge);
@@ -3444,7 +3564,7 @@ impl Studio {
         }
     }
 
-    fn canvas(&mut self, ui: &mut egui::Ui) {
+    pub(crate) fn canvas(&mut self, ui: &mut egui::Ui) {
         let (mut resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         // (Two fingers on a touch screen move the view, and the tools see
         // none of it.)
@@ -3484,15 +3604,23 @@ impl Studio {
                 let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
                 b = self.art_bounds(&all);
             }
+            // (A lesson's video of a shape of its own shows only some of
+            // the canvas: the design is fitted to that.)
+            let zone = self.teach.film_zone(ctx.content_rect(), rect);
+            let into = zone.unwrap_or(rect);
             if b.is_empty() {
-                self.view.fit(rect, P::default(), hw, hh);
+                self.view.fit(into, P::default(), hw, hh);
             } else {
                 self.view.fit(
-                    rect,
+                    into,
                     b.center(),
                     (b.width() / 10.0).max(20.0),
                     (b.height() / 10.0).max(20.0),
                 );
+            }
+            if let Some(zone) = zone {
+                let d = zone.center() - rect.center();
+                self.view.center = self.view.center - P::new(d.x as f64, d.y as f64) * (10.0 / self.view.scale as f64);
             }
             // (Closer in, for a script's screenshots: ZIGZAG_CAPTURE_ZOOM.)
             if self.capture.is_some()
@@ -3626,7 +3754,7 @@ impl Studio {
             let on_own = matches!(self.sel_indices()[..], [i] if self.hovered == Some(i));
             let takes = self.tool == Tool::Select
                 && match self.on_connection(q, tol) {
-                    Some(crate::path_edit::OnRoute::Point(_)) => true,
+                    Some(crate::path_edit::OnRoute::Point(_) | crate::path_edit::OnRoute::Middle(_)) => true,
                     Some(crate::path_edit::OnRoute::Stretch) => !on_own,
                     None => false,
                 };
@@ -3950,8 +4078,8 @@ impl Studio {
             )));
             // The line across the selected fill is a path: a click on it
             // adds a point, and its points are dragged (see
-            // `angle_line_canvas`). A drag from anywhere else is a new
-            // straight one: the angle.
+            // `angle_line_canvas`). A drag from anywhere else sets the
+            // angle, and the line goes round with it.
             let mods = crate::layout::DragMods {
                 shift,
                 alt,
@@ -3996,10 +4124,14 @@ impl Studio {
                     let mut of = self.sewn_alike(i);
                     of.insert(0, i);
                     for j in of {
-                        // (Straight: a line it had to follow is gone.)
-                        let s = &mut self.doc.shapes[j];
-                        s.params.angle = Some(deg);
-                        s.params.guide = None;
+                        // (A line it follows goes round with it: an Arc,
+                        // Peak or Wave laid again that way, any other
+                        // line turned. Sew Straight takes a line away.)
+                        let from = self.doc.shapes[j].params.fill_angle();
+                        self.doc.shapes[j].params.angle = Some(deg);
+                        if self.doc.shapes[j].params.guide.is_some() && from != deg {
+                            self.doc.turn_line(j, from);
+                        }
                     }
                     let accent = crate::path_edit::LINE_COLOR;
                     painter.arrow(a, d, Stroke::new(2.0, accent));
@@ -5118,6 +5250,11 @@ impl Studio {
         let Some(chat) = self.agent_tab().filter(|_| panel) else {
             return self.run_mcp_call(name, args);
         };
+        // (The panel's two agents have a tool list each: a call for a tool
+        // that isn't its role's is refused, whatever it was listed.)
+        if let Some(no) = crate::tools::role_refuses(self.agent_role(chat), name) {
+            return crate::mcp::ToolResult::error(no);
+        }
         let (mut result, looked) = self.answer_panel(chat, name, args);
         // (Its chat's tab may have moved along, if it opened another.)
         if let Some(i) = self.agent_tab()
@@ -5187,7 +5324,14 @@ impl Studio {
             .follow
             .and_then(|rec| self.tab_of(rec))
             .unwrap_or(chat);
-        let moves = changes_tabs(name, args);
+        // (A lesson is given in the window, on the document in front.)
+        if target != self.tabs.active && name == "teach" && args["stop"].as_bool() != Some(true) {
+            let no = crate::mcp::ToolResult::error(
+                "The person is looking at another document: a lesson is shown on the one in front. Tell them the steps in words, or teach when they're back on this one.",
+            );
+            return (no, None);
+        }
+        let moves = changes_tabs(name, args) || name == "teach";
         if target != self.tabs.active && moves {
             let no = crate::mcp::ToolResult::error(
                 "The person is looking at another document while you work on this one: open, switch or make documents when they're back on it.",
@@ -5640,6 +5784,63 @@ mod tests {
         h.drop_at(at + Vec2::new(10.0, 0.0));
         h.run_steps(3);
         assert_eq!((h.state().tool, h.state().borrowed), (Tool::Direct, None));
+    }
+
+    #[test]
+    fn a_connections_middle_points_pull_out_new_turns() {
+        use serde_json::json;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 900.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20">
+            <rect id="left" x="0" y="0" width="10" height="10" fill="#aa0000"/>
+            <rect id="right" x="16" y="0" width="10" height="10" fill="#aa0000"/></svg>"##;
+        let s = h.state_mut();
+        assert!(!s.run_tool("add_svg", &json!({ "svg": svg, "replace": true })).is_error);
+        assert!(!s.run_tool("set_document", &json!({ "connect_mm": 20 })).is_error);
+        s.set_tool(Tool::Select);
+        s.dock.task_bar = false;
+        planned(&mut h);
+        let right = h.state().names.iter().position(|n| n == "right").unwrap();
+        let uid = h.state().doc.shapes[right].uid;
+        // A route that turns once, below the gap.
+        let c = shape_bounds(&h.state().doc.shapes[right]).center();
+        let through = vec![zigzag::params::LinePoint::corner(13.0, 16.0)];
+        h.state_mut().set_route(uid, through.clone());
+        h.state_mut().set_selection(&[right]);
+        planned(&mut h);
+        let way = h.state().route_of(right).expect("its route");
+        assert_eq!(way.anchors.len(), 3);
+        let middles = crate::path_edit::route_middles(&way);
+        assert_eq!(middles.len(), 2, "one for each straight stretch");
+        let (a, m) = middles[1];
+        assert_eq!(a, 1);
+        let screen = |h: &Harness<'_, Studio>, q: P| h.state().view.to_screen(h.state().canvas_rect, q);
+        let undo = h.state().undo.len();
+        // Dragged from the middle of its second stretch: a new turn,
+        // pulled out from there.
+        let from = screen(&h, m);
+        pull(&mut h, from, from + Vec2::new(40.0, 0.0));
+        planned(&mut h);
+        let via = h.state().doc.shapes[right].params.via.clone().expect("kept with it");
+        assert_eq!(via.len(), 2, "{via:?}");
+        assert_eq!((via[0].x, via[0].y), (through[0].x, through[0].y), "the first turn stays");
+        let got = h.state().view.to_screen(h.state().canvas_rect, P::new(via[1].x * 10.0, via[1].y * 10.0));
+        assert!(got.distance(from + Vec2::new(40.0, 0.0)) < 3.0, "{got:?}");
+        assert_eq!(shape_bounds(&h.state().doc.shapes[right]).center(), c, "the object stays");
+        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().tool, Tool::Select);
+        // With Direct Selection the middles are there too.
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(2);
+        let way = h.state().route_of(right).unwrap();
+        let (_, m) = crate::path_edit::route_middles(&way)[0];
+        let from = screen(&h, m);
+        pull(&mut h, from, from + Vec2::new(0.0, 30.0));
+        planned(&mut h);
+        let more = h.state().doc.shapes[right].params.via.clone().unwrap();
+        assert_eq!(more.len(), 3, "{more:?}");
     }
 
     #[test]
@@ -6362,18 +6563,103 @@ mod tests {
         let want = h.state().view.to_design(h.state().canvas_rect, e + Vec2::new(8.0, 24.0));
         assert!(now.dist(want) < 3.0, "{now:?} for {want:?}");
 
-        // A straight drag away from the line is an angle again, and the
-        // line is gone.
+        // A drag away from the line sets the angle, and the line goes
+        // round with it, its ends that way.
+        let was = zigzag::design::fill_line_path(&h.state().doc.shapes[sun]).unwrap();
         let off = a + Vec2::new(-70.0, 60.0);
         drag_through(&mut h, &[off, off + Vec2::new(20.0, 20.0), off + Vec2::new(60.0, 60.0)]);
         let s = h.state();
-        assert_eq!(s.doc.shapes[sun].params.guide, None);
         assert_eq!(s.doc.shapes[sun].params.angle, Some(45.0));
+        let now = zigzag::design::fill_line_path(&s.doc.shapes[sun]).expect("still a line");
+        assert_eq!(now.anchors.len(), was.anchors.len());
+        let way = now.anchors[now.anchors.len() - 1].p - now.anchors[0].p;
+        assert!((way.y.atan2(way.x).to_degrees() - 45.0).abs() < 1.0, "{way:?}");
 
-        // Undo: the line again.
+        // Undo: the line as it was.
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
         h.run_steps(2);
-        assert!(h.state().doc.shapes[sun].params.guide.is_some());
+        assert_eq!(zigzag::design::fill_line_path(&h.state().doc.shapes[sun]).as_ref(), Some(&was));
+
+        // An Arc, the angle dragged: an arc again, laid that way.
+        h.state_mut()
+            .structural(|d| d.lay_rows(&[sun], zigzag::document::RowShape::Arc).map(|_| ()))
+            .unwrap();
+        h.run_steps(3);
+        drag_through(&mut h, &[off, off + Vec2::new(20.0, -20.0), off + Vec2::new(60.0, -60.0)]);
+        let s = h.state();
+        assert_eq!(s.doc.shapes[sun].params.angle, Some(-45.0));
+        assert_eq!(s.doc.row_shape(sun), Some((zigzag::document::RowShape::Arc, false)));
+    }
+
+    #[test]
+    fn the_angle_tools_line_bends_round_through_a_smooth_point_and_a_peaks_point_stays_one() {
+        let mut h = studio(None);
+        let sun = index_of(&h, "sun");
+        h.state_mut().select_index(Some(sun));
+        h.state_mut().tool = Tool::Angle;
+        h.state_mut().doc.shapes[sun].params.angle = Some(0.0);
+        h.run_steps(2);
+        let on = |h: &Harness<'_, Studio>, q: P| h.state().view.to_screen(h.state().canvas_rect, q);
+        let line = |h: &Harness<'_, Studio>| zigzag::design::fill_line_path(&h.state().doc.shapes[sun]).unwrap();
+        // How far from round: the most the line strays from the circle
+        // through its ends and middle point, of that circle's radius.
+        let off_round = |sp: &zigzag::bezier::SubPath| {
+            let [a, m, b] = [0, 1, 2].map(|k| sp.anchors[k].p);
+            let d = 2.0 * (a.x * (m.y - b.y) + m.x * (b.y - a.y) + b.x * (a.y - m.y));
+            let (a2, m2, b2) = (a.dot(a), m.dot(m), b.dot(b));
+            let c = P::new(
+                (a2 * (m.y - b.y) + m2 * (b.y - a.y) + b2 * (a.y - m.y)) / d,
+                (a2 * (b.x - m.x) + m2 * (a.x - b.x) + b2 * (m.x - a.x)) / d,
+            );
+            let r = c.dist(m);
+            let pts = zigzag::svg::flatten_bez(&vec![sp.clone()]).pop().unwrap().0;
+            pts.iter().map(|q| (q.dist(c) - r).abs()).fold(0.0, f64::max) / r
+        };
+        // The straight line's middle pulled aside: an arc of a circle,
+        // its ends curving into it.
+        let c = on(&h, shape_bounds(&h.state().doc.shapes[sun]).center());
+        drag_through(&mut h, &[c, c + Vec2::new(0.0, -12.0), c + Vec2::new(0.0, -30.0)]);
+        let bent = line(&h);
+        assert_eq!(bent.anchors.len(), 3);
+        assert!(bent.anchors[0].has_handles() && bent.anchors[2].has_handles(), "{bent:?}");
+        assert!(off_round(&bent) < 0.01, "round: {}", off_round(&bent));
+        // Pulled further (a smooth point of the fill's line now): only the
+        // line through it bends, round still.
+        let m = on(&h, bent.anchors[1].p);
+        drag_through(&mut h, &[m, m + Vec2::new(0.0, -10.0), m + Vec2::new(0.0, -25.0)]);
+        let more = line(&h);
+        let rise = |sp: &zigzag::bezier::SubPath| sp.anchors[0].p.y - sp.anchors[1].p.y;
+        assert!(rise(&more) > rise(&bent) * 1.4, "{} then {}", rise(&bent), rise(&more));
+        assert!(off_round(&more) < 0.03, "round still: {} {more:?}", off_round(&more));
+        assert_eq!(h.state().undo.len(), 2);
+
+        // A Peak's point is a corner: dragged, it moves, and the line
+        // stays two straight halves.
+        h.state_mut()
+            .structural(|d| d.lay_rows(&[sun], zigzag::document::RowShape::Peak).map(|_| ()))
+            .unwrap();
+        h.run_steps(3);
+        let peak = line(&h);
+        let tip = on(&h, peak.anchors[1].p);
+        drag_through(&mut h, &[tip, tip + Vec2::new(0.0, -8.0), tip + Vec2::new(0.0, -20.0)]);
+        let now = line(&h);
+        assert!(now.anchors.iter().all(|a| !a.has_handles()), "{now:?}");
+        assert!(rise(&now) > rise(&peak), "{} then {}", rise(&peak), rise(&now));
+
+        // A Wave's crest dragged higher: it stays smooth, and the line
+        // past the middle doesn't move.
+        h.state_mut()
+            .structural(|d| d.lay_rows(&[sun], zigzag::document::RowShape::Wave).map(|_| ()))
+            .unwrap();
+        h.run_steps(3);
+        let wave = line(&h);
+        let crest = on(&h, wave.anchors[1].p);
+        drag_through(&mut h, &[crest, crest + Vec2::new(0.0, -8.0), crest + Vec2::new(0.0, -16.0)]);
+        let now = line(&h);
+        assert_eq!(now.anchors.len(), 5);
+        assert!(now.anchors[1].p.y < wave.anchors[1].p.y - 1.0, "{now:?}");
+        assert!(now.anchors[1].is_smooth(), "{now:?}");
+        assert_eq!(&now.anchors[3..], &wave.anchors[3..], "the trough and the far end stay");
     }
 
     #[test]

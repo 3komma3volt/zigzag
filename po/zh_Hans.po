@@ -179,7 +179,7 @@ msgstr "填充"
 msgid "Satin"
 msgstr "缎纹"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "平针"
 
@@ -359,7 +359,7 @@ msgstr "差集"
 msgid "Divide"
 msgstr "分割"
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr "修边"
 
@@ -606,6 +606,10 @@ msgstr "针点"
 #: src/studio/commands.rs
 msgid "Jump Stitches"
 msgstr "跳针"
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
+msgstr "逼真绣线"
 
 #: src/studio/commands.rs
 msgid "Density Map"
@@ -1555,6 +1559,16 @@ msgstr "形状生成器"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr "橡皮擦"
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr "剪刀"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr "路径文字"
 
@@ -1887,6 +1901,10 @@ msgstr "系统"
 msgid "Chip"
 msgstr "芯片"
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr "型号"
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "内存"
@@ -1902,10 +1920,6 @@ msgstr "屏幕缩放"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "针迹绘制方式"
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
-msgstr "语言"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -1935,7 +1949,7 @@ msgstr "登录身份"
 msgid "Screen name"
 msgstr "昵称"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "取消"
 
@@ -2004,6 +2018,22 @@ msgid "(or `{command}`)"
 msgstr "（或 `{command}`）"
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr "想学会自己操作，还是由我来完成？"
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr "智能体完成后"
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr "教我"
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr "你来做"
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "之前已提供。"
 
@@ -2014,10 +2044,6 @@ msgstr "保持原样。"
 #: src/studio/agent.rs
 msgid "Done: {changes}."
 msgstr "已完成：{changes}。"
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
-msgstr "智能体完成后"
 
 #: src/studio/agent.rs
 msgid "Not now"
@@ -2202,8 +2228,16 @@ msgid "Offering choices"
 msgstr "正在提供选项"
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr "正在询问"
+
+#: src/studio/agent.rs
 msgid "Reviewing"
 msgstr "正在审查"
+
+#: src/studio/agent.rs
+msgid "Teaching"
+msgstr "正在教学"
 
 #: src/studio/agent.rs
 msgid "Selecting"
@@ -2258,10 +2292,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr "让 {agent} 设计一个图案，或修改这个图案。它会在画布上操作，你可以看着它做。"
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr "早先的对话 · {ago} · “{title}”"
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr "打开它，查看或继续"
 
@@ -2299,8 +2329,20 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "按 Return 发送 · Shift-Return 换行"
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr "教学模式：智能体在窗口中一步一步演示做法，而不只是替你完成"
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "批注：点按画布为智能体钉一条批注，或拖一个框圈出区域（N）"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr "教学模式已开启：提出需求，智能体会演示做法。"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
+msgstr "教学模式已关闭。"
 
 #: src/studio/agent.rs
 msgid "{agent} is working on {name}: it works on one document at a time. Send this when it's done, or type /stop to stop it."
@@ -2317,6 +2359,14 @@ msgstr "无法启动（{error}）"
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "已关闭（在“设置”中，或以 --no-mcp 启动）"
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr "从这里开始由老师回答：它只演示做法，自己不做任何更改。"
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
+msgstr "从这里开始由工作代理回答。"
 
 #: src/studio/agent.rs
 msgid "Remove Queued Message"
@@ -2864,6 +2914,64 @@ msgid "Nothing cut: {error}."
 msgstr "未切开：{error}。"
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "拖过要擦除的地方 · Alt 擦除矩形（Shift：正方形）· [ 和 ] 调整大小"
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "拖过所选形状以擦除 · Alt 擦除矩形（Shift：正方形）· [ 和 ] 调整大小"
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "橡皮擦下没有所选形状。"
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "橡皮擦下没有任何东西。"
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "已擦除 {n} 个对象的一部分。"
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "已完全擦除 {n} 个对象。"
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "无法擦除：{error}"
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "大小"
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "橡皮擦擦除的宽度。[ 和 ] 也可调整。"
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "点按路径的轮廓即在该处剪开。"
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "点按线条将其一分为二，或点按形状的轮廓在该处打开"
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "已在该处打开轮廓：它从剪开处开始并结束。"
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr "已将线条一分为二。"
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "无法在该处剪开：{error}"
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr "画一个填充形状：它会与所接触的相同绣线的填充合并 · [ 和 ] 调整画笔大小"
 
@@ -2878,10 +2986,6 @@ msgstr "已画出新的填充。"
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
 msgstr "无法画出：{error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "大小"
 
 #: src/studio/build_tools.rs
 msgid "How wide the brush paints. [ and ] change it too."
@@ -2903,11 +3007,11 @@ msgstr "已去除这些部分。"
 msgid "Made one shape of those parts."
 msgstr "已将这些部分合成一个形状。"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "显示或隐藏图层"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "显示或隐藏面板"
 
@@ -2926,6 +3030,14 @@ msgstr "针点"
 #: src/studio/chrome.rs
 msgid "Jump stitches"
 msgstr "跳针"
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "逼真绣线"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
 
 #: src/studio/chrome.rs
 msgid "Fabric color"
@@ -2959,7 +3071,7 @@ msgstr "发送到 Skitch"
 msgid "Sew it on your Skitch"
 msgstr "在你的 Skitch 上绣"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "旋转"
@@ -3012,7 +3124,7 @@ msgstr "前往此停止的结尾，即机器停下处 (.)"
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr "绣线"
 
@@ -3062,6 +3174,14 @@ msgstr "让 {agent} 在图案中修复这些问题"
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "智能体正在工作"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr "折叠为图标"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
+msgstr "展开面板"
 
 #: src/studio/cloth_view.rs
 msgid "No Fabric"
@@ -3300,7 +3420,7 @@ msgstr "缩放"
 msgid "Horizontal"
 msgstr "水平"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr "垂直"
 
@@ -3410,7 +3530,7 @@ msgstr[0] "{effect}：{n} 条路径。"
 msgid "Setup"
 msgstr "设置"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel}面板"
 
@@ -3418,21 +3538,13 @@ msgstr "{panel}面板"
 msgid "Agent:"
 msgstr "智能体："
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr "{panel}标签页"
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
 msgstr "选择智能体"
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr "折叠为图标"
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
-msgstr "折叠为图标"
 
 #: src/studio/dock.rs
 msgid "{panel} menu"
@@ -3547,6 +3659,14 @@ msgstr "停靠到右侧"
 msgid "Float"
 msgstr "浮动"
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr "展开面板"
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr "折叠为图标"
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr "分离{panel}"
@@ -3578,14 +3698,6 @@ msgstr "{panel}面板高度"
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
 msgstr "拖移以设定此面板的高度；连按两次以适合其内容"
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr "展开面板"
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
-msgstr "展开面板"
 
 #: src/studio/dock.rs
 msgid "Agent panel divider"
@@ -3900,12 +4012,40 @@ msgid "Sew Straight"
 msgstr "直线绣"
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "按填充角度的直行，无线条"
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr "跟随形状"
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
 msgstr "将线条铺在形状中间：行顺着形状的走向，绕过弯处"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "圆弧"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "弧形行：将线条作为圆弧从一侧铺到另一侧。再次点击可翻转"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "尖角"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "人字形行：将线条作为在一点相交的两半。再次点击可翻转"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波浪"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S 形行：将线条作为波浪从一侧铺到另一侧。再次点击可翻转"
 
 #: src/studio/dock.rs src/studio/swatches.rs
 msgid "Spacing"
@@ -4250,56 +4390,40 @@ msgid "End"
 msgstr "终点"
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr "点按轮廓上此对象开始刺绣的位置（拖移标记可移动它）"
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr "点按轮廓上此对象结束的位置（线从那里继续）"
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "让规划器选择起点和终点"
 
 #: src/studio/dock.rs
-msgid "Clear"
-msgstr "清除"
+msgid "Set Start Point"
+msgstr "设置起点"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
-msgstr "之前"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
+msgstr "点按轮廓上此对象开始刺绣的位置（拖移标记可移动它）"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
-msgstr "之后"
+#: src/studio/dock.rs
+msgid "Trim Before"
+msgstr "之前剪线"
 
 #: src/studio/dock.rs
 msgid "Cut before this object if a thread is running; turn off to let the planner decide"
 msgstr "如果有线正在走，在此对象之前剪线；关闭则由规划器决定"
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr "在此对象之后剪线，即使下一个很近"
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr "在此对象之后暂停机器（以便铺泡棉或修剪贴布）"
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "连接"
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr "按计划"
 
 #: src/studio/dock.rs
-msgid "Jump"
-msgstr "跳线"
+msgid "Set End Point"
+msgstr "设置终点"
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
-msgstr "由 ZigZag 决定：较短或被遮住的间隔直接绣过，否则剪线"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr "点按轮廓上此对象结束的位置（线从那里继续）"
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
+msgstr "在此对象之后剪线，即使下一个很近"
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
@@ -4308,6 +4432,10 @@ msgstr "此对象之后绝不剪线：机针移到下一个对象，留下一段
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
 msgstr "此对象之后绝不剪线：线直接绣到下一个对象。除非被之后绣的内容盖住，否则会看得见"
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
+msgstr "在此对象之后暂停机器（以便铺泡棉或修剪贴布）"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -4746,6 +4874,15 @@ msgstr[0] "{n} 个填充的行现在跟随其形状。其线条是一条路径�
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
 msgstr "无法跟随形状：{error}"
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] "{n} 个填充的行现在跟随其新线条。再次点击同一按钮可反向铺设；填充角度工具 (G) 可弯曲它。"
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
+msgstr "无法铺设线条：{error}"
 
 #: src/studio/layout.rs
 msgid "Outlined {n} line into shapes."
@@ -5649,6 +5786,10 @@ msgstr "地址"
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "可流式传输的 HTTP，仅限这台 Mac。智能体编辑最前面的标签页；每次调用为一步撤销。"
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "连接"
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr "Claude Desktop 和其他 stdio 客户端"
@@ -6112,6 +6253,10 @@ msgid "Annotate"
 msgstr "批注"
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr "教学模式"
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr "解决"
 
@@ -6127,6 +6272,14 @@ msgstr "添加评论…"
 msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] "比较 {n} 个版本"
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr "之前"
+
+#: src/studio/review.rs
+msgid "After"
+msgstr "之后"
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6515,6 +6668,10 @@ msgid "Connections"
 msgstr "连接"
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr "语言"
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "跟随系统（{language}）"
 
@@ -6615,14 +6772,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "大图案时更快。如果这台电脑上针迹不显示或显示错误，请关闭它。"
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr "逼真"
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr "简单"
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "渲染器"
 
@@ -6689,10 +6838,6 @@ msgstr "“智能体”面板所对话的智能体。更改它会开始新对话
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "默认"
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
-msgstr "型号"
 
 #: src/studio/settings.rs
 msgid "Effort"
@@ -7402,6 +7547,14 @@ msgid "Not shared yet."
 msgstr "尚未共享。"
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr "查看示例"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy 上已分享设计的页面"
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr "获取共享链接"
 
@@ -7814,6 +7967,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr "此对象的针迹无法逐个编辑。"
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "正在编辑“{name}”的针迹：它的缎纹包边。勾选“打底”可显示定位线和固定线。完成后按 Esc。"
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr "正在编辑“{name}”的针迹。拖移针点可移动它；+ 添加一个，- 移除一个。完成后按 Esc。"
 
@@ -8203,15 +8360,296 @@ msgstr "轮廓：开（点按以打开其行）"
 msgid "Move Task Bar"
 msgstr "移动任务栏"
 
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr "正在准备课程…"
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr "还剩几秒"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr "还剩约 {n} 秒"
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr "还剩约 1 分钟"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr "还剩约 {n} 分钟"
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr "正在制作课程视频…"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr "课程视频未保存。"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr "无法保存课程视频：{error}"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr "有一步无法演示，因此没有保存视频。"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr "课程视频已保存：{file}"
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr "就是这样！"
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr "就这么简单。"
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr "只需这几步。"
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr "完成了！"
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr "现在轮到你了。"
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr "就是这么容易。"
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr "就像这样。"
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr "就是这样做的。"
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr "简单又轻松。"
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr "该你了！"
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr "试试看吧！"
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr "你一定可以。"
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr "玩得开心！"
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr "现在做出你自己的风格。"
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr "去创作吧！"
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr "祝你刺绣愉快！"
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr "与窗口相同"
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr "正方形"
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr "竖幅"
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr "这里会打开系统的文件对话框，你在其中选择文件。本课程使用“{file}”。"
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr "点按时按住"
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr "拖移时按住"
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr "缩放：双指捏合，或转动鼠标滚轮"
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr "老师"
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr "你的设计"
+
+#: src/studio/teach.rs src/studio/theme.rs
+msgctxt "panel"
+msgid "More"
+msgstr "更多"
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr "课程"
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr "正在保存课程视频…"
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr "针迹类型已经是“{kind}”。再点一次会关闭它的针迹。"
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr "正在将课程录制为视频"
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr "课程将从头播放。按 Esc 可停止且不保存。"
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr "这一步没有成功。{agent} 正在寻找另一种演示方法…"
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr "老师无法演示这一步。"
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr "这一部分已演示完毕。{agent} 仍在工作…"
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr "课程到此结束。"
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr "请在对话框中选择文件：课程将从那里继续。"
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr "第 {n} 步，共 {count} 步"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "结束"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "结束课程，回到你之前在做的事"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "结束课程"
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr "再播放一次"
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr "轮到你了：在你的设计上试一试，然后进入下一步。"
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr "重播"
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr "上一步"
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr "暂停课程"
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr "播放课程"
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr "下一步"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "课程的播放速度（按下可更改）"
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr "自动播放"
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr "自动播放：课程自动连续播放。关闭后，老师在每一步之后等待你按“下一步”"
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr "视频…"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "将课程保存为视频：在后台制作，其间你可以继续操作"
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr "快速剪切"
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr "直接跳到每一步操作：视频中略去指针在窗口中的移动"
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr "分屏"
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr "分屏显示：老师在设计的副本上演示每一步，你自己的设计留给你动手尝试"
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr "正在制作视频"
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr "停止制作视频：不会保留任何内容"
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr "取消视频"
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr "已完成 {percent}%"
+
+#: src/studio/teach.rs
+msgid "You"
+msgstr "你"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
 msgstr "收起"
-
-#: src/studio/theme.rs
-msgctxt "panel"
-msgid "More"
-msgstr "更多"
 
 #: src/studio/theme.rs
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."

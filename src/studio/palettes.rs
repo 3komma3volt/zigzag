@@ -41,6 +41,10 @@ pub struct Palettes {
     /// The makers' charts in their catalog numbers' order (the palette
     /// menu's Sort by Number), not by color. Your own palettes keep yours.
     pub charts_by_number: bool,
+    /// A thread a lesson is after, by its name, and when it asked: the
+    /// picker's list is scrolled to it (only the rows in sight are drawn,
+    /// so one further down a long chart isn't there to be clicked).
+    pub(crate) reveal: Option<(String, f64)>,
     path: Option<PathBuf>,
     /// A maker's chart as last shown (its brand and order): sorted and
     /// named once, not each frame the picker's open.
@@ -150,6 +154,12 @@ impl Palettes {
     pub fn save(&self) {
         crate::sync::touched();
         let Some(path) = &self.path else { return };
+        self.write(path);
+    }
+
+    /// Written to `path` (their own file, or a copy for a lesson's
+    /// rehearsal).
+    pub(crate) fn write(&self, path: &std::path::Path) {
         let v = self.to_json();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
@@ -449,6 +459,7 @@ impl Studio {
         });
 
         let colors = self.palettes.colors(src, self.view_tools.brand);
+        let reveal = self.palettes.reveal.take();
         let mine: Vec<(usize, String)> = self
             .palettes
             .mine
@@ -475,10 +486,19 @@ impl Studio {
         // (Rows a gap apart, as `show_rows` measures them.)
         let spacing = ui.spacing().item_spacing.y;
         ui.spacing_mut().item_spacing.y = gap;
-        egui::ScrollArea::vertical()
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("palette-swatches")
             .max_height(SWATCHES_H)
-            .auto_shrink([false, true])
+            .auto_shrink([false, true]);
+        // (A lesson's thread, brought to the middle of what's in sight.)
+        let now = ui.input(|i| i.time);
+        if let Some((name, _)) = reveal.filter(|(_, at)| now - at < 1.0)
+            && let Some(i) = colors.iter().position(|(_, n)| *n == name)
+        {
+            let top = (i / cols) as f32 * (size + gap);
+            list = list.vertical_scroll_offset((top - (SWATCHES_H - size) / 2.0).max(0.0));
+        }
+        list
             .show_rows(ui, size, rows.len(), |ui, range| {
             ui.spacing_mut().item_spacing = Vec2::splat(gap);
             for &row in &rows[range] {

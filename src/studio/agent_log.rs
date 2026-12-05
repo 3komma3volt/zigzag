@@ -157,6 +157,9 @@ pub fn iso_utc(t: SystemTime) -> String {
 
 /// Open a text file in the system's text editor.
 pub fn open_text(path: &Path) {
+    if crate::teach::rehearse::stops_at("a file opened in another program") {
+        return;
+    }
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = std::process::Command::new("open");
         c.arg("-t");

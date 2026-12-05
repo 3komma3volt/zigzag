@@ -42,6 +42,8 @@ pub(crate) enum Then {
     ImportReference,
     SaveAs,
     Export(&'static str),
+    /// A lesson's video: where it's saved.
+    LessonVideo,
 }
 
 /// How this system shows a panel.
@@ -193,6 +195,17 @@ impl Studio {
         if self.file_dialog.is_some() {
             return;
         }
+        // A lesson's step, given its file: the panel is the system's, where
+        // the teacher's pointer doesn't go, so the file is taken as chosen.
+        if then != Then::LessonVideo
+            && let Some(path) = self.teach.file.take()
+        {
+            return self.file_taken(then, Some(path), None);
+        }
+        // (A lesson's rehearsal has no one to choose a file.)
+        if crate::teach::rehearse::stops_at("the system's file dialog") {
+            return;
+        }
         let mut status = None;
         let answer = match SHOWN {
             Shown::Sheet => Answer::Waiting(req.begin(None)),
@@ -280,13 +293,25 @@ impl Studio {
 
     /// The panel closed, with a path or without.
     fn file_chosen(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
+        // (A file is opened, placed or saved in the person's own design;
+        // one a lesson's step asked for, to place, in the lesson's.)
+        // (And where a lesson's video goes is no change of document.)
+        if !(self.teach.acting() && matches!(then, Then::Place | Then::ImportReference))
+            && then != Then::LessonVideo
+        {
+            self.teach_own_design();
+        }
+        self.file_taken(then, path, status);
+    }
+
+    fn file_taken(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
         self.chooser_closed(status);
         let Some(path) = path else {
             return;
         };
         // (An export changes nothing: planning it all again after one, on
         // top of the plan the export itself made, was for nothing.)
-        let changes = !matches!(then, Then::Export(_));
+        let changes = !matches!(then, Then::Export(_) | Then::LessonVideo);
         match then {
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
@@ -300,6 +325,7 @@ impl Studio {
                     Err(e) => tr!("Couldn't export {file}: {error}", file = path.display(), error = e),
                 };
             }
+            Then::LessonVideo => self.teach_film(path),
         }
         if changes {
             self.dirty = true;

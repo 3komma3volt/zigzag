@@ -17,6 +17,13 @@
 //!   shape in front where the drag began; click a part to make it a shape
 //!   of its own. Alt takes parts away instead. Each shape keeps what's
 //!   left of itself.
+//! - **Eraser (Shift+E)**: rub out what's under the eraser: fills lose
+//!   that area, lines are cut where it passes (`erase`). The selected
+//!   objects, or with nothing selected, any. Alt at the press rubs out a
+//!   box instead (Shift: a square). `[` and `]` change its size.
+//! - **Scissors**: click a path to cut it there (`scissors`): a closed one
+//!   opens, an open one becomes two. The cut snaps to a point of the path
+//!   near the click.
 
 use crate::app::{Studio, Tool};
 use crate::cursors::Glyph;
@@ -25,8 +32,11 @@ use crate::theme::{pal_ui, space};
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
 use zigzag::bezier;
 use zigzag::boolean;
-use zigzag::document::Face;
-use zigzag::geom::P;
+use std::rc::Rc;
+use zigzag::bezier::BezPath;
+use zigzag::document::{Erased, Face};
+use zigzag::geom::{P, Polyline};
+use zigzag::svg::Geometry;
 use zigzag::{i18n::tr, tr, trn};
 
 const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
@@ -44,6 +54,14 @@ pub struct BuildTools {
     /// wobble it takes out (0–100).
     pub blob_mm: f64,
     pub blob_smooth: f64,
+    /// The Eraser's size (mm across).
+    pub eraser_mm: f64,
+    /// The outline the Scissors are over, as last read: the document
+    /// revision and the object's uid it's for.
+    scissors_path: Option<((u64, usize), Rc<BezPath>)>,
+    /// Each object's box, for the Scissors to pass by all that the pointer
+    /// is nowhere near: found once for each revision.
+    scissors_boxes: Option<(u64, Rc<Vec<zigzag::geom::Bounds>>)>,
     /// The Shape Builder's faces, as last found.
     faces: Option<FaceMap>,
 }
@@ -61,6 +79,9 @@ impl Default for BuildTools {
             alt: false,
             blob_mm: 4.0,
             blob_smooth: 40.0,
+            eraser_mm: 3.0,
+            scissors_path: None,
+            scissors_boxes: None,
             faces: None,
         }
     }
@@ -97,6 +118,36 @@ fn dashed(painter: &egui::Painter, pts: &[Pos2], color: Color32) {
         5.0,
         3.0,
     ));
+}
+
+/// How far `p` is from the line `a`–`b`.
+fn off_line(p: P, a: P, b: P) -> f64 {
+    let ab = b - a;
+    let l2 = ab.dot(ab);
+    let t = if l2 > 0.0 {
+        ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.dist(a + ab * t)
+}
+
+/// A test for "within `r` of the line `line`", quick to say no far from
+/// it: what the Eraser's band covers of a line.
+fn near_line(line: Vec<P>, r: f64) -> impl Fn(P) -> bool {
+    let mut b = zigzag::geom::Bounds::empty();
+    line.iter().for_each(|&p| b.add(p));
+    move |q: P| {
+        q.x >= b.min.x - r
+            && q.x <= b.max.x + r
+            && q.y >= b.min.y - r
+            && q.y <= b.max.y + r
+            && match line.as_slice() {
+                [] => false,
+                [a] => a.dist(q) <= r,
+                _ => line.windows(2).any(|w| off_line(q, w[0], w[1]) <= r),
+            }
+    }
 }
 
 /// Lines 45° across the inside of a shape (its rings on screen, even-odd),
@@ -201,7 +252,10 @@ impl Studio {
     /// Escape calls off a drag of one of these tools; `[` and `]` size
     /// the Blob Brush.
     pub fn build_keys(&mut self, ctx: &egui::Context) -> bool {
-        if !matches!(self.tool, Tool::Knife | Tool::Blob | Tool::ShapeBuilder)
+        if !matches!(
+            self.tool,
+            Tool::Knife | Tool::Blob | Tool::ShapeBuilder | Tool::Eraser
+        )
             || ctx.egui_wants_keyboard_input()
         {
             return false;
@@ -212,7 +266,7 @@ impl Studio {
             self.view_tools.build.samples.clear();
             return true;
         }
-        if self.tool == Tool::Blob {
+        if matches!(self.tool, Tool::Blob | Tool::Eraser) {
             let step = ctx.input_mut(|i| {
                 let down = i.consume_key(egui::Modifiers::NONE, Key::OpenBracket);
                 let up = i.consume_key(egui::Modifiers::NONE, Key::CloseBracket);
@@ -220,7 +274,12 @@ impl Studio {
             });
             if step != 0.0 {
                 let b = &mut self.view_tools.build;
-                b.blob_mm = (b.blob_mm + step * BLOB_STEP).clamp(*BLOB_MM.start(), *BLOB_MM.end());
+                let mm = if self.tool == Tool::Blob {
+                    &mut b.blob_mm
+                } else {
+                    &mut b.eraser_mm
+                };
+                *mm = (*mm + step * BLOB_STEP).clamp(*BLOB_MM.start(), *BLOB_MM.end());
                 return true;
             }
         }
@@ -286,6 +345,342 @@ impl Studio {
                 self.status = trn!("Cut into {n} piece.", "Cut into {n} pieces.", n = pieces.len());
             }
             Err(e) => self.status = tr!("Nothing cut: {error}.", error = format!("{e:#}")),
+        }
+    }
+
+    // ---- The Eraser.
+
+    /// What the Eraser rubs out of: the selected objects that can be
+    /// changed, or with nothing selected, any.
+    fn erasable(&self) -> Vec<usize> {
+        let sel = self.sel_indices();
+        if sel.is_empty() {
+            (0..self.doc.shapes.len())
+                .filter(|&i| self.workable(i))
+                .collect()
+        } else {
+            sel.into_iter().filter(|&i| self.free(i)).collect()
+        }
+    }
+
+    /// Canvas input and drawing for the Eraser.
+    pub fn eraser_canvas(
+        &mut self,
+        ui: &egui::Ui,
+        resp: &egui::Response,
+        painter: &egui::Painter,
+        rect: Rect,
+    ) {
+        let px = self.view.scale as f64 / 10.0;
+        let size = self.view_tools.build.eraser_mm * 10.0; // design units
+        let radius = (size * px / 2.0) as f32;
+        let boxing = if self.view_tools.build.dragging() {
+            self.view_tools.build.alt
+        } else {
+            ui.input(|i| i.modifiers.alt)
+        };
+        self.want_cursor(if boxing {
+            Glyph::Cross(Some(Icon::Eraser))
+        } else {
+            Glyph::Brush(radius.max(1.5))
+        });
+        let done = self.build_drag(ui, resp, rect, true);
+        // What it's over so far: a band as wide as the eraser, or the box.
+        let shade = Color32::from_rgba_unmultiplied(70, 70, 70, 110);
+        let b = &self.view_tools.build;
+        let pts: Vec<Pos2> = b
+            .samples
+            .iter()
+            .map(|&p| self.view.to_screen(rect, p))
+            .collect();
+        if b.alt {
+            if let [a, c] = pts.as_slice() {
+                let r = Rect::from_two_pos(*a, *c);
+                painter.rect_filled(r, 0.0, shade);
+                let corners = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()];
+                dashed(painter, &[&corners[..], &corners[..1]].concat(), RED);
+            }
+        } else {
+            match pts.as_slice() {
+                [] => {}
+                [dab] => {
+                    painter.circle_filled(*dab, radius, shade);
+                }
+                _ => {
+                    painter.add(egui::Shape::line(
+                        pts.clone(),
+                        Stroke::new((radius * 2.0).max(1.5), shade),
+                    ));
+                    for end in [pts[0], pts[pts.len() - 1]] {
+                        painter.circle_filled(end, radius, shade);
+                    }
+                }
+            }
+        }
+        if let Some(drawn) = done {
+            let boxed = self.view_tools.build.alt;
+            self.finish_eraser(&drawn, boxed, px);
+        }
+        self.hud(
+            painter,
+            rect,
+            if self.sel_indices().is_empty() {
+                tr("Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser")
+            } else {
+                tr("Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser")
+            },
+        );
+        self.eraser_options(ui.ctx(), ui.make_persistent_id("eraser-options"), rect);
+    }
+
+    /// Rub out what the drag went over: a band along it, or with `boxed`,
+    /// the box from its first point to its last.
+    fn finish_eraser(&mut self, drawn: &[P], boxed: bool, px: f64) {
+        let size = self.view_tools.build.eraser_mm * 10.0;
+        let (region, under): (Vec<Polyline>, Box<dyn Fn(P) -> bool>) = if boxed {
+            let [a, b] = drawn else { return };
+            let (lo, hi) = (
+                P::new(a.x.min(b.x), a.y.min(b.y)),
+                P::new(a.x.max(b.x), a.y.max(b.y)),
+            );
+            // (A box too small to see is a slip.)
+            if (hi.x - lo.x) * px < 2.0 || (hi.y - lo.y) * px < 2.0 {
+                return;
+            }
+            (
+                vec![vec![lo, P::new(hi.x, lo.y), hi, P::new(lo.x, hi.y)]],
+                Box::new(move |q: P| q.x >= lo.x && q.x <= hi.x && q.y >= lo.y && q.y <= hi.y),
+            )
+        } else {
+            let line = drawn.to_vec();
+            (boolean::brush_area(&line, size), Box::new(near_line(line, size / 2.0)))
+        };
+        let targets = self.erasable();
+        let had_selection = !self.sel_indices().is_empty();
+        let mut r = Erased::default();
+        // (Nothing rubbed out is no change at all: no step to undo, and
+        // what could be redone still can be.)
+        let mut nothing = false;
+        match self.structural(|d| {
+            r = d.erase(&targets, &region, &*under, 2.0 / px)?;
+            nothing = r.changed == 0 && r.gone == 0;
+            if nothing {
+                anyhow::bail!("nothing under the eraser");
+            }
+            Ok(())
+        }) {
+            Err(_) if nothing => {
+                self.status = if had_selection {
+                    tr("Nothing of the selected shapes under the eraser.").into()
+                } else {
+                    tr("Nothing under the eraser.").into()
+                };
+            }
+            Ok(()) => {
+                if had_selection {
+                    self.set_selection(&r.objects);
+                }
+                let mut said = Vec::new();
+                if r.changed > 0 {
+                    said.push(trn!(
+                        "Erased part of {n} object.",
+                        "Erased part of {n} objects.",
+                        n = r.changed
+                    ));
+                }
+                if r.gone > 0 {
+                    said.push(trn!(
+                        "Rubbed out {n} object entirely.",
+                        "Rubbed out {n} objects entirely.",
+                        n = r.gone
+                    ));
+                }
+                self.status = said.join(" ");
+            }
+            Err(e) => self.status = tr!("Couldn't erase that: {error}", error = format!("{e:#}")),
+        }
+    }
+
+    /// The bar at the top of the canvas: the eraser's size.
+    fn eraser_options(&mut self, ctx: &egui::Context, id: egui::Id, rect: Rect) {
+        egui::Area::new(id)
+            .pivot(egui::Align2::CENTER_TOP)
+            .fixed_pos(rect.center_top() + Vec2::new(0.0, space::M))
+            .constrain_to(rect)
+            .show(ctx, |ui| {
+                ui.set_max_width(crate::theme::canvas_bar_width(rect));
+                egui::Frame::popup(ui.style())
+                    .corner_radius(9)
+                    .inner_margin(egui::Margin::symmetric(space::S as i8, space::XS as i8))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = space::S;
+                            let p = pal_ui(ui);
+                            ui.label(egui::RichText::new(tr("Size")).size(12.0).color(p.secondary));
+                            ui.add(
+                                egui::DragValue::new(&mut self.view_tools.build.eraser_mm)
+                                    .range(BLOB_MM)
+                                    .speed(0.05)
+                                    .fixed_decimals(1)
+                                    .suffix(" mm"),
+                            )
+                            .on_hover_text(tr("How wide the eraser rubs out. [ and ] change it too."));
+                        });
+                    });
+            });
+    }
+
+    // ---- The Scissors.
+
+    /// The outline of object `i`, read once for each revision.
+    fn scissors_outline(&mut self, i: usize) -> Option<Rc<BezPath>> {
+        let key = (self.doc.rev(), self.doc.shapes.get(i)?.uid);
+        if let Some((k, path)) = &self.view_tools.build.scissors_path
+            && *k == key
+        {
+            return Some(path.clone());
+        }
+        let path = Rc::new(self.doc.edit_path(i).ok()?);
+        self.view_tools.build.scissors_path = Some((key, path.clone()));
+        Some(path)
+    }
+
+    /// Where a click at `q` would cut: the object (a selected one before
+    /// any other, then the one in front), and the place on its outline,
+    /// (subpath, segment start, t) and the point itself. A point of the
+    /// path near enough is cut at; an open line's ends can't be.
+    fn scissors_at(&mut self, q: P, tol: f64) -> Option<(usize, (usize, usize, f64), P)> {
+        let rev = self.doc.rev();
+        let boxes = match &self.view_tools.build.scissors_boxes {
+            Some((k, b)) if *k == rev && b.len() == self.doc.shapes.len() => b.clone(),
+            _ => {
+                let b = Rc::new(self.doc.shapes.iter().map(crate::app::shape_bounds).collect::<Vec<_>>());
+                self.view_tools.build.scissors_boxes = Some((rev, b.clone()));
+                b
+            }
+        };
+        let near = |i: usize| -> bool {
+            let b = &boxes[i];
+            if q.x < b.min.x - tol || q.x > b.max.x + tol || q.y < b.min.y - tol || q.y > b.max.y + tol {
+                return false;
+            }
+            let close = |r: &[P], closed: bool| {
+                let n = r.len();
+                let edges = if closed { n } else { n.saturating_sub(1) };
+                (0..edges).any(|k| off_line(q, r[k], r[(k + 1) % n]) <= tol)
+            };
+            match &self.doc.shapes[i].geometry {
+                Geometry::Fill { rings, .. } => rings.iter().any(|r| close(r, true)),
+                Geometry::Stroke { lines, .. } => lines.iter().any(|(l, _)| close(l, false)),
+            }
+        };
+        let cuttable = |i: usize| self.doc.lettering(i).is_none();
+        let sel: Vec<usize> = self
+            .sel_indices()
+            .into_iter()
+            .filter(|&i| self.free(i) && cuttable(i))
+            .collect();
+        let i = sel.iter().copied().find(|&i| near(i)).or_else(|| {
+            (0..self.doc.shapes.len())
+                .rev()
+                .find(|&i| self.workable(i) && cuttable(i) && near(i))
+        })?;
+        let path = self.scissors_outline(i)?;
+        let place = match bezier::hit_anchor(&path, q, tol) {
+            Some((s, k)) => (s, k, 0.0),
+            None => bezier::hit_segment(&path, q, tol)?,
+        };
+        let (s, a, t) = place;
+        let sp = path.get(s)?;
+        let n = sp.anchors.len();
+        let k = if t <= 1e-6 {
+            Some(a)
+        } else if t >= 1.0 - 1e-6 {
+            Some((a + 1) % n)
+        } else {
+            None
+        };
+        if !sp.closed && k.is_some_and(|k| k == 0 || k + 1 >= n) {
+            return None;
+        }
+        let at = match k {
+            Some(k) => sp.anchors[k].p,
+            None => bezier::cubic_at(&sp.cubic(a, (a + 1) % n), t),
+        };
+        Some((i, place, at))
+    }
+
+    /// Canvas input and drawing for the Scissors.
+    pub fn scissors_canvas(
+        &mut self,
+        _ui: &egui::Ui,
+        resp: &egui::Response,
+        painter: &egui::Painter,
+        rect: Rect,
+    ) {
+        self.want_cursor(Glyph::Cross(Some(Icon::Scissors)));
+
+        let tol = 6.0 * 10.0 / self.view.scale as f64;
+        let cut = resp
+            .hover_pos()
+            .or_else(|| resp.interact_pointer_pos())
+            .and_then(|pos| self.scissors_at(self.view.to_design(rect, pos), tol));
+        if let Some((i, _, at)) = cut
+            && let Some(path) = self.scissors_outline(i)
+        {
+            // The outline it would cut, and where.
+            for sp in path.iter() {
+                let mut pts: Vec<Pos2> = Vec::new();
+                for (a, b) in sp.segments() {
+                    let skip = usize::from(!pts.is_empty());
+                    pts.extend(
+                        bezier::sample(&sp.cubic(a, b), 16)
+                            .into_iter()
+                            .skip(skip)
+                            .map(|p| self.view.to_screen(rect, p)),
+                    );
+                }
+                painter.add(egui::Shape::line(pts, Stroke::new(1.5, BLUE)));
+            }
+            let c = self.view.to_screen(rect, at);
+            painter.circle_filled(c, 4.5, Color32::WHITE);
+            painter.circle_stroke(c, 4.5, Stroke::new(1.5, BLUE));
+        }
+        if resp.clicked() {
+            match cut {
+                Some((i, (s, a, t), _)) => self.finish_scissors(i, s, a, t),
+                None => {
+                    self.status = tr("Click on a path's outline to cut it there.").into();
+                }
+            }
+        }
+        self.hud(
+            painter,
+            rect,
+            tr("Click a line to cut it in two, or a shape's outline to open it there"),
+        );
+    }
+
+    /// Cut object `i`'s outline there.
+    fn finish_scissors(&mut self, i: usize, s: usize, a: usize, t: f64) {
+        let closed = self
+            .scissors_outline(i)
+            .and_then(|p| p.get(s).map(|sp| sp.closed))
+            .unwrap_or(false);
+        let mut out = Vec::new();
+        match self.structural(|d| {
+            out = d.scissors(i, s, a, t)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                self.set_selection(&out);
+                self.status = if closed {
+                    tr("Opened the outline there: it starts and ends at the cut.").into()
+                } else {
+                    tr("Cut the line in two.").into()
+                };
+            }
+            Err(e) => self.status = tr!("Couldn't cut there: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -908,7 +1303,7 @@ mod tests {
         let mut h = studio(&[(-300.0, -200.0, 400.0), (-100.0, -200.0, 400.0)]);
         h.state_mut().set_selection(&[0, 1]);
         h.run_steps(2);
-        for tool in [Tool::Knife, Tool::Blob, Tool::ShapeBuilder] {
+        for tool in [Tool::Knife, Tool::Blob, Tool::ShapeBuilder, Tool::Eraser, Tool::Scissors] {
             h.state_mut().set_tool(tool);
             h.run_steps(1);
             let undo = h.state().undo.len();
@@ -931,5 +1326,101 @@ mod tests {
         click(&mut h, P::new(-250.0, -150.0));
         assert_eq!(h.state().undo.len(), undo);
         assert_eq!(h.state().doc.shapes.len(), 2);
+    }
+
+    #[test]
+    fn shift_e_and_a_drag_rub_out_a_band_and_part_the_shape() {
+        let mut h = studio(&[(-200.0, -200.0, 400.0)]);
+        h.key_press_modifiers(egui::Modifiers::SHIFT, Key::E);
+        h.run_steps(1);
+        assert_eq!(h.state().tool, Tool::Eraser);
+        assert_eq!(h.state().view_tools.build_slot, Tool::Eraser);
+        // [ and ] size it.
+        let was = h.state().view_tools.build.eraser_mm;
+        h.key_press(Key::CloseBracket);
+        h.run_steps(1);
+        assert_eq!(h.state().view_tools.build.eraser_mm, was + BLOB_STEP);
+        h.state_mut().view_tools.build.eraser_mm = 4.0;
+        let undo = h.state().undo.len();
+        // Off to the side: nothing, and no step.
+        drag(&mut h, &[P::new(-400.0, 300.0), P::new(-300.0, 300.0)]);
+        assert_eq!(h.state().undo.len(), undo, "{}", h.state().status);
+        // A nibble at an edge: the same object, less a bite.
+        drag(&mut h, &[P::new(-260.0, 0.0), P::new(-190.0, 0.0)]);
+        assert_eq!(h.state().doc.shapes.len(), 1, "{}", h.state().status);
+        assert_eq!(h.state().undo.len(), undo + 1);
+        // Right across: two pieces, with the band between them.
+        drag(&mut h, &[P::new(0.0, -260.0), P::new(0.0, 260.0)]);
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 2, "{}", s.status);
+        assert_eq!(s.undo.len(), undo + 2, "one step a stroke");
+        let (a, b) = (shape_bounds(&s.doc.shapes[0]), shape_bounds(&s.doc.shapes[1]));
+        let gap = (b.min.x - a.max.x).max(a.min.x - b.max.x);
+        assert!((gap - 40.0).abs() < 2.0, "a 4 mm band: {gap}");
+    }
+
+    #[test]
+    fn the_eraser_with_alt_rubs_out_a_box_and_cuts_lines() {
+        let mut h = studio(&[(-300.0, -200.0, 100.0)]);
+        h.state_mut()
+            .structural(|d| {
+                d.add_drawing(&[P::new(-300.0, 100.0), P::new(300.0, 100.0)], false, [0, 0, 0], Kind::Run)
+                    .map(|_| ())
+            })
+            .unwrap();
+        h.state_mut().set_selection(&[]);
+        h.state_mut().set_tool(Tool::Eraser);
+        h.run_steps(2);
+        // A box round the square, and across the line.
+        with_alt(&mut h, |h| {
+            drag(h, &[P::new(-320.0, -220.0), P::new(-180.0, 140.0)]);
+        });
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 1, "the square gone: {}", s.status);
+        let line = &s.doc.shapes[0];
+        let Geometry::Stroke { lines, .. } = &line.geometry else {
+            panic!("the line is left")
+        };
+        let xs: Vec<f64> = lines.iter().flat_map(|(l, _)| l.iter().map(|p| p.x)).collect();
+        let lo = xs.iter().copied().fold(f64::MAX, f64::min);
+        assert!((lo - -180.0).abs() < 2.0, "cut at the box's edge: {lo}");
+    }
+
+    #[test]
+    fn the_scissors_cut_a_line_in_two_and_open_a_shape() {
+        let mut h = studio(&[(-300.0, -200.0, 200.0)]);
+        h.state_mut()
+            .structural(|d| {
+                d.add_drawing(&[P::new(-300.0, 20.0), P::new(300.0, 20.0)], false, [0, 0, 0], Kind::Run)
+                    .map(|_| ())
+            })
+            .unwrap();
+        h.state_mut().set_selection(&[]);
+        h.state_mut().set_tool(Tool::Scissors);
+        h.run_steps(2);
+        assert_eq!(h.state().view_tools.build_slot, Tool::Scissors);
+        let undo = h.state().undo.len();
+        // Off every outline: nothing.
+        click(&mut h, P::new(0.0, -100.0));
+        assert_eq!(h.state().undo.len(), undo);
+        // On the line: two lines, sewn one after the other, both selected.
+        click(&mut h, P::new(-50.0, 21.0));
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 3, "{}", s.status);
+        assert_eq!(s.undo.len(), undo + 1);
+        assert_eq!(s.sel_indices(), vec![1, 2]);
+        let ends: Vec<f64> = [1, 2]
+            .iter()
+            .map(|&i| shape_bounds(&s.doc.shapes[i]).max.x)
+            .collect();
+        assert!((ends[0] - -50.0).abs() < 3.0, "cut where clicked: {ends:?}");
+        // On the square's outline: opened there, the same object.
+        h.state_mut().set_selection(&[]);
+        click(&mut h, P::new(-200.0, -200.0));
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 3, "{}", s.status);
+        let path = s.doc.edit_path(0).unwrap();
+        assert!(!path[0].closed, "opened");
+        assert!(path[0].anchors[0].p.dist(P::new(-200.0, -200.0)) < 3.0);
     }
 }

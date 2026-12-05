@@ -16,6 +16,7 @@ use anyhow::{Context, Result, anyhow, bail};
 mod build;
 mod cleanup;
 mod columns;
+mod cut;
 mod edit;
 mod effects;
 mod glyphs;
@@ -29,11 +30,13 @@ mod stitches;
 pub use stitches::NoStitchEdit;
 pub use build::Face;
 pub use cleanup::{CleanUp, CleanUpReport};
+pub use cut::Erased;
 pub use edit::Fragment;
 pub use effects::{Across, EffectTarget, effect_bounds};
 pub use glyphs::{Carets, GlyphBox};
 pub use lettering::{Align, Case, TextSpec, default_font, font_families, has_type_tokens};
 pub use pathfinder::Pathfinder;
+pub use paths::RowShape;
 pub use simplify::{SimplifyDesign, SimplifyReport, Unite};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -1380,8 +1383,12 @@ impl Document {
             connect: self.settings.connect_mm * 10.0,
             blend: self.settings.blend_mm * 10.0,
             // (Only where it's asked about: the plan needn't be made
-            // again for a new cloth color otherwise.)
-            cloth: if self.settings.blend_mm > 0.0 {
+            // again for a new cloth color otherwise. A way drawn by
+            // hand through two points or more is joined where it shows
+            // least, which is judged against the cloth too.)
+            cloth: if self.settings.blend_mm > 0.0
+                || self.shapes.iter().any(|s| s.params.via.as_ref().is_some_and(|v| v.len() >= 2))
+            {
                 self.settings.cloth
             } else {
                 crate::design::PlanOptions::default().cloth

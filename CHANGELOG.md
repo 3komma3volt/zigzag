@@ -1,12 +1,585 @@
 # Changelog
 
-## Unreleased
+## 0.1.18 — 2026-12-05
 
-- Thread view on the GPU uses a textured yarn material at close zooms,
-  with broad thread shading retained at smaller sizes. Settings › General › Performance › Thread
-  switches between Realistic (default) and the previous Simple shading.
-  CPU drawing and the thread width are unchanged.
-
+- Teaching mode: the agent shows you how a thing is done, in the window,
+  instead of doing it for you or telling you in words. The mortarboard
+  button under the Agent panel's message box turns it on; then ask for
+  something ("make the sun a satin with a border", "how do I change a
+  fill's angle?") and a lesson opens over the canvas. A pointer of the
+  teacher's own, blue with a glow, moves as a hand moves a mouse: to the
+  tool, which is outlined in blue as it's pressed, through the menus,
+  which open as it presses them, to the panel, which it opens, unfolds
+  or brings to the front of its tabs first if it has to, to the object
+  on the canvas. The presses are real ones, so the design changes as it
+  would under your own hand, and Undo takes it back. A note can come up
+  beside a control as it's used, saying what it is or why that value.
+  The lesson's bar says what each step does and plays the lesson
+  through, pauses it, or takes it a step at a time, forward or back
+  (back undoes the step), at half speed to double (the bar's 1×
+  button); End ends it, and so does Esc while the pointer is moving.
+  A lesson can open, place or trace a file: the agent names the file,
+  since the system's file dialog isn't the teacher's to use, and the
+  teacher waits for the trace before it goes on. A lesson belongs to
+  the document it was given in: go to another tab and it waits there,
+  paused, for when you're back. While it moves the window is the teacher's, but
+  for the bar, and so the two pointers aren't taken for each other the
+  teacher's carries a blue "Teacher" tag and yours a grey "You".
+  **Split** on the bar puts the lesson beside your design: the teacher
+  shows each step on a copy at the left, then your own design at the
+  right is yours to do the same on, and the lesson changes nothing of
+  yours. On a Mac the
+  menus are the system's, over the window, where a pointer in the
+  window can't go: while a lesson that uses a menu is open they're in
+  the window's title bar too. Agents outside the app have the same
+  tool (`teach`).
+- You don't have to turn teaching mode on to be taught. Ask the agent
+  how something is done, or why something is the way it is ("why can't
+  this be satin, and how do I fix it?"), and it asks in the chat whether
+  you want to learn it or have it done: **Teach me** opens a lesson,
+  **Do it** makes the change. Say "teach" or "show me how" and it teaches
+  without asking; ask plainly for a change ("make the sun satin") and
+  it makes it without asking.
+- Lessons reach more of the app. The teacher can zoom in on a spot or an
+  object, as a pinch or the wheel does, before working on points too
+  close to tell apart, and puts the view back after. It works in the
+  app's windows and dialogs (Settings, Issues, Simplify, Clean Up, Trace
+  Image), typing into a field there without setting off the dialog's
+  main button, and it won't press a control that's under an open window:
+  it closes the window in a step first.
+- The lesson's bar is laid out anew. How far in the lesson is sits on a
+  small badge (2/8) beside the lesson's name, with the step's sentence
+  under it; and the controls have a row of their own under a rule: from
+  the start again, back a step, play or pause, on a step, the speed,
+  then Split and Video…. All of them are always there, greyed when
+  there's nothing for one to do. When a step can't be shown the bar
+  says what went wrong in a line, not everything else that's on screen.
+- **End**, by itself at the right of the lesson bar's head, ends the
+  lesson whatever it's at (a step half shown, a video being made) and
+  puts the window back as you had it before the lesson: the tool you
+  held, your panels as they were (the Agent panel among them), the
+  canvas whole again and the view where it was. What the lesson did to
+  the design stays, yours to undo; a lesson taken in Split never
+  changed your design. An agent that was still giving the lesson is
+  told it's over, and shows no more of it until you ask for something.
+- When a step of a lesson can't be shown, what that step had done so far
+  is undone, and the steps the agent then gives to put it right join the
+  lesson that's open: its count goes on (step 6 of 9), where it used to
+  start again at 1 of 1. The same when an agent gives a lesson in parts.
+- Lessons draw with every shape: the teacher takes the Ellipse, Polygon,
+  Star, Line or Rectangle by name from the Shapes tool's flyout (asked
+  for "Ellipse", it used to be told there was no such tool). It finds a
+  thread by its name alone ("Red" for the swatch Red (800)), and a step
+  can hold 30 actions, up from 12.
+- Asked to be shown how to design or draw something, an agent teaches it
+  drawn with ZigZag's own tools, where one that can generate images
+  used to make a picture and show how to import it. A lesson is about a
+  picture only when a picture is what you asked about.
+- The teacher gets through more of a lesson on its own. It presses a
+  panel's More for a row that's put away under it. It doesn't click the
+  stitch type an object already has, where a second click turns the
+  object's stitching off (a lesson used to stop after "click Fill" on a
+  new shape, which is a Fill already): it points at it and says so. A
+  lesson put right while Split is on goes on as the same lesson, its
+  steps counted on, and the teacher's pointer moves over to its half
+  when Split is turned on.
+- The teacher finds a layer's row wherever it is in its list. In a long
+  Layers or Sequence list it scrolls to the row, and it opens the group
+  or the color block the row is under. (A lesson on a traced design used
+  to stop with "nothing called trace 25 is on screen in the Sequence
+  panel": the row was further down the list.) It presses a row on its
+  name, since the middle of a narrow row is its Stitch Type button, and
+  it takes the object's own row where a group goes by the same name.
+- A lesson is rehearsed out of sight before it's shown. When an agent
+  hands over a lesson, a second ZigZag with no window plays it through,
+  fast, on a copy of your design, with your panels and settings as they
+  are. If a step can't be shown there, the agent is told which one and
+  what was on screen, and puts it right before you come to it. If every step can, the lesson
+  starts as before, a few seconds later (the status line says
+  "Preparing the lesson…" meanwhile). The copy keeps nothing and reaches
+  nothing: it has a settings folder of its own, and no file dialog,
+  network, agent or machine, so a lesson is rehearsed up to its first
+  step that saves, exports, shares or sends, and the rest is found in
+  the window, as before. A lesson that names an object the design
+  doesn't have is refused sooner still, without a rehearsal.
+- The teacher is an agent of its own. The Agent panel now talks to two
+  separate agents: the work agent, which makes and changes designs, and
+  the teacher, which shows how a thing is done by hand. Each has its
+  own conversation, its own instructions and its own tools: the teacher
+  can read the design and give lessons but has no tool that changes
+  anything, and the work agent has no tool for lessons and is never
+  told about teaching. A message goes to the teacher while teaching
+  mode is on, when you ask to be taught, or when you press Teach me;
+  otherwise to the work agent. The panel still shows one chat, with a
+  quiet line where the agent answering changes, and each agent is told
+  in a line or two what the other was asked and answered since it last
+  had the chat. A kept chat that's opened again is carried on by the
+  work agent; the teacher starts afresh there. Agents of your own that
+  connect to ZigZag from outside have every tool, as before.
+- A lesson plays through by itself again, beside your own design
+  (Split) too, where the teacher used to stop after every step. An
+  Autoplay box on the lesson's bar turns that off: unticked, the
+  teacher shows a step and waits for you to press Next Step. The box is
+  remembered for the lessons after.
+- Beside your own design, each side keeps what it has in hand: your
+  tool and a path you're part way through with the Pen stay yours while
+  the teacher works on its copy, and are still there when the lesson
+  ends. They were shared before, so a path you had begun could be
+  finished into the teacher's copy by its next tool and go with the
+  copy at the end; and a tool you took on your turn was the one the
+  teacher's next step was done with.
+- Ending a lesson keeps the work on the canvas: beside your own design,
+  what you did on your side (the teacher's copy goes); on the design
+  itself, what the teacher did, a path it was part way through
+  included.
+- A lesson knows that stitch settings are set one object at a time.
+  With objects of different stitch types selected, the Stitch panel
+  shows Multiple and none of their settings, so a lesson that sets one
+  selects the object alone first. An agent is told so when it reads the
+  window, and again if a step of its lesson looks for a setting that
+  isn't there for that reason. Beside your own design (Split), it's
+  also told when your side still has several selected, so it can say
+  that your Stitch panel has no settings until you select the object
+  yourself.
+- An agent can read the window before it writes a lesson: gui_guide's
+  new `screen` topic lists every control in sight by its exact name,
+  with its kind, where it is, which choice is the one chosen and what's
+  greyed. A step that names a control nearly right is answered with the
+  nearest names ("Brown": Dark Brown (058), Clay Brown (339)…).
+- More that practice lessons with an agent turned up. A command in a
+  submenu (Object › Path › Add Outline) is reached as a hand reaches it,
+  straight across into the submenu, where the pointer used to cut over
+  the menu's other rows and shut it. A lesson given while ZigZag's
+  window is covered, minimised or hidden tells the agent it's waiting
+  for you there (and the Dock icon bounces), where the agent used to
+  wait two minutes and hear nothing. A step that fails says what it
+  left open. And gui_guide's `screen` gives the window's unit (a size
+  typed as "9 mm" is taken as that, whatever the unit) and the thread
+  picker's threads by name. A thread far down a long chart (Madeira's)
+  is scrolled to in the picker before it's clicked. A number typed into
+  a dialog's field takes the place of what was there (10 typed into
+  Rotate's Angle could come out as 100). And `screen` files each control
+  under the panel it's really in, gives a number's box by its row's name
+  with what it holds, and says how far an open lesson has got.
+- The lesson bar gives a step's sentence more room and larger type, and
+  once the lesson is done the sentence ends in a link, Play it again.
+- The Agent panel is put away when a lesson starts, so the canvas has
+  the room, and comes back when the lesson is closed.
+- The teacher's pointer no longer comes to rest over the lesson bar's
+  words: waiting for you, it slides clear. And once a lesson is done the
+  pointer is gone, until the lesson is played again or goes on.
+- A lesson taken in Split can be saved as a video too (Video… used to be
+  greyed out there, which is always, for anyone who takes lessons
+  beside their own design): the teacher's copy is filmed over the whole
+  canvas, and your design is back beside it after.
+- A lesson takes hold of a thread connection by the object it leads to,
+  and stops with the reason where there's none (the thread is cut
+  there), where a drag aimed at one by its position moved the object
+  under it instead. The agent is told how a cut is saved by hand: a
+  line drawn with the Pen, then Object › Thread Route › Route Thread
+  Along Path.
+- A lesson can be saved as a video, made to be shared. **Video…** on the
+  lesson's bar asks for its shape and where to save it: an MP4 (on a
+  Mac, and elsewhere when ffmpeg is installed) or a GIF. It's made out
+  of sight, by a copy of ZigZag with no window that plays the lesson
+  from its start on the design as it was then, so your window stays
+  yours: the lesson's bar shows a progress bar, about how long is left
+  and Cancel, and the status line says where the video was saved. (A
+  lesson with a step such a copy doesn't do, your files or the agent,
+  is recorded in the window itself as it's played again, as is any
+  lesson where the GPU can't draw without a window; Esc stops that and
+  keeps nothing.) The video doesn't show the whole window throughout:
+  it moves in on a panel's controls as the teacher uses them, goes
+  with the pointer where it has far to go, and is back out for a
+  keyboard shortcut and at the end. The
+  camera is unhurried: about a second to get anywhere, once for each
+  trip of the pointer and not all the way along it, and still for work
+  that's already in its frame. Each step's sentence is over the picture
+  in large, heavy words, as the words over a phone video are, with the
+  lesson's name at the top (and no bars for the steps: the apps a video
+  is shared in put their own there). The lesson is played a little
+  faster than it's taught, and faster still where it must be to keep
+  the video near a minute (up to two and a half times; time spent
+  waiting for the app is left out). Your own pointer isn't in it.
+- A lesson's video is made in the shape it's to be shared in: as the
+  window is, or for a phone, Square (1:1), Portrait (4:5) or Vertical
+  (9:16, for a reel, a story or a short), saved 1080 pixels across. The
+  one used last is marked in the Video… menu. A phone shape is set out
+  for that shape, and for reading on a phone. The design is fitted to
+  the frame, between the lesson's name and the step's words. The camera
+  comes in on a panel until its labels are large enough to read there
+  (about as large as 15-point words on the phone), and only a little on
+  the design, so most of it stays in sight; when the pointer has
+  further to go than the frame is wide, the frame goes with it. The
+  step's words and the notes are sized for the frame and
+  centred in it, and in a vertical video they keep clear of the top and
+  the foot, where Instagram, TikTok and YouTube put their own buttons.
+  The view is as it was once the video is done.
+- A lesson reaches a command at the foot of a menu that's longer than
+  the window has room for (Object › Simplify Design… in a window that
+  isn't tall): the menu is scrolled to it.
+- A lesson that clicks, points at or drags to a spot on the canvas
+  that's out of view brings it into view itself (View › Zoom to Fit,
+  said as it's done; drawn out further for a spot off the design too),
+  where it used to stop with "outside the view", over and over at each
+  Next. Both ends of a drag are in view before it begins.
+- Deselect All in a lesson is shown as it's done with the pointer: a
+  click on a bare part of the canvas, with no trip through the Edit
+  menu. A stitch type the selection already has isn't chosen again from
+  the Object menu or by its key: the step goes on without it. The
+  teacher is told to show a thing the most direct way (the pointer on
+  what's in view before a menu) and not to set what's so already.
+- A lesson's video moves its camera only when there's reason to, and
+  then all the way. It comes in on a panel's control where the teacher
+  stays long enough for it to come in and rest (a note to read, a value
+  typed, the words of the next step), not for a tool taken on the way
+  to the design or a menu's title, and not for work on the design by
+  itself. A menu is seen from its title to the row chosen in one frame.
+  It never comes in by less than about a third, and changes how close
+  it is only by a step worth making (1.4 times or more); it stays where
+  it is while what's being done is well inside its frame, and a move
+  too slight to matter isn't made. The video ends
+  on a short, friendly line, as a good teacher would ("That's it!",
+  "It's that easy.", "You've got this.", "Have fun with it!", "Happy
+  stitching!"…): one of sixteen, a different one from video to video,
+  in place of "That's the whole lesson."
+- A lesson doesn't draw the keys it presses over the window or over
+  its video: the step's words and the pointer say what's done.
+- A lesson's video ends on the ZigZag wordmark sewn, with its sound: a
+  little over two seconds after the last words, in Ocean, Berry or
+  Retro thread, a different one from video to video. The lesson fades
+  to the wordmark's dark ground first. In a video shaped for a phone
+  the wordmark is a band across its middle. MP4 only: a GIF has no
+  sound, and ends with the lesson.
+- "Show me how…" goes to the teacher. Only a message with the word
+  "teach" in it did: "can you show me how to design a zombie" went to
+  the work agent, which gives no lessons and could only say it was
+  handing over, and nothing happened. Now "show me how", "walk me
+  through", "step by step", "a tutorial" and "a lesson" are all asking
+  to be taught. And the work agent is told that the Teach me / Do it
+  card is its only way to the teacher.
+- A lesson starts sooner. An agent used to write the whole lesson
+  before any of it was shown, and to write it all again when a step
+  turned out wrong in rehearsal, which could be minutes with nothing on
+  screen. Now it gives the first two or three steps, which start at
+  once, and writes the rest while you watch those: the steps that come
+  join the lesson, counted on as one, and the bar's count ends in a plus
+  (2/3+) until the last have come. Each part is still rehearsed out of
+  sight, behind the steps before it. And when a rehearsal finds a step
+  that can't be shown, the steps before it are shown anyway, while the
+  agent puts that one right.
+- The teacher looks at what it draws. It used to work from coordinates
+  alone and never saw the canvas, so a wheel put in the wrong place
+  stayed there and the lesson went on. Now, when the steps it gives
+  draw, move or resize something, their answer carries a small picture
+  of the drawing as they leave it (from the rehearsal, so before you've
+  seen them), with where each new or changed shape is, and the teacher
+  puts right in the next steps what isn't where it belongs. Steps that
+  draw nothing (a stitch type, a thread) are answered with words alone,
+  as before, so those lessons are no slower. And a lesson that draws a
+  thing out of several shapes (a truck, a face) is drafted first: all
+  its steps are carried out out of sight, the teacher looks at the
+  picture, corrects the steps once if a part is wrong, and then the
+  lesson starts at once, as drafted.
+- In Split, the side that isn't yours to work on can be looked around
+  in. A two-finger scroll or a drag over the teacher's side pans it, a
+  pinch or a mouse's wheel zooms it where the pointer is, and a double
+  click fits its drawing to its half. (Nothing reached it before: it
+  was as the teacher had left it, however close.) The lesson goes on
+  from wherever you leave it.
+- A lesson's video opens on a title card: what it's about to show, in
+  large words on a plain dark ground ("Learn how to make a Santa
+  ornament"). The words rise in, stay long enough to read, and rise
+  away, and the lesson begins as the ground clears. The teacher writes
+  the line with the lesson (`video_title` on the `teach` tool); a
+  lesson without one opens on its title.
+- A video leaves out the steps that had nothing to do when the lesson
+  was shown: one whose every action was already so (a Deselect All with
+  nothing selected, a stitch type the object had) used to hold its
+  sentence on screen while nothing happened.
+- "A step couldn't be shown, so no video was saved" no longer comes of
+  a click that lands under something floating over the canvas. In a
+  video of a shape of its own the drawing is fitted to a smaller frame,
+  which could put its top under the Pen's options: a click there was
+  refused, and the whole video with it. Now the canvas is slid from
+  under whatever floats over the spot, as a hand would, in a lesson in
+  the window too.
+- A teacher that drafts a drawing and then gives the same steps again,
+  where it could have said to show the draft, no longer has them
+  rehearsed a second time: they start at once. And it's told more
+  plainly not to write them out again.
+- Lesson videos are shorter and quieter. They have the step's words
+  and nothing else to read: no notes beside the controls (where a
+  lesson had one, the pointer rests there a moment and the camera comes
+  in instead), no command named as it's given, and no lesson name over
+  every frame, now that the title card says it. A step's words are cut
+  to their first clause. Steps that only say or point something out are
+  left out, Deselect All is done without a trip to bare canvas, and the
+  pauses between steps are shorter. The bar's speed is the video's too:
+  at 2× the video plays no slower than that. **Quick Cuts** in the
+  Video… menu (on to begin with) goes straight to each thing done: the
+  pointer's trips across the window are cut to a dash, and drags are
+  still shown whole.
+- A video leaves out the teacher's own mistakes. When the teacher puts
+  right something an earlier step drew wrong, it says which step
+  (`fixes` on the step, with that step's actions as they should have
+  been); the video shows the thing done right the first time and
+  leaves the fix out. If the lesson can't be played that way, the video
+  is made of the lesson as it was shown. The teacher is also asked to
+  keep each step's sentence to a dozen words and to use notes sparingly.
+- "…is under the lesson's bar" no longer stops a step. The bar makes
+  way for a spot under it by going to the foot of the canvas, where it
+  could cover the other end of a drag from corner to corner (and once
+  there it never came back). Now it goes wherever leaves every spot
+  clear, top or foot, and where neither does the view is drawn out
+  until they all are.
+- A video's words keep their place. They went to the top of the frame
+  when the work was at its foot and back down the moment it wasn't, so
+  in one step they could go up, down and up again. Now they move only
+  from over what's being done, and stay where they went.
+- Teaching mode is off when ZigZag starts. It used to be kept from the
+  last time, so the Agent panel could open with the teacher answering
+  when you meant to ask for a change.
+- Next Step and Previous Step work at any point of a lesson, in the
+  middle of a step too (they were greyed while the teacher worked).
+  Next finishes the step being shown at once and shows the one after;
+  Previous takes the step back to its start. From the start again works
+  from the middle of a step as well.
+- Every lesson starts on the design itself. Split is for the lesson
+  it's pressed in, and is no longer how the next one starts.
+- Turning Split off no longer clears the canvas of what the teacher
+  drew. If you haven't changed your own side, the teacher's work comes
+  over to your design (one change, yours to undo), with what it had
+  selected and the tool it held, and the lesson goes on from there,
+  back a step included. If you have worked on your own side, that's
+  what stays, as before.
+- Fewer warnings in the Agent panel during a lesson. A step that
+  couldn't be shown is a quiet line saying which step and why, where the
+  whole of what the agent was told (every control on screen, by name)
+  used to be shown as a warning. An agent that asks about the design
+  while a lesson is playing is told so at once, where its call used to
+  go unanswered ("the studio didn't answer in time"). And the check
+  for problems a turn left in the design isn't run on what a lesson
+  drew: the Issues list has them. Deselect All with nothing selected no
+  longer stops a lesson.
+- A fill with an end point is sewn toward it. Its rows were sewn away
+  from the start point, wherever the end point was, and then a straight
+  line of stitches ran from the last row back across the finished fill to
+  the end point. Now the rows finish at the end point. With the start
+  and end side by side, the needle goes in at the start, runs to the far
+  side under the rows still to come, and sews back to the end. With the
+  end point partway along the fill, the rows on each side of it are sewn
+  toward it, one half and then the other, the thread taken between them
+  under the half still to come. The fill's sections are put in the order
+  that keeps travel off rows already sewn and finishes on the end point,
+  and a start point that can only be reached across the open cloth (the
+  tip of a C, ending on the same arm) counts as a cut in that choice. A
+  start point is reached round the inside of the outline where a straight
+  way to the first row would leave the shape, instead of being passed
+  over. A fill with neither point is sewn as before.
+- A shorter Stitch panel bottom. Underlay is one menu (Automatic, or
+  its passes) at any width. The Sewing, Trim and Connect rows are one:
+  a Start menu (where sewing starts, Trim Before, As Planned) and an End
+  menu (where it ends, Trim After, Jump to Next, Run to Next, Stop, As
+  Planned, a dashed ring), with the Layers list's marks for each, and beside each name
+  the marks of what's set, lit as the Layers bar lights them.
+- A dock's « / » is gone from its first panel's header. Collapse to
+  Icons is in each docked panel's ☰ menu (Expand Panels, from a panel
+  flown out of the strip) and, for the panels on the right, in the
+  Window menu. The toolbar's sidebar buttons switch their dock between
+  its panels and the strip of their icons, where they hid it; the Window
+  menu's Left Dock and Panels still hide it outright.
+- Fill rows in arcs, chevrons and waves. Under Fill Angle in the Stitch
+  panel, a row of icons lays a fill's direction line for you: none
+  (straight rows), down the middle of the shape (Follow Shape), or from
+  side to side as an arc of a circle, a peak or a wave. A second click
+  turns the line over, and the icon of the shape laid is lit. The arc
+  goes as far round as the fill's rows still follow it, up to half a
+  circle. Each is an ordinary line afterwards, for the Fill Angle tool
+  and the path tools. In the Compact layout the icons are with the
+  advanced settings, until a fill has a line. Setting the angle (in
+  the panel, or by dragging across the fill with the Fill Angle tool) no
+  longer drops a fill's line: an arc, peak or wave is laid again at the
+  new angle, the same way up, and any other line turns with it about
+  its middle (for agents too). Dragging the middle of a straight Fill Angle line
+  now bends it into an arc of a circle, its ends curving into it, where
+  it made a dome with points at its ends; a smooth point of a line
+  dragged with that tool bends the line through it as the Curvature tool
+  does, and a Peak's point stays a point. Agents lay the same lines with
+  `direction_mm` `"arc"`, `"peak"` or `"wave"`. Thanks to André Monteiro
+  for the Arc this is built on
+  ([#67](https://github.com/simpsoka/zigzag/pull/67)).
+- Stitches follow an edit sooner in a design of like colors. Moving a
+  point of a connection in a traced design of some 130 greens left the
+  thread where it had been for most of a second before it went to the
+  new line, and so did every other edit there. Nearly all of that was
+  one search: for a way to sew from one object to the next across thread
+  of a like color (the document's Blend), which asks what lies under
+  each of some hundred thousand points, and read every edge of every
+  object for each. An object's edges are now sorted by height once, and
+  a point is asked of the few that pass it. A fill's area as its rows
+  cover it is kept from one plan to the next as well. The stitches are
+  the same to the last one. That design is planned again in 53 ms where
+  it took 620, and opens in 0.2 s where it took 0.75.
+- Stitches follow an edit sooner in a design with lettering in it. The
+  order a letter's satin columns are sewn in is searched for (the one
+  with fewest cuts), and it was searched for again every time the design
+  was planned, whatever had changed: in a design with a line of type of
+  38 columns, over 0.7 s of the 0.83 s each edit took. What the search finds
+  for a letter is now kept from one plan to the next, by everything the
+  search reads (the letter's columns, where the thread comes to it, the
+  columns sewn before, the steps found cut when an order was tried out),
+  and used again while the object sewn next is still reached from the
+  same places. And the search itself, when the lettering has changed and
+  it has to be made, takes the same steps in under half the time: its
+  tables are looked up with a quicker hash, the ways to go on from each
+  place are sorted by distance once and not at every step, and what a
+  step works out for all of them it works out once. The stitches are the
+  same to the last one. That design is planned again in 0.06 s where it
+  took 0.83, and from nothing in 0.46 s where it took 1.0.
+- And sooner again, in any design. The ground a connecting thread can
+  hide under (the object it's going to, and what's sewn over it later)
+  is kept from one plan to the next, and finding it again meant reading
+  every coordinate of every object it's made of, at each gap between
+  pieces. An object's area is now fingerprinted once a plan, and a
+  satin's columns once for as long as they're kept. That takes a tenth
+  to a fifth off each plan after an edit in the designs timed (88 ms to
+  71, 54 to 42). The stitches are the same to the last one.
+- Edit Stitches works on an appliqué. Object › Edit Stitches wasn't
+  offered for one, and a double-click on it only left a line in the
+  status bar: an appliqué is sewn in three steps with two machine stops
+  between them, and edited stitches had nowhere to keep a stop. They
+  do now. Its needle points are edited like a fill's or a satin's: the
+  satin cover is what's shown, the Underlay box brings in the placement
+  line and the tack-down, and however the points are moved, added or
+  taken out the machine still stops to have the fabric laid on and
+  trimmed. Saved with the object as before (a run sewn after a stop
+  begins with `stop`); a design saved this way and opened in 0.1.17
+  sews the appliqué from its shape and settings instead. Agents'
+  `get_stitches` marks such a run `after_stop`, and `edit_stitches`
+  keeps the stops. Tartan and satins in several colors are still not
+  edited point by point.
+- Dialogs can be moved. A tool's dialog (Round Corners, Simplify,
+  Rotate, the Distort & Transform effects) opens over the design it
+  changes as you type, with no way to see what it did: drag it by its
+  heading, or anywhere on it that isn't a control, and it goes where
+  it's put. Offset Path, Clean Up, Add Text, Test Swatches and a
+  shape's size window are dragged by their title bars. So is every
+  other dialog (Settings, Cloud Designs, Contact Support, the
+  questions). A dialog stays inside the window and opens where it was
+  left until ZigZag is quit.
+- Help › Contact Support: a long message scrolls in its box, with a
+  scroll bar, instead of growing the window until Send and Cancel were
+  off the bottom of it and the message had to be cut down to send it.
+- An agent can say how to do a thing by hand, not only do it. Asked "how
+  do I add direction lines to a satin?" or "where is that setting?", it
+  looks the window up with a new tool, `gui_guide`: every tool in the
+  tool strip with its key and steps, every menu command with its path
+  and shortcut, what each panel holds, the Stitch panel row each
+  `set_object` setting is in, and what each of the agent's own tools is
+  in the window. The keys are those of the system ZigZag is running on,
+  and where the window is in another language each name comes as the
+  person sees it too. It's made from the tools glossary and the menus
+  themselves, so it can't fall behind them.
+- The README said the Fill Angle tool's key was A in one place: it's G
+  (A is Direct Selection). It now also says how a satin's rungs are
+  drawn and edited: the Satin Column tool (Shift+P), Object › Break into
+  Columns, and Direct Selection afterwards.
+- Every space typed into lettering is kept: several in a row, and at
+  the start or end of a line, each as wide as a space and each with its
+  own place for the caret. They were drawn as one, and dropped at a
+  text's ends, so a second space did nothing but leave the caret where
+  it was. Spaces at the end of a centered or right-aligned line don't
+  move its letters. Text from before is read as it was drawn (one space
+  where several were typed) and stays that way, whatever else about it
+  is changed, until more spaces are typed. A tab pasted in is a space,
+  with its own caret, and a carriage return is a line's end. Thanks to
+  Ansuman Samal for the fix this is built on
+  ([#54](https://github.com/simpsoka/zigzag/pull/54)).
+- Realistic thread: close up, each stitch is drawn as yarn, with its
+  twist, a crown that catches the light and a rounded end where it goes
+  into the fabric, and satin as a fuller, smoother strand. A long satin
+  stitch stays bright between its ends, and black or another dark thread
+  keeps a faint sheen, so its stitches can be told apart. Further out
+  the detail fades to shading, so a fill doesn't turn into a pattern of
+  its own. It's on by default; View › Realistic Thread, or the checkbox
+  in View Options at the top right, switches back to the plain look,
+  which can be easier to read stitch by stitch. Only where the GPU draws
+  the stitches: the CPU, the Sew screen among them, draws them plainly as
+  before, and so does a computer whose graphics can't build the
+  realistic look, rather than losing the GPU altogether. It costs about
+  what the plain look does. Thanks to wesleydanieell for the realistic
+  thread
+  ([#72](https://github.com/simpsoka/zigzag/pull/72)).
+- The Curvature tool's curve no longer swings out the wrong way. After a
+  short step, a point placed a long way back past where the step began
+  sent the curve off away from it and round in a wide loop: it followed
+  the circle through the three points, which there goes more than half
+  way round. Now it bends toward the middle of the turn instead, easing
+  into that as the turn grows, so a point being dragged doesn't jump.
+  Thanks to wesleydanieell for the fix this is built on
+  ([#73](https://github.com/simpsoka/zigzag/pull/73)).
+- The Shape Builder and Pathfinder no longer stall on shapes nearly on
+  top of each other. The slivers between their edges were kept until the
+  end and cut again by every shape after, so two dozen circles 2 mm
+  apart took half a minute, and a dozen closer ones two minutes, with
+  the window not answering. They take a few hundredths of a second now,
+  and 400 a few seconds. The parts found are the same, except that two
+  a hairline had joined are now two parts, and a small part beside such
+  a hairline is no longer lost.
+- Pathfinder › Divide and the Shape Builder keep fine details. A thin
+  line or a dot (under a square millimetre, or thinner than a fifth of
+  one), drawn by itself or as one part of a bigger shape, was taken for
+  a sliver left between two shapes' edges, wherever it lay. Divide
+  dropped it, and cut a slot where it had been in the shape under it;
+  the Shape Builder couldn't pick it out, so a drag over every part
+  left a shape's details behind as an object of their own. A detail is
+  now a part like the rest, where it's seen: whole across the edges of
+  the shapes it lies on, which stay whole under it, and less what a
+  shape in front covers.
+- Running stitch round a curve no longer comes out in stitches a tenth
+  of a millimetre long. The walk round the inside of a fill's edge, the
+  thread's way round that edge from one part of a fill to the next,
+  running-stitch outlines, contour fills and an appliqué's placement
+  line all put a stitch at every point of the outline they followed. An
+  outline drawn in many short curves (traced art, a small shape scaled
+  up, a hole another shape cuts in a fill) has points 0.1 to 0.5 mm
+  apart, and that many tiny stitches one after another fray the thread
+  at the needle until it breaks: a Brother Skitch stopped with "upper
+  thread" at the same place in one design time after time, with two
+  makes of thread, and from Artspira too. Stitches are now the length
+  set, the same from one corner to the next, and shorter only round a
+  curve, so that none passes more than 0.1 mm from the line; corners are
+  still sewn exactly. In that design the stitches under 0.15 mm went
+  from 88 to 4, and its first hundred stitches from 0.39 mm on average
+  to 1.39 mm. Of 26 designs tried, 17 had such a stretch somewhere
+  before and 7 do now, each in a shape that small itself (the point of
+  a crescent, a squiggle in a traced line, stitches of an imported
+  file). Designs from before come out with fewer stitches, and look
+  the same.
+- The checks find what's left of them: "Tiny stitches one after
+  another", a warning, where ten or more stitches in a row average
+  under 0.3 mm, with the object and the place. Raising Min stitch to
+  0.3 mm joins them into longer ones, and an agent reviewing a design
+  is told to do that.
+- Less work per frame in a design of many objects. Reading every
+  object's outline (for snapping, the lasso, Clean Up) walks the drawing
+  once, not once for each object. A point being dragged gathers the
+  points of its path it can snap to at the start of the drag, not at
+  every move. The Direct Selection pointer passing over the canvas
+  looks only for a point of the picked path under it, not along the
+  path's segments and through every object. And a click on a straight
+  segment is found by where it falls on the line, without walking it
+  as a curve.
+- Windows and Linux: a menu taller than the window scrolls. The Object
+  menu is longer than a small or unmaximized window is high: it opened
+  up over the menu bar with its last commands (Simplify Design, Test
+  Swatches) past the window's edge, where nothing could reach them. A
+  menu now opens under its title in the room there is, with a thin
+  scroll bar when there's more below, and the wheel or a drag of the
+  bar brings the rest in. Submenus do the same. A menu that fits is as
+  it was. Thanks to Tyeth Gundry, who found it and wrote the scrolling
+  ([#66](https://github.com/simpsoka/zigzag/pull/66)).
 - New "Underlay inset" setting per object (Advanced mode; `underlay_inset_mm` in the agent tools):
   how far inside the edge a satin's contour and zigzag underlay, or a fill's
   edge walk and underlay rows, run, 0 to 3 mm. Unset sews as before.
@@ -14,7 +587,47 @@
   the design when the whole design is moved, turned or scaled, instead of
   staying where it was. (An object moved alone still keeps its route.)
 - The agent sets where an object starts and ends in mm (`set_object`'s
-  `start_mm` and `end_mm`) and reads them back in `get_design`.
+  `start_mm` and `end_mm`) and reads them back in `get_design`. Thanks to artapo
+  ([#69](https://github.com/simpsoka/zigzag/pull/69)).
+
+- The Scissors and the Eraser, in the Shape Builder's flyout beside the
+  Knife. **Scissors**: click a line to cut it in two (the second piece is
+  sewn straight after the first), or a closed outline to open it there.
+  It has no key of its own: C is Contour Fill. **Eraser** (Shift+E):
+  fills lose the area under it, as one object if they hold together or a
+  piece each if it parts them, and lines are cut where it passes;
+  Alt-drag rubs out a box, and [ and ] size it. A piece cut off takes
+  neither stitches edited by hand nor a thread route drawn to the object.
+- A connection can be re-routed from the middle of a stretch. The
+  selected object's connection shows a small ring at the middle of each
+  straight stretch, with the Selection and Direct Selection tools;
+  dragged, it pulls a new turn out from right there.
+- A thread route drawn by hand is checked against what it lies on now.
+  Where 2 mm or more of it stands out, the object is noted in the
+  checks, with how much is on bare cloth, and an agent setting a route
+  is told. Such a route may also be joined to the thread where it comes
+  nearest, instead of straight to its first and last points across
+  whatever lies between, when that shows at least 1 mm less: on 27 real
+  designs, drawn routes showed 96 mm where they had shown 133.
+- Share panel: while this computer has shared nothing, **See an
+  example** beside "Not shared yet." opens an example share page.
+- The Agent panel's offer of this design's last chat is its title,
+  underlined as a link and cut to one line, with how long ago after it.
+- A comment pin left with nothing in it goes once it's no longer being
+  written, as Escape already did, instead of staying as an empty
+  "Add a comment…" row.
+- A lesson's notes keep out of the way: a note left up after a step goes
+  once you press a button or key of your own, keeps off what's selected
+  on the canvas, and fades almost away under your pointer. The lesson
+  bar stays still while its Video menu is open.
+- A command a lesson runs by its keys acts on the lesson's copy, never
+  your own file (a ⌘S step beside your design would have saved over
+  it). Ending a lesson stops a video still being made and puts the view
+  back.
+- The Shape Builder and Pathfinder divide a big scattered selection at
+  once: a thousand circles standing apart took 5.6 s, now 41 ms.
+- Plans from scratch take about 7% less time, with the same stitches to
+  the last one: the zones travel hides in are built a row at a time.
 
 ## 0.1.17 — 2026-12-02
 

@@ -261,6 +261,24 @@ impl Review {
         self.turns.iter_mut().find(|t| t.id == id)
     }
 
+    /// Take away the notes left with nothing in them, once they're no
+    /// longer being written (a stray click while annotating, then a click
+    /// elsewhere): an empty pin tells the agent nothing, and its row in
+    /// the list would read like an empty field. Sent ones stay.
+    pub fn drop_blank(&mut self) {
+        let editing = self.editing;
+        let before = self.notes.len();
+        self.notes.retain(|n| {
+            n.state != NoteState::Open || Some(n.id) == editing || !n.text.trim().is_empty()
+        });
+        if self.notes.len() != before
+            && let Some(sel) = self.selected
+            && !self.notes.iter().any(|n| n.id == sel)
+        {
+            self.selected = None;
+        }
+    }
+
     /// The next note's number on `tab`: after the ones still there.
     fn next_number(&self, tab: u32) -> u32 {
         self.live(tab).map(|n| n.number).max().unwrap_or(0) + 1
@@ -386,7 +404,26 @@ pub fn annotate_button(ui: &mut egui::Ui, on: bool) -> egui::Response {
     resp
 }
 
-/// The disc behind the prompt's buttons (Annotate, Send): one size for both.
+/// Teaching mode: a mortarboard beside Annotate; while on, white on a
+/// disc of the teacher's blue.
+pub fn teach_button(ui: &mut egui::Ui, on: bool) -> egui::Response {
+    let p = pal_ui(ui);
+    let (r, resp) = ui.allocate_exact_size(Vec2::splat(BUTTON), Sense::click());
+    let fill = if on {
+        crate::teach::BLUE.gamma_multiply(if resp.hovered() { 0.85 } else { 1.0 })
+    } else if resp.hovered() {
+        p.text.gamma_multiply(0.14)
+    } else {
+        Color32::TRANSPARENT
+    };
+    round_button(ui.painter(), r, fill);
+    let icon = Rect::from_center_size(r.center(), Vec2::splat(ICON + 1.0));
+    icons::paint(ui.painter(), icon, Icon::Teach, if on { Color32::WHITE } else { p.text });
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, tr("Teaching Mode")));
+    resp
+}
+
+/// The disc behind the prompt's buttons (Teach, Annotate, Send): one size for all.
 fn round_button(p: &egui::Painter, r: Rect, fill: Color32) {
     if fill != Color32::TRANSPARENT {
         p.circle_filled(r.center(), BUTTON / 2.0, fill);
@@ -832,7 +869,10 @@ impl Studio {
                 .into_iter()
                 .filter(|p| p["level"] != "note")
                 .collect();
-            if let Some(first) = new.first() {
+            // (Not after a lesson: what it drew was to show how, the
+            // teacher puts nothing right, and the Issues list has them.)
+            let lesson = self.agent.role == crate::agent::Role::Teacher;
+            if let Some(first) = new.first().filter(|_| !lesson) {
                 let what = first["message"]
                     .as_str()
                     .unwrap_or("a problem")
@@ -967,9 +1007,11 @@ impl Studio {
         }
     }
 
-    /// Close the note being written (one with nothing in it stays a pin).
+    /// Close the note being written (one with nothing in it goes: see
+    /// [`Review::drop_blank`]).
     fn finish_note(&mut self) {
         self.review.editing = None;
+        self.review.drop_blank();
     }
 
     /// Pin a note at `at` (a box to `to`) and start writing it.
@@ -1384,6 +1426,7 @@ impl Studio {
     /// send button. Sending gives it to the agent there and then (or, while
     /// it's busy, when it's done).
     pub(crate) fn note_editor(&mut self, ctx: &egui::Context) {
+        self.review.drop_blank();
         let Some(id) = self.review.editing else {
             return;
         };
@@ -1867,7 +1910,7 @@ impl Studio {
     }
 
     /// One pane: the hoop and a version's stitches, through `view`.
-    fn draw_pane(
+    pub(crate) fn draw_pane(
         &self,
         painter: &egui::Painter,
         body: Rect,
@@ -2519,6 +2562,30 @@ mod tests {
     }
 
     #[test]
+    fn a_pin_left_empty_goes_once_its_no_longer_being_written() {
+        let mut h = studio();
+        h.state_mut().set_annotating(true);
+        h.state_mut().add_note(P::new(0.0, 0.0), None);
+        h.run_steps(2);
+        assert_eq!(h.state().review.notes.len(), 1, "kept while written");
+        // Another pin elsewhere: the first, still empty, goes.
+        h.state_mut().add_note(P::new(100.0, 0.0), None);
+        h.run_steps(2);
+        assert_eq!(h.state().review.notes.len(), 1);
+        h.state_mut().review.notes[0].text = "here".into();
+        h.state_mut().review.editing = None;
+        h.run_steps(2);
+        assert_eq!(h.state().review.notes.len(), 1, "one with words stays");
+        // An empty one, then annotating stops.
+        h.state_mut().add_note(P::new(200.0, 0.0), None);
+        h.run_steps(1);
+        h.state_mut().set_annotating(false);
+        h.run_steps(2);
+        assert_eq!(h.state().review.notes.len(), 1);
+        assert_eq!(h.state().review.notes[0].text, "here");
+    }
+
+    #[test]
     fn comments_are_one_chip_in_the_prompt_box_that_opens_into_a_list() {
         use egui_kittest::kittest::Queryable;
         let mut h = studio();
@@ -2940,3 +3007,4 @@ mod tests {
         assert_eq!(thousands(1234567), "1,234,567");
     }
 }
+

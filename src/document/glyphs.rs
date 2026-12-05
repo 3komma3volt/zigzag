@@ -132,11 +132,23 @@ impl Document {
                         let cluster: Vec<char> = g.text.chars().collect();
                         let n = cluster.len().max(1);
                         let mut at = pos;
+                        // (A tab in the text is laid out as a space, and
+                        // is that space's character.)
+                        let shows = |typed: char, laid: char| {
+                            typed == laid
+                                || (laid == ' '
+                                    && super::lettering::LAID_OUT_AS_SPACES.contains(&typed))
+                        };
                         let found = loop {
                             if at + cluster.len() > chars.len() {
                                 break None;
                             }
-                            if !cluster.is_empty() && chars[at..at + cluster.len()] == cluster[..] {
+                            if !cluster.is_empty()
+                                && chars[at..at + cluster.len()]
+                                    .iter()
+                                    .zip(&cluster)
+                                    .all(|(&typed, &laid)| shows(typed, laid))
+                            {
                                 break Some(at);
                             }
                             if at < chars.len() && (chars[at].is_whitespace() || chars[at] == '\n')
@@ -302,5 +314,65 @@ mod tests {
         let (c2, b2) = d.carets_and_boxes(i);
         assert_eq!(c2.at, c.at);
         assert_eq!(b2, d.glyph_boxes(i));
+    }
+
+    /// Every space typed is set, wherever it is in the text, and has a
+    /// caret of its own. (After Ansuman Samal's test in PR 54.)
+    #[test]
+    fn every_space_is_set_and_has_its_caret() {
+        for text in ["A B", "A  B", "A   B", "A     B", "   A", "A   ", "A   B   C"] {
+            let (d, i) = doc_with(text, TextSpec::default());
+            assert_eq!(d.lettering(i).unwrap().text, text);
+            let g = d.glyph_boxes(i);
+            let n = text.chars().count();
+            assert_eq!(
+                g.iter().map(|b| b.chars.clone()).collect::<Vec<_>>(),
+                (0..n).map(|k| k..k + 1).collect::<Vec<_>>(),
+                "{text:?}"
+            );
+            let c = d.carets(i);
+            assert_eq!(c.at.len(), n + 1, "{text:?}");
+            for (k, w) in c.at.windows(2).enumerate() {
+                assert!(
+                    w[1].0.x > w[0].0.x + 1.0,
+                    "{text:?}: the caret after character {k} is where the one before it is"
+                );
+            }
+        }
+        // More spaces, more room.
+        let width = |s: &str| {
+            let (d, i) = doc_with(s, TextSpec::default());
+            let c = d.carets(i);
+            c.at.last().unwrap().0.x - c.at.first().unwrap().0.x
+        };
+        let (w1, w2, w3) = (width("A B"), width("A  B"), width("A   B"));
+        assert!(w2 > w1 + 5.0 && w3 > w2 + 5.0, "{w1} {w2} {w3}");
+        assert!(((w3 - w2) - (w2 - w1)).abs() < 0.5, "each as wide as the last");
+    }
+
+    /// A tab (pasted in) is set as a space, and is that space's character:
+    /// the carets after it are where they belong.
+    #[test]
+    fn a_tab_is_the_space_it_is_set_as() {
+        for text in ["A\tB", "A\t B", "A \tB", "A\t\tB"] {
+            let (d, i) = doc_with(text, TextSpec::default());
+            assert_eq!(d.lettering(i).unwrap().text, text);
+            let g = d.glyph_boxes(i);
+            let n = text.chars().count();
+            assert_eq!(
+                g.iter().map(|b| b.chars.clone()).collect::<Vec<_>>(),
+                (0..n).map(|k| k..k + 1).collect::<Vec<_>>(),
+                "{text:?}"
+            );
+            let c = d.carets(i);
+            assert_eq!(c.at.len(), n + 1);
+            // The last caret is after the B, not before it.
+            assert!(
+                c.at[n].0.x > g[n - 1].left_mid().x + 1.0,
+                "{text:?}: {:?} vs {:?}",
+                c.at[n],
+                g[n - 1]
+            );
+        }
     }
 }

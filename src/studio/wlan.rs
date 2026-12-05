@@ -420,6 +420,9 @@ impl WlanSend {
     /// only when that's changed is each drive asked about), less often
     /// where asking is the only way to know.
     pub fn look_for_drives(&mut self, ctx: &egui::Context) {
+        if crate::teach::rehearse::on() {
+            return;
+        }
         let Some(last) = self.listed_at else {
             self.mounted = self.drives().mounted();
             return self.list_drives(ctx);
@@ -564,6 +567,9 @@ impl WlanSend {
     /// Search the network (and ask the machine last used, which may be
     /// on another network the search doesn't cover).
     pub fn search(&mut self, ctx: &egui::Context) {
+        if crate::teach::rehearse::stops_at("a search for machines on the network") {
+            return;
+        }
         {
             let mut s = self.shared.lock().unwrap();
             if s.searching.is_some() {
@@ -775,6 +781,9 @@ impl WlanSend {
         ctx: &egui::Context,
         shown: bool,
     ) -> Result<(), String> {
+        if crate::teach::rehearse::stops_at("a design sent to a machine") {
+            return Err("a lesson's rehearsal sends nothing".into());
+        }
         let host = self.chosen.clone().ok_or_else(|| {
             said!(
                 shown,
@@ -1831,7 +1840,7 @@ impl Studio {
                                 // (Privacy & Security: macOS has no address
                                 // for its Local Network page, tried on macOS
                                 // 26; one that takes this one lands on it.)
-                                let _ = std::process::Command::new("open")
+                                let _ = std::process::Command::new(crate::teach::rehearse::program("open"))
                                     .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
                                     .spawn();
                                 permission = true;

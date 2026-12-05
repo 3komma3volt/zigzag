@@ -314,7 +314,7 @@ fn fetch(url: &str) -> Result<(Vec<u8>, Option<String>), String> {
     } else {
         "=https"
     };
-    let mut cmd = Command::new("curl");
+    let mut cmd = Command::new(crate::teach::rehearse::program("curl"));
     cmd.args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--proto", protocols, "--proto-redir", protocols])
         .args([

@@ -39,6 +39,16 @@ pub enum Place {
     TopLeft,
 }
 
+/// Where a place is in the window: the corner or edge it's measured from,
+/// how far from it, and whether the rest of the app dims behind.
+fn place_at(place: Place) -> (egui::Align2, Vec2, bool) {
+    match place {
+        Place::Center => (egui::Align2::CENTER_CENTER, Vec2::ZERO, true),
+        Place::Top => (egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0), false),
+        Place::TopLeft => (egui::Align2::LEFT_TOP, Vec2::new(56.0, 64.0), false),
+    }
+}
+
 /// A modal dialog with the studio's look; `add` draws its contents (start
 /// with [`heading`]).
 pub fn show<R>(
@@ -47,27 +57,87 @@ pub fn show<R>(
     place: Place,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> egui::ModalResponse<R> {
+    show_with(ctx, id, place, MARGIN, |ui| {
+        ui.set_min_width(MIN_W);
+        ui.set_max_width(MAX_W);
+        add(ui)
+    })
+}
+
+/// [`show`] for a dialog that sets its own width, with `margin` inside its
+/// frame.
+///
+/// A dialog can be dragged, by its heading or anywhere that isn't a
+/// control, off whatever it's covering (a tool's dialog opens over the
+/// design it changes); it's kept inside the window, and opens where it was
+/// left for as long as the app runs.
+pub fn show_with<R>(
+    ctx: &egui::Context,
+    id: egui::Id,
+    place: Place,
+    margin: i8,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::ModalResponse<R> {
     let p = crate::theme::pal(ctx);
     let frame = egui::Frame::window(&ctx.global_style())
         .fill(p.toolbar)
         .stroke(egui::Stroke::new(1.0, p.separator))
         .corner_radius(CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(MARGIN));
-    let modal = egui::Modal::new(id).frame(frame);
-    let modal = match place {
-        Place::Center => modal,
-        Place::Top => modal.backdrop_color(Color32::TRANSPARENT).area(
-            egui::Modal::default_area(id).anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0)),
-        ),
-        Place::TopLeft => modal.backdrop_color(Color32::TRANSPARENT).area(
-            egui::Modal::default_area(id).anchor(egui::Align2::LEFT_TOP, Vec2::new(56.0, 64.0)),
-        ),
-    };
-    modal.show(ctx, |ui| {
-        ui.set_min_width(MIN_W);
-        ui.set_max_width(MAX_W);
-        add(ui)
-    })
+        // (The margin is inside what's dragged, below.)
+        .inner_margin(egui::Margin::ZERO);
+    let (align, at, dim) = place_at(place);
+    let moved_id = id.with("dialog-moved");
+    let moved: Vec2 = ctx.data(|d| d.get_temp(moved_id)).unwrap_or_default();
+    // (An area that's anchored stays where it's put, so where it's put is
+    // the dialog's place and how far it's been dragged from it.)
+    let mut modal = egui::Modal::new(id)
+        .frame(frame)
+        .area(egui::Modal::default_area(id).anchor(align, at + moved));
+    if !dim {
+        modal = modal.backdrop_color(Color32::TRANSPARENT);
+    }
+    let mut dragged = None;
+    let shown = modal.show(ctx, |ui| {
+        // The whole dialog, margin and all, takes the drag; the controls
+        // drawn on it take theirs first.
+        let all = ui.scope_builder(egui::UiBuilder::new().sense(Sense::drag()), |ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::same(margin))
+                .show(ui, add)
+                .inner
+        });
+        if all.response.dragged_by(egui::PointerButton::Primary) {
+            dragged = Some(all.response.drag_delta());
+        }
+        all.inner
+    });
+    if let Some(by) = dragged {
+        // No further than the window's edges (where it's drawn is kept
+        // inside them anyway; this keeps what's remembered the same, so a
+        // drag back takes hold at once).
+        let screen = ctx.content_rect();
+        let size = shown.response.rect.size();
+        let home = align.align_size_within_rect(size, screen).min + at;
+        let least = screen.min - home;
+        let most = screen.max - size - home;
+        let to = (moved + by).min(most).max(least);
+        ctx.data_mut(|d| d.insert_temp(moved_id, to));
+    }
+    shown
+}
+
+/// Where a titled window opens: `offset` from the `align` corner or edge
+/// of the app's window. From there it's dragged like any dialog, and it
+/// opens where it was left for as long as the app runs.
+pub fn opens<'a>(
+    window: egui::Window<'a>,
+    ctx: &egui::Context,
+    align: egui::Align2,
+    offset: Vec2,
+) -> egui::Window<'a> {
+    window
+        .pivot(align)
+        .default_pos(align.pos_in_rect(&ctx.content_rect()) + offset)
 }
 
 /// The dialog's heading (wraps when long).
@@ -178,4 +248,66 @@ fn allocate(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, BUTTON_H), sense);
     (rect, resp, galley)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Studio;
+    use eframe::egui::{self, Pos2, Vec2};
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+
+    fn drag(h: &mut Harness<'_, Studio>, from: Pos2, to: Pos2) {
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        for k in 1..=4 {
+            h.hover_at(from + (to - from) * (k as f32 / 4.0));
+            h.run_steps(1);
+        }
+        h.drop_at(to);
+        h.run_steps(3);
+    }
+
+    /// A dialog opens over the design; dragged by its heading it goes where
+    /// it's put, no further than the window's edge, and opens there again.
+    #[test]
+    fn a_dialog_is_dragged_by_its_heading_and_opens_where_it_was_left() {
+        let size = Vec2::new(1200.0, 800.0);
+        let mut h = Harness::builder()
+            .with_size(size)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(2);
+        h.state_mut().run_action(crate::commands::Action::ContactSupport);
+        h.run_steps(3);
+        let at = |h: &Harness<'_, Studio>| h.get_by_label("Contact Support").rect();
+        let home = at(&h);
+        let by = Vec2::new(-180.0, 60.0);
+        drag(&mut h, home.center(), home.center() + by);
+        let moved = at(&h);
+        assert!((moved.min - home.min - by).length() < 2.0, "{home:?} -> {moved:?}");
+        // What's on it still works where it is now.
+        h.get_by_label("Message").type_text("Still here.");
+        h.run_steps(2);
+        assert_eq!(h.state().support.message, "Still here.");
+        // Closed and opened again: where it was left.
+        h.get_by_label("Cancel").click();
+        h.run_steps(3);
+        assert!(!h.state().support.open);
+        h.state_mut().run_action(crate::commands::Action::ContactSupport);
+        h.run_steps(3);
+        assert!((at(&h).min - moved.min).length() < 2.0, "{moved:?} -> {:?}", at(&h));
+        // Thrown at a corner, all of it stays in the window…
+        let from = at(&h).center();
+        drag(&mut h, from, from + Vec2::new(3000.0, 3000.0));
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, size);
+        let send = h.get_by_label("Send").rect();
+        assert!(screen.contains_rect(send), "{send:?}");
+        // …and a drag back takes hold at once (it isn't remembered as
+        // further out than it went).
+        let from = at(&h);
+        drag(&mut h, from.center(), from.center() - Vec2::new(100.0, 100.0));
+        assert!((from.min - at(&h).min - Vec2::new(100.0, 100.0)).length() < 2.0, "{from:?} -> {:?}", at(&h));
+    }
 }

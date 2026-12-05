@@ -17,7 +17,10 @@
 //! A `u` or a `t` among the points says the ones after it are underlay,
 //! or thread carried under the object from one part of it to the next,
 //! and an `s` that they're the stitching that shows again (as a run's
-//! are to begin with): see [`Layer`].
+//! are to begin with): see [`Layer`]. A run that begins with the word
+//! `stop` is one the machine stops before, in the same thread: the steps
+//! of an appliqué (its placement line, the stop to lay the fabric on, its
+//! tack-down, the stop to trim the fabric, its cover).
 
 use crate::geom::{P, Polyline};
 use std::sync::Arc;
@@ -26,6 +29,9 @@ use std::sync::Arc;
 pub const ATTR: &str = "data-zigzag-stitches";
 /// The same for the outline (stroke) of an element that's filled too.
 pub const STROKE_ATTR: &str = "data-zigzag-stroke-stitches";
+
+/// The word a run the machine stops before begins with.
+const STOP: &str = "stop";
 
 /// More needle points than any machine takes.
 pub const MAX_POINTS: usize = 2_000_000;
@@ -74,6 +80,8 @@ pub struct Stitches {
     runs: Vec<Polyline>,
     /// What each of them is of.
     layers: Vec<Vec<Layer>>,
+    /// The runs the machine stops before (an appliqué's steps), run by run.
+    stops: Vec<bool>,
     /// As they're written in the SVG.
     text: String,
     /// A fingerprint of them.
@@ -108,13 +116,23 @@ impl Stitches {
     /// The same, `layers` saying what each point is of (run by run, point
     /// by point; top stitching where it doesn't say).
     pub fn marked(runs: &[Polyline], layers: &[Vec<Layer>]) -> Option<Arc<Stitches>> {
+        Self::stepped(runs, layers, &[])
+    }
+
+    /// The same, `stops` saying which runs the machine stops before (run
+    /// by run; none where it doesn't say). The stop before a run that
+    /// isn't one is made before the next that is.
+    pub fn stepped(runs: &[Polyline], layers: &[Vec<Layer>], stops: &[bool]) -> Option<Arc<Stitches>> {
         let grid = |v: f64| -> Option<i64> {
             let h = (v * 10.0).round();
             (h.is_finite() && h.abs() <= MAX_COORD as f64).then_some(h as i64)
         };
         let mut kept: Kept = Vec::new();
+        let mut kept_stops: Vec<bool> = Vec::new();
+        let mut stop = false;
         let mut total = 0usize;
         for (k, run) in runs.iter().enumerate() {
+            stop |= stops.get(k).copied().unwrap_or(false);
             let of = layers.get(k);
             let mut pts: Vec<(i64, i64, Layer)> = Vec::with_capacity(run.len());
             for (j, q) in run.iter().enumerate() {
@@ -127,12 +145,13 @@ impl Stitches {
             if pts.len() >= 2 {
                 total += pts.len();
                 kept.push(pts);
+                kept_stops.push(std::mem::take(&mut stop));
             }
         }
         if kept.is_empty() || total > MAX_POINTS {
             return None;
         }
-        Some(Arc::new(Self::from_grid(kept)))
+        Some(Arc::new(Self::from_grid(kept, kept_stops)))
     }
 
     /// Stitches from needle points where they are in the design, for an
@@ -147,18 +166,33 @@ impl Stitches {
         layers: &[Vec<Layer>],
         origin: P,
     ) -> Option<Arc<Stitches>> {
+        Self::stepped_at_origin(runs, layers, &[], origin)
+    }
+
+    /// The same, `stops` saying which runs the machine stops before.
+    pub fn stepped_at_origin(
+        runs: &[Polyline],
+        layers: &[Vec<Layer>],
+        stops: &[bool],
+        origin: P,
+    ) -> Option<Arc<Stitches>> {
         let rel: Vec<Polyline> = runs
             .iter()
             .map(|r| r.iter().map(|&q| q - origin).collect())
             .collect();
-        Self::marked(&rel, layers)
+        Self::stepped(&rel, layers, stops)
     }
 
-    fn from_grid(kept: Kept) -> Stitches {
+    fn from_grid(kept: Kept, mut stops: Vec<bool>) -> Stitches {
+        stops.resize(kept.len(), false);
         let mut text = String::with_capacity(kept.iter().map(|r| r.len() * 12).sum());
         for (k, run) in kept.iter().enumerate() {
             if k > 0 {
                 text.push(';');
+            }
+            if stops[k] {
+                text.push_str(STOP);
+                text.push(' ');
             }
             let mut layer = Layer::Top;
             for (j, (x, y, of)) in run.iter().enumerate() {
@@ -184,7 +218,7 @@ impl Stitches {
             .map(|r| r.iter().map(|&(x, y, _)| P::new(x as f64 / 10.0, y as f64 / 10.0)).collect())
             .collect();
         let layers = kept.iter().map(|r| r.iter().map(|q| q.2).collect()).collect();
-        Stitches { runs, layers, text, key }
+        Stitches { runs, layers, stops, text, key }
     }
 
     /// Read them as they're written in the SVG. None for anything that
@@ -192,11 +226,15 @@ impl Stitches {
     /// a run of one point, more points than a machine takes.
     pub fn parse(text: &str) -> Option<Arc<Stitches>> {
         let mut kept: Kept = Vec::new();
+        let mut stops: Vec<bool> = Vec::new();
         let mut total = 0usize;
         for run in text.split(';') {
             let mut pts: Vec<(i64, i64, Layer)> = Vec::new();
             let mut layer = Layer::Top;
-            for word in run.split_ascii_whitespace() {
+            // (Before the run's first point, or it isn't one.)
+            let mut words = run.split_ascii_whitespace().peekable();
+            stops.push(words.next_if_eq(&STOP).is_some());
+            for word in words {
                 if let Some(of) = Layer::of(word) {
                     layer = of;
                     continue;
@@ -219,7 +257,7 @@ impl Stitches {
             }
             kept.push(pts);
         }
-        (!kept.is_empty()).then(|| Arc::new(Self::from_grid(kept)))
+        (!kept.is_empty()).then(|| Arc::new(Self::from_grid(kept, stops)))
     }
 
     /// As they're written in the SVG.
@@ -240,6 +278,11 @@ impl Stitches {
     /// What each needle point is of, run by run.
     pub fn layers(&self) -> &[Vec<Layer>] {
         &self.layers
+    }
+
+    /// Which runs the machine stops before, run by run.
+    pub fn stops(&self) -> &[bool] {
+        &self.stops
     }
 
     /// How many needle points there are.
@@ -269,7 +312,7 @@ impl Stitches {
                     .collect()
             })
             .collect();
-        Self::marked(&runs, &self.layers)
+        Self::stepped(&runs, &self.layers, &self.stops)
     }
 }
 
@@ -601,6 +644,92 @@ mod tests {
         let mut off = shapes.clone();
         off[1].params.kind = Some(Kind::Skip);
         assert!(plan("t", &off, &opt).shape_stitches(1).is_empty());
+    }
+
+    #[test]
+    fn an_appliques_stops_are_kept_with_its_stitches() {
+        use Layer::{Top, Underlay};
+        let s = square(0, 0.0, 0.0, 300.0, Kind::Applique);
+        let opt = PlanOptions::default();
+        let before = plan("t", std::slice::from_ref(&s), &opt);
+        assert_eq!(before.blocks.len(), 3, "placement | tack-down | cover");
+        let stops = before.shape_stitch_stops(0);
+        assert_eq!(stops, [false, true, true]);
+        let (runs, layers): (Vec<_>, Vec<_>) = before.shape_stitches_marked(0).into_iter().unzip();
+        // The cover is what shows; the two steps before it lie under it.
+        assert!(layers[0].iter().chain(&layers[1]).all(|&l| l == Underlay));
+        assert!(layers[2].iter().filter(|&&l| l == Top).count() > 100);
+        // Kept, with the stops between its steps, it's sewn as it was.
+        let mut kept = s.clone();
+        kept.stitches = Stitches::stepped_at_origin(&runs, &layers, &stops, kept.origin);
+        let e = kept.stitches.clone().unwrap();
+        assert_eq!(e.stops(), [false, true, true]);
+        assert_eq!(e.text().matches("stop").count(), 2);
+        assert!(e.text().contains(";stop u "), "{}", &e.text()[..80]);
+        let back = Stitches::parse(e.text()).unwrap();
+        assert_eq!(*back, *e);
+        assert_eq!(back.stops(), e.stops());
+        let after = plan("t", std::slice::from_ref(&kept), &opt);
+        assert_eq!(after.blocks.len(), 3);
+        assert!(after.blocks.iter().all(|b| b.color == s.color));
+        assert!(near(&after.shape_stitches(0), &before.shape_stitches(0), 0.08));
+        assert_eq!(after.shape_stitch_stops(0), stops);
+        let pes = crate::formats::pes::write_pes(&after);
+        let read = crate::formats::read::read_stitch_file(&pes, "pes").unwrap();
+        assert_eq!(read.blocks.len(), 3, "the machine stops twice");
+        // Without them it would sew straight through.
+        let mut through = s.clone();
+        through.stitches = Stitches::marked_at_origin(&runs, &layers, through.origin);
+        assert_ne!(*through.stitches.clone().unwrap(), *e);
+        assert_eq!(plan("t", &[through], &opt).blocks.len(), 1);
+        // Turned with the object, the stops are where they were.
+        assert_eq!(e.turned([0.0, 1.0, -1.0, 0.0]).unwrap().stops(), e.stops());
+        // A step taken out whole: one stop, before the step after it. The
+        // first taken out: the machine still stops before the next.
+        let gone = |k: usize| {
+            let mut left = runs.clone();
+            left[k].clear();
+            Stitches::stepped_at_origin(&left, &layers, &stops, s.origin).unwrap()
+        };
+        assert_eq!(gone(1).stops(), [false, true]);
+        assert_eq!(gone(2).stops(), [false, true]);
+        assert_eq!(gone(0).stops(), [true, true]);
+        let mut first = s.clone();
+        first.stitches = Some(gone(0));
+        assert_eq!(plan("t", &[first.clone()], &opt).blocks.len(), 2, "nothing sewn before it to stop after");
+        let mut fill = square(1, 400.0, 0.0, 100.0, Kind::Fill);
+        fill.color = s.color;
+        assert_eq!(plan("t", &[fill, first], &opt).blocks.len(), 3);
+        // A ring with a hole in it (each step goes round both edges), a
+        // fill of the same thread sewn before it: its steps and stops as
+        // they were.
+        let ring = |x: f64, y: f64, side: f64| vec![p(x, y), p(x + side, y), p(x + side, y + side), p(x, y + side)];
+        let donut = shape(
+            1,
+            Geometry::Fill { rings: vec![ring(0.0, 0.0, 400.0), ring(120.0, 120.0, 160.0)], rule: FillRule::EvenOdd },
+            Kind::Applique,
+            p(0.0, 0.0),
+        );
+        let shapes = vec![square(0, -150.0, 0.0, 100.0, Kind::Fill), donut];
+        let before = plan("t", &shapes, &opt);
+        let stops = before.shape_stitch_stops(1);
+        assert_eq!(before.blocks.len(), 3);
+        assert_eq!(stops.iter().filter(|s| **s).count(), 2, "{stops:?}");
+        assert!(!stops[0]);
+        let (runs, layers): (Vec<_>, Vec<_>) = before.shape_stitches_marked(1).into_iter().unzip();
+        let mut kept = shapes.clone();
+        kept[1].stitches = Stitches::stepped_at_origin(&runs, &layers, &stops, kept[1].origin);
+        let after = plan("t", &kept, &opt);
+        assert_eq!(after.blocks.len(), 3);
+        assert_eq!(after.shape_stitch_stops(1), stops);
+        assert!(near(&after.shape_stitches(1), &before.shape_stitches(1), 0.08));
+        assert!(near(&after.shape_stitches(0), &before.shape_stitches(0), 0.08));
+        assert_eq!(after.trim_count(), before.trim_count());
+        // The word belongs before a run's first point, nowhere else.
+        assert_eq!(Stitches::parse("0,0 10,0;stop 5,5 6,6").unwrap().stops(), [false, true]);
+        assert!(Stitches::parse("0,0 stop 10,0").is_none());
+        assert!(Stitches::parse("0,0 10,0;stop").is_none());
+        assert!(Stitches::parse("0,0 10,0").unwrap().stops().iter().all(|s| !s));
     }
 
     #[test]

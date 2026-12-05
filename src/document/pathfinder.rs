@@ -492,6 +492,10 @@ impl Document {
             let own = &self.shapes[i].params;
             if k == 0 || from[k - 1] != i {
                 made[k].params.trim_before = own.trim_before;
+            } else {
+                // (A way drawn to the object is the way to the first of
+                // what's made of it.)
+                made[k].params.via = None;
             }
             if from.get(k + 1) != Some(&i) {
                 (made[k].params.trim, made[k].params.stop, made[k].params.join) =

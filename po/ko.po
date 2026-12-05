@@ -179,7 +179,7 @@ msgstr "채우기"
 msgid "Satin"
 msgstr "새틴"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "런"
 
@@ -359,7 +359,7 @@ msgstr "교차 제외"
 msgid "Divide"
 msgstr "나누기"
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr "동색 분리"
 
@@ -606,6 +606,10 @@ msgstr "바늘 땀"
 #: src/studio/commands.rs
 msgid "Jump Stitches"
 msgstr "점프 스티치"
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
+msgstr "사실적인 실"
 
 #: src/studio/commands.rs
 msgid "Density Map"
@@ -1555,6 +1559,16 @@ msgstr "도형 구성"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr "지우개"
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr "가위"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr "패스 상의 문자"
 
@@ -1887,6 +1901,10 @@ msgstr "시스템"
 msgid "Chip"
 msgstr "칩"
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr "모델"
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "메모리"
@@ -1902,10 +1920,6 @@ msgstr "화면 배율"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "스티치 렌더링"
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
-msgstr "언어"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -1935,7 +1949,7 @@ msgstr "로그인 계정"
 msgid "Screen name"
 msgstr "표시 이름"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "취소"
 
@@ -2004,6 +2018,22 @@ msgid "(or `{command}`)"
 msgstr "(또는 `{command}`)"
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr "직접 하는 방법을 배우시겠어요, 아니면 제가 할까요?"
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr "에이전트가 끝나면"
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr "가르쳐 줘"
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr "해 줘"
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "앞서 제안했습니다."
 
@@ -2014,10 +2044,6 @@ msgstr "그대로 두었습니다."
 #: src/studio/agent.rs
 msgid "Done: {changes}."
 msgstr "완료: {changes}."
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
-msgstr "에이전트가 끝나면"
 
 #: src/studio/agent.rs
 msgid "Not now"
@@ -2202,8 +2228,16 @@ msgid "Offering choices"
 msgstr "선택지 제안 중"
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr "묻는 중"
+
+#: src/studio/agent.rs
 msgid "Reviewing"
 msgstr "검토 중"
+
+#: src/studio/agent.rs
+msgid "Teaching"
+msgstr "가르치는 중"
 
 #: src/studio/agent.rs
 msgid "Selecting"
@@ -2258,10 +2292,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr "{agent}에게 디자인이나 이 디자인의 변경을 요청하십시오. 지켜보는 동안 캔버스에서 작업합니다."
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr "이전 채팅 · {ago} · “{title}”"
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr "열어서 읽거나 이어가기"
 
@@ -2299,8 +2329,20 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter로 보내기 · Shift-Enter로 줄 바꿈"
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr "학습 모드: 에이전트가 대신 해 주기만 하는 대신, 창에서 한 단계씩 방법을 보여 줍니다"
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "주석: 캔버스를 클릭하여 에이전트에게 남길 코멘트를 고정하거나, 영역 주위로 상자를 드래그(N)"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr "학습 모드가 켜져 있습니다. 원하는 것을 요청하면 에이전트가 방법을 보여 줍니다."
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
+msgstr "학습 모드가 꺼져 있습니다."
 
 #: src/studio/agent.rs
 msgid "{agent} is working on {name}: it works on one document at a time. Send this when it's done, or type /stop to stop it."
@@ -2317,6 +2359,14 @@ msgstr "시작할 수 없습니다({error})"
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "꺼져 있습니다(설정에서 껐거나 --no-mcp로 시작함)"
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr "여기서부터는 선생님이 답합니다. 방법을 보여 줄 뿐, 직접 바꾸지는 않습니다."
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
+msgstr "여기서부터는 작업 에이전트가 답합니다."
 
 #: src/studio/agent.rs
 msgid "Remove Queued Message"
@@ -2864,6 +2914,64 @@ msgid "Nothing cut: {error}."
 msgstr "자르지 않음: {error}."
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "지울 곳을 드래그 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "선택한 도형 위를 드래그해 지우기 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "지우개 아래에 선택한 도형이 없습니다."
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "지우개 아래에 아무것도 없습니다."
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "오브젝트 {n}개의 일부를 지웠습니다."
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "오브젝트 {n}개를 모두 지웠습니다."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "지울 수 없음: {error}"
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "크기"
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "지우개의 너비. [ 와 ]로도 바꿀 수 있습니다."
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "패스의 윤곽선을 클릭하면 그곳에서 자릅니다."
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "선을 클릭해 둘로 자르거나, 도형의 윤곽선을 클릭해 그곳을 엽니다"
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "그곳에서 윤곽선을 열었습니다: 자른 곳에서 시작하고 끝납니다."
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr "선을 둘로 잘랐습니다."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "그곳에서 자를 수 없음: {error}"
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr "채운 모양 칠하기: 닿은 같은 실의 채우기와 합쳐집니다 · [ 및 ]로 브러시 크기 조절"
 
@@ -2878,10 +2986,6 @@ msgstr "새 채우기를 칠했습니다."
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
 msgstr "칠할 수 없습니다: {error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "크기"
 
 #: src/studio/build_tools.rs
 msgid "How wide the brush paints. [ and ] change it too."
@@ -2903,11 +3007,11 @@ msgstr "해당 부분을 제거했습니다."
 msgid "Made one shape of those parts."
 msgstr "해당 부분을 하나의 모양으로 만들었습니다."
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "레이어 보기 또는 숨기기"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "패널 보기 또는 숨기기"
 
@@ -2926,6 +3030,14 @@ msgstr "바늘 땀"
 #: src/studio/chrome.rs
 msgid "Jump stitches"
 msgstr "점프 스티치"
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "사실적인 실"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "스티치를 GPU로 그릴 때만 사용할 수 있습니다(설정 › 일반)."
 
 #: src/studio/chrome.rs
 msgid "Fabric color"
@@ -2959,7 +3071,7 @@ msgstr "Skitch로 보내기"
 msgid "Sew it on your Skitch"
 msgstr "Skitch로 수놓기"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "회전"
@@ -3012,7 +3124,7 @@ msgstr "이 정지의 끝, 기계가 멈추는 곳으로 이동 (.)"
 msgid "Playback speed"
 msgstr "재생 속도"
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr "실"
 
@@ -3062,6 +3174,14 @@ msgstr "{agent}에게 디자인의 이 문제 수정 요청"
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "에이전트 작업 중"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr "아이콘으로 축소"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
+msgstr "패널 펼치기"
 
 #: src/studio/cloth_view.rs
 msgid "No Fabric"
@@ -3300,7 +3420,7 @@ msgstr "크기 조절"
 msgid "Horizontal"
 msgstr "가로"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr "세로"
 
@@ -3410,7 +3530,7 @@ msgstr[0] "{effect}: 패스 {n}개."
 msgid "Setup"
 msgstr "설정"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel} 패널"
 
@@ -3418,21 +3538,13 @@ msgstr "{panel} 패널"
 msgid "Agent:"
 msgstr "에이전트:"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr "{panel} 탭"
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
 msgstr "에이전트 선택"
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr "아이콘으로 축소"
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
-msgstr "아이콘으로 축소"
 
 #: src/studio/dock.rs
 msgid "{panel} menu"
@@ -3547,6 +3659,14 @@ msgstr "오른쪽에 도킹"
 msgid "Float"
 msgstr "띄우기"
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr "패널 펼치기"
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr "아이콘으로 축소"
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr "{panel} 분리"
@@ -3578,14 +3698,6 @@ msgstr "{panel} 패널 높이"
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
 msgstr "드래그하여 패널 높이 설정, 이중 클릭하면 내용에 맞춤"
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr "패널 펼치기"
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
-msgstr "패널 펼치기"
 
 #: src/studio/dock.rs
 msgid "Agent panel divider"
@@ -3900,12 +4012,40 @@ msgid "Sew Straight"
 msgstr "곧게 수놓기"
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "선 없이 채우기 각도로 곧은 줄"
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr "모양 따르기"
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
 msgstr "모양 가운데에 선을 놓습니다. 줄이 모양이 가는 방향대로, 굽은 곳도 따라갑니다"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "원호"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "호 모양 줄: 선을 한쪽에서 다른 쪽까지 원호로 놓습니다. 다시 누르면 뒤집힙니다"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "꺾쇠"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "꺾쇠 모양 줄: 선을 한 점에서 만나는 두 직선으로 놓습니다. 다시 누르면 뒤집힙니다"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "물결"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S자 줄: 선을 한쪽에서 다른 쪽까지 물결로 놓습니다. 다시 누르면 뒤집힙니다"
 
 #: src/studio/dock.rs src/studio/swatches.rs
 msgid "Spacing"
@@ -4250,56 +4390,40 @@ msgid "End"
 msgstr "끝"
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr "이 오브젝트가 수놓기를 시작할 윤곽선 위치를 클릭(마커를 드래그하여 이동)"
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr "이 오브젝트가 끝날 윤곽선 위치를 클릭(실은 거기서 이어짐)"
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "시작과 끝 위치를 계획 도구가 정하게 하기"
 
 #: src/studio/dock.rs
-msgid "Clear"
-msgstr "지우기"
+msgid "Set Start Point"
+msgstr "시작점 지정"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
-msgstr "이전"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
+msgstr "이 오브젝트가 수놓기를 시작할 윤곽선 위치를 클릭(마커를 드래그하여 이동)"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
-msgstr "이후"
+#: src/studio/dock.rs
+msgid "Trim Before"
+msgstr "앞에서 자르기"
 
 #: src/studio/dock.rs
 msgid "Cut before this object if a thread is running; turn off to let the planner decide"
 msgstr "실이 이어지고 있으면 이 오브젝트 앞에서 자릅니다. 끄면 계획 도구가 정합니다"
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr "다음 오브젝트가 가까워도 이 오브젝트 뒤에서 실을 자릅니다"
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr "이 오브젝트 뒤에 자수기를 일시 정지(폼을 깔거나 아플리케 원단을 다듬기 위해)"
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "연결"
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr "계획대로"
 
 #: src/studio/dock.rs
-msgid "Jump"
-msgstr "점프"
+msgid "Set End Point"
+msgstr "끝점 지정"
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
-msgstr "ZigZag가 결정: 짧거나 가려진 간격은 이어서 놓고, 그 외에는 자릅니다"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr "이 오브젝트가 끝날 윤곽선 위치를 클릭(실은 거기서 이어짐)"
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
+msgstr "다음 오브젝트가 가까워도 이 오브젝트 뒤에서 실을 자릅니다"
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
@@ -4308,6 +4432,10 @@ msgstr "이 오브젝트 뒤에서 절대 자르지 않음: 바늘이 다음 오
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
 msgstr "이 오브젝트 뒤에서 절대 자르지 않음: 실을 다음 오브젝트까지 곧게 놓습니다. 나중에 놓는 자수가 덮지 않으면 보입니다"
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
+msgstr "이 오브젝트 뒤에 자수기를 일시 정지(폼을 깔거나 아플리케 원단을 다듬기 위해)"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -4746,6 +4874,15 @@ msgstr[0] "채우기 {n}개의 줄이 이제 모양을 따릅니다. 선은 패�
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
 msgstr "모양을 따를 수 없습니다: {error}"
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] "채우기 {n}개의 줄이 새 선을 따릅니다. 같은 버튼을 다시 누르면 반대로 놓이고, 채우기 각도 도구(G)로 휠 수 있습니다."
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
+msgstr "선을 놓을 수 없습니다: {error}"
 
 #: src/studio/layout.rs
 msgid "Outlined {n} line into shapes."
@@ -5649,6 +5786,10 @@ msgstr "주소"
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP, 이 Mac에서만. 에이전트는 맨 앞 탭을 편집하며, 각 호출은 실행 취소 한 단계입니다."
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "연결"
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr "Claude Desktop 및 기타 stdio 클라이언트"
@@ -6112,6 +6253,10 @@ msgid "Annotate"
 msgstr "주석"
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr "학습 모드"
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr "해결"
 
@@ -6127,6 +6272,14 @@ msgstr "코멘트 추가…"
 msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] "버전 {n}개 비교"
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr "이전"
+
+#: src/studio/review.rs
+msgid "After"
+msgstr "이후"
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6515,6 +6668,10 @@ msgid "Connections"
 msgstr "연결"
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr "언어"
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "시스템 설정에 맞춤({language})"
 
@@ -6615,14 +6772,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "큰 디자인에서 더 빠릅니다. 이 컴퓨터에서 스티치가 보이지 않거나 잘못 보이면 끄십시오."
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr "사실적"
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr "단순"
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "렌더러"
 
@@ -6689,10 +6838,6 @@ msgstr "에이전트 패널이 대화하는 에이전트입니다. 변경하면 
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "기본값"
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
-msgstr "모델"
 
 #: src/studio/settings.rs
 msgid "Effort"
@@ -7402,6 +7547,14 @@ msgid "Not shared yet."
 msgstr "아직 공유되지 않았습니다."
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr "예시 보기"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy에 공유된 디자인 페이지"
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr "공유 링크 받기"
 
@@ -7814,6 +7967,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr "이 오브젝트의 스티치는 하나씩 편집할 수 없습니다."
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "‘{name}’의 스티치를 편집하는 중입니다: 가장자리 새틴. 위치 선과 고정 스티치는 언더레이를 체크하면 나옵니다. 마치면 Esc."
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr "‘{name}’의 스티치를 편집하는 중입니다. 바늘 땀을 드래그해 옮기세요. +는 추가, -는 제거. 마치면 Esc."
 
@@ -8203,15 +8360,296 @@ msgstr "윤곽선: 켬(클릭하면 줄이 열림)"
 msgid "Move Task Bar"
 msgstr "작업 표시줄 이동"
 
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr "레슨 준비 중…"
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr "몇 초 남음"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr "약 {n}초 남음"
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr "약 1분 남음"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr "약 {n}분 남음"
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr "레슨 동영상을 만드는 중…"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr "레슨 동영상이 저장되지 않았습니다."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr "레슨 동영상을 저장할 수 없습니다: {error}"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr "보여 줄 수 없는 단계가 있어 동영상이 저장되지 않았습니다."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr "레슨 동영상을 저장했습니다: {file}"
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr "이게 전부예요!"
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr "이렇게 쉽습니다."
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr "이것만 하면 됩니다."
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr "이제 끝났어요!"
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr "이제 직접 해 보세요."
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr "정말 간단하죠."
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr "이렇게 간단해요."
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr "이렇게 하면 돼요."
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr "쉽고 간단하죠."
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr "이제 당신 차례예요!"
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr "한번 해 보세요!"
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr "충분히 할 수 있어요."
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr "즐겁게 해 보세요!"
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr "이제 나만의 것으로 만들어 보세요."
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr "이제 만들어 보세요!"
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr "즐거운 자수 되세요!"
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr "창과 같게"
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr "정사각형"
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr "인물형"
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr "여기서 시스템의 파일 대화상자가 열리고, 거기서 파일을 고릅니다. 레슨에서는 “{file}”을(를) 사용합니다."
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr "클릭하는 동안 누름"
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr "드래그하는 동안 누름"
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr "확대/축소: 두 손가락으로 벌리거나 마우스 휠을 돌립니다"
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr "선생님"
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr "내 디자인"
+
+#: src/studio/teach.rs src/studio/theme.rs
+msgctxt "panel"
+msgid "More"
+msgstr "더 보기"
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr "레슨"
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr "레슨 동영상 저장 중…"
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr "스티치 종류가 이미 {kind}입니다. 다시 클릭하면 스티치가 꺼집니다."
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr "레슨을 동영상으로 녹화합니다"
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr "처음부터 재생됩니다. Esc를 누르면 저장하지 않고 멈춥니다."
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr "이 단계가 잘되지 않았습니다. {agent}이(가) 다른 방법을 찾고 있습니다…"
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr "선생님이 이 단계를 보여 줄 수 없었습니다."
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr "이 부분을 보여 드렸습니다. {agent}이(가) 아직 작업 중입니다…"
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr "레슨이 끝났습니다."
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr "대화상자에서 파일을 고르세요. 레슨은 거기서부터 이어집니다."
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr "{n}/{count}단계"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "종료"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "레슨을 종료하고 하던 작업으로 돌아갑니다"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "레슨 종료"
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr "다시 재생"
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr "내 차례: 내 디자인에서 해 본 다음, 다음 단계로 넘어가세요."
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr "다시 보기"
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr "이전 단계"
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr "레슨 일시 정지"
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr "레슨 재생"
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr "다음 단계"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "레슨 재생 속도(눌러서 변경)"
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr "자동 재생"
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr "자동 재생: 레슨이 저절로 끝까지 진행됩니다. 끄면 각 단계 후 ‘다음 단계’를 누를 때까지 선생님이 기다립니다"
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr "동영상…"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "레슨을 동영상으로 저장: 백그라운드에서 만들어지며 그동안 계속 작업할 수 있습니다"
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr "빠른 컷"
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr "각 동작으로 바로 넘어갑니다. 창을 가로지르는 포인터 이동은 비디오에서 빠집니다"
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr "분할"
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr "보기 분할: 선생님이 디자인의 사본에서 각 단계를 보여 주고, 내 디자인은 직접 해 볼 수 있게 그대로 둡니다"
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr "동영상 만드는 중"
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr "동영상 만들기 중지: 아무것도 남지 않습니다"
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr "동영상 취소"
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr "{percent}% 완료"
+
+#: src/studio/teach.rs
+msgid "You"
+msgstr "나"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
 msgstr "접기"
-
-#: src/studio/theme.rs
-msgctxt "panel"
-msgid "More"
-msgstr "더 보기"
 
 #: src/studio/theme.rs
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."

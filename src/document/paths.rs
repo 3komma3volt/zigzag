@@ -253,12 +253,34 @@ impl Document {
         let Ok(tree) = self.parsed() else {
             return vec![None; self.shapes.len()];
         };
+        // Every element by its id, from one walk of the tree: looked up
+        // one by one (`usvg_path`), each object searches the tree from the
+        // top, and a design of a thousand objects reads a million nodes.
+        // The first of an id is the one, as `node_by_id` has it; what
+        // isn't a path has no outline to edit.
+        fn walk<'a>(group: &'a usvg::Group, found: &mut HashMap<&'a str, Option<&'a usvg::Path>>) {
+            for node in group.children() {
+                if !node.id().is_empty() {
+                    let path = match node {
+                        usvg::Node::Path(p) => Some(&**p),
+                        _ => None,
+                    };
+                    found.entry(node.id()).or_insert(path);
+                }
+                if let usvg::Node::Group(g) = node {
+                    walk(g, found);
+                }
+            }
+        }
+        let mut found = HashMap::with_capacity(self.shapes.len());
+        walk(tree.root(), &mut found);
         (0..self.shapes.len())
             .map(|i| {
                 if self.lettering(i).is_some() {
                     return Some(self.glyph_path(i));
                 }
-                self.usvg_path(&tree, i).ok().map(|(p, _)| p)
+                let p = (*found.get(self.shapes[i].id.as_str())?)?;
+                Some(bezier::from_usvg(p.data(), self.to_design(p.abs_transform())))
             })
             .collect()
     }
@@ -641,6 +663,212 @@ pub(super) const RESULT_TOL: f64 = 0.6;
 /// curves can add back.
 const NARROWED: f64 = crate::stitch::satin::AUTO_MAX_WIDTH - 2.0;
 
+/// A shape a fill's direction line can be laid in from the Stitch panel's
+/// row icons, so that its rows run that way (see [`Document::lay_rows`]).
+/// Each is laid across the fill the way its rows run, from one side to
+/// the other through its middle, bulging up the canvas; laid again on a
+/// fill that has it, the other way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowShape {
+    /// An arc of a circle: rows in arcs.
+    Arc,
+    /// Two straight halves that meet in a point: rows in chevrons.
+    Peak,
+    /// Up once and down once: rows in an S.
+    Wave,
+}
+
+impl RowShape {
+    pub const ALL: [RowShape; 3] = [RowShape::Arc, RowShape::Peak, RowShape::Wave];
+
+    /// Its name for agents (`direction_mm`).
+    pub fn name(self) -> &'static str {
+        match self {
+            RowShape::Arc => "arc",
+            RowShape::Peak => "peak",
+            RowShape::Wave => "wave",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<RowShape> {
+        RowShape::ALL.into_iter().find(|r| r.name() == name)
+    }
+}
+
+/// How far a Peak's halves lean from the way across (rise over run:
+/// about 27°): chevrons that read as such, well inside what a fill's
+/// rows follow (`stitch::fill::BEND_STEEPEST`).
+const PEAK_LEAN: f64 = 0.5;
+/// How high a Wave rises and falls, of half the way across: at its
+/// steepest, in the middle, it leans about 38°.
+const WAVE_RISE: f64 = 0.25;
+
+/// The way across `rings` at `angle` (radians), the way rows at that
+/// angle run (`u`), and square to it up the canvas (`up`; `flip`: down;
+/// for upright rows, right and left); half the way across (`w`), and the
+/// middle. None for a shape too small across to lay a line on.
+struct Across {
+    u: P,
+    up: P,
+    w: f64,
+    mid: P,
+}
+
+fn across(rings: &[Polyline], angle: f64, flip: bool) -> Option<Across> {
+    let u = P::new(angle.cos(), angle.sin());
+    let up = if flip { u.perp() } else { -u.perp() };
+    let span = |d: P| {
+        rings
+            .iter()
+            .flatten()
+            .map(|q| q.dot(d))
+            .fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(v), hi.max(v)))
+    };
+    let ((x0, x1), (y0, y1)) = (span(u), span(up));
+    let w = (x1 - x0) / 2.0;
+    if !(w.is_finite() && w >= 1.0) {
+        return None;
+    }
+    let mid = u * ((x0 + x1) / 2.0) + up * ((y0 + y1) / 2.0);
+    Some(Across { u, up, w, mid })
+}
+
+/// The line of `shape` across `rings` (see [`RowShape`] and [`across`]):
+/// its middle point in the middle of them.
+fn row_line(rings: &[Polyline], angle: f64, shape: RowShape, flip: bool) -> Option<SubPath> {
+    let a = across(rings, angle, flip)?;
+    match shape {
+        RowShape::Arc => arc_line(rings, &a),
+        RowShape::Peak => Some(peak_line(&a)),
+        RowShape::Wave => Some(wave_line(&a)),
+    }
+}
+
+/// A point `x` along the way across and `y` up from the middle.
+fn at(a: &Across, x: f64, y: f64) -> P {
+    a.mid + a.u * x + a.up * y
+}
+
+/// Two straight halves, the middle point a corner at the top: dragged
+/// with the Fill Angle tool it stays one (see `curvature_move`).
+fn peak_line(a: &Across) -> SubPath {
+    let fall = PEAK_LEAN * a.w;
+    SubPath {
+        anchors: vec![
+            Anchor::corner(at(a, -a.w, -fall)),
+            Anchor::corner(a.mid),
+            Anchor::corner(at(a, a.w, -fall)),
+        ],
+        closed: false,
+    }
+}
+
+/// One whole sine wave, up first: its ends, crest, middle and trough,
+/// each quarter one curve (the usual cubic for a quarter of a sine).
+/// Its crest and trough are smooth points, as the Fill Angle tool bends
+/// them.
+fn wave_line(a: &Across) -> SubPath {
+    // (A quarter of a sine from 0 to its top: the first handle 0.5112 of
+    // the way in each direction, scaled; the second level with the top,
+    // 1.0581 of π/2 along.)
+    let (w, h) = (a.w, WAVE_RISE * a.w);
+    let lead = (0.5112 / std::f64::consts::PI * w, 0.5112 * h);
+    let level = (0.5 - 1.0581 / std::f64::consts::PI) * w;
+    let pt = |x: f64, y: f64| at(a, x, y);
+    let anchor = |x: f64, y: f64, h_in: (f64, f64), h_out: (f64, f64)| Anchor {
+        p: pt(x, y),
+        h_in: pt(x + h_in.0, y + h_in.1),
+        h_out: pt(x + h_out.0, y + h_out.1),
+    };
+    SubPath {
+        anchors: vec![
+            anchor(-w, 0.0, (0.0, 0.0), lead),
+            anchor(-w / 2.0, h, (-level, 0.0), (level, 0.0)),
+            anchor(0.0, 0.0, (-lead.0, lead.1), (lead.0, -lead.1)),
+            anchor(w / 2.0, -h, (-level, 0.0), (level, 0.0)),
+            anchor(w, 0.0, (-lead.0, -lead.1), (0.0, 0.0)),
+        ],
+        closed: false,
+    }
+}
+
+/// An arc of a circle, its middle point in the middle and its ends down
+/// from there. It bends as far as a fill's rows follow it as it's laid
+/// (see `stitch::fill::guided`), up to half a circle, in whole degrees.
+/// Three points: its ends and its middle, as a line laid with the Fill
+/// Angle tool has.
+fn arc_line(rings: &[Polyline], a: &Across) -> Option<SubPath> {
+    let Across { u, up, w, mid } = *a;
+    // The arc that goes so far round (degrees).
+    let arc = |sweep: f64| -> SubPath {
+        let half = sweep.to_radians() / 2.0;
+        let r = w / half.sin();
+        let c = mid - up * r;
+        let at = |t: f64| c + (u * t.sin() + up * t.cos()) * r;
+        let way = |t: f64| u * t.cos() - up * t.sin();
+        // (Each half of it one curve: 4/3 tan(a quarter of its angle)
+        // of the radius.)
+        let k = r * 4.0 / 3.0 * (half / 4.0).tan();
+        let (a, b) = (at(-half), at(half));
+        SubPath {
+            anchors: vec![
+                Anchor {
+                    p: a,
+                    h_in: a,
+                    h_out: a + way(-half) * k,
+                },
+                Anchor {
+                    p: mid,
+                    h_in: mid - u * k,
+                    h_out: mid + u * k,
+                },
+                Anchor {
+                    p: b,
+                    h_in: b - way(half) * k,
+                    h_out: b,
+                },
+            ],
+            closed: false,
+        }
+    };
+    // Rows each a circle about its centre; or each the arc moved across
+    // the shape, leaning at its ends no more than such rows may.
+    let fits = |sweep: f64| {
+        (sweep / 2.0).to_radians().tan() <= crate::stitch::fill::BEND_STEEPEST
+            || svg::flatten_bez(&vec![arc(sweep)])
+                .pop()
+                .is_some_and(|(line, _)| crate::stitch::fill::parallel_rows(rings, &line))
+    };
+    let mut sweep = 180.0;
+    if !fits(sweep) {
+        let (mut lo, mut hi) = (0.0, 180.0);
+        for _ in 0..12 {
+            let at = (lo + hi) / 2.0;
+            if fits(at) {
+                lo = at;
+            } else {
+                hi = at;
+            }
+        }
+        sweep = lo.floor();
+        while sweep >= 1.0 && !fits(sweep) {
+            sweep -= 1.0;
+        }
+    }
+    (sweep >= 1.0).then(|| arc(sweep))
+}
+
+/// Whether two lines are the same, point for point and handle for handle,
+/// to within what a fill keeps of one (a hundredth of a millimetre) and
+/// a little.
+fn same_line(a: &SubPath, b: &SubPath) -> bool {
+    const NEAR: f64 = 1.0;
+    a.anchors.len() == b.anchors.len()
+        && a.anchors.iter().zip(&b.anchors).all(|(x, y)| {
+            x.p.dist(y.p) <= NEAR && x.h_in.dist(y.h_in) <= NEAR && x.h_out.dist(y.h_out) <= NEAR
+        })
+}
+
 impl Document {
     /// The area an object covers: its fill, or its stroked line.
     pub(super) fn area(&self, i: usize) -> (Vec<Polyline>, FillRule) {
@@ -939,6 +1167,140 @@ impl Document {
             bail!("nothing selected has a way through it for its rows to follow");
         }
         Ok(n)
+    }
+
+    /// The Stitch panel's Arc, Peak and Wave: each fill among `indices` is
+    /// given a direction line in `shape` (see [`RowShape`]), laid the way
+    /// its rows run, through its middle and across all of it, so its rows
+    /// run in arcs, chevrons or waves. A fill that has that line already
+    /// has it laid the other way. The line is a path like one laid by
+    /// hand. How many were given one. (Not lettering, whose letters are
+    /// its font's.)
+    pub fn lay_rows(&mut self, indices: &[usize], shape: RowShape) -> Result<usize> {
+        let mut n = 0;
+        for &i in indices {
+            let Some((rings, angle)) = self.row_frame(i) else {
+                continue;
+            };
+            let Some(over) = row_line(rings, angle, shape, false) else {
+                continue;
+            };
+            let has = crate::design::fill_line_path(&self.shapes[i]);
+            let line = if has.is_some_and(|h| same_line(&h, &over)) {
+                row_line(rings, angle, shape, true).unwrap_or(over)
+            } else {
+                over
+            };
+            crate::design::set_fill_line(&mut self.shapes[i], Some(&line));
+            n += 1;
+        }
+        if n == 0 {
+            bail!("nothing selected is a fill to lay a {} across", shape.name());
+        }
+        Ok(n)
+    }
+
+    /// Which of [`RowShape`]'s lines fill `i`'s direction line is, as
+    /// [`Document::lay_rows`] laid it, if any; and whether it's the other
+    /// way (as laid again).
+    pub fn row_shape(&self, i: usize) -> Option<(RowShape, bool)> {
+        let (_, angle) = self.row_frame(i)?;
+        self.row_shape_at(i, angle)
+    }
+
+    /// [`Document::row_shape`], had fill `i`'s rows run at `angle`
+    /// (radians).
+    fn row_shape_at(&self, i: usize, angle: f64) -> Option<(RowShape, bool)> {
+        let (rings, _) = self.row_frame(i)?;
+        let has = crate::design::fill_line_path(&self.shapes[i])?;
+        RowShape::ALL.into_iter().find_map(|shape| {
+            // (Only a line with as many points can be it.)
+            let points = match shape {
+                RowShape::Wave => 5,
+                _ => 3,
+            };
+            if has.anchors.len() != points {
+                return None;
+            }
+            [false, true].into_iter().find_map(|flip| {
+                row_line(rings, angle, shape, flip)
+                    .filter(|l| same_line(&has, l))
+                    .map(|_| (shape, flip))
+            })
+        })
+    }
+
+    /// Fill `i`'s angle has been set from `from` (degrees) to what it is
+    /// now: its direction line goes round with it. An Arc, Peak or Wave
+    /// (see [`Document::lay_rows`]) is laid again across the fill at the
+    /// new angle, the same way up, so it still reaches from side to side
+    /// (and an arc goes as far round as the rows follow it that way); any
+    /// other line is turned about the middle of its ends. The angle stays
+    /// as it was set. Whether it had a line to turn.
+    pub fn turn_line(&mut self, i: usize, from: f64) -> bool {
+        let Some(s) = self.shapes.get(i) else {
+            return false;
+        };
+        let to = s.params.fill_angle();
+        let Some(line) = crate::design::fill_line_path(s) else {
+            return false;
+        };
+        // (Rows have no way along them: a turn past upright is the
+        // shorter one the other way, the line turned over.)
+        let raw = to - from;
+        let by = if raw.abs() <= 90.0 {
+            raw
+        } else {
+            let by = raw.rem_euclid(180.0);
+            if by > 90.0 { by - 180.0 } else { by }
+        };
+        let over = (raw - by).abs() > 1e-6;
+        let laid = match (self.row_frame(i), self.row_shape_at(i, from.to_radians())) {
+            (Some((rings, angle)), Some((shape, flip))) => row_line(rings, angle, shape, flip != over),
+            _ => {
+                let (Some(a), Some(b)) = (line.anchors.first(), line.anchors.last()) else {
+                    return false;
+                };
+                let c = (a.p + b.p) * 0.5;
+                let (sin, cos) = by.to_radians().sin_cos();
+                let turn = |q: P| {
+                    let d = q - c;
+                    c + P::new(d.x * cos - d.y * sin, d.x * sin + d.y * cos)
+                };
+                Some(SubPath {
+                    anchors: line
+                        .anchors
+                        .iter()
+                        .map(|a| Anchor {
+                            p: turn(a.p),
+                            h_in: turn(a.h_in),
+                            h_out: turn(a.h_out),
+                        })
+                        .collect(),
+                    closed: false,
+                })
+            }
+        };
+        let Some(laid) = laid else {
+            return false;
+        };
+        let angle = self.shapes[i].params.angle;
+        crate::design::set_fill_line(&mut self.shapes[i], Some(&laid));
+        self.shapes[i].params.angle = angle;
+        true
+    }
+
+    /// Fill `i`'s outline and the angle of its rows (radians), for a line
+    /// of [`RowShape`]: none for anything but a fill, or lettering.
+    fn row_frame(&self, i: usize) -> Option<(&[Polyline], f64)> {
+        let s = self.shapes.get(i)?;
+        let Geometry::Fill { rings, .. } = &s.geometry else {
+            return None;
+        };
+        if self.lettering(i).is_some() {
+            return None;
+        }
+        Some((rings, s.params.fill_angle().to_radians()))
     }
 
     /// Object › Path › Narrow to Satin Width: each filled stroke among
@@ -1999,13 +2361,361 @@ mod tests {
         }
     }
 
+    /// The centre of the circle through three points.
+    fn centre(a: P, b: P, c: P) -> P {
+        let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
+        let (a2, b2, c2) = (a.dot(a), b.dot(b), c.dot(c));
+        P::new(
+            (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d,
+            (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d,
+        )
+    }
+
+    #[test]
+    fn an_arc_is_laid_across_a_fill_from_side_to_side_and_its_rows_go_round_it() {
+        // (The rows' angle; how far round the arc goes, degrees, at
+        // least and at most.)
+        let disc = r##"<circle id="box" cx="50" cy="50" r="25" fill="#222"/>"##.to_string();
+        let rect = |w: f64, h: f64, turn: f64| {
+            format!(
+                r##"<rect id="box" x="{}" y="{}" width="{w}" height="{h}" transform="rotate({turn} 50 50)" fill="#222"/>"##,
+                50.0 - w / 2.0,
+                50.0 - h / 2.0
+            )
+        };
+        for (name, shape, angle, (least, most)) in [
+            ("banner", rect(60.0, 20.0, 0.0), 0.0, (180.0, 180.0)),
+            (
+                "banner turned",
+                rect(60.0, 20.0, 30.0),
+                30.0,
+                (180.0, 180.0),
+            ),
+            ("square", rect(50.0, 50.0, 0.0), 0.0, (115.0, 120.0)),
+            ("tall", rect(20.0, 60.0, 0.0), 0.0, (115.0, 120.0)),
+            ("disc", disc, 0.0, (115.0, 120.0)),
+        ] {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">{shape}</svg>"##
+            );
+            let mut d = Document::from_svg(&svg, "t", None).unwrap();
+            d.shapes[0].params.angle = Some(angle);
+            assert_eq!(d.lay_rows(&[0], RowShape::Arc).unwrap(), 1, "{name}");
+            let path = crate::design::fill_line_path(&d.shapes[0]).expect("a line");
+            let [a, m, b] = [0, 1, 2].map(|k| path.anchors[k].p);
+            // The rows' angle is kept, and the line goes from one side of
+            // the shape to the other, its middle in the middle of it.
+            let got = d.shapes[0].params.angle.unwrap();
+            assert!((got - angle).abs() < 0.1, "{name}: sewn at {got}");
+            let Geometry::Fill { rings, .. } = &d.shapes[0].geometry else {
+                unreachable!()
+            };
+            let pts: Vec<P> = rings.iter().flatten().copied().collect();
+            let span = |d: P| {
+                pts.iter().fold((f64::MAX, f64::MIN), |(lo, hi), q| {
+                    (lo.min(q.dot(d)), hi.max(q.dot(d)))
+                })
+            };
+            let u = P::new(angle.to_radians().cos(), angle.to_radians().sin());
+            let (lo, hi) = span(u);
+            assert!(
+                (a.dot(u) - lo).abs() < 1.0 && (b.dot(u) - hi).abs() < 1.0,
+                "{name}: side to side"
+            );
+            let ((x0, x1), (y0, y1)) = (span(P::new(1.0, 0.0)), span(P::new(0.0, 1.0)));
+            let middle = P::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            assert!(m.dist(middle) < 1.0, "{name}: through its middle");
+            // A circle's, all the way along, as far round as a fill's
+            // rows follow it.
+            let c = centre(a, m, b);
+            let r = c.dist(m);
+            let line = crate::design::fill_line(&d.shapes[0]).unwrap();
+            let off = line
+                .iter()
+                .map(|q| (q.dist(c) - r).abs())
+                .fold(0.0, f64::max);
+            assert!(off < 0.5, "{name}: {off} units off the circle");
+            let sweep = 2.0 * (a.dist(b) / 2.0 / r).clamp(-1.0, 1.0).asin().to_degrees();
+            let sweep = if (m - c).dot((a + b) * 0.5 - c) < 0.0 {
+                360.0 - sweep
+            } else {
+                sweep
+            };
+            assert!(
+                sweep >= least - 0.5 && sweep <= most + 0.5,
+                "{name}: {sweep}° round"
+            );
+            // Its rows follow it as it's laid: each a circle about its
+            // centre (each stitch along a row beginning and ending as far
+            // from it), or each the arc moved across the shape (each
+            // stitch as steep as the arc is there).
+            let opt = crate::design::PlanOptions::default();
+            let design = crate::design::plan("t", &d.shapes, &opt);
+            let top: Vec<P> = design
+                .shape_stitches_marked(0)
+                .into_iter()
+                .flat_map(|(run, of)| run.into_iter().zip(of))
+                .filter(|(_, l)| *l == crate::edited::Layer::Top)
+                .map(|(q, _)| q)
+                .collect();
+            let n = (m - c).norm();
+            let along: Vec<(P, P)> = top
+                .windows(2)
+                .filter(|w| w[0].dist(w[1]) > 15.0)
+                .map(|w| (w[0], w[1]))
+                .collect();
+            let round = along
+                .iter()
+                .filter(|(p, q)| (p.dist(c) - q.dist(c)).abs() < 1.0)
+                .count();
+            let copied = along
+                .iter()
+                .filter(|(p, q)| {
+                    let x = ((*p + *q) * 0.5 - m).dot(u);
+                    let arc_slope = -x / (r * r - x * x).max(1e-9).sqrt();
+                    let v = *q - *p;
+                    (v.dot(n) / v.dot(u) - arc_slope).abs() < 0.15
+                })
+                .count();
+            let best = round.max(copied) as f64 / along.len() as f64;
+            assert!(
+                along.len() > 100 && best > 0.9,
+                "{name}: {round} round, {copied} as the arc, of {}",
+                along.len()
+            );
+        }
+    }
+
+    #[test]
+    fn an_arc_laid_again_bends_the_other_way() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="box" x="20" y="40" width="60" height="20" fill="#222"/></svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        d.shapes[0].params.angle = Some(0.0);
+        let bulge = |d: &Document| {
+            let p = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+            let [a, m, b] = [0, 1, 2].map(|k| p.anchors[k].p);
+            crate::geom::cross(b - a, m - a).signum()
+        };
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        // Up the canvas first (its middle above its ends: y is down).
+        assert_eq!(bulge(&d), -1.0);
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        assert_eq!(bulge(&d), 1.0);
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        assert_eq!(bulge(&d), -1.0);
+        // A line laid any other way is put back to the arc up the canvas.
+        let straight = SubPath {
+            anchors: vec![
+                Anchor::corner(P::new(-100.0, 0.0)),
+                Anchor::corner(P::new(0.0, 50.0)),
+                Anchor::corner(P::new(100.0, 0.0)),
+            ],
+            closed: false,
+        };
+        crate::design::set_fill_line(&mut d.shapes[0], Some(&straight));
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        assert_eq!(bulge(&d), -1.0);
+    }
+
+    #[test]
+    fn only_a_fill_is_given_an_arc() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><path id="line" d="M10 10 L90 10" stroke="#222" stroke-width="0.5" fill="none"/></svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        assert!(d.lay_rows(&[0], RowShape::Arc).is_err());
+        assert!(crate::design::fill_line(&d.shapes[0]).is_none());
+    }
+
+    #[test]
+    fn a_peak_or_a_wave_is_laid_across_a_fill_and_its_rows_go_its_way() {
+        let rect = |w: f64, h: f64, turn: f64| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="box" x="{}" y="{}" width="{w}" height="{h}" transform="rotate({turn} 50 50)" fill="#222"/></svg>"##,
+                50.0 - w / 2.0,
+                50.0 - h / 2.0
+            )
+        };
+        for shape in [RowShape::Peak, RowShape::Wave] {
+            for (name, svg, angle) in [
+                ("banner", rect(60.0, 20.0, 0.0), 0.0),
+                ("banner turned", rect(60.0, 20.0, 30.0), 30.0),
+                ("square", rect(50.0, 50.0, 0.0), 0.0),
+            ] {
+                let name = format!("{shape:?} on a {name}");
+                let mut d = Document::from_svg(&svg, "t", None).unwrap();
+                d.shapes[0].params.angle = Some(angle);
+                assert_eq!(d.lay_rows(&[0], shape).unwrap(), 1, "{name}");
+                let path = crate::design::fill_line_path(&d.shapes[0]).expect("a line");
+                let points = if shape == RowShape::Wave { 5 } else { 3 };
+                assert_eq!(path.anchors.len(), points, "{name}");
+                let got = d.shapes[0].params.angle.unwrap();
+                assert!((got - angle).abs() < 0.1, "{name}: sewn at {got}");
+                // Its middle point in the middle of the shape; a Peak's a
+                // corner, a Wave's smooth.
+                let Geometry::Fill { rings, .. } = &d.shapes[0].geometry else {
+                    unreachable!()
+                };
+                let pts: Vec<P> = rings.iter().flatten().copied().collect();
+                let (lo, hi) = pts.iter().fold((P::new(f64::MAX, f64::MAX), P::new(f64::MIN, f64::MIN)), |(lo, hi), q| {
+                    (P::new(lo.x.min(q.x), lo.y.min(q.y)), P::new(hi.x.max(q.x), hi.y.max(q.y)))
+                });
+                let m = &path.anchors[points / 2];
+                assert!(m.p.dist(lo.lerp(hi, 0.5)) < 1.0, "{name}: through its middle");
+                assert_eq!(m.has_handles(), shape == RowShape::Wave, "{name}");
+                assert_eq!(d.row_shape(0), Some((shape, false)), "{name}");
+                // Its rows go the line's way: each stitch along a row as
+                // steep as the line is there (copies of it moved across
+                // the shape, or its parallels).
+                let u = P::new(angle.to_radians().cos(), angle.to_radians().sin());
+                let n = u.perp();
+                let line = crate::design::fill_line(&d.shapes[0]).unwrap();
+                let slope_at = |x: f64| {
+                    line.windows(2)
+                        .find(|w| (w[0].dot(u) - x) * (w[1].dot(u) - x) <= 0.0)
+                        .map(|w| {
+                            let v = w[1] - w[0];
+                            v.dot(n) / v.dot(u)
+                        })
+                };
+                let opt = crate::design::PlanOptions::default();
+                let design = crate::design::plan("t", &d.shapes, &opt);
+                let top: Vec<P> = design
+                    .shape_stitches_marked(0)
+                    .into_iter()
+                    .flat_map(|(run, of)| run.into_iter().zip(of))
+                    .filter(|(_, l)| *l == crate::edited::Layer::Top)
+                    .map(|(q, _)| q)
+                    .collect();
+                let along: Vec<(P, P)> = top
+                    .windows(2)
+                    .filter(|w| w[0].dist(w[1]) > 15.0)
+                    .map(|w| (w[0], w[1]))
+                    .collect();
+                let follow = along
+                    .iter()
+                    .filter(|(p, q)| {
+                        let v = *q - *p;
+                        slope_at(((*p + *q) * 0.5).dot(u)).is_some_and(|s| (v.dot(n) / v.dot(u) - s).abs() < 0.2)
+                    })
+                    .count();
+                assert!(
+                    along.len() > 100 && follow as f64 > 0.8 * along.len() as f64,
+                    "{name}: {follow} of {} go its way",
+                    along.len()
+                );
+                // Again: turned over, and known as that.
+                d.lay_rows(&[0], shape).unwrap();
+                assert_eq!(d.row_shape(0), Some((shape, true)), "{name}");
+                let over = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+                let side = |p: &SubPath| {
+                    let k = if shape == RowShape::Wave { 1 } else { points / 2 };
+                    crate::geom::cross(p.anchors[points - 1].p - p.anchors[0].p, p.anchors[k].p - p.anchors[0].p).signum()
+                };
+                assert_eq!(side(&over), -side(&path), "{name}: the other way");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fills_line_goes_round_with_its_angle() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="box" x="20" y="40" width="60" height="20" fill="#222"/></svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        d.shapes[0].params.angle = Some(0.0);
+        // An arc, turned upright: laid again across the banner that way,
+        // the same way up (bulging right, as the canvas's up turned), and
+        // only as far round as rows go that way.
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        let wide = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        d.shapes[0].params.angle = Some(90.0);
+        assert!(d.turn_line(0, 0.0));
+        assert_eq!(d.shapes[0].params.angle, Some(90.0));
+        assert_eq!(d.row_shape(0), Some((RowShape::Arc, false)));
+        let tall = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        let [a, m, b] = [0, 1, 2].map(|k| tall.anchors[k].p);
+        assert!((b.x - a.x).abs() < 1.0 && (b.y - a.y).abs() > 150.0, "upright: {tall:?}");
+        let rise = |p: &SubPath| (p.anchors[1].p - (p.anchors[0].p + p.anchors[2].p) * 0.5).len();
+        assert!(rise(&tall) < rise(&wide), "{} then {}", rise(&wide), rise(&tall));
+        let _ = m;
+        // Turned over, it stays turned over.
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        assert_eq!(d.row_shape(0), Some((RowShape::Arc, true)));
+        d.shapes[0].params.angle = Some(60.0);
+        d.turn_line(0, 90.0);
+        assert_eq!(d.row_shape(0), Some((RowShape::Arc, true)));
+
+        // A line drawn by hand turns about the middle of its ends, by as
+        // much as the angle.
+        d.shapes[0].params.angle = Some(0.0);
+        let hand = SubPath {
+            anchors: vec![
+                Anchor::corner(P::new(-200.0, 10.0)),
+                Anchor::corner(P::new(-20.0, -40.0)),
+                Anchor::corner(P::new(200.0, 10.0)),
+            ],
+            closed: false,
+        };
+        crate::design::set_fill_line(&mut d.shapes[0], Some(&hand));
+        let before = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        assert_eq!(d.row_shape(0), None);
+        d.shapes[0].params.angle = Some(30.0);
+        assert!(d.turn_line(0, 0.0));
+        let after = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        let c = (before.anchors[0].p + before.anchors[2].p) * 0.5;
+        for (x, y) in before.anchors.iter().zip(&after.anchors) {
+            assert!((x.p.dist(c) - y.p.dist(c)).abs() < 0.5, "{x:?} {y:?}");
+            let turned = ((y.p - c).y.atan2((y.p - c).x) - (x.p - c).y.atan2((x.p - c).x)).to_degrees();
+            assert!((turned.rem_euclid(360.0) - 30.0).abs() < 0.5, "{turned}");
+        }
+        assert_eq!(d.shapes[0].params.angle, Some(30.0));
+        // Past upright: the shorter way round. From 80° to -80° is a turn
+        // of 20°, not 160° back.
+        d.shapes[0].params.angle = Some(80.0);
+        d.turn_line(0, 30.0);
+        let was = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        d.shapes[0].params.angle = Some(-80.0);
+        d.turn_line(0, 80.0);
+        let now = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        let way = |p: &SubPath| p.anchors[2].p - p.anchors[0].p;
+        let turned = (crate::geom::cross(way(&was), way(&now))).atan2(way(&was).dot(way(&now))).to_degrees();
+        assert!((turned - 20.0).abs() < 0.5, "{turned}");
+
+        // No line: nothing to turn.
+        crate::design::set_fill_line(&mut d.shapes[0], None);
+        assert!(!d.turn_line(0, 0.0));
+    }
+
+    #[test]
+    fn a_fill_knows_which_row_shape_its_line_is() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="box" x="20" y="40" width="60" height="20" fill="#222"/></svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        d.shapes[0].params.angle = Some(0.0);
+        assert_eq!(d.row_shape(0), None, "no line");
+        d.lay_rows(&[0], RowShape::Arc).unwrap();
+        assert_eq!(d.row_shape(0), Some((RowShape::Arc, false)));
+        // Another shape laid over it is that shape, up the canvas.
+        d.lay_rows(&[0], RowShape::Peak).unwrap();
+        assert_eq!(d.row_shape(0), Some((RowShape::Peak, false)));
+        // A line moved by hand is none of them, and the shape laid again
+        // is laid up the canvas.
+        let mut moved = crate::design::fill_line_path(&d.shapes[0]).unwrap();
+        moved.anchors[1].p = moved.anchors[1].p + P::new(0.0, -30.0);
+        crate::design::set_fill_line(&mut d.shapes[0], Some(&moved));
+        assert_eq!(d.row_shape(0), None);
+        d.lay_rows(&[0], RowShape::Peak).unwrap();
+        assert_eq!(d.row_shape(0), Some((RowShape::Peak, false)));
+        // Names for agents.
+        for shape in RowShape::ALL {
+            assert_eq!(RowShape::from_name(shape.name()), Some(shape));
+        }
+        assert_eq!(RowShape::from_name("follow"), None);
+    }
+
     #[test]
     fn a_stroke_too_wide_for_satin_is_narrowed_to_what_satin_sews() {
         use crate::checks::{SAID_FILLED, SAID_ROWS};
         let said = |d: &Document, what: &str| {
             let opt = crate::design::PlanOptions::default();
             let design = crate::design::plan("t", &d.shapes, &opt);
-            crate::checks::check(&d.shapes, &design, &opt, None)
+            crate::checks::check(&d.shapes, &design, &opt, None, d.settings.cloth)
                 .iter()
                 .any(|i| i.shape == Some(0) && i.message.starts_with(what))
         };
@@ -2860,6 +3570,38 @@ mod tests {
             .unwrap();
         assert_eq!(rounded, 8);
         assert!(d.corner_radius(&[0, 1]).unwrap() > 15.0);
+    }
+
+    #[test]
+    fn every_outline_read_at_once_is_the_one_read_alone() {
+        // In groups that move them (groups with ids of their own, and no
+        // outline), and with an id used twice: the first of it is the one.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 160 120">
+          <g id="layer" transform="translate(5 5) scale(1.5)">
+            <circle id="dot" cx="10" cy="10" r="6" fill="#c00" transform="rotate(10 10 10)"/>
+            <g id="inner" transform="rotate(20)">
+              <path id="wave" d="M20 20 C30 10 40 30 50 20" stroke="#00c" fill="none" stroke-width="0.8"/>
+              <rect id="box" x="30" y="30" width="20" height="10" fill="#0a0"/>
+            </g>
+          </g>
+          <path id="wave" d="M90 90 L120 90 L120 110 Z" fill="#a0a"/>
+          <ellipse id="egg" cx="120" cy="30" rx="20" ry="10" fill="#333"/>
+        </svg>"##;
+        for svg in [svg, ART] {
+            let d = Document::from_svg(svg, "t", None).unwrap();
+            let all = d.all_edit_paths();
+            assert_eq!(all.len(), d.shapes.len());
+            assert!(all.len() >= 2 && all.iter().all(|p| p.as_ref().is_some_and(|p| !p.is_empty())));
+            for (i, path) in all.iter().enumerate() {
+                assert_eq!(*path, d.edit_path(i).ok(), "{}", d.shapes[i].id);
+            }
+        }
+        // An object that isn't drawn has none.
+        let mut d = Document::from_svg(ART, "t", None).unwrap();
+        d.shapes[1].id = "gone".into();
+        let all = d.all_edit_paths();
+        assert!(all[0].is_some() && all[1].is_none());
+        assert!(d.edit_path(1).is_err());
     }
 }
 

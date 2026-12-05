@@ -11,7 +11,9 @@
 //! screenshot that long after launch and then quits, and
 //! `ZIGZAG_CAPTURE_SHOW=settings` (or `settings-general`, `settings-agent`, `cloud`, `wlan`, `wlan-sent`, `wlan-none`, `wlan-permission`, `wlan-several`, `wlan-connecting`, `usb`, `usb-sent`, `usb-none` in a development build,
 //! with `ZIGZAG_CAPTURE_MACHINE` for the machine,
-//! `issues`…) opens that window first.
+//! `issues`…) opens that window first. `ZIGZAG_CAPTURE_LESSON=<file.mp4>`
+//! saves the first lesson an agent gives (the `teach` tool), once it has
+//! played through, as a video there, as the lesson bar's Video… does.
 //!
 //! Nothing is drawn on screen for it (it would be in the pictures); what it
 //! did is printed on stderr. PNGs are encoded on worker threads; if they fall

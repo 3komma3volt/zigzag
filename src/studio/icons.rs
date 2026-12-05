@@ -106,6 +106,8 @@ pub enum Icon {
     Check,
     /// An open book: a guide, getting started.
     Book,
+    /// A mortarboard: teaching mode, a lesson.
+    Teach,
     /// A clock face: earlier chats.
     History,
     /// A rounded corner.
@@ -136,6 +138,12 @@ pub enum Icon {
     ShapePolygon,
     ShapeStar,
     ShapeLine,
+    /// A lesson's bar: back a step and on a step (a triangle against a
+    /// bar), the canvas in two halves, a film camera.
+    StepBack,
+    StepForward,
+    Split,
+    Video,
     /// A loop of rope with its tail: the Lasso.
     Lasso,
     /// The Pen's nib over a curve through round points: Curvature.
@@ -146,6 +154,10 @@ pub enum Icon {
     Eyedropper,
     /// A blade on a handle: the Knife.
     Knife,
+    /// Open scissors: the Scissors.
+    Scissors,
+    /// A block eraser leaning on the line it has rubbed out: the Eraser.
+    Eraser,
     /// Two rings overlapping, where they overlap filled: the Shape Builder.
     ShapeBuilder,
     /// A brush over the blob it has painted: the Blob Brush.
@@ -166,6 +178,21 @@ pub enum Icon {
     Rocket,
     /// A wrapped present: what's new in a version.
     Gift,
+    /// The Stitch panel's row icons: two of a fill's rows as that shape
+    /// lays them, turned over (`true`) where its line bulges the other way.
+    Rows(Rows, bool),
+}
+
+/// The shapes a fill's rows can be laid in from the Stitch panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rows {
+    /// Straight, at the fill's angle: no line.
+    Straight,
+    /// The way the shape goes (Follow Shape): a row in a bent band.
+    Follow,
+    Arc,
+    Peak,
+    Wave,
 }
 
 /// An icon's line weight in a box `side` points across: a whole number of
@@ -494,6 +521,12 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
             closed(&[(0.08, 0.24), (0.47, 0.32), (0.47, 0.86), (0.08, 0.78)], None);
             closed(&[(0.53, 0.32), (0.92, 0.24), (0.92, 0.78), (0.53, 0.86)], None);
         }
+        Icon::Teach => {
+            // The board from above, the cap under it, and its tassel.
+            closed(&[(0.5, 0.2), (0.96, 0.42), (0.5, 0.64), (0.04, 0.42)], None);
+            line(&[(0.24, 0.56), (0.24, 0.76), (0.5, 0.88), (0.76, 0.76), (0.76, 0.56)]);
+            line(&[(0.96, 0.42), (0.96, 0.7)]);
+        }
         Icon::Sparkle => {
             // A four-point star (two thin diamonds) and a small one beside it.
             let star = |cx: f32, cy: f32, r: f32| {
@@ -675,6 +708,22 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
             closed(&v, None);
         }
         Icon::ShapeLine => line(&[(0.16, 0.84), (0.84, 0.16)]),
+        Icon::StepBack => {
+            p.rect_filled(Rect::from_min_max(at(0.16, 0.16), at(0.3, 0.84)), 1.0, c);
+            closed(&[(0.86, 0.14), (0.36, 0.5), (0.86, 0.86)], Some(c));
+        }
+        Icon::StepForward => {
+            p.rect_filled(Rect::from_min_max(at(0.7, 0.16), at(0.84, 0.84)), 1.0, c);
+            closed(&[(0.14, 0.14), (0.64, 0.5), (0.14, 0.86)], Some(c));
+        }
+        Icon::Split => {
+            closed(&[(0.08, 0.16), (0.92, 0.16), (0.92, 0.84), (0.08, 0.84)], None);
+            line(&[(0.5, 0.16), (0.5, 0.84)]);
+        }
+        Icon::Video => {
+            closed(&[(0.06, 0.24), (0.64, 0.24), (0.64, 0.76), (0.06, 0.76)], None);
+            closed(&[(0.64, 0.44), (0.94, 0.26), (0.94, 0.74), (0.64, 0.56)], None);
+        }
         Icon::Lasso => {
             // The loop, a little flattened, and the rope's end hanging
             // from where it's tied.
@@ -743,6 +792,26 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
                 Some(c),
             );
             closed(&[(0.56, 0.22), (0.78, 0.44), (0.1, 0.9)], None);
+        }
+        Icon::Scissors => {
+            // Two blades crossing at the pivot, the finger rings below.
+            line(&[(0.3, 0.62), (0.86, 0.08)]);
+            line(&[(0.7, 0.62), (0.14, 0.08)]);
+            p.circle_filled(at(0.5, 0.43), side * 0.04, c);
+            p.circle_stroke(at(0.22, 0.79), side * 0.14, s);
+            p.circle_stroke(at(0.78, 0.79), side * 0.14, s);
+        }
+        Icon::Eraser => {
+            // The eraser, its rubbing end filled, over the gap it has left.
+            closed(
+                &[(0.6, 0.06), (0.9, 0.36), (0.42, 0.84), (0.12, 0.54)],
+                None,
+            );
+            closed(
+                &[(0.28, 0.38), (0.58, 0.68), (0.42, 0.84), (0.12, 0.54)],
+                Some(c),
+            );
+            line(&[(0.56, 0.94), (0.96, 0.94)]);
         }
         Icon::ShapeBuilder => {
             // Two rings, and the lens where they overlap filled in.
@@ -1338,6 +1407,54 @@ pub fn paint(p: &Painter, r: Rect, icon: Icon, c: Color32) {
                 c,
             );
             p.rect_stroke(frame, side * 0.14, s, eframe::egui::StrokeKind::Middle);
+        }
+        Icon::Rows(rows, over) => {
+            // (Drawn on a 22 by 18 grid, centered in the square.)
+            let to = |x: f32, y: f32| {
+                let y = if over { 18.0 - y } else { y };
+                (x / 22.0, (y + 2.0) / 22.0)
+            };
+            let curve = |a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)| -> Vec<(f32, f32)> {
+                (0..=16)
+                    .map(|k| {
+                        let t = k as f32 / 16.0;
+                        let u = 1.0 - t;
+                        let (w0, w1, w2, w3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                        to(
+                            w0 * a.0 + w1 * b.0 + w2 * c.0 + w3 * d.0,
+                            w0 * a.1 + w1 * b.1 + w2 * c.1 + w3 * d.1,
+                        )
+                    })
+                    .collect()
+            };
+            // A quadratic, as the cubic it is.
+            let quad = |a: (f32, f32), q: (f32, f32), d: (f32, f32)| {
+                let k = 2.0 / 3.0;
+                curve(
+                    a,
+                    (a.0 + k * (q.0 - a.0), a.1 + k * (q.1 - a.1)),
+                    (d.0 + k * (q.0 - d.0), d.1 + k * (q.1 - d.1)),
+                    d,
+                )
+            };
+            for dy in [0.0, 5.0] {
+                match rows {
+                    Rows::Straight => line(&[to(3.0, 6.0 + 1.2 * dy), to(19.0, 6.0 + 1.2 * dy)]),
+                    Rows::Arc => line(&quad((3.0, 9.0 + dy), (11.0, 2.0 + dy), (19.0, 9.0 + dy))),
+                    Rows::Peak => line(&[to(3.0, 9.0 + dy), to(11.0, 4.0 + dy), to(19.0, 9.0 + dy)]),
+                    Rows::Wave => line(&curve((3.0, 7.0 + dy), (7.0, 2.0 + dy), (15.0, 12.0 + dy), (19.0, 7.0 + dy))),
+                    Rows::Follow => {}
+                }
+            }
+            if rows == Rows::Follow {
+                // (The shape's outline, faint: a bent band, closed at its
+                // ends, with its row along the middle.)
+                let faint = Stroke::new(w, c.gamma_multiply(0.45));
+                let mut band = quad((2.0, 12.0), (11.0, -1.0), (20.0, 12.0));
+                band.extend(quad((18.0, 17.0), (11.0, 6.0), (4.0, 17.0)));
+                p.add(Shape::closed_line(band.iter().map(|&(x, y)| at(x, y)).collect(), faint));
+                line(&quad((3.0, 14.5), (11.0, 2.5), (19.0, 14.5)));
+            }
         }
         Icon::Trash => {
             line(&[(0.1, 0.24), (0.9, 0.24)]);

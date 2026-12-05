@@ -2,7 +2,7 @@
 //! (Direct Selection's: with the Lasso; the Pen's: Pen, Curvature, Satin Column, Add
 //! Anchor Point, Delete Anchor Point, Anchor Point; the Brush's: Brush,
 //! Blob Brush, Smooth, Path Eraser, Join; the shapes'; the Shape Builder's:
-//! with the Knife; the Eyedropper's: with Measure; Type's: with Type on a
+//! with the Eraser, the Scissors and the Knife; the Eyedropper's: with Measure; Type's: with Type on a
 //! Path), showing the one last used. Press and hold it, or right-click,
 //! for the flyout: each tool with its icon and key, a square beside the one
 //! in the slot; release or click on one to take it. Option-click the slot to
@@ -53,8 +53,10 @@ pub const BRUSH_GROUP: [Entry; 5] = [
 
 /// The tools that make shapes out of shapes: joining their parts, and
 /// cutting them.
-pub const BUILD_GROUP: [Entry; 2] = [
+pub const BUILD_GROUP: [Entry; 4] = [
     (Tool::ShapeBuilder, "Shape Builder", "Shift+M", Icon::ShapeBuilder),
+    (Tool::Eraser, "Eraser", "Shift+E", Icon::Eraser),
+    (Tool::Scissors, "Scissors", "", Icon::Scissors),
     (Tool::Knife, "Knife", "K", Icon::Knife),
 ];
 
@@ -214,6 +216,41 @@ impl Studio {
             }
             _ => self.set_tool(g.tools()[k].0),
         }
+    }
+
+    /// How tool `t` is reached in the tool strip, for a lesson: the name
+    /// of the button to press, and, where its group's slot shows another
+    /// of the group, its row in the flyout that button opens.
+    pub(crate) fn tool_route(&self, t: Tool) -> Option<(String, Option<String>)> {
+        if let Some(g) = Group::of(t) {
+            let items = self.group_items(g);
+            let k = g.tools().iter().position(|e| e.0 == t)?;
+            let slot = items.iter().find(|i| i.in_slot)?;
+            let row = (!items[k].in_slot).then(|| items[k].name.clone());
+            return Some((slot.label.to_string(), row));
+        }
+        match t {
+            Tool::Shape => {
+                let items = self.group_items(Group::Shape);
+                items.iter().find(|i| i.in_slot).map(|i| (i.label.to_string(), None))
+            }
+            Tool::Rotate => Some((trc("tool", "Rotate").to_string(), None)),
+            _ => crate::commands::TOOLS
+                .iter()
+                .find(|x| x.0 == t)
+                .map(|x| (trc("tool", x.1).to_string(), None)),
+        }
+    }
+
+    /// The same for one of the Shapes tool's shapes: the slot's button
+    /// (named for the shape it shows), and the shape's row in its flyout
+    /// where the slot shows another.
+    pub(crate) fn shape_route(&self, kind: crate::shapes::ShapeKind) -> Option<(String, Option<String>)> {
+        let items = self.group_items(Group::Shape);
+        let k = crate::shapes::KINDS.iter().position(|x| *x == kind)?;
+        let slot = items.iter().find(|i| i.in_slot)?;
+        let row = (!items[k].in_slot).then(|| items[k].name.clone());
+        Some((slot.label.to_string(), row))
     }
 
     /// The group's tool in its slot (index into its items).

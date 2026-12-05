@@ -164,13 +164,13 @@ impl Studio {
         let f = self.doc.settings.fabric();
         let width = crate::app::mean_satin_width(&self.doc.shapes[i]);
         let base = self.doc.shapes[i].params.clone();
-        egui::Window::new(tr("Test Swatches"))
+        let window = egui::Window::new(tr("Test Swatches"))
             .id(egui::Id::unique("test-swatches"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
             .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
+            .collapsible(false);
+        crate::dialog::opens(window, ctx, egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
             .show(ctx, |ui| {
                 crate::theme::caption(
                     ui,

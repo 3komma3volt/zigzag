@@ -89,6 +89,13 @@ impl Studio {
             if cfg!(target_os = "macos") {
                 // Past the window's own buttons, which share this strip.
                 ui.add_space((crate::lights::room() - ui.cursor().min.x).max(0.0));
+                // The Mac's menus are the system's, over the window, where
+                // the teacher's pointer can't go: while a lesson uses a
+                // menu, they're here too for it to open (see `teach`).
+                if self.teach.menus() {
+                    self.menu_bar(ui);
+                    ui.add_space(4.0);
+                }
             } else {
                 self.menu_bar(ui);
                 ui.add_space(4.0);
@@ -97,16 +104,21 @@ impl Studio {
             // Agent floating, it's empty (the tool strip's Agent button
             // shows and hides the floating chat).
             if !self.panels_in(crate::dock::Place::Left).is_empty()
-                && icon_button(ui, Icon::LeftPanel, tr("Show or Hide Layers"), false, 28.0).clicked()
+                && icon_button(ui, Icon::LeftPanel, tr("Show or Hide Layers"), false, 28.0)
+                    .on_hover_text(self.sidebar_tip(0))
+                    .clicked()
             {
-                self.run_action(Action::ToggleLeftDock);
+                self.sidebar_button(0);
             }
             // (No document name here: the tabs show it and its edited dot,
             // and the window's own title, for the Window menu and Mission
             // Control, is kept by `update_title`.)
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::RightPanel, tr("Show or Hide Panels"), false, 28.0).clicked() {
-                    self.run_action(Action::ToggleRightDock);
+                if icon_button(ui, Icon::RightPanel, tr("Show or Hide Panels"), false, 28.0)
+                    .on_hover_text(self.sidebar_tip(1))
+                    .clicked()
+                {
+                    self.sidebar_button(1);
                 }
                 ui.add_space(6.0);
                 // (Only for a machine ZigZag sends to.)
@@ -136,6 +148,17 @@ impl Studio {
                             .checkbox(&mut self.prefs.show_jumps, tr("Jump stitches"))
                             .changed()
                         {
+                            self.prefs.save();
+                        }
+                        // (Unticked while the CPU draws: it draws plainly.)
+                        let possible = self.realistic_thread_possible();
+                        let mut on = self.prefs.realistic_thread && possible;
+                        if ui
+                            .add_enabled(possible, egui::Checkbox::new(&mut on, tr("Realistic thread")))
+                            .on_disabled_hover_text(tr("Only when stitches are drawn on the GPU (Settings › General)."))
+                            .changed()
+                        {
+                            self.prefs.realistic_thread = on;
                             self.prefs.save();
                         }
                         ui.horizontal(|ui| {
@@ -814,5 +837,30 @@ impl Studio {
         let bg = Rect::from_min_size(pos, size);
         painter.rect_filled(bg, size.y.min(30.0) / 2.0, p.hud);
         painter.galley(bg.min + Vec2::new(14.0, 6.0), galley, Color32::WHITE);
+    }
+}
+
+impl Studio {
+    /// A toolbar sidebar button (`side`: 0 left, 1 right): its dock between
+    /// all its panels and the strip of their icons, each opening beside it
+    /// (the Window menu's Left Dock and Panels hide it outright). A dock
+    /// that's hidden comes back with its panels.
+    pub(crate) fn sidebar_button(&mut self, side: usize) {
+        let shown = if side == 0 { &mut self.dock.left } else { &mut self.dock.right };
+        if *shown {
+            self.dock.iconic[side] = !self.dock.iconic[side];
+        } else {
+            *shown = true;
+            self.dock.iconic[side] = false;
+        }
+        self.dock_ui.flyout = None;
+        // (A dock of the Agent alone closes, not down to one icon.)
+        self.tidy_agent_dock();
+    }
+
+    /// What that button does now.
+    fn sidebar_tip(&self, side: usize) -> &'static str {
+        let shown = if side == 0 { self.dock.left } else { self.dock.right };
+        if shown && !self.dock.iconic[side] { tr("Collapse to icons") } else { tr("Expand the panels") }
     }
 }

@@ -492,7 +492,102 @@ impl Grid {
     /// Thin the shape to lines one pixel wide down the middle of its
     /// strokes, keeping it in one piece with the holes it had
     /// (Zhang and Suen's thinning).
+    ///
+    /// Whether a pixel goes depends only on the eight round it, so each
+    /// answer is looked up ([`THIN`]) rather than worked out; and a pixel
+    /// that stayed can only go later once one beside it has gone, so each
+    /// round asks only those, not the whole shape again. The same pixels
+    /// go, in the same rounds, as asking them all would take
+    /// (`thin_plainly`, which the tests hold this to).
     fn thin(&mut self) {
+        let (w, len) = (self.w, self.on.len());
+        // The pixels round `k` as a number: bit `i` for the `i`th of
+        // [`Grid::around`].
+        let mask = |on: &[bool], k: usize| -> usize {
+            (on[k - w] as usize)
+                | (on[k - w + 1] as usize) << 1
+                | (on[k + 1] as usize) << 2
+                | (on[k + w + 1] as usize) << 3
+                | (on[k + w] as usize) << 4
+                | (on[k + w - 1] as usize) << 5
+                | (on[k - 1] as usize) << 6
+                | (on[k - w - 1] as usize) << 7
+        };
+        // To ask this round: at first every pixel not surrounded (one
+        // that is can't go).
+        let mut ask: Vec<usize> = (0..len)
+            .filter(|&k| self.on[k] && mask(&self.on, k) != 0xff)
+            .collect();
+        // The round each pixel was last put down to be asked in: this
+        // one's second pass, and the next round.
+        let mut asked = vec![0u32; len];
+        let mut listed = vec![0u32; len];
+        let mut next: Vec<usize> = Vec::new();
+        let mut gone: Vec<usize> = Vec::new();
+        let mut round = 0u32;
+        loop {
+            round += 1;
+            let mut any = false;
+            next.clear();
+            for pass in 0..2 {
+                // (All of a pass's pixels are chosen before any goes.)
+                gone.clear();
+                gone.extend(
+                    ask.iter()
+                        .copied()
+                        .filter(|&k| self.on[k] && THIN[mask(&self.on, k)] & (1 << pass) != 0),
+                );
+                any |= !gone.is_empty();
+                for &k in &gone {
+                    self.on[k] = false;
+                }
+                // What's beside a pixel that went has changed, and is
+                // asked again: in the second pass of this round if this
+                // was the first, and in the next round.
+                for &k in &gone {
+                    for q in self.around(k) {
+                        if !self.on[q] {
+                            continue;
+                        }
+                        if pass == 0 && asked[q] != round {
+                            asked[q] = round;
+                            ask.push(q);
+                        }
+                        if listed[q] != round {
+                            listed[q] = round;
+                            next.push(q);
+                        }
+                    }
+                }
+            }
+            if !any {
+                break;
+            }
+            std::mem::swap(&mut ask, &mut next);
+        }
+        // That leaves steps two pixels thick here and there: off with any
+        // pixel the line holds together without (and that isn't its end).
+        // (In order, each seeing the ones before it gone: as ever.)
+        let mut live: Vec<usize> = (0..len).filter(|&k| self.on[k]).collect();
+        loop {
+            let mut any = false;
+            for &k in &live {
+                if self.on[k] && THIN[mask(&self.on, k)] & 4 != 0 {
+                    self.on[k] = false;
+                    any = true;
+                }
+            }
+            live.retain(|&k| self.on[k]);
+            if !any {
+                break;
+            }
+        }
+    }
+
+    /// [`Grid::thin`] as the rule is written, every pixel asked every
+    /// round: what `thin` is held to.
+    #[cfg(test)]
+    fn thin_plainly(&mut self) {
         let mut live: Vec<usize> = (0..self.on.len()).filter(|&k| self.on[k]).collect();
         loop {
             let mut any = false;
@@ -558,6 +653,46 @@ impl Grid {
         }
     }
 }
+
+/// For each way the eight pixels round one can be on or off (bit `i` for
+/// the `i`th of [`Grid::around`]), what [`Grid::thin`] does with the
+/// pixel: bit 0, it goes in the first pass of a round; bit 1, in the
+/// second; bit 2, in the tidying up after.
+const THIN: [u8; 256] = {
+    /// Whether pixel `i` round the middle one is on in `m`.
+    const fn on(m: usize, i: usize) -> bool {
+        m >> (i % 8) & 1 == 1
+    }
+    let mut table = [0u8; 256];
+    let mut m = 0;
+    while m < 256 {
+        let count = (m as u32).count_ones();
+        let (mut steps, mut links) = (0, 0);
+        let mut i = 0;
+        while i < 8 {
+            if !on(m, i) && on(m, i + 1) {
+                steps += 1;
+            }
+            if i % 2 == 0 && !on(m, i) && (on(m, i + 1) || on(m, i + 2)) {
+                links += 1;
+            }
+            i += 1;
+        }
+        if count >= 2 && count <= 6 && steps == 1 {
+            if !(on(m, 0) && on(m, 2) && on(m, 4)) && !(on(m, 2) && on(m, 4) && on(m, 6)) {
+                table[m] |= 1;
+            }
+            if !(on(m, 0) && on(m, 2) && on(m, 6)) && !(on(m, 0) && on(m, 4) && on(m, 6)) {
+                table[m] |= 2;
+            }
+        }
+        if count >= 2 && links == 1 {
+            table[m] |= 4;
+        }
+        m += 1;
+    }
+    table
+};
 
 /// A place the skeleton ends, forks or (once found) turns a corner.
 #[derive(Clone, Debug)]
@@ -2376,6 +2511,96 @@ fn columns_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thinning_by_lookup_leaves_the_pixels_the_plain_rule_does() {
+        // `thin` asks only the pixels beside one that went, and looks the
+        // answer up; `thin_plainly` asks every pixel every round, as the
+        // rule is written. The skeleton has to be the same to the pixel:
+        // every column found is read off it. Shapes of every sort, drawn
+        // straight onto the grid: strokes that cross and fork (letters),
+        // blobs, holes, and specks at the size of a pixel.
+        let mut seed = 0x2545f4914f6cdd1du64;
+        let mut rnd = move |n: usize| -> usize {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let mut shapes = 0;
+        let mut thinned = 0;
+        for trial in 0..600 {
+            let (w, h) = (12 + rnd(90), 12 + rnd(90));
+            let mut on = vec![false; w * h];
+            // (Two pixels of border stay off, as `Grid::new` leaves.)
+            let set = |on: &mut Vec<bool>, x: isize, y: isize, v: bool| {
+                if x >= 2 && y >= 2 && x < w as isize - 2 && y < h as isize - 2 {
+                    on[y as usize * w + x as usize] = v;
+                }
+            };
+            for _ in 0..1 + rnd(6) {
+                match trial % 4 {
+                    // A stroke: a round brush dragged between two points.
+                    0 | 1 => {
+                        let r = 1 + rnd(5) as isize;
+                        let (x0, y0) = (rnd(w) as f64, rnd(h) as f64);
+                        let (x1, y1) = (rnd(w) as f64, rnd(h) as f64);
+                        let n = ((x1 - x0).abs().max((y1 - y0).abs()) as usize).max(1);
+                        for k in 0..=n {
+                            let t = k as f64 / n as f64;
+                            let (cx, cy) = (
+                                (x0 + (x1 - x0) * t).round() as isize,
+                                (y0 + (y1 - y0) * t).round() as isize,
+                            );
+                            for dy in -r..=r {
+                                for dx in -r..=r {
+                                    if dx * dx + dy * dy <= r * r {
+                                        set(&mut on, cx + dx, cy + dy, true);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // A box, filled or cut out (a hole).
+                    2 => {
+                        let (x, y) = (rnd(w) as isize, rnd(h) as isize);
+                        let (bw, bh) = (1 + rnd(30) as isize, 1 + rnd(30) as isize);
+                        let v = rnd(4) != 0;
+                        for dy in 0..bh {
+                            for dx in 0..bw {
+                                set(&mut on, x + dx, y + dy, v);
+                            }
+                        }
+                    }
+                    // Noise: every pixel its own.
+                    _ => {
+                        let dense = 2 + rnd(5);
+                        for y in 0..h as isize {
+                            for x in 0..w as isize {
+                                if rnd(8) < dense {
+                                    set(&mut on, x, y, true);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let grid = |on: Vec<bool>| Grid {
+                w,
+                px: 1.0,
+                origin: P::new(0.0, 0.0),
+                on,
+            };
+            let (mut fast, mut plain) = (grid(on.clone()), grid(on.clone()));
+            fast.thin();
+            plain.thin_plainly();
+            assert!(fast.on == plain.on, "trial {trial}: {w} x {h}");
+            shapes += on.iter().any(|&v| v) as usize;
+            thinned += (fast.on != on) as usize;
+        }
+        // (And the trials were of something: nearly all had pixels to lose.)
+        assert!(shapes > 550 && thinned > 500, "{shapes} {thinned}");
+    }
 
     #[test]
     fn a_nick_in_a_columns_side_is_bridged_and_a_corner_is_not() {

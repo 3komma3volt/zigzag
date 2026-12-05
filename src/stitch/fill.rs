@@ -113,6 +113,36 @@ struct Row {
 
 /// Returns one stitched polyline per section, in original coordinates.
 pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polyline> {
+    sections_sewn(rings, rule, p, None).0
+}
+
+/// As [`tatami`], but finishing at `exit` (a point on the outline): the
+/// section nearest it is sewn toward it, its last row ending on the side
+/// the exit is. Where the exit is partway along that section, the section
+/// is sewn in two halves, each from its far end toward the exit (the
+/// thread taken from the end of the first to the far end of the second
+/// under the rows of the second, still to be sewn), so neither half has
+/// to be left by a line across rows already sewn (as Ink/Stitch's fill
+/// finishes at its ending point).
+///
+/// Returns the sections and how many of them, at the end of the list, are
+/// sewn toward the exit: those are to be sewn as they are, not turned
+/// round. (None are when the rows are sewn in passes: see `min_stitch`.)
+pub fn tatami_toward(
+    rings: &[Polyline],
+    rule: FillRule,
+    p: &FillParams,
+    exit: P,
+) -> (Vec<Polyline>, usize) {
+    sections_sewn(rings, rule, p, Some(exit))
+}
+
+fn sections_sewn(
+    rings: &[Polyline],
+    rule: FillRule,
+    p: &FillParams,
+    exit: Option<P>,
+) -> (Vec<Polyline>, usize) {
     let (c, s) = ((-p.angle).cos(), (-p.angle).sin());
     let mut edges: Vec<Edge> = Vec::new();
     for ring in rings {
@@ -137,7 +167,7 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
         }
     }
     if edges.is_empty() {
-        return Vec::new();
+        return (Vec::new(), 0);
     }
     edges.sort_unstable_by(|a, b| a.y0.total_cmp(&b.y0));
     let ymin = edges[0].y0;
@@ -233,10 +263,8 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
     // continue a section if that stitch stays inside the shape; otherwise a
     // big jump in the row ends (a stem meeting a crossbar) would cut a corner.
     let (cb0, sb0) = (p.angle.cos(), p.angle.sin());
-    let connects_inside = |section: &[Row], next: &Row| -> bool {
-        let last = section.last().unwrap();
-        // Last row runs forward (ends at xb) when the section has an odd row count.
-        let at_b = section.len() % 2 == 1;
+    // (From `last`'s end at `xb`, or at `xa`.)
+    let joins_inside = |last: &Row, next: &Row, at_b: bool| -> bool {
         let (x0, x1, inward) = if at_b {
             (last.xb, next.xb, -1.0)
         } else {
@@ -273,6 +301,10 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
                 None => crate::geom::point_inside(rings, rule, q.rotate(cb0, sb0) + p.origin),
             }
         })
+    };
+    let connects_inside = |section: &[Row], next: &Row| -> bool {
+        // Last row runs forward (ends at xb) when the section has an odd row count.
+        joins_inside(section.last().unwrap(), next, section.len() % 2 == 1)
     };
 
     // The rows are sewn one after the next (not in passes: see `min_stitch`).
@@ -333,6 +365,68 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
         open = new_open;
     }
 
+    // Each section with whether its first row is sewn from `xb` (sewn
+    // toward an exit, a section is turned so its last row ends nearest it).
+    let mut sections: Vec<(Vec<Row>, bool)> = sections.into_iter().map(|s| (s, false)).collect();
+    let mut toward = 0;
+    if let Some(exit) = exit
+        && one_pass
+    {
+        let e = (exit - p.origin).rotate(c, s);
+        // The row nearest the exit, and its section.
+        let near = sections
+            .iter()
+            .enumerate()
+            .flat_map(|(si, (rows, _))| {
+                rows.iter().enumerate().map(move |(ri, r)| {
+                    let dx = if e.x < r.xa {
+                        r.xa - e.x
+                    } else if e.x > r.xb {
+                        e.x - r.xb
+                    } else {
+                        0.0
+                    };
+                    (si, ri, dx.hypot(e.y - r.y))
+                })
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2));
+        if let Some((si, ri, _)) = near {
+            let (mut rows, _) = sections.remove(si);
+            let n = rows.len();
+            // Rows from an end of the section to the exit's: past these
+            // few, a section is sewn in halves (a line to the exit over
+            // that many rows is hidden enough, and a half that short would
+            // be a cut or a hop more for nothing).
+            const FEW: usize = 3;
+            let mut parts: Vec<Vec<Row>> = Vec::new();
+            if ri <= FEW || n - 1 - ri <= FEW {
+                if ri * 2 < n {
+                    rows.reverse();
+                }
+                parts.push(rows);
+            } else {
+                let mut second = rows.split_off(ri + 1);
+                second.reverse();
+                parts.push(rows);
+                parts.push(second);
+            }
+            for mut rows in parts {
+                // Its last row ends on the exit's side.
+                let last = &rows[rows.len() - 1];
+                let want_b = (e.x - last.xb).abs() < (e.x - last.xa).abs();
+                let flip = ((rows.len() - 1) % 2 == 0) != want_b;
+                // Which joins between its rows go round a corner, for
+                // the sides they're now made on.
+                for i in 1..rows.len() {
+                    let at_b = ((i - 1) % 2 == 0) != flip;
+                    rows[i].dogleg = !joins_inside(&rows[i - 1], &rows[i], at_b);
+                }
+                sections.push((rows, flip));
+                toward += 1;
+            }
+        }
+    }
+
     let (cb, sb) = (p.angle.cos(), p.angle.sin());
     let stagger = p.stagger.max(1) as i64;
     let min_end = (p.len * 0.25).min(5.0).max(p.min_stitch);
@@ -386,9 +480,9 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
         all.extend_from_slice(&pat[pi..]);
         all
     };
-    sections
+    let sewn = sections
         .into_iter()
-        .map(|rows| {
+        .map(|(rows, flip)| {
             let mut pts: Polyline = Vec::with_capacity(rows.len() * 4);
             // The order the rows are sewn in: as they come, or in `skip`
             // passes of every `skip`th row, there and back.
@@ -419,7 +513,7 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
             let mut last_row: Option<usize> = None;
             for (ri, &k) in order.iter().enumerate() {
                 let r = &rows[k];
-                let forward = ri % 2 == 0;
+                let forward = (ri % 2 == 0) != flip;
                 let off = (r.k.rem_euclid(stagger)) as f64 * p.len / stagger as f64;
                 let (xs, xe) = if forward { (r.xa, r.xb) } else { (r.xb, r.xa) };
                 let start = P::new(xs, r.y);
@@ -514,7 +608,8 @@ pub fn tatami(rings: &[Polyline], rule: FillRule, p: &FillParams) -> Vec<Polylin
             }
             pts
         })
-        .collect()
+        .collect();
+    (sewn, toward)
 }
 
 /// The bend that takes a line drawn across a shape to a straight one, and
@@ -542,7 +637,7 @@ struct Bend {
 const BEND_STEP: f64 = 10.0;
 /// And leans from its way no more than this (rise over run: 60°): its
 /// rows lie closer together the more it leans.
-const BEND_STEEPEST: f64 = 1.73;
+pub const BEND_STEEPEST: f64 = 1.73;
 /// A shape's outline is cut into pieces no longer than this before it's
 /// bent, units: a straight side comes out curved.
 const BEND_PIECE: f64 = 5.0;
@@ -1054,6 +1149,28 @@ impl Level {
     }
 }
 
+/// Whether a fill of `rings` whose rows follow `line` has each row a
+/// parallel of the line as it's laid (see [`guided`]): not of the line
+/// eased flatter, nor the line moved across the shape (which a line
+/// leaning no more than [`BEND_STEEPEST`] is, where this isn't so).
+pub fn parallel_rows(rings: &[Polyline], line: &[P]) -> bool {
+    Along::new(line, ALONG_EASE[0])
+        .and_then(|by| {
+            let straight = by.straightened(rings)?;
+            // (Its stitches no longer on the outside of its tightest
+            // bend, shortened as they are for it, than `guided_at` keeps
+            // them.)
+            let longer = straight
+                .iter()
+                .flatten()
+                .map(|q| -by.turn_at(q.x) * q.y)
+                .fold(0.0, f64::max);
+            let most = (1.0 + longer) / (1.0 + ALONG_SHORTER * longer.min(ALONG_TIGHT));
+            (most <= (1.0 + ALONG_TIGHT) * 1.02).then_some(())
+        })
+        .is_some()
+}
+
 /// [`tatami`] with rows that follow `line`, laid across the shape,
 /// instead of running straight at `p.angle` (which is left out: they run
 /// the way the line goes). What other programs call a guided fill, or a
@@ -1209,6 +1326,54 @@ mod tests {
             P::new(x0 + w, y0 + w),
             P::new(x0, y0 + w),
         ]
+    }
+
+    /// Sewn toward an exit partway down a C, its rows are sewn in two
+    /// halves that both end beside it, every needle point is where it'd be
+    /// anyway, and any more are on a row (where a turn falls on the other
+    /// side now, round the corner along the row just sewn: see `dogleg`).
+    #[test]
+    fn sewn_toward_an_exit_the_same_rows_end_beside_it() {
+        let cee = vec![
+            P::new(0.0, 0.0),
+            P::new(300.0, 0.0),
+            P::new(300.0, 80.0),
+            P::new(80.0, 80.0),
+            P::new(80.0, 220.0),
+            P::new(300.0, 220.0),
+            P::new(300.0, 300.0),
+            P::new(0.0, 300.0),
+        ];
+        let p = params();
+        let plain = tatami(std::slice::from_ref(&cee), FillRule::NonZero, &p);
+        let points = |secs: &[Polyline]| {
+            let mut v: Vec<(i64, i64)> = secs
+                .iter()
+                .flatten()
+                .map(|q| ((q.x * 100.0).round() as i64, (q.y * 100.0).round() as i64))
+                .collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        for exit in [P::new(300.0, 40.0), P::new(0.0, 150.0), P::new(150.0, 300.0)] {
+            let (secs, toward) =
+                tatami_toward(std::slice::from_ref(&cee), FillRule::NonZero, &p, exit);
+            let halves = usize::from(exit.y == 40.0 || exit.y == 150.0);
+            assert_eq!(toward, 1 + halves, "{exit:?}");
+            assert_eq!(secs.len(), plain.len() + halves, "{exit:?}");
+            let (now, was) = (points(&secs), points(&plain));
+            assert!(was.iter().all(|q| now.binary_search(q).is_ok()), "{exit:?}");
+            let rows: Vec<i64> = was.iter().map(|q| q.1).collect();
+            assert!(now.iter().all(|q| rows.contains(&q.1)), "{exit:?}: off the rows");
+            // (At the end of a row: on an edge the rows run along, the row
+            // beside it.)
+            for s in &secs[secs.len() - toward..] {
+                let end = *s.last().unwrap();
+                let near = if exit.y == 300.0 { (end.y - exit.y).abs() } else { end.dist(exit) };
+                assert!(near < 5.0, "{exit:?}: a section ends at {end:?}");
+            }
+        }
     }
 
     /// A line drawn out and back to where it began smooths away to

@@ -415,7 +415,7 @@ fn planning_a_design_of_your_own() {
         );
     }
     let t = std::time::Instant::now();
-    let issues = zigzag::checks::check(&doc.shapes, &d, &opt, None);
+    let issues = zigzag::checks::check(&doc.shapes, &d, &opt, None, doc.settings.cloth);
     println!(
         "checks: {:.2} ms, {} issues",
         t.elapsed().as_secs_f64() * 1000.0,
@@ -1065,7 +1065,7 @@ fn reopening_recovered_tabs() {
         let _ = doc.plan_cached(&mut Default::default());
         let again = ms(t);
         let t = std::time::Instant::now();
-        let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None);
+        let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None, doc.settings.cloth);
         let check = ms(t);
         if !cold {
             println!(

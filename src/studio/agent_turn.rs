@@ -207,7 +207,7 @@ pub fn changes(tool: &str, args: &serde_json::Value) -> bool {
         "batch" => steps(args).any(|(t, a)| changes(t, a)),
         // (These aren't read-only to the undo history, but they change
         // nothing that's sewn.)
-        "review_design" | "select" | "offer_choices" | "show_comparison" | "save_variant"
+        "review_design" | "select" | "offer_choices" | "ask_teach_or_do" | "show_comparison" | "save_variant"
         | "start_variants" | "resolve_note" | "switch_document" | "save" | "export"
         | "send_to_machine" | "send_to_skitch" => false,
         _ => !crate::tools::is_read_only_tool(tool),

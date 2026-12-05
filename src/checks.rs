@@ -6,6 +6,7 @@ use crate::geom::{Bounds, P, Polyline, polyline_length};
 use crate::params::Kind;
 use crate::stitch::satin;
 use crate::svg::{Geometry, Shape};
+use std::cell::OnceCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -27,6 +28,7 @@ pub struct Issue {
 pub(crate) const SAID_HOLES: &str = "Needle holes bunched";
 pub(crate) const SAID_THICK: &str = "Thread piles up";
 pub(crate) const SAID_PIECES: &str = "hard to trim";
+pub(crate) const SAID_TINY: &str = "Tiny stitches one after another";
 /// What the planner's note says first of a satin's part that couldn't be
 /// a column and is filled instead: the object is set to one stitch type
 /// and sewn in another, so it's a warning, and the studio says it beside
@@ -127,6 +129,231 @@ fn cross_sin(u: P, v: P) -> f64 {
     ((u.x * v.y - u.y * v.x) / (lu * lv)).abs()
 }
 
+/// Every stitch of a design as the straight lines it lies along (a fill's
+/// rows, a satin's stitches), with where each is in the sewing order and
+/// its thread, indexed in a grid for asking what lies near a point.
+struct Seg {
+    a: P,
+    b: P,
+    first: usize,
+    last: usize,
+    color: [u8; 3],
+}
+
+struct StitchIndex {
+    segs: Vec<Seg>,
+    bases: Vec<Vec<usize>>,
+    origin: P,
+    cell: f64,
+    gw: usize,
+    gh: usize,
+    grid: Vec<Vec<usize>>,
+    overflow: Vec<usize>,
+}
+impl StitchIndex {
+    fn near(q: P, s: &Seg) -> bool {
+        Self::within(q, s, COVER)
+    }
+
+    /// Whether stitch `s` passes within `r` units of `q`.
+    fn within(q: P, s: &Seg, r: f64) -> bool {
+        let ab = s.b - s.a;
+        let len2 = ab.x * ab.x + ab.y * ab.y;
+        let t = if len2 > 0.0 {
+            (((q.x - s.a.x) * ab.x + (q.y - s.a.y) * ab.y) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        s.a.lerp(s.b, t).dist(q) <= r
+    }
+
+    fn near_any(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
+        if self.gw > 0 && self.gh > 0 {
+            let qx = ((q.x - self.origin.x) / self.cell).floor() as i64;
+            let qy = ((q.y - self.origin.y) / self.cell).floor() as i64;
+            let y0 = (qy - 1).max(0);
+            let y1 = (qy + 1).min(self.gh as i64 - 1);
+            let x0 = (qx - 1).max(0);
+            let x1 = (qx + 1).min(self.gw as i64 - 1);
+            if y0 <= y1 && x0 <= x1 {
+                for cy in y0..=y1 {
+                    let row = cy as usize * self.gw;
+                    for cx in x0..=x1 {
+                        for &si in &self.grid[row + cx as usize] {
+                            let s = &self.segs[si];
+                            if pred(s) && Self::near(q, s) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for &si in &self.overflow {
+            let s = &self.segs[si];
+            if pred(s) && Self::near(q, s) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn near_two(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
+        let mut first_match: Option<usize> = None;
+        if self.gw > 0 && self.gh > 0 {
+            let qx = ((q.x - self.origin.x) / self.cell).floor() as i64;
+            let qy = ((q.y - self.origin.y) / self.cell).floor() as i64;
+            let y0 = (qy - 1).max(0);
+            let y1 = (qy + 1).min(self.gh as i64 - 1);
+            let x0 = (qx - 1).max(0);
+            let x1 = (qx + 1).min(self.gw as i64 - 1);
+            if y0 <= y1 && x0 <= x1 {
+                for cy in y0..=y1 {
+                    let row = cy as usize * self.gw;
+                    for cx in x0..=x1 {
+                        for &si in &self.grid[row + cx as usize] {
+                            if first_match == Some(si) {
+                                continue;
+                            }
+                            let s = &self.segs[si];
+                            if pred(s) && Self::near(q, s) {
+                                if first_match.is_some() {
+                                    return true;
+                                }
+                                first_match = Some(si);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for &si in &self.overflow {
+            if first_match == Some(si) {
+                continue;
+            }
+            let s = &self.segs[si];
+            if pred(s) && Self::near(q, s) {
+                if first_match.is_some() {
+                    return true;
+                }
+                first_match = Some(si);
+            }
+        }
+        false
+    }
+}
+
+impl StitchIndex {
+    fn of(design: &Design) -> Option<StitchIndex> {
+        // Every stitch as the straight lines it lies along (a fill's rows, a
+        // satin's stitches), with where each is in the sewing order.
+        let mut segs: Vec<Seg> = Vec::new();
+        let mut bases: Vec<Vec<usize>> = Vec::new();
+        let mut base = 0;
+        for block in &design.blocks {
+            let mut of_block = Vec::new();
+            for run in &block.runs {
+                of_block.push(base);
+                let pts = &run.pts;
+                let mut i = 0;
+                while i + 1 < pts.len() {
+                    let d = pts[i + 1] - pts[i];
+                    let mut j = i + 1;
+                    while j + 1 < pts.len() {
+                        let e = pts[j + 1] - pts[j];
+                        let (cross, dot) = (d.x * e.y - d.y * e.x, d.x * e.x + d.y * e.y);
+                        if dot > 0.0 && cross.abs() <= 1e-6 * dot {
+                            j += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    segs.push(Seg {
+                        a: pts[i],
+                        b: pts[j],
+                        first: base + i,
+                        last: base + j,
+                        color: block.color,
+                    });
+                    i = j;
+                }
+                base += pts.len();
+            }
+            bases.push(of_block);
+        }
+        if segs.is_empty() {
+            return None;
+        }
+        // Index `segs` in a 2D uniform spatial grid (with cell >= COVER and a safe
+        // cell cap) so `by` queries and 3x3 `near` checks stay local.
+        let mut seg_bounds = Bounds::empty();
+        for s in &segs {
+            seg_bounds.add(s.a);
+            seg_bounds.add(s.b);
+        }
+        const MAX_GRID_CELLS: usize = 262_144;
+        const MAX_SEG_CELLS: usize = 64;
+        let bw = (seg_bounds.max.x - seg_bounds.min.x).max(1.0);
+        let bh = (seg_bounds.max.y - seg_bounds.min.y).max(1.0);
+        let grid_ok = seg_bounds.min.x.is_finite()
+            && seg_bounds.min.y.is_finite()
+            && seg_bounds.max.x.is_finite()
+            && seg_bounds.max.y.is_finite();
+        let (origin, cell, gw, gh) = if grid_ok {
+            let cell = COVER
+                .max(10.0)
+                .max((bw * bh / MAX_GRID_CELLS as f64).sqrt())
+                .max(bw / 4096.0)
+                .max(bh / 4096.0);
+            let gw = ((seg_bounds.max.x - seg_bounds.min.x) / cell).floor() as usize + 1;
+            let gh = ((seg_bounds.max.y - seg_bounds.min.y) / cell).floor() as usize + 1;
+            if gw.checked_mul(gh).is_some_and(|n| n <= MAX_GRID_CELLS * 2) {
+                (seg_bounds.min, cell, gw, gh)
+            } else {
+                (seg_bounds.min, COVER.max(10.0), 0, 0)
+            }
+        } else {
+            (P::default(), COVER.max(10.0), 0, 0)
+        };
+        let mut grid: Vec<Vec<usize>> = vec![Vec::new(); gw * gh];
+        let mut overflow: Vec<usize> = Vec::new();
+        if gw > 0 && gh > 0 {
+            for (si, s) in segs.iter().enumerate() {
+                let x0 = (((s.a.x.min(s.b.x) - origin.x) / cell).floor() as i64)
+                    .clamp(0, gw as i64 - 1) as usize;
+                let x1 = (((s.a.x.max(s.b.x) - origin.x) / cell).floor() as i64)
+                    .clamp(0, gw as i64 - 1) as usize;
+                let y0 = (((s.a.y.min(s.b.y) - origin.y) / cell).floor() as i64)
+                    .clamp(0, gh as i64 - 1) as usize;
+                let y1 = (((s.a.y.max(s.b.y) - origin.y) / cell).floor() as i64)
+                    .clamp(0, gh as i64 - 1) as usize;
+                if (x1 - x0 + 1).saturating_mul(y1 - y0 + 1) > MAX_SEG_CELLS {
+                    overflow.push(si);
+                } else {
+                    for cy in y0..=y1 {
+                        let row = cy * gw;
+                        for cx in x0..=x1 {
+                            grid[row + cx].push(si);
+                        }
+                    }
+                }
+            }
+        } else {
+            overflow.extend(0..segs.len());
+        }
+        Some(StitchIndex {
+            segs,
+            bases,
+            origin,
+            cell,
+            gw,
+            gh,
+            grid,
+            overflow,
+        })
+    }
+}
+
 /// Travel that crosses stitches no oftener than this (units between
 /// crossings) is running along them, not across.
 const ALONG: f64 = 7.0;
@@ -145,212 +372,30 @@ const COVER: f64 = 3.0;
 /// Worked out from the stitches themselves, whatever the planner meant:
 /// the check on its travel rules.
 pub fn exposed_travel(design: &Design) -> Vec<Exposed> {
-    // Every stitch as the straight lines it lies along (a fill's rows, a
-    // satin's stitches), with where each is in the sewing order.
-    struct Seg {
-        a: P,
-        b: P,
-        first: usize,
-        last: usize,
-    }
-    let mut segs: Vec<Seg> = Vec::new();
-    let mut bases: Vec<Vec<usize>> = Vec::new();
-    let mut base = 0;
-    for block in &design.blocks {
-        let mut of_block = Vec::new();
-        for run in &block.runs {
-            of_block.push(base);
-            let pts = &run.pts;
-            let mut i = 0;
-            while i + 1 < pts.len() {
-                let d = pts[i + 1] - pts[i];
-                let mut j = i + 1;
-                while j + 1 < pts.len() {
-                    let e = pts[j + 1] - pts[j];
-                    let (cross, dot) = (d.x * e.y - d.y * e.x, d.x * e.x + d.y * e.y);
-                    if dot > 0.0 && cross.abs() <= 1e-6 * dot {
-                        j += 1;
-                    } else {
-                        break;
-                    }
-                }
-                segs.push(Seg {
-                    a: pts[i],
-                    b: pts[j],
-                    first: base + i,
-                    last: base + j,
-                });
-                i = j;
-            }
-            base += pts.len();
-        }
-        bases.push(of_block);
-    }
-    if design.travels.is_empty() || segs.is_empty() {
+    exposed_travel_with(design, &OnceCell::new())
+}
+
+/// [`exposed_travel`], with the design's stitch index made once for all
+/// that ask for it in one check.
+fn exposed_travel_with(design: &Design, index: &OnceCell<Option<StitchIndex>>) -> Vec<Exposed> {
+    // (Travel sewn across what its thread blends into, by the document's
+    // leave, was chosen for not showing, as the colors go; and travel
+    // drawn by hand is the person's own way for it. Neither is looked at:
+    // a design with no other travel has nothing to find, and needn't have
+    // its every stitch gathered to find it.)
+    let judged = |t: &crate::design::Travel| {
+        !matches!(
+            t.how,
+            crate::design::TravelHow::Blend | crate::design::TravelHow::Routed
+        )
+    };
+    if !design.travels.iter().any(judged) {
         return Vec::new();
     }
-    // Index `segs` in a 2D uniform spatial grid (with cell >= COVER and a safe
-    // cell cap) so `by` queries and 3x3 `near` checks stay local.
-    let mut seg_bounds = Bounds::empty();
-    for s in &segs {
-        seg_bounds.add(s.a);
-        seg_bounds.add(s.b);
-    }
-    const MAX_GRID_CELLS: usize = 262_144;
-    const MAX_SEG_CELLS: usize = 64;
-    let bw = (seg_bounds.max.x - seg_bounds.min.x).max(1.0);
-    let bh = (seg_bounds.max.y - seg_bounds.min.y).max(1.0);
-    let grid_ok = seg_bounds.min.x.is_finite()
-        && seg_bounds.min.y.is_finite()
-        && seg_bounds.max.x.is_finite()
-        && seg_bounds.max.y.is_finite();
-    let (origin, cell, gw, gh) = if grid_ok {
-        let cell = COVER
-            .max(10.0)
-            .max((bw * bh / MAX_GRID_CELLS as f64).sqrt())
-            .max(bw / 4096.0)
-            .max(bh / 4096.0);
-        let gw = ((seg_bounds.max.x - seg_bounds.min.x) / cell).floor() as usize + 1;
-        let gh = ((seg_bounds.max.y - seg_bounds.min.y) / cell).floor() as usize + 1;
-        if gw.checked_mul(gh).is_some_and(|n| n <= MAX_GRID_CELLS * 2) {
-            (seg_bounds.min, cell, gw, gh)
-        } else {
-            (seg_bounds.min, COVER.max(10.0), 0, 0)
-        }
-    } else {
-        (P::default(), COVER.max(10.0), 0, 0)
+    let Some(seg_grid) = index.get_or_init(|| StitchIndex::of(design)) else {
+        return Vec::new();
     };
-    let mut grid: Vec<Vec<usize>> = vec![Vec::new(); gw * gh];
-    let mut overflow: Vec<usize> = Vec::new();
-    if gw > 0 && gh > 0 {
-        for (si, s) in segs.iter().enumerate() {
-            let x0 = (((s.a.x.min(s.b.x) - origin.x) / cell).floor() as i64)
-                .clamp(0, gw as i64 - 1) as usize;
-            let x1 = (((s.a.x.max(s.b.x) - origin.x) / cell).floor() as i64)
-                .clamp(0, gw as i64 - 1) as usize;
-            let y0 = (((s.a.y.min(s.b.y) - origin.y) / cell).floor() as i64)
-                .clamp(0, gh as i64 - 1) as usize;
-            let y1 = (((s.a.y.max(s.b.y) - origin.y) / cell).floor() as i64)
-                .clamp(0, gh as i64 - 1) as usize;
-            if (x1 - x0 + 1).saturating_mul(y1 - y0 + 1) > MAX_SEG_CELLS {
-                overflow.push(si);
-            } else {
-                for cy in y0..=y1 {
-                    let row = cy * gw;
-                    for cx in x0..=x1 {
-                        grid[row + cx].push(si);
-                    }
-                }
-            }
-        }
-    } else {
-        overflow.extend(0..segs.len());
-    }
-    struct SegGrid<'a> {
-        segs: &'a [Seg],
-        origin: P,
-        cell: f64,
-        gw: usize,
-        gh: usize,
-        grid: Vec<Vec<usize>>,
-        overflow: Vec<usize>,
-    }
-    impl<'a> SegGrid<'a> {
-        fn near(q: P, s: &Seg) -> bool {
-            let ab = s.b - s.a;
-            let len2 = ab.x * ab.x + ab.y * ab.y;
-            let t = if len2 > 0.0 {
-                (((q.x - s.a.x) * ab.x + (q.y - s.a.y) * ab.y) / len2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            s.a.lerp(s.b, t).dist(q) <= COVER
-        }
-
-        fn near_any(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
-            if self.gw > 0 && self.gh > 0 {
-                let qx = ((q.x - self.origin.x) / self.cell).floor() as i64;
-                let qy = ((q.y - self.origin.y) / self.cell).floor() as i64;
-                let y0 = (qy - 1).max(0);
-                let y1 = (qy + 1).min(self.gh as i64 - 1);
-                let x0 = (qx - 1).max(0);
-                let x1 = (qx + 1).min(self.gw as i64 - 1);
-                if y0 <= y1 && x0 <= x1 {
-                    for cy in y0..=y1 {
-                        let row = cy as usize * self.gw;
-                        for cx in x0..=x1 {
-                            for &si in &self.grid[row + cx as usize] {
-                                let s = &self.segs[si];
-                                if pred(s) && Self::near(q, s) {
-                                    return true;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            for &si in &self.overflow {
-                let s = &self.segs[si];
-                if pred(s) && Self::near(q, s) {
-                    return true;
-                }
-            }
-            false
-        }
-
-        fn near_two(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
-            let mut first_match: Option<usize> = None;
-            if self.gw > 0 && self.gh > 0 {
-                let qx = ((q.x - self.origin.x) / self.cell).floor() as i64;
-                let qy = ((q.y - self.origin.y) / self.cell).floor() as i64;
-                let y0 = (qy - 1).max(0);
-                let y1 = (qy + 1).min(self.gh as i64 - 1);
-                let x0 = (qx - 1).max(0);
-                let x1 = (qx + 1).min(self.gw as i64 - 1);
-                if y0 <= y1 && x0 <= x1 {
-                    for cy in y0..=y1 {
-                        let row = cy as usize * self.gw;
-                        for cx in x0..=x1 {
-                            for &si in &self.grid[row + cx as usize] {
-                                if first_match == Some(si) {
-                                    continue;
-                                }
-                                let s = &self.segs[si];
-                                if pred(s) && Self::near(q, s) {
-                                    if first_match.is_some() {
-                                        return true;
-                                    }
-                                    first_match = Some(si);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            for &si in &self.overflow {
-                if first_match == Some(si) {
-                    continue;
-                }
-                let s = &self.segs[si];
-                if pred(s) && Self::near(q, s) {
-                    if first_match.is_some() {
-                        return true;
-                    }
-                    first_match = Some(si);
-                }
-            }
-            false
-        }
-    }
-    let seg_grid = SegGrid {
-        segs: &segs,
-        origin,
-        cell,
-        gw,
-        gh,
-        grid,
-        overflow,
-    };
+    let (segs, bases) = (&seg_grid.segs, &seg_grid.bases);
     let side = |a: P, b: P, c: P| (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     // (How far along a to b it's crossed, if it is.)
     let crosses = |a: P, b: P, s: &Seg| {
@@ -362,16 +407,7 @@ pub fn exposed_travel(design: &Design) -> Vec<Exposed> {
     let mut epoch: u32 = 0;
     let mut by: Vec<usize> = Vec::new();
     let mut out = Vec::new();
-    for t in &design.travels {
-        // (Sewn across what its thread blends into, by the document's
-        // leave: chosen for not showing, as the colors go.)
-        // (Or as drawn by hand: the person's own way for it.)
-        if matches!(
-            t.how,
-            crate::design::TravelHow::Blend | crate::design::TravelHow::Routed
-        ) {
-            continue;
-        }
+    for t in design.travels.iter().filter(|t| judged(t)) {
         let Some(pts) = design
             .blocks
             .get(t.block)
@@ -535,6 +571,179 @@ pub fn exposed_travel(design: &Design) -> Vec<Exposed> {
     out
 }
 
+/// How much of a stretch of travel shows, and why: what [`travel_seen`]
+/// finds for each stretch of a design's travel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TravelSeen {
+    /// The input shape the travel is for.
+    pub shape: usize,
+    /// Which of the planner's ways it took.
+    pub how: crate::design::TravelHow,
+    /// Its whole length, mm.
+    pub mm: f64,
+    /// How much of it lies under stitches sewn after it, mm: out of sight.
+    pub hidden_mm: f64,
+    /// How much lies on bare cloth, mm.
+    pub cloth_mm: f64,
+    /// How much lies on top of stitches sewn before it, mm: running along
+    /// them (`along_mm`, within 15° of the stitch it lies on) or across.
+    pub across_mm: f64,
+    pub along_mm: f64,
+    /// What shows: each millimetre that isn't hidden, counted by how much
+    /// the thread stands out against what it lies on ([`crate::design::contrast`]:
+    /// 0 for a thread on its own color, 1 for another color altogether).
+    pub seen_mm: f64,
+    /// The travel in short pieces (from, to, how much each shows, 0 to 1;
+    /// a negative number for a piece that's hidden), for drawing it.
+    pub pieces: Vec<(P, P, f64)>,
+}
+
+/// Travel that shows at least this much ([`TravelSeen::seen_mm`]) is a
+/// line on the work: about a millimetre of thread in plain sight.
+pub const TRAVEL_SEEN_MM: f64 = 1.0;
+
+/// A way drawn by hand is said to show when this much of it (mm) does: a
+/// millimetre and a bit was judged not to be seen by eye (2026-12-05), and
+/// a note for it would only be a nuisance.
+pub const ROUTE_SHOWS_MM: f64 = 2.0;
+
+/// The length of the pieces travel is judged in, units.
+const SEEN_PIECE: f64 = 5.0;
+
+/// How much each stretch of the design's travel shows, from its stitches
+/// as sewn: covered by any stitch sewn after it (within a thread's width,
+/// as [`exposed_travel`] has it), or else lying on the last stitch sewn
+/// before it there, or on the cloth, and showing by how much its thread
+/// stands out against that. All travel is judged, whichever way the
+/// planner took it (Blend's and the person's own ways too).
+pub fn travel_seen(design: &Design, cloth: [u8; 3]) -> Vec<TravelSeen> {
+    travel_seen_of(design, cloth, |_| true, &OnceCell::new())
+}
+
+/// [`travel_seen`] of the ways drawn by hand alone (see
+/// [`crate::design::Design::routes`]): nothing to measure, and no stitches
+/// looked at, in a design without one.
+pub fn route_seen(design: &Design, cloth: [u8; 3]) -> Vec<TravelSeen> {
+    if design.routes.is_empty() {
+        return Vec::new();
+    }
+    route_seen_with(design, cloth, &OnceCell::new())
+}
+
+fn route_seen_with(design: &Design, cloth: [u8; 3], index: &OnceCell<Option<StitchIndex>>) -> Vec<TravelSeen> {
+    travel_seen_of(design, cloth, |t| t.how == crate::design::TravelHow::Routed, index)
+}
+
+fn travel_seen_of(
+    design: &Design,
+    cloth: [u8; 3],
+    keep: impl Fn(&crate::design::Travel) -> bool,
+    index: &OnceCell<Option<StitchIndex>>,
+) -> Vec<TravelSeen> {
+    if !design.travels.iter().any(&keep) {
+        return Vec::new();
+    }
+    let Some(idx) = index.get_or_init(|| StitchIndex::of(design)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for t in design.travels.iter().filter(|t| keep(t)) {
+        let Some(block) = design.blocks.get(t.block) else {
+            continue;
+        };
+        let Some(pts) = block.runs.get(t.run).map(|r| &r.pts) else {
+            continue;
+        };
+        let Some(&base) = idx.bases.get(t.block).and_then(|b| b.get(t.run)) else {
+            continue;
+        };
+        if pts.is_empty() {
+            continue;
+        }
+        let (from, to) = (t.from.min(pts.len() - 1), t.to.min(pts.len() - 1));
+        if to <= from {
+            continue;
+        }
+        // (Its own stitches are the points from..=to: what was sewn before
+        // ends at g0, what's sewn after begins at g1.)
+        let (g0, g1) = (base + from, base + to);
+        let mut seen = TravelSeen {
+            shape: t.shape,
+            how: t.how,
+            mm: 0.0,
+            hidden_mm: 0.0,
+            cloth_mm: 0.0,
+            across_mm: 0.0,
+            along_mm: 0.0,
+            seen_mm: 0.0,
+            pieces: Vec::new(),
+        };
+        for w in pts[from..=to].windows(2) {
+            let len = w[0].dist(w[1]);
+            if len < 1e-9 {
+                continue;
+            }
+            let dir = (w[1] - w[0]).norm();
+            let n = (len / SEEN_PIECE).ceil().max(1.0) as usize;
+            let piece = len / n as f64;
+            for k in 0..n {
+                let a = w[0].lerp(w[1], k as f64 / n as f64);
+                let b = w[0].lerp(w[1], (k + 1) as f64 / n as f64);
+                let q = a.lerp(b, 0.5);
+                let mm = piece / 10.0;
+                seen.mm += mm;
+                // (Under a thread sewn after it: one passing within half
+                // a thread's width. A fill's rows 0.45 mm apart cover all
+                // of it; an open fill's a millimetre apart, half.)
+                if idx.near_any(q, |s| s.first >= g1 && StitchIndex::within(q, s, BURIED)) {
+                    seen.hidden_mm += mm;
+                    seen.pieces.push((a, b, -1.0));
+                    continue;
+                }
+                // The stitch it lies on: the last sewn before it there.
+                // (Its order, which way it runs, its thread.)
+                let mut top: Option<(usize, P, [u8; 3])> = None;
+                idx.near_any(q, |s| {
+                    // (The test comes before the distance's: ask both.)
+                    if s.last <= g0
+                        && top.is_none_or(|t| s.first > t.0)
+                        && StitchIndex::near(q, s)
+                    {
+                        top = Some((s.first, s.b - s.a, s.color));
+                    }
+                    false
+                });
+                let shows = match top {
+                    Some((_, along, color)) => {
+                        if cross_sin(dir, along) <= ALONG_SIN {
+                            seen.along_mm += mm;
+                        } else {
+                            seen.across_mm += mm;
+                        }
+                        crate::design::contrast(block.color, color)
+                    }
+                    None => {
+                        seen.cloth_mm += mm;
+                        crate::design::contrast(block.color, cloth)
+                    }
+                };
+                seen.seen_mm += mm * shows;
+                seen.pieces.push((a, b, shows));
+            }
+        }
+        out.push(seen);
+    }
+    out
+}
+
+/// How near (units) a stitch sewn later must pass over a point of travel
+/// to hide it: half a thread's width.
+const BURIED: f64 = 2.5;
+
+/// Travel within 15° (the sine of that) of the stitch it lies on runs
+/// along it.
+const ALONG_SIN: f64 = 0.26;
+
 /// A stitch longer than this (units) is more than a machine sews as one:
 /// the longest a Tajima file holds, 12.1 mm.
 const LONG_STITCH: f64 = 121.0;
@@ -546,6 +755,14 @@ const SHORT_PIECE: f64 = 20.0;
 /// square that size) cut the cloth rather than sew it.
 const HOLES: usize = 8;
 const HOLE_SPOT: f64 = 2.0;
+/// This many stitches in a row that average under [`TINY`] units move so
+/// little thread that it frays at the needle and breaks. (The stretch
+/// that broke a customer's thread on a Brother Skitch, time after time,
+/// averaged 0.27 mm; the short stitches every plan has, at the ends of a
+/// fill's rows and in a narrow satin's tip, average 0.35 mm and more, and
+/// one short stitch among long ones is nothing.)
+const TINY_STITCHES: usize = 10;
+const TINY: f64 = 3.0;
 /// More thread than this over a square millimetre (mm of it) is piling
 /// up: about four layers of satin. (One layer at 0.4 mm is 5 mm of
 /// thread a square millimetre; a fill at 0.25 mm, 4. A border over a
@@ -558,8 +775,8 @@ const DENSE_CELL: f64 = 10.0;
 /// for: the faults a shop's pre-flight check looks for before a file goes
 /// on the machine. Stitches shorter than the document's shortest (a
 /// machine drops them), stitches too long to sew, pieces between cuts too
-/// short to trim reliably, needle points piled in one spot, and thread
-/// piled too thick. Each is said once for each object it's found in
+/// short to trim reliably, tiny stitches one after another, needle points
+/// piled in one spot, and thread piled too thick. Each is said once for each object it's found in
 /// (`None`: a design that doesn't say whose its stitches are). The first
 /// three are what a machine does; the last two are a judgement of how
 /// much is too much, and are notes.
@@ -596,6 +813,7 @@ pub fn machine_issues(design: &Design, opt: &PlanOptions) -> Vec<Issue> {
         }
     }
     let (mut short, mut long, mut pieces) = (Tally::default(), Tally::default(), Tally::default());
+    let mut tiny = Tally::default();
     // (A hair under the shortest: one that's exactly it is fine.)
     let shortest = opt.min_stitch - 1e-3;
     // (A stitch point: its block, run and place in the run.)
@@ -674,6 +892,37 @@ pub fn machine_issues(design: &Design, opt: &PlanOptions) -> Vec<Issue> {
                 if *count as usize == HOLES {
                     piled.push((cell, (bi, ri, k)));
                 }
+            }
+            // Tiny stitches one after another: each stretch once, as far
+            // as it goes on. (`upto[k]`: the length of the stitches
+            // before stitch `k`.)
+            let mut upto = Vec::with_capacity(run.pts.len());
+            upto.push(0.0);
+            for s in run.pts.windows(2) {
+                upto.push(upto[upto.len() - 1] + s[0].dist(s[1]));
+            }
+            let stitches = upto.len() - 1;
+            let tiny_from = |k: usize| {
+                k + TINY_STITCHES <= stitches
+                    && upto[k + TINY_STITCHES] - upto[k] < TINY * TINY_STITCHES as f64
+            };
+            let mut k = 0;
+            while k + TINY_STITCHES <= stitches {
+                if !tiny_from(k) {
+                    k += 1;
+                    continue;
+                }
+                // (How short: the ten of it that are shortest.)
+                let ten = |k: usize| upto[k + TINY_STITCHES] - upto[k];
+                let (mut last, mut least) = (k, ten(k));
+                while tiny_from(last + 1) {
+                    last += 1;
+                    least = least.min(ten(last));
+                }
+                let end = last + TINY_STITCHES;
+                let mid = (k + end) / 2;
+                tiny.add(owner(bi, ri, mid), run.pts[mid], -least / TINY_STITCHES as f64);
+                k = end;
             }
             for (k, s) in run.pts.windows(2).enumerate() {
                 let d = s[0].dist(s[1]);
@@ -760,6 +1009,16 @@ pub fn machine_issues(design: &Design, opt: &PlanOptions) -> Vec<Issue> {
             SHORT_PIECE / 10.0,
             -how / 10.0,
             at(p)
+        )
+    });
+    say(tiny, Level::Warning, &|n, p, how| {
+        format!(
+            "{SAID_TINY} in {}: {TINY_STITCHES} or more in a row average under {:.1} mm (down to {:.2} mm, at {}). So little thread moves with each that it frays at the needle and breaks. Raise Min stitch to {:.1} mm (in Settings, under the machine's Stitches), which joins them into longer ones, or make what's sewn there bigger.",
+            plural(n, "place", "places"),
+            TINY / 10.0,
+            -how / 10.0,
+            at(p),
+            TINY / 10.0
         )
     });
     // Needle points piled in one spot, each spot once.
@@ -929,7 +1188,8 @@ fn sews_as_satin(s: &Shape, opt: &PlanOptions) -> bool {
     matches!(found, Facts::SewsAsSatin(true))
 }
 
-/// Run all checks. `hoop_mm` is the hoop's (width, height). (`opt`: the
+/// Run all checks. `hoop_mm` is the hoop's (width, height); `cloth` the
+/// cloth's color, for what a thread in the open lies on. (`opt`: the
 /// options the design was planned with, for how narrow a satin may be; what
 /// overlaps cover comes from the plan itself.)
 pub fn check(
@@ -937,7 +1197,10 @@ pub fn check(
     design: &Design,
     opt: &PlanOptions,
     hoop_mm: Option<(f64, f64)>,
+    cloth: [u8; 3],
 ) -> Vec<Issue> {
+    // (The design's stitches indexed once, for whichever checks ask.)
+    let index: OnceCell<Option<StitchIndex>> = OnceCell::new();
     let mut out = Vec::new();
     let mut add = |shape: Option<usize>, level: Level, message: String| {
         out.push(Issue {
@@ -954,7 +1217,7 @@ pub fn check(
     let travel_debug = *TRAVEL_DEBUG.get_or_init(|| std::env::var_os("ZIGZAG_TRAVEL_DEBUG").is_some());
     let mut shows: Vec<(usize, usize)> = Vec::new();
     if !opt.over_sewn || travel_debug {
-        for e in exposed_travel(design) {
+        for e in exposed_travel_with(design, &index) {
             if travel_debug {
                 eprintln!(
                     "exposed: shape {} {:?} {:.1} mm over {} rows at ({:.1}, {:.1})",
@@ -1001,6 +1264,29 @@ pub fn check(
             Level::Info,
             format!(
                 "Thread shows on top: it crosses {rows} rows of stitches already sewn on its way from one part of this object to the next."
+            ),
+        );
+    }
+
+    // A way drawn by hand that shows: sewn as drawn, whatever's around it
+    // now. (Its ends are where the objects begin and end as planned now,
+    // and what it lies on can have changed since it was drawn.)
+    for t in route_seen_with(design, cloth, &index) {
+        if t.seen_mm < ROUTE_SHOWS_MM {
+            continue;
+        }
+        let open = if t.cloth_mm >= TRAVEL_SEEN_MM {
+            format!(", {:.0} mm of it on bare cloth", t.cloth_mm)
+        } else {
+            String::new()
+        };
+        add(
+            Some(t.shape),
+            Level::Info,
+            format!(
+                "The thread route drawn to this object shows: {:.0} mm of its {:.0} mm stands out against what it lies on{open}. Redraw it on or beside something in a like color, or clear it to cut instead.",
+                t.seen_mm,
+                t.mm
             ),
         );
     }
@@ -1239,7 +1525,7 @@ mod tests {
     fn issues(shapes: &[Shape], hoop: Option<(f64, f64)>) -> Vec<Issue> {
         let opt = PlanOptions::default();
         let d = plan("t", shapes, &opt);
-        check(shapes, &d, &opt, hoop)
+        check(shapes, &d, &opt, hoop, opt.cloth)
     }
 
     /// A comb that fades, over a square: the comb's travel from tooth to
@@ -1285,7 +1571,7 @@ mod tests {
             .collect();
         assert!(!hops.is_empty(), "{:?}", exposed_travel(&d));
         assert!(hops.iter().all(|e| e.mm < FADE_SHOWS_MM), "{hops:?}");
-        let said = check(&shapes, &d, &opt, None);
+        let said = check(&shapes, &d, &opt, None, opt.cloth);
         assert!(
             said.iter()
                 .all(|i| !i.message.contains("rows of stitches already sewn")),
@@ -1420,7 +1706,7 @@ mod tests {
         wedge.part = Part::Stroke;
         let opt = PlanOptions::default();
         let d = plan("t", std::slice::from_ref(&wedge), &opt);
-        let issues = check(std::slice::from_ref(&wedge), &d, &opt, None);
+        let issues = check(std::slice::from_ref(&wedge), &d, &opt, None, opt.cloth);
         let narrow: Vec<&str> = issues
             .iter()
             .map(|x| x.message.as_str())
@@ -1447,7 +1733,7 @@ mod tests {
                 ..Default::default()
             };
             let d = plan("t", std::slice::from_ref(&thin), &opt);
-            check(std::slice::from_ref(&thin), &d, &opt, None)
+            check(std::slice::from_ref(&thin), &d, &opt, None, opt.cloth)
                 .iter()
                 .any(|x| x.message.contains("too narrow to look smooth"))
         };
@@ -1660,6 +1946,7 @@ mod tests {
             SAID_PIECES,
             SAID_HOLES,
             SAID_THICK,
+            SAID_TINY,
         ];
         // A plain line of 2.5 mm stitches has nothing wrong with it.
         let good = sewn(vec![(
@@ -1745,7 +2032,36 @@ mod tests {
         // Three layers of them (a border on a patch on a ground) aren't.
         let two: Vec<P> = rows[..rows.len() / 2].to_vec();
         assert_eq!(found(&sewn(vec![(two, false)]), whats[4]), None);
-        // And what the planner makes of ordinary shapes passes all five,
+        // Thirty stitches a tenth and 0.4 of a millimetre long by turns (the
+        // walk round a fill's edge that broke a customer's thread), among
+        // stitches of 2.5 mm: one place, a warning.
+        let mut walk = line(P::new(0.0, 0.0), P::new(100.0, 0.0), 25.0);
+        let mut x = 100.0;
+        for k in 0..30 {
+            x += if k % 2 == 0 { 1.0 } else { 4.0 };
+            walk.push(P::new(x, 0.0));
+        }
+        walk.extend(line(P::new(x + 25.0, 0.0), P::new(x + 125.0, 0.0), 25.0));
+        let tiny_opt = PlanOptions::default();
+        let all = machine_issues(&sewn(vec![(walk, false)]), &tiny_opt);
+        let hit: Vec<&Issue> = all.iter().filter(|i| i.message.contains(whats[5])).collect();
+        assert_eq!(hit.len(), 1, "{all:?}");
+        assert_eq!(hit[0].level, Level::Warning);
+        assert!(
+            hit[0].message.contains("in 1 place:") && hit[0].message.contains("down to 0.25 mm"),
+            "{}",
+            hit[0].message
+        );
+        // A fill's rows 0.3 mm apart, each ending in a stitch that short,
+        // aren't that: the stitches between are long.
+        let mut rows = Vec::new();
+        for k in 0..40 {
+            let y = k as f64 * 3.0;
+            let (a, b) = (P::new(0.0, y), P::new(30.0, y));
+            rows.extend(if k % 2 == 0 { [a, b] } else { [b, a] });
+        }
+        assert_eq!(found(&sewn(vec![(rows, false)]), whats[5]), None);
+        // And what the planner makes of ordinary shapes passes all six,
         // on a machine that wants stitches of 0.6 mm and more.
         let shapes = [
             shape(
@@ -1822,7 +2138,301 @@ mod tests {
             "{issues:?}"
         );
     }
+
+    /// Your own designs' travel, judged by [`travel_seen`]: a line of
+    /// figures for each `.svg` in the folder `ZIGZAG_DESIGNS`, and the
+    /// whole. `ZIGZAG_CONNECT` sets the document's Connect and Blend
+    /// first (`off`, or `connect=3,blend=12`; as saved without it), and
+    /// `ZIGZAG_TRAVEL_SHEETS` names a folder for a picture of each: its
+    /// stitches as thread, in the order sewn, with its travel drawn over
+    /// them (hidden: green dashes; in sight on its own color: blue dots;
+    /// in sight: yellow to red by how much it shows; cuts: red dashes),
+    /// the travel that shows numbered (a hand-drawn way as R).
+    /// (`cargo test --profile trial --lib -- --ignored travel_in_designs_of_your_own --nocapture`)
+    #[test]
+    #[ignore]
+    fn travel_in_designs_of_your_own() {
+        use crate::document::Document;
+        let dir = std::env::var("ZIGZAG_DESIGNS").expect("ZIGZAG_DESIGNS: a folder of .svg files");
+        let connect = std::env::var("ZIGZAG_CONNECT").unwrap_or_default();
+        let sheets = std::env::var("ZIGZAG_TRAVEL_SHEETS").ok();
+        let mut paths: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e == "svg"))
+            .collect();
+        paths.sort();
+        assert!(!paths.is_empty(), "no .svg files in {dir}");
+        // (The planner's travel; the ways drawn by hand are the person's,
+        // and counted apart: drawn_seen_mm, drawn_shown.)
+        println!(
+            "design\ttrims\ttravels\ttravel_mm\thidden_mm\ton_top_mm\talong_mm\tcloth_mm\tseen_mm\tshown\tdrawn_seen_mm\tdrawn_shown"
+        );
+        let mut total = [0.0f64; 11];
+        for path in &paths {
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let Ok(mut doc) = Document::open(path) else {
+                println!("{name}\t(couldn't be read)");
+                continue;
+            };
+            for tok in connect.split(',').filter(|t| !t.is_empty()) {
+                match tok.split_once('=') {
+                    _ if tok == "off" => {
+                        doc.settings.connect_mm = 0.0;
+                        doc.settings.blend_mm = 0.0;
+                    }
+                    Some(("connect", v)) => doc.settings.connect_mm = v.parse().unwrap(),
+                    Some(("blend", v)) => doc.settings.blend_mm = v.parse().unwrap(),
+                    _ => panic!("ZIGZAG_CONNECT: `{tok}` isn't off, connect=MM or blend=MM"),
+                }
+            }
+            let d = doc.plan();
+            let all = travel_seen(&d, doc.settings.cloth);
+            let drawn = |t: &&TravelSeen| t.how == crate::design::TravelHow::Routed;
+            let seen: Vec<TravelSeen> = all.iter().filter(|t| !drawn(t)).cloned().collect();
+            let sum = |f: fn(&TravelSeen) -> f64| seen.iter().map(f).sum::<f64>();
+            let shown = seen.iter().filter(|t| t.seen_mm >= TRAVEL_SEEN_MM).count();
+            let drawn_seen: f64 = all.iter().filter(drawn).map(|t| t.seen_mm).sum();
+            let drawn_shown = all.iter().filter(drawn).filter(|t| t.seen_mm >= TRAVEL_SEEN_MM).count();
+            let row = [
+                d.trim_count() as f64,
+                seen.len() as f64,
+                sum(|t| t.mm),
+                sum(|t| t.hidden_mm),
+                sum(|t| t.across_mm + t.along_mm),
+                sum(|t| t.along_mm),
+                sum(|t| t.cloth_mm),
+                sum(|t| t.seen_mm),
+                shown as f64,
+                drawn_seen,
+                drawn_shown as f64,
+            ];
+            for (t, v) in total.iter_mut().zip(row) {
+                *t += v;
+            }
+            if std::env::var("ZIGZAG_TRAVEL_LIST").is_ok() {
+                for t in all.iter().filter(|t| t.seen_mm >= TRAVEL_SEEN_MM) {
+                    let s = &doc.shapes[t.shape];
+                    eprintln!(
+                        "  {name} shape {} {:?} {:?} via={:?} join={:?}: {:.1} mm, cloth {:.1}, on top {:.1}, shows {:.1}",
+                        t.shape, s.label, t.how, s.params.via.is_some(), s.params.join,
+                        t.mm, t.cloth_mm, t.across_mm + t.along_mm, t.seen_mm
+                    );
+                }
+            }
+            println!(
+                "{name}\t{}\t{}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{}\t{:.1}\t{}",
+                row[0], row[1], row[2], row[3], row[4], row[5], row[6], row[7], row[8], row[9], row[10]
+            );
+            if let Some(out) = &sheets {
+                std::fs::create_dir_all(out).unwrap();
+                let svg = travel_sheet(&name, &d, doc.settings.cloth, &all);
+                std::fs::write(format!("{out}/{name}.svg"), svg).unwrap();
+                // What's numbered on it, a line each, with room for a
+                // verdict by eye (`shows` or `fine`) in the last column.
+                use std::io::Write;
+                let list = format!("{out}/judged.tsv");
+                let new = !std::path::Path::new(&list).exists();
+                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&list).unwrap();
+                if new {
+                    writeln!(f, "design\ttravel\thow\tmm\tseen_mm\tcloth_mm\ton_top_mm\tverdict").unwrap();
+                }
+                let mut k = 0;
+                for t in all.iter().filter(|t| t.seen_mm >= TRAVEL_SEEN_MM) {
+                    k += 1;
+                    let tag = if t.how == crate::design::TravelHow::Routed { "R" } else { "T" };
+                    writeln!(
+                        f,
+                        "{name}\t{tag}{k}\t{:?}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t",
+                        t.how, t.mm, t.seen_mm, t.cloth_mm, t.across_mm + t.along_mm
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        println!(
+            "all\t{}\t{}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{:.1}\t{}\t{:.1}\t{}",
+            total[0], total[1], total[2], total[3], total[4], total[5], total[6], total[7], total[8], total[9], total[10]
+        );
+    }
+
+    /// A picture of a design's travel, for judging by eye what
+    /// [`travel_seen`] finds (see `travel_in_designs_of_your_own`).
+    fn travel_sheet(name: &str, d: &Design, cloth: [u8; 3], seen: &[TravelSeen]) -> String {
+        use std::fmt::Write;
+        let mut b = Bounds::empty();
+        d.blocks.iter().flat_map(|k| &k.runs).flat_map(|r| &r.pts).for_each(|&q| b.add(q));
+        let (pad, head) = (40.0, 70.0);
+        let (x0, y0) = (b.min.x - pad, b.min.y - pad - head);
+        let (w, h) = (b.width() + 2.0 * pad, b.height() + 2.0 * pad + head);
+        let rgb = |c: [u8; 3]| format!("rgb({},{},{})", c[0], c[1], c[2]);
+        let dark = |c: [u8; 3]| c.map(|v| (v as f64 * 0.55) as u8);
+        let line = |s: &mut String, pts: &[P], stroke: &str, width: f64, extra: &str| {
+            let p: Vec<String> = pts.iter().map(|q| format!("{:.1},{:.1}", q.x, q.y)).collect();
+            let _ = write!(
+                s,
+                r#"<polyline points="{}" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round" {extra}/>"#,
+                p.join(" ")
+            );
+        };
+        let mut s = String::new();
+        let _ = write!(
+            s,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:.1} {y0:.1} {w:.1} {h:.1}" width="{:.0}" height="{:.0}"><rect x="{x0:.1}" y="{y0:.1}" width="{w:.1}" height="{h:.1}" fill="{}"/>"#,
+            w * 1.5,
+            h * 1.5,
+            rgb(cloth)
+        );
+        // The stitches as thread, in the order sewn: an edge, then the thread.
+        let mut cuts = Vec::new();
+        for k in &d.blocks {
+            for (i, r) in k.runs.iter().enumerate() {
+                line(&mut s, &r.pts, &rgb(dark(k.color)), 4.2, "");
+                line(&mut s, &r.pts, &rgb(k.color), 3.0, "");
+                if i > 0
+                    && r.trim_before
+                    && let (Some(&p), Some(&q)) = (k.runs[i - 1].pts.last(), r.pts.first())
+                {
+                    cuts.push([p, q]);
+                }
+            }
+        }
+        for c in &cuts {
+            line(&mut s, c, "#d00000", 3.0, r#"stroke-dasharray="10 7" opacity="0.8""#);
+        }
+        let mut shown = 0;
+        for t in seen {
+            for &(a, b, v) in &t.pieces {
+                if v < 0.0 {
+                    line(&mut s, &[a, b], "#00b050", 2.0, r#"stroke-dasharray="4 4""#);
+                } else if v < 0.05 {
+                    // (In sight, but on its own color: blue dots.)
+                    line(&mut s, &[a, b], "#1060ff", 2.5, r#"stroke-dasharray="2 4""#);
+                } else {
+                    // Yellow (barely) to red (plain as can be).
+                    let g = (220.0 * (1.0 - v)) as u8;
+                    line(&mut s, &[a, b], "black", 7.0, r#"opacity="0.6""#);
+                    line(&mut s, &[a, b], &format!("rgb(255,{g},0)"), 4.5, "");
+                }
+            }
+            if t.seen_mm >= TRAVEL_SEEN_MM {
+                shown += 1;
+                let tag = if t.how == crate::design::TravelHow::Routed { "R" } else { "T" };
+                let at = t
+                    .pieces
+                    .iter()
+                    .find(|p| p.2 >= 0.0)
+                    .map_or(P::default(), |p| p.0.lerp(p.1, 0.5));
+                let _ = write!(
+                    s,
+                    r#"<text x="{:.1}" y="{:.1}" font-family="Helvetica" font-size="22" font-weight="bold" fill="white" stroke="black" stroke-width="5" paint-order="stroke">{tag}{}</text>"#,
+                    at.x + 6.0,
+                    at.y - 6.0,
+                    shown
+                );
+            }
+        }
+        let total = |f: fn(&TravelSeen) -> f64| seen.iter().map(f).sum::<f64>();
+        let _ = write!(
+            s,
+            r#"<rect x="{x0:.1}" y="{y0:.1}" width="{w:.1}" height="{head}" fill="white"/><text x="{:.1}" y="{:.1}" font-family="Helvetica" font-size="18" fill="black">{name}: {} cuts · travel {:.0} mm, {:.0} hidden · shows {:.1} mm · {shown} in sight</text></svg>"#,
+            x0 + 12.0,
+            y0 + 42.0,
+            d.trim_count(),
+            total(|t| t.mm),
+            total(|t| t.hidden_mm),
+            total(|t| t.seen_mm),
+        );
+        s
+    }
+
+    /// A way drawn by hand that stands out is named on the object it's
+    /// drawn to, with how much of it shows; one that doesn't, isn't.
+    #[test]
+    fn a_drawn_route_that_shows_is_named() {
+        let red = |r: Polyline, via: Option<Vec<crate::params::LinePoint>>| {
+            let mut s = shape(Geometry::Fill { rings: vec![r], rule: FillRule::NonZero }, Kind::Fill);
+            s.color = [200, 0, 0];
+            s.params.via = via;
+            s
+        };
+        // Round below the gap between them, over the cloth.
+        let via = vec![
+            crate::params::LinePoint::corner(2.0, 10.0),
+            crate::params::LinePoint::corner(12.0, 10.0),
+        ];
+        let two = [red(rect(0.0, 0.0, 40.0, 40.0), None), red(rect(100.0, 0.0, 40.0, 40.0), Some(via))];
+        let opt = crate::design::PlanOptions::default();
+        let d = plan("t", &two, &opt);
+        assert_eq!(d.trim_count(), 0);
+        assert_eq!(d.routes.len(), 1);
+        let said = |cloth: [u8; 3]| {
+            check(&two, &d, &opt, None, cloth)
+                .into_iter()
+                .filter(|i| i.message.starts_with("The thread route drawn"))
+                .collect::<Vec<_>>()
+        };
+        let white = said([255, 255, 255]);
+        assert_eq!(white.len(), 1, "{white:?}");
+        assert_eq!(white[0].shape, Some(1));
+        assert!(white[0].message.contains("on bare cloth"), "{}", white[0].message);
+        let seen = route_seen(&d, [255, 255, 255]);
+        assert_eq!(seen.len(), 1);
+        assert!(seen[0].seen_mm >= 5.0 && seen[0].cloth_mm >= 5.0, "{seen:?}");
+        // On red cloth, red thread: nothing to say.
+        assert!(said([200, 0, 0]).is_empty());
+        // And nothing measured where nothing's drawn.
+        let plain = plan("t", &[two[0].clone(), red(rect(100.0, 0.0, 40.0, 40.0), None)], &opt);
+        assert!(route_seen(&plain, [255, 255, 255]).is_empty());
+    }
+
+    /// Travel is judged as sewn: across contrasting cloth it all shows,
+    /// across cloth of its own color none of it does, and under a fill
+    /// sewn after it, it's hidden.
+    #[test]
+    fn travel_shows_by_what_it_lies_on() {
+        let red = |r: Polyline| {
+            let mut s = shape(Geometry::Fill { rings: vec![r], rule: FillRule::NonZero }, Kind::Fill);
+            s.color = [200, 0, 0];
+            s
+        };
+        let two = vec![red(rect(0.0, 0.0, 40.0, 40.0)), red(rect(100.0, 0.0, 40.0, 40.0))];
+        let judged = |shapes: &[Shape], cloth: [u8; 3]| {
+            let opt = crate::design::PlanOptions {
+                connect: 150.0,
+                cloth,
+                ..crate::design::PlanOptions::default()
+            };
+            let d = plan("t", shapes, &opt);
+            assert_eq!(d.trim_count(), 0, "sewn across");
+            travel_seen(&d, cloth)
+        };
+        let sum = |seen: &[TravelSeen], f: fn(&TravelSeen) -> f64| seen.iter().map(f).sum::<f64>();
+        // On white cloth: the gap in plain sight (6 mm between the
+        // squares, less a thread's width at each edge it touches).
+        let white = judged(&two, [255, 255, 255]);
+        assert!(sum(&white, |t| t.cloth_mm) >= 4.0, "{white:?}");
+        assert!(sum(&white, |t| t.seen_mm) >= 3.5, "{white:?}");
+        assert!(white.iter().any(|t| t.seen_mm >= TRAVEL_SEEN_MM));
+        // On red cloth, red thread: there, but not to be seen.
+        let on_red = judged(&two, [200, 0, 0]);
+        assert!(sum(&on_red, |t| t.cloth_mm) >= 4.0, "{on_red:?}");
+        assert!(sum(&on_red, |t| t.seen_mm) < 0.2, "{on_red:?}");
+        // Under a black bar sewn over the gap afterwards: hidden.
+        let mut over = shape(
+            Geometry::Fill { rings: vec![rect(30.0, -10.0, 80.0, 60.0)], rule: FillRule::NonZero },
+            Kind::Fill,
+        );
+        over.color = [0, 0, 0];
+        let mut three = two.clone();
+        three.push(over);
+        let under = judged(&three, [255, 255, 255]);
+        let under: Vec<_> = under.into_iter().filter(|t| t.shape == 1).collect();
+        let travel = sum(&under, |t| t.mm);
+        assert!(travel >= 5.0, "{under:?}");
+        // (What isn't under the bar lies on the square's own stitches.)
+        assert_eq!(sum(&under, |t| t.cloth_mm), 0.0, "{under:?}");
+        assert!(sum(&under, |t| t.hidden_mm) >= 0.6 * travel, "{under:?}");
+        assert!(sum(&under, |t| t.seen_mm) < 0.3, "{under:?}");
+    }
 }
-
-
-

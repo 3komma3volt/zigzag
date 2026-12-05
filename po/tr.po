@@ -179,7 +179,7 @@ msgstr "Dolgu"
 msgid "Satin"
 msgstr "Saten"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "Düz Dikiş"
 
@@ -359,7 +359,7 @@ msgstr "Dışla"
 msgid "Divide"
 msgstr "Böl"
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr "Buda"
 
@@ -606,6 +606,10 @@ msgstr "İğne Noktaları"
 #: src/studio/commands.rs
 msgid "Jump Stitches"
 msgstr "Atlama Dikişleri"
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
+msgstr "Gerçekçi İplik"
 
 #: src/studio/commands.rs
 msgid "Density Map"
@@ -1555,6 +1559,16 @@ msgstr "Şekil Oluşturucu"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr "Silgi"
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr "Makas"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr "Yol Üzerinde Yazı"
 
@@ -1887,6 +1901,10 @@ msgstr "Sistem"
 msgid "Chip"
 msgstr "Yonga"
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr "Model"
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Bellek"
@@ -1902,10 +1920,6 @@ msgstr "Ekran ölçeği"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Dikişleri çizen"
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
-msgstr "Dil"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -1935,7 +1949,7 @@ msgstr "Oturum açan:"
 msgid "Screen name"
 msgstr "Ekran adı"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "Vazgeç"
 
@@ -2004,6 +2018,22 @@ msgid "(or `{command}`)"
 msgstr "(veya `{command}`)"
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr "Bunu kendiniz yapmayı öğrenmek ister misiniz, yoksa ben mi yapayım?"
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr "Ajan bitirince"
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr "Bana öğret"
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr "Sen yap"
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "Daha önce önerildi."
 
@@ -2014,10 +2044,6 @@ msgstr "Olduğu gibi bırakıldı."
 #: src/studio/agent.rs
 msgid "Done: {changes}."
 msgstr "Bitti: {changes}."
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
-msgstr "Ajan bitirince"
 
 #: src/studio/agent.rs
 msgid "Not now"
@@ -2203,8 +2229,16 @@ msgid "Offering choices"
 msgstr "Seçenek sunuyor"
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr "Soruyor"
+
+#: src/studio/agent.rs
 msgid "Reviewing"
 msgstr "Gözden geçiriyor"
+
+#: src/studio/agent.rs
+msgid "Teaching"
+msgstr "Öğretiyor"
 
 #: src/studio/agent.rs
 msgid "Selecting"
@@ -2259,10 +2293,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr "{agent} ajanından bir tasarım ya da bu tasarımda bir değişiklik isteyin. Siz izlerken tuval üzerinde çalışır."
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr "Önceki sohbet · {ago} · “{title}”"
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr "Okumak ya da sürdürmek için açın"
 
@@ -2301,8 +2331,20 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter gönderir · Yeni satır için Shift-Enter"
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr "Öğretme modu: ajan işi yalnızca yapmak yerine, pencerede nasıl yapılacağını adım adım gösterir"
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "Not ekle: ajana not iliştirmek için tuvali tıklayın ya da bir alanın çevresine kutu sürükleyin (N)"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr "Öğretme modu açık: bir şey isteyin, ajan nasıl yapıldığını göstersin."
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
+msgstr "Öğretme modu kapalı."
 
 #: src/studio/agent.rs
 msgid "{agent} is working on {name}: it works on one document at a time. Send this when it's done, or type /stop to stop it."
@@ -2319,6 +2361,14 @@ msgstr "başlatılamadı ({error})"
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "kapalı (Ayarlar’da veya --no-mcp ile başlatıldı)"
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr "Buradan itibaren öğretmen yanıtlıyor: nasıl yapıldığını gösterir, kendisi hiçbir şeyi değiştirmez."
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
+msgstr "Buradan itibaren çalışma aracısı yanıtlıyor."
 
 #: src/studio/agent.rs
 msgid "Remove Queued Message"
@@ -2875,6 +2925,66 @@ msgid "Nothing cut: {error}."
 msgstr "Hiçbir şey kesilmedi: {error}."
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "Silinecek yerin üzerinde sürükle · Dikdörtgen için Alt (Shift: kare) · [ ve ] boyutu değiştirir"
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "Seçili şekilleri silmek için üzerlerinde sürükle · Dikdörtgen için Alt (Shift: kare) · [ ve ] boyutu değiştirir"
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "Silginin altında seçili şekillerden bir şey yok."
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "Silginin altında bir şey yok."
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "{n} nesnenin bir kısmı silindi."
+msgstr[1] "{n} nesnenin bir kısmı silindi."
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "{n} nesne tamamen silindi."
+msgstr[1] "{n} nesne tamamen silindi."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "Silinemedi: {error}"
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "Boyut"
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "Silginin sildiği genişlik. [ ve ] de değiştirir."
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "Bir yolun dış çizgisine tıklayarak orada kes."
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "İkiye kesmek için bir çizgiye, orada açmak için bir şeklin dış çizgisine tıkla"
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "Dış çizgi orada açıldı: kesimde başlar ve biter."
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr "Çizgi ikiye kesildi."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "Orada kesilemedi: {error}"
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr "Dolgulu bir şekil boyayın: dokunduğu aynı iplikteki dolgularla birleşir · [ ve ] fırça boyutunu ayarlar"
 
@@ -2889,10 +2999,6 @@ msgstr "Yeni bir dolgu boyandı."
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
 msgstr "Bu boyanamadı: {error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "Boyut"
 
 #: src/studio/build_tools.rs
 msgid "How wide the brush paints. [ and ] change it too."
@@ -2914,11 +3020,11 @@ msgstr "O parçalar çıkarıldı."
 msgid "Made one shape of those parts."
 msgstr "O parçalardan tek şekil yapıldı."
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Katmanları Göster veya Gizle"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "Panelleri Göster veya Gizle"
 
@@ -2937,6 +3043,14 @@ msgstr "İğne noktaları"
 #: src/studio/chrome.rs
 msgid "Jump stitches"
 msgstr "Atlama dikişleri"
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Gerçekçi iplik"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Yalnızca dikişler GPU ile çizildiğinde (Ayarlar › Genel)."
 
 #: src/studio/chrome.rs
 msgid "Fabric color"
@@ -2970,7 +3084,7 @@ msgstr "Skitch’e Gönder"
 msgid "Sew it on your Skitch"
 msgstr "Skitch’inizde dikin"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "Döndür"
@@ -3023,7 +3137,7 @@ msgstr "Bu duruşun sonuna, makinenin durduğu yere git (.)"
 msgid "Playback speed"
 msgstr "Oynatma hızı"
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr "İplik"
 
@@ -3076,6 +3190,14 @@ msgstr "{agent} ajanından bunları tasarımda düzeltmesini isteyin"
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "Ajan çalışıyor"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr "Simgelere daralt"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
+msgstr "Panelleri genişlet"
 
 #: src/studio/cloth_view.rs
 msgid "No Fabric"
@@ -3318,7 +3440,7 @@ msgstr "Ölçek"
 msgid "Horizontal"
 msgstr "Yatay"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr "Dikey"
 
@@ -3430,7 +3552,7 @@ msgstr[1] "{effect}: {n} yol."
 msgid "Setup"
 msgstr "Kurulum"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel} paneli"
 
@@ -3438,21 +3560,13 @@ msgstr "{panel} paneli"
 msgid "Agent:"
 msgstr "Ajan:"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr "{panel} sekmesi"
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
 msgstr "Ajan Seç"
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr "Simgelere Daralt"
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
-msgstr "Simgelere daralt"
 
 #: src/studio/dock.rs
 msgid "{panel} menu"
@@ -3568,6 +3682,14 @@ msgstr "Sağa Yerleştir"
 msgid "Float"
 msgstr "Yüzen"
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr "Panelleri Genişlet"
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr "Simgelere Daralt"
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr "{panel} panelini ayır"
@@ -3599,14 +3721,6 @@ msgstr "{panel} paneli yüksekliği"
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
 msgstr "Bu panelin yüksekliğini ayarlamak için sürükleyin; içeriğine sığdırmak için çift tıklayın"
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr "Panelleri Genişlet"
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
-msgstr "Panelleri genişlet"
 
 #: src/studio/dock.rs
 msgid "Agent panel divider"
@@ -3929,12 +4043,40 @@ msgid "Sew Straight"
 msgstr "Düz Dik"
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Çizgisiz, dolgu açısında düz sıralar"
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr "Şekli İzle"
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
 msgstr "Çizgiyi şeklin ortasından geçirir: sıralar şeklin gittiği yönde, kıvrımlarında da ilerler"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Yay"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Yay sıralar: çizgi bir yandan öbür yana çember yayı olarak. Ters çevirmek için yeniden tıklayın"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Tepe"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "V sıralar: çizgi bir noktada buluşan iki yarım olarak. Ters çevirmek için yeniden tıklayın"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Dalga"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S sıralar: çizgi bir yandan öbür yana dalga olarak. Ters çevirmek için yeniden tıklayın"
 
 #: src/studio/dock.rs src/studio/swatches.rs
 msgid "Spacing"
@@ -4279,56 +4421,40 @@ msgid "End"
 msgstr "Bitiş"
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr "Bu nesnenin dikişe başlaması gereken yerde anahattı tıklayın (taşımak için işaretçiyi sürükleyin)"
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr "Bu nesnenin bitmesi gereken yerde anahattı tıklayın (iplik oradan devam eder)"
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "Başlangıç ve bitiş yerini planlayıcı seçsin"
 
 #: src/studio/dock.rs
-msgid "Clear"
-msgstr "Temizle"
+msgid "Set Start Point"
+msgstr "Başlangıcı Belirle"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
-msgstr "Önce"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
+msgstr "Bu nesnenin dikişe başlaması gereken yerde anahattı tıklayın (taşımak için işaretçiyi sürükleyin)"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
-msgstr "Sonra"
+#: src/studio/dock.rs
+msgid "Trim Before"
+msgstr "Önce Kes"
 
 #: src/studio/dock.rs
 msgid "Cut before this object if a thread is running; turn off to let the planner decide"
 msgstr "İplik geçiyorsa bu nesneden önce kes; planlayıcıya bırakmak için kapatın"
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr "Sonraki nesne yakın olsa bile bu nesneden sonra ipliği kes"
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr "Bu nesneden sonra makineyi duraklat (köpük sermek ya da aplike kumaşı kırpmak için)"
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "Bağla"
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr "Planlandığı Gibi"
 
 #: src/studio/dock.rs
-msgid "Jump"
-msgstr "Atlama"
+msgid "Set End Point"
+msgstr "Bitişi Belirle"
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
-msgstr "ZigZag karar verir: kısa veya gizli bir boşluk boyunca dikilir, aksi halde kesilir"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr "Bu nesnenin bitmesi gereken yerde anahattı tıklayın (iplik oradan devam eder)"
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
+msgstr "Sonraki nesne yakın olsa bile bu nesneden sonra ipliği kes"
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
@@ -4337,6 +4463,10 @@ msgstr "Bu nesneden sonra asla kesme: iğne sonrakine taşınır ve elle kesilec
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
 msgstr "Bu nesneden sonra asla kesme: iplik sonrakine kadar düz dikilir. Sonradan dikilen bir şey örtmedikçe görünür"
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
+msgstr "Bu nesneden sonra makineyi duraklat (köpük sermek ya da aplike kumaşı kırpmak için)"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -4788,6 +4918,16 @@ msgstr[1] "{n} dolgunun sıraları artık şekillerini izliyor. Her çizgi bir y
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
 msgstr "Şekil izlenemedi: {error}"
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] "{n} dolgunun sıraları yeni çizgisini izliyor. Aynı düğme yeniden onu ters koyar; Dolgu Açısı aracı (G) onu büker."
+msgstr[1] "{n} dolgunun sıraları yeni çizgilerini izliyor. Aynı düğme yeniden onları ters koyar; Dolgu Açısı aracı (G) onları büker."
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
+msgstr "Çizgi konulamadı: {error}"
 
 #: src/studio/layout.rs
 msgid "Outlined {n} line into shapes."
@@ -5702,6 +5842,10 @@ msgstr "Adres"
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP, yalnızca bu Mac’te. Ajanlar öndeki sekmeyi düzenler; her çağrı tek bir geri alma adımıdır."
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "Bağla"
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr "Claude Desktop ve diğer stdio istemcileri"
@@ -6183,6 +6327,10 @@ msgid "Annotate"
 msgstr "Not Ekle"
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr "Öğretme modu"
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr "Çözüldü"
 
@@ -6199,6 +6347,14 @@ msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] "{n} Sürümü Karşılaştır"
 msgstr[1] "{n} Sürümü Karşılaştır"
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr "Önce"
+
+#: src/studio/review.rs
+msgid "After"
+msgstr "Sonra"
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6593,6 +6749,10 @@ msgid "Connections"
 msgstr "Bağlantılar"
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr "Dil"
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Sistemle Eşle ({language})"
 
@@ -6693,14 +6853,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "Büyük tasarımlarda daha hızlı. Bu bilgisayarda dikişler görünmüyorsa ya da yanlış görünüyorsa kapatın."
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr "Gerçekçi"
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr "Basit"
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "Çizici"
 
@@ -6767,10 +6919,6 @@ msgstr "Ajan panelinin konuştuğu ajan. Değiştirmek yeni bir sohbet başlatı
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Varsayılan"
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
-msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"
@@ -7485,6 +7633,14 @@ msgid "Not shared yet."
 msgstr "Henüz paylaşılmadı."
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr "Örneğe bak"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy'da paylaşılmış bir tasarımın sayfası"
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr "Paylaşım Bağlantısı Al"
 
@@ -7901,6 +8057,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr "Bu nesnenin dikişleri tek tek düzenlenemez."
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "“{name}” nesnesinin dikişleri düzenleniyor: saten kaplaması. Yerleşim çizgisi ve tutturma dikişi için Alt dikiş’i işaretleyin. Bitince Esc."
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr "“{name}” nesnesinin dikişleri düzenleniyor. Taşımak için bir iğne noktasını sürükleyin; + bir tane ekler, - bir tane çıkarır. Bitince Esc."
 
@@ -8295,15 +8455,296 @@ msgstr "Anahat: açık (satırını açmak için tıklayın)"
 msgid "Move Task Bar"
 msgstr "Görev Çubuğunu Taşı"
 
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr "Ders hazırlanıyor…"
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr "Birkaç saniye kaldı"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr "Yaklaşık {n} saniye kaldı"
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr "Yaklaşık bir dakika kaldı"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr "Yaklaşık {n} dakika kaldı"
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr "Dersin videosu hazırlanıyor…"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr "Dersin videosu kaydedilmedi."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr "Dersin videosu kaydedilemedi: {error}"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr "Bir adım gösterilemedi, bu yüzden video kaydedilmedi."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr "Dersin videosu kaydedildi: {file}"
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr "İşte bu kadar!"
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr "Bu kadar kolay."
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr "Gereken tek şey bu."
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr "Ve bitti!"
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr "Şimdi siz deneyin."
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr "Bu kadar basit."
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr "İşte bu kadar."
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr "İşte böyle yapılır."
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr "Sade ve kolay."
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr "Sıra sizde!"
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr "Bir deneyin!"
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr "Bunu yapabilirsiniz."
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr "Keyfini çıkarın!"
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr "Şimdi kendinize göre yapın."
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr "Hadi bir şeyler yapın!"
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr "Keyifli nakışlar!"
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr "Pencere gibi"
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr "Kare"
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr "Portre"
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr "Burada sistemin dosya penceresi açılır ve dosyayı orada seçersiniz. Ders “{file}” dosyasını alır."
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr "Tıklarken basılı"
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr "Sürüklerken basılı"
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr "Yakınlaştırma: parmaklarınızı açın veya fare tekerleğini çevirin"
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr "Öğretmen"
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr "Tasarımınız"
+
+#: src/studio/teach.rs src/studio/theme.rs
+msgctxt "panel"
+msgid "More"
+msgstr "Daha fazla"
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr "Ders"
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr "Dersin videosu kaydediliyor…"
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr "Dikiş türü zaten {kind}. Yeniden tıklamak dikişini kapatır."
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr "Ders video olarak kaydediliyor"
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr "Baştan oynatılır. Kaydetmeden durdurmak için Esc'ye basın."
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr "Bu adım olmadı. {agent} göstermenin başka bir yolunu arıyor…"
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr "Öğretmen bu adımı gösteremedi."
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr "Bu bölüm gösterildi. {agent} hâlâ çalışıyor…"
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr "Dersin tamamı bu kadar."
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr "Dosyayı pencerede seçin: ders oradan devam eder."
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr "Adım {n} / {count}"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "Bitir"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "Dersi bitir ve yaptığın işe geri dön"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "Dersi bitir"
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr "Yeniden oynat"
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr "Sıra sizde: tasarımınızda deneyin, sonra sonraki adıma geçin."
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr "Yeniden oynat"
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr "Önceki adım"
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr "Dersi duraklat"
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr "Dersi oynat"
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr "Sonraki adım"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "Dersin oynatma hızı (değiştirmek için basın)"
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr "Otomatik oynat"
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr "Otomatik oynat: ders kendiliğinden sonuna kadar oynar. Kapalıyken öğretmen her adımdan sonra Sonraki adım’a basmanızı bekler"
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr "Video…"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "Dersi video olarak kaydet: arka planda hazırlanır, bu sırada çalışmaya devam edebilirsiniz"
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr "Hızlı kesmeler"
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr "Her işleme doğrudan geçer: imlecin penceredeki yolculukları videoya alınmaz"
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr "Böl"
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr "Görünümü böl: öğretmen her adımı tasarımınızın bir kopyasında gösterir, kendi tasarımınız denemeniz için sizde kalır"
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr "Video hazırlanıyor"
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr "Videoyu hazırlamayı durdur: hiçbir şey saklanmaz"
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr "Videodan vazgeç"
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr "%{percent} hazır"
+
+#: src/studio/teach.rs
+msgid "You"
+msgstr "Siz"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
 msgstr "Daha az"
-
-#: src/studio/theme.rs
-msgctxt "panel"
-msgid "More"
-msgstr "Daha fazla"
 
 #: src/studio/theme.rs
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."

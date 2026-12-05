@@ -399,7 +399,7 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let doc = zigzag::document::Document::from_svg(&text, "badge", None).unwrap();
         let mut d = doc.plan_cached(&mut Default::default());
-        let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None);
+        let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None, doc.settings.cloth);
         let key = key_of(&text);
         let o = doc.offset;
         let bytes = encode(key, o, &d, &issues);

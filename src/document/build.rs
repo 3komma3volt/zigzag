@@ -124,16 +124,19 @@ pub(super) fn area_of(rings: &[Polyline]) -> f64 {
 /// shape's edge runs a hair inside another's, or outside it, what's
 /// between them is this.
 pub(super) fn slight(part: &[Polyline]) -> bool {
-    let around: f64 = part
-        .iter()
+    let a = area_of(part);
+    a < 100.0 || 2.0 * a < 2.0 * around(part)
+}
+
+/// The way round a part: the length of its outline and its holes'.
+fn around(part: &[Polyline]) -> f64 {
+    part.iter()
         .map(|r| {
             (0..r.len())
                 .map(|k| r[k].dist(r[(k + 1) % r.len()]))
                 .sum::<f64>()
         })
-        .sum();
-    let a = area_of(part);
-    a < 100.0 || 2.0 * a < 2.0 * around
+        .sum()
 }
 
 /// Whether part `a` comes right up to area `b`: a point of it on `b`'s edge.
@@ -163,7 +166,7 @@ pub(super) fn op(a: &[Polyline], b: &[Polyline], op: PathOp) -> Vec<Polyline> {
 }
 
 /// The box an area is in: its least corner and its greatest.
-fn extent(rings: &[Polyline]) -> (P, P) {
+pub(super) fn extent(rings: &[Polyline]) -> (P, P) {
     rings.iter().flatten().fold(
         (P::new(f64::MAX, f64::MAX), P::new(f64::MIN, f64::MIN)),
         |(lo, hi), p| {
@@ -176,7 +179,7 @@ fn extent(rings: &[Polyline]) -> (P, P) {
 }
 
 /// Whether two boxes overlap or touch.
-fn meet(a: (P, P), b: (P, P)) -> bool {
+pub(super) fn meet(a: (P, P), b: (P, P)) -> bool {
     a.0.x <= b.1.x && b.0.x <= a.1.x && a.0.y <= b.1.y && b.0.y <= a.1.y
 }
 
@@ -200,7 +203,8 @@ pub struct Face {
     /// Its outline, and then its holes (design units).
     pub rings: Vec<Polyline>,
     /// The shapes that cover it, as places in the list they were given
-    /// in: the last is the one in front.
+    /// in: the last is the one in front. (A detail names only its own
+    /// shape, whatever it lies on: see [`faces`].)
     pub sources: Vec<usize>,
 }
 
@@ -210,16 +214,120 @@ impl Face {
     }
 }
 
+/// An area less the parts of it too slight to be a face.
+fn sound(rings: Vec<Polyline>) -> Vec<Polyline> {
+    boolean::parts(&rings, FillRule::EvenOdd)
+        .into_iter()
+        .filter(|p| !slight(p))
+        .flatten()
+        .collect()
+}
+
+/// The details of `areas` (back to front): the parts of each shape that
+/// are slight as they were drawn, a thin line or a dot. They're the
+/// artwork's, and no slivers left by one shape's edge running along
+/// another's, so each is a face where it's seen: less what the shapes in
+/// front of it cover, and whole across the edges of those it lies on.
+/// It takes no part in the dividing either: nothing sews in a slot that
+/// thin, so the shape under a line is left whole under it.
+///
+/// Returns the shapes less their details, and the details' faces, those
+/// of the shape in front first.
+fn details(areas: &[Vec<Polyline>]) -> (Vec<Vec<Polyline>>, Vec<Face>) {
+    let mut rest = areas.to_vec();
+    let mut own: Vec<Vec<Vec<Polyline>>> = vec![Vec::new(); areas.len()];
+    for (k, shape) in areas.iter().enumerate() {
+        // (One ring is one part, and most shapes are one that isn't slight.)
+        if shape.len() == 1 && !slight(shape) {
+            continue;
+        }
+        let (details, others): (Vec<_>, Vec<_>) = boolean::parts(shape, FillRule::EvenOdd)
+            .into_iter()
+            .partition(|p| area_of(p) > SLIVER && slight(p));
+        if !details.is_empty() {
+            rest[k] = others.into_iter().flatten().collect();
+            own[k] = details;
+        }
+    }
+    // How thick a part is on the whole.
+    let thick = |part: &[Polyline]| 2.0 * area_of(part) / around(part).max(1e-9);
+    let reaches: Vec<(P, P)> = rest.iter().map(|shape| extent(shape)).collect();
+    let mut found = Vec::new();
+    for (k, details) in own.into_iter().enumerate().rev() {
+        if details.is_empty() {
+            continue;
+        }
+        // Each with how thick it was drawn: what's left of one that a
+        // shape in front runs along is a sliver, if it's under half that.
+        let mut seen: Vec<(Vec<Polyline>, f64)> = details
+            .into_iter()
+            .map(|p| {
+                let was = thick(&p);
+                (p, was)
+            })
+            .collect();
+        for (front, &reach) in rest[k + 1..].iter().zip(&reaches[k + 1..]) {
+            let under = |part: &[Polyline]| {
+                !parts_kept(&op(part, front, PathOp::Intersect)).is_empty()
+            };
+            // All of them against the shape at once (most are nowhere
+            // near it), and one by one only where it's over any.
+            let near: Vec<Polyline> = seen
+                .iter()
+                .filter(|(p, _)| meet(extent(p), reach))
+                .flat_map(|(p, _)| p.iter().cloned())
+                .collect();
+            if near.is_empty() || !under(&near) {
+                continue;
+            }
+            seen = seen
+                .into_iter()
+                .flat_map(|(p, was)| {
+                    if !(meet(extent(&p), reach) && under(&p)) {
+                        return vec![(p, was)];
+                    }
+                    parts_kept(&op(&p, front, PathOp::MinusFront))
+                        .into_iter()
+                        .filter(|left| thick(left) >= was / 2.0)
+                        .map(|left| (left, was))
+                        .collect()
+                })
+                .collect();
+        }
+        found.extend(seen.into_iter().map(|(rings, _)| Face {
+            rings,
+            sources: vec![k],
+        }));
+    }
+    (rest, found)
+}
+
 /// The faces of `areas` (each a shape's rings, even-odd, back to front):
-/// every connected part of the plane covered by the same set of them.
+/// every connected part of the plane covered by the same set of them,
+/// less the slivers between edges that nearly coincide; and before
+/// those, each shape's details where they're seen (see `details`): a
+/// point on a line that lies on a shape is in the line's face first.
 pub fn faces(areas: &[Vec<Polyline>]) -> Vec<Face> {
+    let (areas, details) = details(areas);
     // Each face so far, split by the next shape into what's inside it and
-    // what isn't; and what of the shape no face had covered.
+    // what isn't; and what of the shape none before it had covered.
+    //
+    // What's too slight to be a face goes as it's made, not at the end.
+    // Between shapes nearly on top of each other are slivers, and a sliver
+    // cut by a shape whose edge runs along it comes apart into thousands
+    // of specks, every one of them cut again by each shape after: two
+    // dozen such shapes took half a minute, and a dozen closer ones two.
     let mut all: Vec<(Vec<usize>, Vec<Polyline>)> = Vec::new();
+    // What a shape has of its own is what's outside everything the shapes
+    // before it cover, slivers and all. (Not what's outside the faces: the
+    // slivers gone from among them would come back as its.) That's
+    // outside those of them its box meets: taken from all of them joined,
+    // every shape of a thousand scattered ones was cut by the whole
+    // design so far, and they took seconds to divide.
+    let reaches: Vec<(P, P)> = areas.iter().map(|shape| extent(shape)).collect();
     for (k, shape) in areas.iter().enumerate() {
         let mut next = Vec::with_capacity(all.len() * 2 + 1);
-        let mut rest = shape.clone();
-        let reach = extent(shape);
+        let reach = reaches[k];
         for (sources, face) in all {
             // (Most faces of a big selection are nowhere near the shape.)
             if !meet(extent(&face), reach) {
@@ -227,19 +335,30 @@ pub fn faces(areas: &[Vec<Polyline>]) -> Vec<Face> {
                 continue;
             }
             let inside = op(&face, shape, PathOp::Intersect);
+            if inside.is_empty() {
+                next.push((sources, face));
+                continue;
+            }
+            let outside = sound(op(&face, shape, PathOp::MinusFront));
+            if !outside.is_empty() {
+                next.push((sources.clone(), outside));
+            }
+            let inside = sound(inside);
             if !inside.is_empty() {
-                let outside = op(&face, shape, PathOp::MinusFront);
-                rest = op(&rest, &face, PathOp::MinusFront);
-                if !outside.is_empty() {
-                    next.push((sources.clone(), outside));
-                }
                 let mut with = sources;
                 with.push(k);
                 next.push((with, inside));
-            } else {
-                next.push((sources, face));
             }
         }
+        let near: Vec<_> = (0..k)
+            .filter(|&j| meet(reaches[j], reach))
+            .map(|j| (areas[j].clone(), FillRule::EvenOdd))
+            .collect();
+        let rest = sound(if near.is_empty() {
+            shape.clone()
+        } else {
+            op(shape, &boolean::union(&near), PathOp::MinusFront)
+        });
         if !rest.is_empty() {
             next.push((vec![k], rest));
         }
@@ -247,17 +366,16 @@ pub fn faces(areas: &[Vec<Polyline>]) -> Vec<Face> {
     }
     // (What's too slight to be a part is no face: it goes with whatever
     // is made of the faces beside it.)
-    all.into_iter()
-        .flat_map(|(sources, rings)| {
-            boolean::parts(&rings, FillRule::EvenOdd)
-                .into_iter()
-                .filter(|p| !slight(p))
-                .map(move |rings| Face {
-                    rings,
-                    sources: sources.clone(),
-                })
-        })
-        .collect()
+    let divided = all.into_iter().flat_map(|(sources, rings)| {
+        boolean::parts(&rings, FillRule::EvenOdd)
+            .into_iter()
+            .filter(|p| !slight(p))
+            .map(move |rings| Face {
+                rings,
+                sources: sources.clone(),
+            })
+    });
+    details.into_iter().chain(divided).collect()
 }
 
 impl Document {
@@ -291,7 +409,7 @@ impl Document {
 
     /// New filled shapes, each beside an object and with a look, read back
     /// in together. Returns their indices.
-    fn insert_shapes(
+    pub(super) fn insert_shapes(
         &mut self,
         made: Vec<(BezPath, usize, [u8; 3], Params, String)>,
         gone: &[usize],
@@ -569,6 +687,11 @@ impl Document {
                 // of its pieces.)
                 let own = &self.shapes[i].params;
                 made[before].3.trim_before = own.trim_before;
+                // (And a way drawn to the shape is the way to the first
+                // of them: the rest are come to from the piece before.)
+                for m in &mut made[before + 1..] {
+                    m.3.via = None;
+                }
                 if let Some(last) = made.last_mut() {
                     (last.3.trim, last.3.stop, last.3.join) = (own.trim, own.stop, own.join);
                 }
@@ -1299,9 +1422,151 @@ mod tests {
         );
     }
 
-    /// A point inside a face: the middle of the widest run of it along a
-    /// line across its box (its centre needn't be in it).
-    fn within(f: &Face) -> Option<P> {
+    /// A thin line and a dot of a shape of several parts, clear of the
+    /// other shapes, are faces like the rest of it. (What's too slight
+    /// was taken for a sliver between two edges wherever it lay: such
+    /// details couldn't be picked out, a drag over every part there was
+    /// left them behind as an object of their own, and Divide lost them.)
+    #[test]
+    fn a_slight_part_standing_clear_is_a_face() {
+        // `a`: a 20 mm square, a line 12 mm by 0.15 mm and a dot 0.6 mm
+        // across; `b`: a square over half of a's.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60"><path id="a" d="M10 10H30V30H10Z M45 5h0.15v12h-0.15Z M50 20h0.6v0.6h-0.6Z" fill="#c00"/><rect id="b" x="20" y="10" width="20" height="20" fill="#00c"/></svg>"##;
+        let open = || Document::from_svg(svg, "t", None).unwrap();
+        let d = open();
+        let details = 0.15 * 12.0 + 0.6 * 0.6;
+        assert!((mm2(&d, 0) - 400.0 - details).abs() < 0.01, "{}", mm2(&d, 0));
+        let (_, f) = d.builder_faces(&[0, 1]);
+        assert_eq!(f.len(), 5, "three of the squares, the line and the dot: {f:?}");
+        let (line, dot) = (pt(&d, 45.07, 11.0), pt(&d, 50.3, 20.3));
+        for p in [line, dot] {
+            let at = f.iter().find(|x| x.contains(p)).expect("a face there");
+            assert_eq!(at.sources, [0]);
+        }
+        let squares = [pt(&d, 15.0, 20.0), pt(&d, 25.0, 20.0), pt(&d, 35.0, 20.0)];
+
+        // Every part: one shape, the details in it.
+        let mut d = open();
+        let all = [&squares[..], &[line, dot]].concat();
+        let out = d.shape_builder(&[0, 1], &all, false).unwrap();
+        assert_eq!((out.len(), d.shapes.len()), (1, 1));
+        assert!((mm2(&d, 0) - 600.0 - details).abs() < 0.05, "{}", mm2(&d, 0));
+
+        // The squares alone: the details are a's still, as they were.
+        let mut d = open();
+        let out = d.shape_builder(&[0, 1], &squares, false).unwrap();
+        assert_eq!((out.len(), d.shapes.len()), (2, 2));
+        let (a, new) = (out[0], out[1]);
+        assert!((mm2(&d, a) - details).abs() < 0.05, "{}", mm2(&d, a));
+        assert!((mm2(&d, new) - 600.0).abs() < 0.05, "{}", mm2(&d, new));
+
+        // One picked out: a shape of its own, in a's thread.
+        let mut d = open();
+        let out = d.shape_builder(&[0, 1], &[line], false).unwrap();
+        assert_eq!((out.len(), d.shapes.len()), (3, 3));
+        let new = *out.last().unwrap();
+        assert!((mm2(&d, new) - 1.8).abs() < 0.05, "{}", mm2(&d, new));
+        assert_eq!(d.shapes[new].color, [0xcc, 0, 0]);
+
+        // Divide: each detail a part like the others, none lost.
+        let mut d = open();
+        let made = d
+            .run_pathfinder(&[vec![0], vec![1]], crate::document::Pathfinder::Divide)
+            .unwrap();
+        assert_eq!(made.len(), 5);
+        let sum: f64 = (0..d.shapes.len()).map(|i| mm2(&d, i)).sum();
+        assert!((sum - 600.0 - details).abs() < 0.05, "{sum}");
+    }
+
+    /// A thin line lying on a shape is a face where it's seen, found
+    /// before the shape's, and the shape is whole under it. (It was taken
+    /// for a sliver: no part to pick out, and Divide took it away and
+    /// left a slot in the shape under it.)
+    #[test]
+    fn a_slight_part_lying_on_a_shape_is_a_face_where_its_seen() {
+        let square: Vec<Polyline> = vec![vec![
+            P::new(0.0, 0.0),
+            P::new(200.0, 0.0),
+            P::new(200.0, 200.0),
+            P::new(0.0, 200.0),
+        ]];
+        // A line 0.15 mm wide, down from `y0` to `y1` at `x`.
+        let line = |x: f64, y0: f64, y1: f64| -> Vec<Polyline> {
+            vec![vec![
+                P::new(x, y0),
+                P::new(x + 1.5, y0),
+                P::new(x + 1.5, y1),
+                P::new(x, y1),
+            ]]
+        };
+        let sizes = |f: &[Face]| -> Vec<(Vec<usize>, f64, usize)> {
+            f.iter()
+                .map(|x| (x.sources.clone(), area_of(&x.rings).round(), x.rings.len()))
+                .collect()
+        };
+        // On the square and out past its edge, in front of it: the whole
+        // line, not cut at the edge, and the square with no slot in it.
+        let f = faces(&[square.clone(), line(100.0, 100.0, 220.0)]);
+        assert_eq!(sizes(&f), [(vec![1], 180.0, 1), (vec![0], 40000.0, 1)]);
+        assert_eq!(f.iter().position(|x| x.contains(P::new(100.7, 150.0))), Some(0));
+        assert_eq!(f.iter().position(|x| x.contains(P::new(50.0, 150.0))), Some(1));
+        // Behind the square: what shows of it past the edge.
+        let f = faces(&[line(100.0, 100.0, 220.0), square.clone()]);
+        assert_eq!(sizes(&f), [(vec![0], 30.0, 1), (vec![1], 40000.0, 1)]);
+        // Behind it and along its edge, a hair showing (0.01 mm of its
+        // 0.15): that hair is a sliver, and no face.
+        let f = faces(&[line(198.6, 50.0, 150.0), square.clone()]);
+        assert_eq!(sizes(&f), [(vec![1], 40000.0, 1)]);
+        // Across two squares side by side: one face, not one on each.
+        let beside: Vec<Polyline> =
+            vec![square[0].iter().map(|p| P::new(p.x + 200.0, p.y)).collect()];
+        let across: Vec<Polyline> = vec![vec![
+            P::new(150.0, 100.0),
+            P::new(250.0, 100.0),
+            P::new(250.0, 101.5),
+            P::new(150.0, 101.5),
+        ]];
+        let f = faces(&[square.clone(), beside, across]);
+        assert_eq!(f.len(), 3);
+        assert_eq!(sizes(&f)[0], (vec![2], 150.0, 1));
+
+        // In a design: a 12 mm line (`b`, sewn after) on a 20 mm square.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60"><rect id="a" x="10" y="10" width="20" height="20" fill="#c00"/><path id="b" d="M15 14h0.15v12h-0.15Z" fill="#00c"/></svg>"##;
+        let open = || Document::from_svg(svg, "t", None).unwrap();
+        let d = open();
+        let on_line = pt(&d, 15.07, 20.0);
+        // Divide: the square as it was, and the line on it.
+        let mut d = open();
+        let made = d
+            .run_pathfinder(&[vec![0], vec![1]], crate::document::Pathfinder::Divide)
+            .unwrap();
+        assert_eq!((made.len(), d.shapes.len()), (2, 2));
+        assert!((mm2(&d, 0) - 400.0).abs() < 0.05, "{}", mm2(&d, 0));
+        assert_eq!(d.area(0).0.len(), 1, "no slot under the line");
+        assert!((mm2(&d, 1) - 1.8).abs() < 0.05, "{}", mm2(&d, 1));
+        assert_eq!(d.shapes[1].color, [0, 0, 0xcc]);
+        // The Shape Builder: the line can be picked out (here, erased),
+        // and the square is whole after.
+        let mut d = open();
+        d.shape_builder(&[0, 1], &[on_line], true).unwrap();
+        assert_eq!(d.shapes.len(), 1);
+        assert!((mm2(&d, 0) - 400.0).abs() < 0.05, "{}", mm2(&d, 0));
+        assert_eq!(d.shapes[0].color, [0xcc, 0, 0]);
+        // A drag over both: one shape, the square's.
+        let mut d = open();
+        let out = d
+            .shape_builder(&[0, 1], &[pt(&d, 25.0, 20.0), on_line], false)
+            .unwrap();
+        assert_eq!((out.len(), d.shapes.len()), (1, 1));
+        assert!((mm2(&d, 0) - 400.0).abs() < 0.05, "{}", mm2(&d, 0));
+    }
+
+    /// A point a click on which finds face `k` of `faces`: the middle of
+    /// the widest run of it along a line across its box (its centre
+    /// needn't be in it), clear of any detail lying on it.
+    fn within(faces: &[Face], k: usize) -> Option<P> {
+        let f = &faces[k];
+        let found = |p: P| faces.iter().position(|x| x.contains(p)) == Some(k);
         let (mut lo, mut hi) = (P::new(f64::MAX, f64::MAX), P::new(f64::MIN, f64::MIN));
         for &p in f.rings.iter().flatten() {
             lo = P::new(lo.x.min(p.x), lo.y.min(p.y));
@@ -1315,7 +1580,7 @@ mod tests {
             let mut run: Option<f64> = None;
             for n in 0..=200 {
                 let x = lo.x + (hi.x - lo.x) * n as f64 / 200.0;
-                match (f.contains(P::new(x, y)), run) {
+                match (found(P::new(x, y)), run) {
                     (true, None) => run = Some(x),
                     (false, Some(from)) => {
                         if best.is_none_or(|(a, b)| x - from > b - a) {
@@ -1434,10 +1699,11 @@ mod tests {
         'pairs: for (n, &i) in fills.iter().enumerate() {
             for &j in &fills[n + 1..] {
                 let (_, f) = base.builder_faces(&[i, j]);
-                let Some(p) = f.iter().find(|x| x.sources.len() == 2).and_then(within) else {
+                let both = f.iter().position(|x| x.sources.len() == 2);
+                let Some(p) = both.and_then(|k| within(&f, k)) else {
                     continue;
                 };
-                let each: Vec<P> = f.iter().filter_map(within).collect();
+                let each: Vec<P> = (0..f.len()).filter_map(|k| within(&f, k)).collect();
                 for (what, along, erase) in [
                     ("click", vec![p], false),
                     ("erase", vec![p], true),
@@ -1657,6 +1923,101 @@ mod tests {
             let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
             assert_eq!(is(&again), None, "{word}: {}", again.shapes[0].id);
             d.shapes[0].params.angle = None;
+        }
+    }
+
+    /// Shapes nearly on top of each other divide at once. (The slivers
+    /// between their edges were kept to the end and cut again by every
+    /// shape after, each time into more specks: two dozen circles 2 mm
+    /// apart took half a minute, sixteen half a millimetre apart twenty
+    /// seconds.)
+    #[test]
+    fn shapes_nearly_on_top_of_each_other_divide_at_once() {
+        let circle = |cx: f64| -> Vec<Polyline> {
+            vec![
+                (0..72)
+                    .map(|k| {
+                        let a = k as f64 / 72.0 * std::f64::consts::TAU;
+                        P::new(cx + 300.0 * a.cos(), 1000.0 + 300.0 * a.sin())
+                    })
+                    .collect(),
+            ]
+        };
+        for (step, n) in [(20.0, 24), (5.0, 16), (0.5, 12)] {
+            let areas: Vec<Vec<Polyline>> =
+                (0..n).map(|i| circle(600.0 + step * i as f64)).collect();
+            let began = std::time::Instant::now();
+            let fs = faces(&areas);
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(5),
+                "{n} circles {step} apart: {:?}",
+                began.elapsed()
+            );
+            // Every face is one worth having, and together they're the
+            // circles' whole area but for the slivers.
+            assert!(!fs.is_empty() && fs.iter().all(|f| !slight(&f.rings)));
+            let all: Vec<_> = areas.iter().map(|a| (a.clone(), FillRule::EvenOdd)).collect();
+            let whole: f64 = boolean::parts(&boolean::union(&all), FillRule::EvenOdd)
+                .iter()
+                .map(|p| area_of(p))
+                .sum();
+            let found: f64 = fs.iter().map(|f| area_of(&f.rings)).sum();
+            assert!(
+                found <= whole + 1.0 && found > 0.9 * whole,
+                "{n} circles {step} apart: {found} of {whole}"
+            );
+        }
+    }
+
+    /// A big selection of scattered shapes divides at once. (Each shape
+    /// was taken from everything the shapes before it covered, and
+    /// joined to it: a thousand circles standing apart took over five
+    /// seconds, and two thousand twenty-five.)
+    #[test]
+    fn scattered_shapes_divide_at_once() {
+        let circle = |cx: f64, cy: f64, r: f64| -> Polyline {
+            (0..20)
+                .map(|k| {
+                    let a = k as f64 / 20.0 * std::f64::consts::TAU;
+                    P::new(cx + r * a.cos(), cy + r * a.sin())
+                })
+                .collect()
+        };
+        let grid = |n: usize, step: f64| -> Vec<Vec<Polyline>> {
+            (0..n)
+                .map(|i| vec![circle((i % 40) as f64 * step, (i / 40) as f64 * step, 30.0)])
+                .collect()
+        };
+        // Standing apart; overlapping their neighbours; and inside a ring
+        // that goes round them all, whose box they're all in.
+        let mut ringed = grid(200, 100.0);
+        ringed.insert(
+            0,
+            vec![circle(1950.0, 200.0, 2600.0), circle(1950.0, 200.0, 2500.0)],
+        );
+        for (name, areas, count) in [
+            ("apart", grid(500, 100.0), 500),
+            ("overlapping", grid(500, 50.0), 1447),
+            ("ringed", ringed, 201),
+        ] {
+            let began = std::time::Instant::now();
+            let fs = faces(&areas);
+            assert!(
+                began.elapsed() < std::time::Duration::from_secs(10),
+                "{name}: {:?}",
+                began.elapsed()
+            );
+            assert_eq!(fs.len(), count, "{name}");
+            let all: Vec<_> = areas.iter().map(|a| (a.clone(), FillRule::EvenOdd)).collect();
+            let whole: f64 = boolean::parts(&boolean::union(&all), FillRule::EvenOdd)
+                .iter()
+                .map(|p| area_of(p))
+                .sum();
+            let found: f64 = fs.iter().map(|f| area_of(&f.rings)).sum();
+            assert!(
+                found <= whole + 1.0 && found > 0.99 * whole,
+                "{name}: {found} of {whole}"
+            );
         }
     }
 }

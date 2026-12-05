@@ -35,12 +35,15 @@ mod distort;
 mod dock;
 mod eyedropper;
 mod file_dialog;
+mod film;
 mod flyout;
 mod fonts;
-// (Read by its tests and, through docs/glossary.json, the website.)
+// (Read by the agent's guide to the window, its tests and, through
+// docs/glossary.json, the website.)
 #[allow(dead_code)]
 mod glossary;
 mod gpu;
+mod guide;
 mod history;
 mod icons;
 mod instance;
@@ -90,6 +93,7 @@ mod swatches;
 mod sync;
 mod tabs;
 mod taskbar;
+mod teach;
 mod theme;
 mod threads;
 mod tools;
@@ -149,6 +153,23 @@ fn main() -> eframe::Result {
     // anything that touches the settings folder or a running ZigZag.
     if std::env::args_os().nth(1).is_some_and(|a| a == update::SELF_CHECK) {
         std::process::exit(update::self_check());
+    }
+    // A lesson rehearsed out of sight for a ZigZag that's running (see
+    // `teach::rehearse`): no window, nothing kept, nothing of the person's
+    // settings touched. Before anything reads the settings folder.
+    {
+        let mut args = std::env::args_os().skip(1);
+        let flag = args.next();
+        if flag.as_ref().is_some_and(|a| a == teach::rehearse::FLAG) {
+            let dir = args.next().map(std::path::PathBuf::from);
+            std::process::exit(dir.map_or(2, |d| teach::rehearse::run(&d)));
+        }
+        // A lesson's video made out of sight, the same way (see
+        // `teach::unseen`).
+        if flag.as_ref().is_some_and(|a| a == teach::unseen::FLAG) {
+            let dir = args.next().map(std::path::PathBuf::from);
+            std::process::exit(dir.map_or(2, |d| teach::unseen::run(&d)));
+        }
     }
     gpu::bench::start();
     attach_console();

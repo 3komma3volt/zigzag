@@ -14,8 +14,9 @@ pub(super) struct GlState {
     /// reliable on every driver, Apple's among them.)
     corners: glow::Buffer,
     segs: Program,
-    realistic: Program,
-    material: [glow::Texture; 2],
+    /// The Realistic look's program and its two yarn materials (general,
+    /// satin). None where they wouldn't build: Simple draws instead.
+    realistic: Option<(Program, [glow::Texture; 2])>,
     pts: Program,
     pub(super) store: Store<GlBufs>,
     /// The bench's GPU timer (see [`GlState::timed_copy`]).
@@ -205,13 +206,18 @@ void main() {
         float tip = clamp(1.0-end_dist/max(min(radius*0.65,v_len*0.4),1e-4),0.0,1.0);
         float roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
         alpha *= mix(1.0,yarn.g*roundness,detail);
-        float body = smoothstep(0.0,max(v_len*0.5,1e-4),end_dist);
+        // The dip into the fabric is a few thread widths long, however
+        // long the stitch: a long satin stitch stays bright between its ends.
+        float body = smoothstep(0.0,max(min(radius*3.0,v_len*0.5),1e-4),end_dist);
         end_light = mix(end_light, (0.60+0.40*body)*v_row, detail);
     }
     float light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*v_light)*relief;
     float sheen = crown*(0.24+0.18*detail)*relief*relief;
     vec3 dye = u_color.rgb;
-    vec3 luster = min(dye*1.45+vec3(0.035),vec3(1.0));
+    // A dark thread has little of its own color to brighten: a faint
+    // neutral sheen keeps its stitches apart. A mid or light one is unchanged.
+    float dark = 1.0-dot(dye,vec3(0.299,0.587,0.114));
+    vec3 luster = min(dye*1.45+vec3(0.035+0.16*dark*dark*dark*dark),vec3(1.0));
     vec3 c = mix(dye,mix(dye*light,luster,sheen)*end_light,lod);
     float a = alpha*cap*u_color.a;
     f_color = vec4(c*a,a);
@@ -334,6 +340,74 @@ pub(super) fn callback(
     })
 }
 
+/// The Realistic look's program and its yarn materials (general, satin),
+/// each a texture with its mip levels. On failure nothing is left behind.
+unsafe fn realistic_program(gl: &glow::Context) -> Result<(Program, [glow::Texture; 2]), String> {
+    unsafe {
+        // (Only this setup's errors are to be read below.)
+        for _ in 0..16 {
+            if gl.get_error() == glow::NO_ERROR {
+                break;
+            }
+        }
+        let program = compile(gl, REAL_VERT, REAL_FRAG)?;
+        let mut textures = Vec::new();
+        for satin in [false, true] {
+            let texture = match gl.create_texture() {
+                Ok(t) => t,
+                Err(e) => {
+                    for t in textures {
+                        gl.delete_texture(t);
+                    }
+                    gl.delete_program(program.id);
+                    return Err(e);
+                }
+            };
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            let data = super::thread_material(satin);
+            let [mut w, mut h] = super::MATERIAL_SIZE;
+            let mut start = 0;
+            for level in 0..super::MATERIAL_LEVELS {
+                let end = start + (w * h * 2) as usize;
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    level as i32,
+                    glow::RG8 as i32,
+                    w as i32,
+                    h as i32,
+                    0,
+                    glow::RG,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&data[start..end])),
+                );
+                start = end;
+                w = (w / 2).max(1);
+                h = (h / 2).max(1);
+            }
+            for (name, value) in [
+                (glow::TEXTURE_WRAP_S, glow::REPEAT),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            textures.push(texture);
+        }
+        gl.bind_texture(glow::TEXTURE_2D, None);
+        let error = gl.get_error();
+        if error != glow::NO_ERROR {
+            for t in &textures {
+                gl.delete_texture(*t);
+            }
+            gl.delete_program(program.id);
+            return Err(format!("GL error {error:#x} making the yarn material"));
+        }
+        Ok((program, [textures[0], textures[1]]))
+    }
+}
+
 impl GlState {
     pub(super) fn new(gl: Arc<glow::Context>) -> Result<Self, String> {
         unsafe {
@@ -366,68 +440,30 @@ impl GlState {
                     return Err(e);
                 }
             };
-            let realistic = match compile(&gl, REAL_VERT, REAL_FRAG) {
-                Ok(p) => p,
+            // (Optional: a driver that rejects it still draws Simple.)
+            let realistic = match realistic_program(&gl) {
+                Ok(r) => Some(r),
                 Err(e) => {
-                    gl.delete_program(segs.id);
-                    gl.delete_program(pts.id);
-                    gl.delete_buffer(corners);
-                    gl.delete_vertex_array(vao);
-                    return Err(e);
+                    eprintln!("Realistic thread isn't available: {e}");
+                    None
                 }
             };
-            let mut textures = Vec::new();
-            for satin in [false, true] {
-                let texture = match gl.create_texture() {
-                    Ok(t) => t,
-                    Err(e) => {
-                        for t in textures {
-                            gl.delete_texture(t);
-                        }
-                        gl.delete_program(realistic.id);
-                        gl.delete_program(segs.id);
-                        gl.delete_program(pts.id);
-                        gl.delete_buffer(corners);
-                        gl.delete_vertex_array(vao);
-                        return Err(e);
-                    }
-                };
-                gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-                let data = super::thread_material(satin);
-                let [mut w, mut h] = super::MATERIAL_SIZE;
-                let mut start = 0;
-                for level in 0..super::MATERIAL_LEVELS {
-                    let end = start + (w * h * 2) as usize;
-                    gl.tex_image_2d(glow::TEXTURE_2D, level as i32, glow::RG8 as i32,
-                        w as i32, h as i32, 0, glow::RG, glow::UNSIGNED_BYTE,
-                        glow::PixelUnpackData::Slice(Some(&data[start..end])));
-                    start = end;
-                    w = (w / 2).max(1);
-                    h = (h / 2).max(1);
-                }
-                for (name, value) in [(glow::TEXTURE_WRAP_S, glow::REPEAT),
-                    (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-                    (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
-                    (glow::TEXTURE_MAG_FILTER, glow::LINEAR)] {
-                    gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
-                }
-                textures.push(texture);
-            }
-            gl.bind_texture(glow::TEXTURE_2D, None);
-            let material = [textures[0], textures[1]];
             Ok(GlState {
                 gl,
                 vao,
                 corners,
                 segs,
                 realistic,
-                material,
                 pts,
                 store: Store::new(),
                 timer: None,
             })
         }
+    }
+
+    /// Whether the Realistic look was built (else Simple draws).
+    pub(super) fn has_realistic(&self) -> bool {
+        self.realistic.is_some()
     }
 
     /// Free everything on the GL context (app exit).
@@ -442,9 +478,11 @@ impl GlState {
                 self.gl.delete_texture(t.tex);
             }
             self.gl.delete_program(self.segs.id);
-            self.gl.delete_program(self.realistic.id);
-            for texture in self.material {
-                self.gl.delete_texture(texture);
+            if let Some((p, textures)) = self.realistic.take() {
+                self.gl.delete_program(p.id);
+                for texture in textures {
+                    self.gl.delete_texture(texture);
+                }
             }
             self.gl.delete_program(self.pts.id);
             self.gl.delete_buffer(self.corners);
@@ -459,11 +497,14 @@ impl GlState {
             let (px, aa) = draw.px_aa();
             let repeat = super::bench::repeat();
             let mut drawn = 0;
-            let p = if draw.realistic { &self.realistic } else { &self.segs };
+            // (`draw.realistic` only where there's a Realistic program:
+            // see `StitchGpu::realistic`.)
+            let real = self.realistic.as_ref().filter(|_| draw.realistic);
+            let p = real.map_or(&self.segs, |r| &r.0);
             gl.use_program(Some(p.id));
-            if draw.realistic {
+            if let Some((_, material)) = real {
                 gl.active_texture(glow::TEXTURE0);
-                gl.bind_texture(glow::TEXTURE_2D, Some(self.material[0]));
+                gl.bind_texture(glow::TEXTURE_2D, Some(material[0]));
                 gl.uniform_1_i32(p.u_material.as_ref(), 0);
             }
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.corners));
@@ -500,9 +541,11 @@ impl GlState {
                         c.color[3],
                     );
                     for (range, material) in c.material_ranges(n) {
-                        if draw.realistic && satin != material {
+                        if let Some((_, textures)) = real
+                            && satin != material
+                        {
                             satin = material;
-                            gl.bind_texture(glow::TEXTURE_2D, Some(self.material[satin as usize]));
+                            gl.bind_texture(glow::TEXTURE_2D, Some(textures[satin as usize]));
                         }
                         let offset = range.start as i32 * 16;
                         gl.vertex_attrib_pointer_f32(p.attr, 2, glow::FLOAT, false, 16, offset);
@@ -518,7 +561,7 @@ impl GlState {
             gl.disable_vertex_attrib_array(p.attr_b);
             gl.disable_vertex_attrib_array(p.attr_corner);
 
-            if draw.realistic {
+            if real.is_some() {
                 gl.bind_texture(glow::TEXTURE_2D, None);
             }
             if let Some(r) = draw.point_r {

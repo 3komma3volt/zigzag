@@ -453,7 +453,7 @@ fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Re
 
 fn print_checks(doc: &Document, d: &Design, hoop: (f64, f64)) {
     let names = doc.object_names();
-    for issue in checks::check(&doc.shapes, d, &doc.plan_options(), Some(hoop)) {
+    for issue in checks::check(&doc.shapes, d, &doc.plan_options(), Some(hoop), doc.settings.cloth) {
         let level = match issue.level {
             Level::Error => "error",
             Level::Warning => "warning",

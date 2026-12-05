@@ -204,8 +204,13 @@ pub fn start(
         .ok_or_else(|| std::io::Error::other("no IP address"))?;
     let (tx, rx) = mpsc::channel::<Call>();
     let wake = std::sync::Arc::new(wake);
-    let tools = Arc::new(tools);
-    let instructions: Arc<str> = Arc::from(instructions);
+    // (What each of the Agent panel's two agents is given, and what any
+    // other agent is: see `agent::Role`.)
+    use crate::agent::Role;
+    let given = |role: Option<Role>| -> (Value, String) {
+        (crate::tools::specs_for(&tools, role), crate::tools::instructions_for(&instructions, role))
+    };
+    let roles = Arc::new([given(None), given(Some(Role::Work)), given(Some(Role::Teacher))]);
     let activity = Arc::new(Mutex::new(Activity::default()));
     let pending = Arc::new(AtomicUsize::new(0));
     let seen = activity.clone();
@@ -215,14 +220,13 @@ pub fn start(
         .spawn(move || {
             for req in server.incoming_requests() {
                 let tx = tx.clone();
-                let tools = Arc::clone(&tools);
+                let roles = Arc::clone(&roles);
                 let wake = wake.clone();
-                let instructions = Arc::clone(&instructions);
                 let seen = seen.clone();
                 let pending = Arc::clone(&pending_tx);
                 // One thread per request: a slow tool call mustn't block pings.
                 std::thread::spawn(move || {
-                    handle_http(req, &tools, &instructions, &tx, &*wake, &seen, &pending)
+                    handle_http(req, &roles, &tx, &*wake, &seen, &pending)
                 });
             }
         })?;
@@ -285,8 +289,7 @@ fn respond(req: tiny_http::Request, status: u16, body: Option<Value>) {
 
 fn handle_http(
     mut req: tiny_http::Request,
-    tools: &Value,
-    instructions: &str,
+    roles: &[(Value, String); 3],
     tx: &Sender<Call>,
     wake: &(dyn Fn() + Send + Sync),
     seen: &Mutex<Activity>,
@@ -342,6 +345,20 @@ fn handle_http(
         .split('?')
         .nth(1)
         .is_some_and(|q| q.split('&').any(|p| p == "panel=1"));
+    // (Which of the panel's two agents: its tools and instructions are
+    // its role's. Any other agent is given all of them.)
+    let role = req
+        .url()
+        .split('?')
+        .nth(1)
+        .and_then(|q| q.split('&').find_map(|p| p.strip_prefix("role=")))
+        .and_then(crate::agent::Role::from_key)
+        .filter(|_| panel);
+    let (tools, instructions) = match role {
+        None => &roles[0],
+        Some(crate::agent::Role::Work) => &roles[1],
+        Some(crate::agent::Role::Teacher) => &roles[2],
+    };
     if path != "/mcp" && path != "/" {
         return respond(req, 404, None);
     }

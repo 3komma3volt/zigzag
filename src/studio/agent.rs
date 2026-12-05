@@ -279,6 +279,25 @@ pub enum Entry {
         choices: Vec<Choice>,
         applied: Option<Vec<String>>,
     },
+    /// The agent asked whether to show how the thing is done or to do it
+    /// (`ask_teach_or_do`): a card with a button for each, whose click is
+    /// the person's next message.
+    TeachOrDo {
+        /// What they asked for, in a few words.
+        task: String,
+        asked: Asked,
+    },
+}
+
+/// Where a Teach me / Do it card stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// Waiting for a click.
+    Open,
+    Teach,
+    Do,
+    /// Passed over: they wrote something else, or it's an earlier chat's.
+    Past,
 }
 
 /// One of the changes on a card of choices.
@@ -410,6 +429,66 @@ fn ideas(seed: u64, has_design: bool) -> Vec<&'static str> {
     out
 }
 
+/// `text` cut to `most` characters, on one line.
+fn cut_short(text: &str, most: usize) -> String {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= most {
+        line
+    } else {
+        format!("{}…", line.chars().take(most).collect::<String>().trim_end())
+    }
+}
+
+/// The last turn of a chat, which was `role`'s agent's, in a line or two
+/// for the other agent: what the person asked, what was used, what was
+/// answered. `None` where the chat has no turn yet.
+fn turn_summary(log: &[Entry], role: Role) -> Option<String> {
+    let from = log.iter().rposition(|e| matches!(e, Entry::You(_)))?;
+    let Entry::You(asked) = &log[from] else { return None };
+    let turn = &log[from + 1..];
+    let said = turn.iter().rev().find_map(|e| match e {
+        Entry::Said(t) if !t.trim().is_empty() => Some(cut_short(t, 320)),
+        _ => None,
+    });
+    let mut tools: Vec<&str> = Vec::new();
+    for e in turn {
+        if let Entry::Tool(name, ..) = e
+            && !tools.contains(&name.as_str())
+        {
+            tools.push(name);
+        }
+    }
+    let card = turn.iter().find_map(|e| match e {
+        Entry::TeachOrDo { task, .. } => Some(task.as_str()),
+        _ => None,
+    });
+    let who = match role {
+        Role::Work => "the work agent",
+        Role::Teacher => "the teacher",
+    };
+    let mut out = format!("The person asked {who}: \"{}\".", cut_short(asked, 240));
+    match role {
+        Role::Teacher if tools.contains(&"teach") => out.push_str(" It gave a lesson in the window."),
+        Role::Teacher => {}
+        Role::Work => {
+            let changed: Vec<&str> = tools.iter().copied().filter(|t| !crate::tools::teacher_tool(t)).take(8).collect();
+            if !changed.is_empty() {
+                out.push_str(&format!(" It used {}.", changed.join(", ")));
+            }
+        }
+    }
+    if let Some(task) = card {
+        out.push_str(&format!(
+            " It asked whether they'd like to be shown how or have it done (\"{}\"): their next message is their answer.",
+            cut_short(task, 120)
+        ));
+    }
+    if let Some(said) = said {
+        out.push_str(&format!(" It answered: \"{said}\"."));
+    }
+    Some(out)
+}
+
 /// A seed that's different each time it's asked for (the standard
 /// library's hasher is keyed at random).
 fn fresh_seed() -> u64 {
@@ -430,9 +509,74 @@ const AGY_LINGER: Duration = Duration::from_secs(3);
 /// it started may be holding the pipe open).
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
+/// Which of the panel's two agents a message goes to. They're separate
+/// agents: each has a conversation of its own (its own session with the
+/// program), instructions of its own and tools of its own. The work
+/// agent makes what's asked for and changes the design, and has no tool
+/// for lessons; the teacher shows how a thing is done by hand, in
+/// lessons, and can read the design but not change it. Neither hears
+/// what the other is told. The panel shows one chat: what each did is
+/// passed to the other in a line or two with its next message (see
+/// `AgentState::turn_note`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Role {
+    #[default]
+    Work,
+    Teacher,
+}
+
+impl Role {
+    pub(crate) fn other(self) -> Role {
+        match self {
+            Role::Work => Role::Teacher,
+            Role::Teacher => Role::Work,
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    /// As it's written in the address its agent reaches the studio's
+    /// tools by (`…/mcp?panel=1&role=teacher`): the tools and the
+    /// instructions it's given there are its role's.
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Role::Work => "work",
+            Role::Teacher => "teacher",
+        }
+    }
+
+    pub(crate) fn from_key(k: &str) -> Option<Role> {
+        match k {
+            "work" => Some(Role::Work),
+            "teacher" => Some(Role::Teacher),
+            _ => None,
+        }
+    }
+}
+
+/// The most turns of one agent's that are passed on to the other.
+const NEWS_KEPT: usize = 3;
+
 #[derive(Default)]
 pub struct AgentState {
     pub kind: AgentKind,
+    /// Whose `session` is: the agent the last message went to (see
+    /// [`Role`]).
+    pub role: Role,
+    /// The other agent's session, and the program it's with: put aside
+    /// while this one has the chat.
+    aside_session: Option<String>,
+    aside_kind: Option<AgentKind>,
+    /// Whose the last turn was (none yet in a new chat).
+    last_turn: Option<Role>,
+    /// What each agent hasn't heard yet of the other's turns (by
+    /// [`Role::index`]), a line or two for each turn.
+    news: [Vec<String>; 2],
+    /// What they clicked on a Teach me / Do it card (true: Teach me), for
+    /// the message that click sends.
+    pub chose: Option<bool>,
     pub prompt: String,
     pub log: Vec<Entry>,
     /// Claude's session id or Codex's thread id, to continue the chat.
@@ -540,6 +684,9 @@ pub struct AgentState {
     /// the canvas's notes go with it). Sending needs the plan, and making it
     /// here instead held the window still for as long as that takes.
     held: Option<(u32, bool)>,
+    /// What the person had begun to write when they answered a Teach me /
+    /// Do it card whose answer is held: back in the box once it's sent.
+    set_aside: Option<String>,
     /// The Issues list's Fix, pressed then: likewise, for that document.
     fix_held: Option<u32>,
 }
@@ -561,6 +708,11 @@ pub struct Chat {
     log: Vec<Entry>,
     session: Option<String>,
     session_kind: Option<AgentKind>,
+    pub(crate) role: Role,
+    aside_session: Option<String>,
+    aside_kind: Option<AgentKind>,
+    last_turn: Option<Role>,
+    news: [Vec<String>; 2],
     run: Option<Run>,
     started: Option<Instant>,
     turn: Turn,
@@ -778,6 +930,68 @@ fn end_run(child: &mut Child) {
     {
         let _ = (pid, child.kill());
     }
+}
+
+/// The Teach me / Do it card (see [`Entry::TeachOrDo`]): the question,
+/// what was asked for under it, and a button for each answer, until one
+/// is given. `Some(true)` when Teach me is clicked, `Some(false)` for Do
+/// it.
+fn teach_or_do_card(ui: &mut egui::Ui, e: &Entry, busy: bool) -> Option<bool> {
+    let Entry::TeachOrDo { task, asked } = e else {
+        return None;
+    };
+    let p = pal_ui(ui);
+    let mut chose = None;
+    egui::Frame::new()
+        .fill(p.hover)
+        .stroke(Stroke::new(1.0, p.separator))
+        .corner_radius(10)
+        .inner_margin(egui::Margin::same(space::M as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            clipped(
+                ui,
+                tr("Want to learn how to do this yourself, or should I do it?"),
+                PANEL_PT,
+                p.text,
+                2,
+            );
+            if !task.is_empty() {
+                ui.add_space(2.0);
+                clipped(ui, task, PANEL_PT - 1.0, p.secondary, 2);
+            }
+            match asked {
+                Asked::Open => {
+                    ui.add_space(space::S);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = space::S;
+                        let button = |ui: &mut egui::Ui, label: &str, fill: Color32, ink: Color32| {
+                            let b = ui.add_enabled(
+                                !busy,
+                                egui::Button::new(egui::RichText::new(label).size(PANEL_PT).color(ink))
+                                    .fill(fill)
+                                    .corner_radius(8)
+                                    .min_size(Vec2::new(0.0, 30.0)),
+                            );
+                            b.on_disabled_hover_text(tr("Once the agent is done")).clicked()
+                        };
+                        if button(ui, tr("Teach me"), p.text, p.dock) {
+                            chose = Some(true);
+                        }
+                        if button(ui, tr("Do it"), p.dock, p.text) {
+                            chose = Some(false);
+                        }
+                    });
+                }
+                // (Their answer is the message under the card.)
+                Asked::Teach | Asked::Do => {}
+                Asked::Past => {
+                    ui.add_space(space::S);
+                    quiet(ui, tr("Offered earlier."));
+                }
+            }
+        });
+    chose
 }
 
 /// A card of choices (see [`Entry::Choices`]): the question asked, then a
@@ -1068,18 +1282,32 @@ small features); never replace it with a simpler version. Compare the artwork af
 at least as much detail as it began with, unless they asked for it simpler. \
 When they ask for options, alternatives or a few versions, make them with start_variants and save_variant: \
 the person sees them side by side with the original and picks one (show_comparison shows them again, or puts them away). \
+Some people want to learn to do a thing themselves rather than have it done. Showing how, in a lesson carried out in the \
+window, is another agent's work: ZigZag's teacher, which has its own conversation with the person and gets their message \
+whenever they ask to be taught or have teaching mode on. You give no lessons and have no tool for them, and you aren't asked \
+to. When they ask how something is done, why something is as it is, \
+or how they'd put it right (something they could do by hand in the window), ask which they'd like with ask_teach_or_do \
+before doing anything, and end your reply: if they choose to be shown, the teacher takes it from there; if they choose to \
+have it done, their answer is your next message. That card is the only way to the teacher: you can't pass a message \
+on by saying so, and nothing happens if you write that you're handing over without it. So if a message that asks to be \
+shown how reaches you, call ask_teach_or_do and end your reply. When they simply ask for a result \
+(\"make this line straight\", \"clean up the trims\"), do it without asking. With a message you may be told in a line or two \
+what the teacher showed them since your last turn: that's all you know of it. \
 Don't save or export unless asked. Finish with one or two sentences on what you made.";
 
 /// For an agent that can generate images (Codex): draw pictures by
 /// generating one and tracing it, which often beats hand-written SVG.
-const IMAGE_BRIEF: &str = "For a pictorial subject (an animal, a person or character, a scene, a detailed object), generate an image and trace it rather than writing its SVG yourself: traced shapes are far more natural and detailed than hand-written ones. That goes for a picture already in the design that should be more detailed or more natural too: generate a new image that matches it (its pose, proportions and colors, from a close look at it), trace it at the old one's size and place, and delete the old one once the new one is in. Make the image for sewing, not for the screen. Every color is a thread change and every separate piece of a color is a jump the machine trims, so first read the design's threads (get_design) and ask for the picture in those exact colors, giving their hex values; add a new color only where the subject can't do without it, and then a shade near one already in the design where you can (a tan beside a cream, not a new brown). Shading and highlights are wanted: they're what makes a picture look drawn rather than cut out. Ask for them as solid shapes in darker and lighter shades of its base colors (a design thread a shade off where there is one), such as a shadow down a flank, a lighter muzzle or the far legs in a darker tone, each a clear shape of its own rather than a gradient, mottling or many small flecks. Ask for a flat illustration in solid colors, at most 6 to 8 in all, no gradients, textures, cast shadows, outlines in a color of their own or fine hatching; each color in clear shapes, not scattered specks; bold shapes with clean edges; the subject alone on a plain white background. Then call trace_image with the image's absolute path, palette \"design\" (so its colors become the design's threads), threads for the machine's thread chart (for any new color), lines true if it has line details, and width_mm, x_mm and y_mm for its size and place. Its answer gives new_colors and the trims before and after: recolor a piece in a color that isn't needed to the design thread it's nearest (set_object color). To bring trims down, delete only stray bits and specks too small to sew; never take out shading, highlights or features to save trims: a few more trims for a picture that reads well is the right trade. Change the document's connect_mm or blend_mm only as review_design's what_ifs say (never over_sewn on your own): one that saves trims without showing (shows false) you set, and say so; one whose thread shows is the person's to choose, so offer it with offer_choices, saying what it saves and what shows. Then look at it close up with render_preview's artwork and region, and fix what the trace got wrong (stray bits, colors, stitch types). When the person asks for faded fills, a fade, a gradient or a blend by name, the picture still starts as a traced image, but its shading is finished with faded fills (when they only talk of shading, trace it as usual and offer the same as a choice, as said above): after tracing, give fade to the shadow and highlight shapes that lie on a base shape (the tones the trace laid over another), each with its angle across the way it should fall away, and where the picture needs a soft shadow or highlight the trace didn't give, draw it yourself on top of the base shape (add_svg, in a darker or lighter thread, kept inside the shape it shades) and fade that. A traced tone usually lies in a hole in the tone around it, not on it, so faded as it is it would show cloth: give it something to fade over by making the base whole beneath it. Unite the base shape with a copy of each shape to be faded on it (duplicate_objects, then combine_shapes unite of the base and the copies; the result takes the thread and settings of the one in front, so set its color and stitch settings back to the base's and move it to where the base was), so the base is one fill that runs under them all. Never add the patches under them as a separate object: every patch is an island of its own, cut to and from, and that costs a trim for each (dozens, on a face). Then check each close up with render_preview: a faded shape that still shows cloth has nothing under it, so make it solid again. Write SVG yourself for logos, badges, lettering and simple geometric shapes, where exact shapes matter.";
+const IMAGE_BRIEF: &str = "For a pictorial subject (an animal, a person or character, a scene, a detailed object), generate an image and trace it rather than writing its SVG yourself: traced shapes are far more natural and detailed than hand-written ones. That goes for a picture already in the design that should be more detailed or more natural too: generate a new image that matches it (its pose, proportions and colors, from a close look at it), trace it at the old one's size and place, and delete the old one once the new one is in. Make the image for sewing, not for the screen. Every color is a thread change and every separate piece of a color is a jump the machine trims, so first read the design's threads (get_design) and ask for the picture in those exact colors, giving their hex values; add a new color only where the subject can't do without it, and then a shade near one already in the design where you can (a tan beside a cream, not a new brown). Shading and highlights are wanted: they're what makes a picture look drawn rather than cut out. Ask for them as solid shapes in darker and lighter shades of its base colors (a design thread a shade off where there is one), such as a shadow down a flank, a lighter muzzle or the far legs in a darker tone, each a clear shape of its own rather than a gradient, mottling or many small flecks. Ask for a flat illustration in solid colors, at most 6 to 8 in all, no gradients, textures, cast shadows, outlines in a color of their own or fine hatching; each color in clear shapes, not scattered specks; bold shapes with clean edges; the subject alone on a plain white background. Then call trace_image with the image's absolute path, palette \"design\" (so its colors become the design's threads), threads for the machine's thread chart (for any new color), lines true if it has line details, and width_mm, x_mm and y_mm for its size and place. Its answer gives new_colors and the trims before and after: recolor a piece in a color that isn't needed to the design thread it's nearest (set_object color). To bring trims down, delete only stray bits and specks too small to sew; never take out shading, highlights or features to save trims: a few more trims for a picture that reads well is the right trade. Change the document's connect_mm or blend_mm only as review_design's what_ifs say (never over_sewn on your own): one that saves trims without showing (shows false) you set, and say so; one whose thread shows is the person's to choose, so offer it with offer_choices, saying what it saves and what shows. Then look at it close up with render_preview's artwork and region, and fix what the trace got wrong (stray bits, colors, stitch types). When the person asks for faded fills, a fade, a gradient or a blend by name, the picture still starts as a traced image, but its shading is finished with faded fills (when they only talk of shading, trace it as usual and offer the same as a choice, as said above): after tracing, give fade to the shadow and highlight shapes that lie on a base shape (the tones the trace laid over another), each with its angle across the way it should fall away, and where the picture needs a soft shadow or highlight the trace didn't give, draw it yourself on top of the base shape (add_svg, in a darker or lighter thread, kept inside the shape it shades) and fade that. A traced tone usually lies in a hole in the tone around it, not on it, so faded as it is it would show cloth: give it something to fade over by making the base whole beneath it. Unite the base shape with a copy of each shape to be faded on it (duplicate_objects, then combine_shapes unite of the base and the copies; the result takes the thread and settings of the one in front, so set its color and stitch settings back to the base's and move it to where the base was), so the base is one fill that runs under them all. Never add the patches under them as a separate object: every patch is an island of its own, cut to and from, and that costs a trim for each (dozens, on a face). Then check each close up with render_preview: a faded shape that still shows cloth has nothing under it, so make it solid again. Write SVG yourself for logos, badges, lettering and simple geometric shapes, where exact shapes matter. None of this is for a lesson: asked to be taught or shown how to design, draw or make something, don't generate an image for it; teach it drawn with the app's own tools (see teach). Generate one for a lesson only when a picture is what they asked about (importing, placing or tracing an image).";
 
 impl AgentKind {
-    /// The brief for this agent: what it can do on top of the tools.
-    fn brief(self) -> String {
-        match self {
-            AgentKind::Claude | AgentKind::Antigravity => BRIEF.to_string(),
-            AgentKind::Codex => format!("{BRIEF} {IMAGE_BRIEF}"),
+    /// The brief for this agent in `role`: what it's there for, on top of
+    /// the tools it's given. The work agent's and the teacher's are two
+    /// briefs: neither is told the other's.
+    fn brief(self, role: Role) -> String {
+        match (role, self) {
+            (Role::Teacher, _) => crate::teach::TEACHER_BRIEF.to_string(),
+            (Role::Work, AgentKind::Claude | AgentKind::Antigravity) => BRIEF.to_string(),
+            (Role::Work, AgentKind::Codex) => format!("{BRIEF} {IMAGE_BRIEF}"),
         }
     }
 }
@@ -1430,6 +1658,11 @@ impl AgentState {
         swap(&mut self.log, &mut c.log);
         swap(&mut self.session, &mut c.session);
         swap(&mut self.session_kind, &mut c.session_kind);
+        swap(&mut self.role, &mut c.role);
+        swap(&mut self.aside_session, &mut c.aside_session);
+        swap(&mut self.aside_kind, &mut c.aside_kind);
+        swap(&mut self.last_turn, &mut c.last_turn);
+        swap(&mut self.news, &mut c.news);
         swap(&mut self.run, &mut c.run);
         swap(&mut self.started, &mut c.started);
         swap(&mut self.turn, &mut c.turn);
@@ -1481,9 +1714,75 @@ impl AgentState {
     }
 
     /// Continue `session` (an earlier chat's), with the agent it was with.
+    /// (A kept chat is carried on by the work agent: see `work_session`.)
     pub fn resume(&mut self, session: Option<String>, kind: AgentKind) {
+        self.take_role(Role::Work);
         self.session = session;
         self.session_kind = Some(kind);
+    }
+
+    /// The next message is `role`'s agent's: its own session is the one
+    /// carried on, and the other's is put aside as it is.
+    pub(crate) fn take_role(&mut self, role: Role) {
+        if role != self.role {
+            std::mem::swap(&mut self.session, &mut self.aside_session);
+            std::mem::swap(&mut self.session_kind, &mut self.aside_kind);
+            self.role = role;
+        }
+    }
+
+    /// The work agent's session, whichever agent has the chat now: the one
+    /// a chat is kept with, and continued by when it's opened again (the
+    /// teacher starts afresh then, and is told what was done since).
+    pub(crate) fn work_session(&self) -> Option<&String> {
+        match self.role {
+            Role::Work => self.session.as_ref(),
+            Role::Teacher => self.aside_session.as_ref(),
+        }
+    }
+
+    /// The program the work agent's session is with.
+    pub(crate) fn work_session_kind(&self) -> Option<AgentKind> {
+        match self.role {
+            Role::Work => self.session_kind,
+            Role::Teacher => self.aside_kind,
+        }
+    }
+
+    /// What `role`'s agent is told, with the message it's about to get, of
+    /// what the other agent did since it last had the chat: nothing, when
+    /// the turns between were its own. The two share no conversation, so
+    /// this is all one knows of the other: what the person asked it and
+    /// what it answered, for its last few turns.
+    ///
+    /// Called once for each message sent, before the message is in the
+    /// chat: the turn before it is summed up here, for the agent that
+    /// didn't have it.
+    pub(crate) fn turn_note(&mut self, role: Role) -> Option<String> {
+        if let Some(was) = self.last_turn
+            && let Some(line) = turn_summary(&self.log, was)
+        {
+            let news = &mut self.news[was.other().index()];
+            news.push(line);
+            if news.len() > NEWS_KEPT {
+                let extra = news.len() - NEWS_KEPT;
+                news.drain(..extra);
+            }
+        }
+        self.last_turn = Some(role);
+        let news = std::mem::take(&mut self.news[role.index()]);
+        if news.is_empty() {
+            return None;
+        }
+        let turns = news.join(" ");
+        Some(match role {
+            Role::Teacher => format!(
+                "Since you last had this chat, the person has been with ZigZag's work agent (another agent, which makes what they ask for and changes the design; it shares no conversation with you, and this note is all you know of it). {turns} The design may not be as you last read it: read it again (get_design) before a lesson."
+            ),
+            Role::Work => format!(
+                "Since you last had this chat, the person has been with ZigZag's teacher (another agent, which shows how things are done by hand in lessons and can't change the design itself; it shares no conversation with you, and this note is all you know of it). {turns} A lesson's steps are carried out in the window, so the design may not be as you last read it (unless the lesson was shown on a copy beside it): read it again (get_design) before changing anything."
+            ),
+        })
     }
 
     /// The document in front is another now (one opened into this tab):
@@ -1492,11 +1791,6 @@ impl AgentState {
         self.doc_key = None;
         self.hist_checked = false;
         self.earlier = None;
-    }
-
-    /// The agent the session being carried on is with.
-    pub(crate) fn session_kind(&self) -> Option<AgentKind> {
-        self.session_kind
     }
 
     /// Stop the agent working in a document that isn't in front (its
@@ -1644,6 +1938,12 @@ impl AgentState {
         self.calls.clear();
         self.open_steps.clear();
         self.session = None;
+        // (Both agents start afresh: the teacher's conversation too.)
+        self.aside_session = None;
+        self.aside_kind = None;
+        self.role = Role::Work;
+        self.last_turn = None;
+        self.news = Default::default();
         self.hist_id = None;
         self.hist_saved = 0;
         self.earlier = None;
@@ -1763,7 +2063,7 @@ impl AgentState {
                     .args(["--mcp-config", &config.to_string(), "--strict-mcp-config"])
                     // Only the design tools: no shell, no file edits.
                     .args(["--tools", "", "--allowedTools", "mcp__zigzag"])
-                    .args(["--append-system-prompt", &AgentKind::Claude.brief()]);
+                    .args(["--append-system-prompt", &AgentKind::Claude.brief(self.role)]);
                 if let Some(s) = &self.session {
                     cmd.args(["--resume", s]);
                 }
@@ -1818,7 +2118,8 @@ impl AgentState {
                             Value::String(b.to_string_lossy().into())
                         ));
                         cmd.arg("-c").arg(format!(
-                            "mcp_servers.zigzag.args=[\"--port\", \"{port}\", \"--panel\"]"
+                            "mcp_servers.zigzag.args=[\"--port\", \"{port}\", \"--panel\", \"--role\", \"{}\"]",
+                            self.role.key()
                         ));
                     }
                     None => {
@@ -1865,7 +2166,7 @@ impl AgentState {
         let dir = self.work_dir();
         let _ = std::fs::create_dir_all(&dir);
         if self.kind == AgentKind::Antigravity {
-            write_agy_workspace(&dir, mcp_url, &self.kind.brief());
+            write_agy_workspace(&dir, mcp_url, &self.kind.brief(self.role), self.role);
         }
         cmd.current_dir(dir);
         cmd
@@ -2015,14 +2316,15 @@ impl AgentState {
                     .map(|d| d.join(format!("zigzag-mcp{}", std::env::consts::EXE_SUFFIX)))
             })
             .filter(|p| p.is_file());
-        // (`panel`: these calls are this panel's agent's.)
-        let url = format!("http://{addr}/mcp?panel=1");
+        // (`panel`: these calls are this panel's agent's; `role`: which
+        // of its two agents, for the tools and instructions it's given.)
+        let url = format!("http://{addr}/mcp?panel=1&role={}", self.role.key());
         let mut cmd = self.command(program, &url, bridge, addr.port());
         // The prompt goes in on stdin (no shell quoting to worry about),
         // except to Antigravity, which takes it on its command line.
         let first = self.session.is_none();
         let prompt = if self.kind == AgentKind::Codex && first {
-            format!("{}\n\n{text}", self.kind.brief())
+            format!("{}\n\n{text}", self.kind.brief(self.role))
         } else {
             text
         };
@@ -2393,6 +2695,17 @@ fn codex_tool_error(server: &str, tool: &str, message: &str) -> String {
     }
 }
 
+/// A tool's failed call, as the chat has it. A lesson's is a quiet line:
+/// its agent is told the step that couldn't be shown with everything
+/// that's on screen there, to put it right from, and goes on to; the
+/// person is told which step, in a sentence.
+fn tool_failure(server: &str, tool: &str, message: &str) -> Entry {
+    if matches!(server, "" | "zigzag") && tool == "teach" && message.starts_with("Step ") {
+        return Entry::Info(crate::teach::for_person(message));
+    }
+    Entry::Error(codex_tool_error(server, tool, message))
+}
+
 /// What to say when a Codex turn failed with `message`.
 fn codex_failure(message: &str) -> String {
     if message.contains("active writer") {
@@ -2469,7 +2782,7 @@ fn codex_event(v: &Value, session: &mut Option<String>) -> Vec<(Option<String>, 
                             .filter(|m| !m.is_empty())
                             .unwrap_or(said.trim());
                         let server = it["server"].as_str().unwrap_or("");
-                        out.push((None, Entry::Error(codex_tool_error(server, &tool, m))));
+                        out.push((None, tool_failure(server, &tool, m)));
                     }
                 }
                 Some("command_execution") => out.push((
@@ -2542,8 +2855,8 @@ fn agy_settings(home: &str, images: &[PathBuf]) -> Value {
 /// `AGENTS.md`, which it reads as standing instructions. It has no flags
 /// for either. ZigZag's tools are loaded up front ("eager"), so it calls
 /// them by name rather than looking each one up first.
-fn write_agy_workspace(dir: &std::path::Path, mcp_url: &str, brief: &str) {
-    let tools: serde_json::Map<String, Value> = crate::tools::tool_specs()
+fn write_agy_workspace(dir: &std::path::Path, mcp_url: &str, brief: &str, role: Role) {
+    let tools: serde_json::Map<String, Value> = crate::tools::specs_for(&crate::tools::tool_specs(), Some(role))
         .as_array()
         .into_iter()
         .flatten()
@@ -2910,8 +3223,10 @@ pub fn activity(tool: &str) -> &'static str {
         "render_preview" => tr("Looking"),
         "check_design" | "measure_stitching" | "get_cuts" => tr("Checking"),
         "offer_choices" => tr("Offering choices"),
+        "ask_teach_or_do" => tr("Asking"),
         "review_design" => tr("Reviewing"),
-        "get_design" | "get_svg" => tr("Reading"),
+        "get_design" | "get_svg" | "gui_guide" => tr("Reading"),
+        "teach" => tr("Teaching"),
         "select" => tr("Selecting"),
         "set_document" => tr("Setting up"),
         "batch" => tr("Making changes"),
@@ -2983,10 +3298,20 @@ impl Studio {
                 if rec == here && !self.planner.failed {
                     self.fix_issues_with_agent(ctx);
                 }
-            } else if let Some((rec, notes)) = self.agent.held.take()
-                && rec == here
-            {
-                self.agent_send_with(ctx, notes);
+            } else if let Some((rec, notes)) = self.agent.held.take() {
+                let written = self.agent.set_aside.take();
+                if rec == here {
+                    self.agent_send_with(ctx, notes);
+                    if let Some(w) = written
+                        && self.agent.prompt.is_empty()
+                    {
+                        self.agent.prompt = w;
+                    }
+                } else {
+                    // (Held for a document that's no longer in front:
+                    // not sent, and nothing of it left for the next.)
+                    self.agent.chose = None;
+                }
             }
         }
         // Find the agents' programs before they're wanted: the login shell
@@ -3477,6 +3802,7 @@ impl Studio {
         let mut act: Option<crate::review::TurnAction> = None;
         let mut open_earlier: Option<String> = None;
         let mut apply_choices: Option<usize> = None;
+        let mut teach_or_do: Option<(usize, bool)> = None;
         let mut ai_off = false;
         let busy = self.agent.running();
         let has_design = !self.doc.shapes.is_empty();
@@ -3614,16 +3940,40 @@ impl Studio {
                     // itself.
                     if let Some(m) = &a.earlier {
                         child.add_space(space::S);
-                        let title: String = m.title.chars().take(40).collect();
-                        if child
-                            .add(
-                                egui::Button::new(
-                                    egui::RichText::new(tr!("Earlier chat · {ago} · “{title}”", ago = m.ago(), title = title))
-                                        .size(PANEL_PT)
-                                        .color(p.secondary),
-                                )
-                                .frame(false),
-                            )
+                        // Its title, underlined as a link and cut to fit
+                        // one line, then how long ago.
+                        let font = egui::FontId::proportional(PANEL_PT);
+                        let id = child.make_persistent_id("earlier-chat");
+                        let hot = child.ctx().read_response(id).is_some_and(|r| r.hovered());
+                        let ink = if hot { p.text } else { p.secondary };
+                        let ago = child.painter().layout_no_wrap(m.ago(), font.clone(), p.tertiary);
+                        let gap = 6.0;
+                        let room = (child.available_width() - 2.0 * space::M - ago.size().x - gap).max(40.0);
+                        let mut job = egui::text::LayoutJob::single_section(
+                            m.title.clone(),
+                            egui::TextFormat {
+                                font_id: font,
+                                color: ink,
+                                underline: egui::Stroke::new(1.0, ink.gamma_multiply(0.6)),
+                                ..Default::default()
+                            },
+                        );
+                        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+                        let title = child.painter().layout_job(job);
+                        let size = Vec2::new(
+                            title.size().x + gap + ago.size().x,
+                            title.size().y.max(ago.size().y),
+                        );
+                        let (rect, _) = child.allocate_exact_size(size, egui::Sense::hover());
+                        let resp = child.interact(rect, id, egui::Sense::click());
+                        child.painter().galley(rect.left_top(), title.clone(), ink);
+                        child.painter().galley(
+                            egui::pos2(rect.left() + title.size().x + gap, rect.top()),
+                            ago,
+                            p.tertiary,
+                        );
+                        if resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
                             .on_hover_text(tr("Open it, to read it or carry on"))
                             .clicked()
                         {
@@ -3703,6 +4053,11 @@ impl Studio {
                                     apply_choices = Some(k);
                                 }
                                 k += 1;
+                            } else if matches!(a.log[k], Entry::TeachOrDo { .. }) {
+                                if let Some(teach) = teach_or_do_card(ui, &a.log[k], busy) {
+                                    teach_or_do = Some((k, teach));
+                                }
+                                k += 1;
                             } else {
                                 // A turn that ended here: its before, after and
                                 // side by side, on its Done line (or under how
@@ -3769,6 +4124,8 @@ impl Studio {
         let has_notes = self.review.pending(self.session.rec) > 0;
         let annotating = self.review.annotating;
         let mut annotate = false;
+        let teaching = self.prefs.teaching;
+        let mut teach = false;
         // Out of time, near enough: how long it has, and Keep Going.
         if self.agent.wrapping() {
             if wrapping_row(ui, self.agent.turn.left(self.agent.elapsed())) {
@@ -3910,8 +4267,8 @@ impl Studio {
                     let button_w = crate::review::BUTTON;
                     let button_h = crate::review::BUTTON;
                     ui.add_space(space::S);
-                    // (Room for Annotate and Send at the right.)
-                    let field_w = ui.available_width() - 2.0 * button_w - 2.0 * space::S;
+                    // (Room for Teach, Annotate and Send at the right.)
+                    let field_w = ui.available_width() - 3.0 * button_w - 3.0 * space::S;
                     let r = ui.add_sized(
                         [field_w, button_h],
                         egui::TextEdit::multiline(&mut a.prompt)
@@ -3954,6 +4311,13 @@ impl Studio {
                     }
                     let ok = !a.prompt.trim().is_empty() || has_notes || !a.attach.is_empty();
                     let running = a.running();
+                    // Teaching mode: shown how, not only done.
+                    if crate::review::teach_button(ui, teaching)
+                        .on_hover_text(tr("Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"))
+                        .clicked()
+                    {
+                        teach = true;
+                    }
                     // Beside Send: pin comments on the canvas.
                     if crate::review::annotate_button(ui, annotating)
                         .on_hover_text(tr("Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"))
@@ -4010,6 +4374,15 @@ impl Studio {
         if annotate {
             self.set_annotating(!annotating);
         }
+        if teach {
+            self.prefs.teaching = !teaching;
+            self.prefs.save();
+            self.status = if self.prefs.teaching {
+                tr("Teaching mode is on: ask for something and the agent shows you how it's done.").into()
+            } else {
+                tr("Teaching mode is off.").into()
+            };
+        }
         if let Some(x) = notes_act {
             self.notes_action(x);
         }
@@ -4021,6 +4394,9 @@ impl Studio {
         }
         if let Some(k) = apply_choices {
             self.apply_choices(k);
+        }
+        if let Some((k, teach)) = teach_or_do {
+            self.answer_teach_or_do(k, teach, ui.ctx());
         }
         if send {
             self.agent_send(ui.ctx());
@@ -4037,6 +4413,51 @@ impl Studio {
         self.agent_send_with(ctx, true);
     }
 
+    /// Which of the panel's two agents tab `i`'s chat is with now (see
+    /// [`Role`]): the one whose calls are coming in while it works.
+    pub(crate) fn agent_role(&self, i: usize) -> Role {
+        if i == self.tabs.active {
+            self.agent.role
+        } else {
+            self.tabs.list.get(i).map_or(Role::Work, |t| t.chat.role)
+        }
+    }
+
+    /// A click on the Teach me / Do it card `k`: the answer goes as the
+    /// person's message (what they had begun to write stays in the box),
+    /// and with it what the agent is to do.
+    pub(crate) fn answer_teach_or_do(&mut self, k: usize, teach: bool, ctx: &egui::Context) {
+        if self.agent.running() {
+            return;
+        }
+        match self.agent.log.get_mut(k) {
+            Some(Entry::TeachOrDo { asked, .. }) if *asked == Asked::Open => {
+                *asked = if teach { Asked::Teach } else { Asked::Do };
+            }
+            _ => return,
+        }
+        self.agent.chose = Some(teach);
+        let answer = if teach { tr("Teach me") } else { tr("Do it") };
+        let written = std::mem::replace(&mut self.agent.prompt, answer.to_string());
+        self.agent_send_with(ctx, false);
+        if self.agent.prompt.is_empty() {
+            // Sent.
+            self.agent.prompt = written;
+        } else if self.agent.held.is_some() {
+            // Waiting for the stitches: what they'd written waits too.
+            self.agent.set_aside = Some(written);
+        } else {
+            // Not sent (the agent is at work on another document): the
+            // card is still to answer, the box as they left it, and the
+            // next message is no one's choice.
+            self.agent.prompt = written;
+            self.agent.chose = None;
+            if let Some(Entry::TeachOrDo { asked, .. }) = self.agent.log.get_mut(k) {
+                *asked = Asked::Open;
+            }
+        }
+    }
+
     /// The names of the selected objects (the first few dozen), as the
     /// agent is told them.
     pub(crate) fn selected_names(&self) -> Vec<String> {
@@ -4051,6 +4472,10 @@ impl Studio {
     /// own, the notes left open for a later message.
     fn agent_send_with(&mut self, ctx: &egui::Context, notes: bool) {
         if !self.ai() {
+            return;
+        }
+        // (No agent is asked anything from a lesson's rehearsal.)
+        if crate::teach::rehearse::stops_at("a message to the agent") {
             return;
         }
         let here = self.session.rec;
@@ -4116,6 +4541,61 @@ impl Studio {
             extra.push_str(&format!(
                 "From the versions you made, the person chose {chose}: the design is that one now."
             ));
+        }
+        // Whose message it is: the teacher's while teaching mode is on,
+        // and for this one message when they clicked Teach me on the card
+        // that asked, or ask to be taught in so many words; the work
+        // agent's otherwise. Two agents, each with its own conversation
+        // (see `Role`): the one it goes to is told in a line or two what
+        // the other did since it last had the chat, and nothing of the
+        // other's instructions.
+        // (What's taught for this message is a lesson of its own, not more
+        // of one that's open.)
+        self.teach.asked_anew = true;
+        self.teach.ended = false;
+        let chose = self.agent.chose.take();
+        let teaching = self.prefs.teaching
+            || chose == Some(true)
+            || crate::teach::asks_to_be_taught(&self.agent.prompt);
+        let role = if teaching { Role::Teacher } else { Role::Work };
+        // (A quiet line in the chat where the agent answering changes:
+        // the two are one chat to read, and two to talk to.)
+        if self.agent.last_turn.is_some_and(|was| was != role) {
+            self.agent.log.push(Entry::Info(
+                match role {
+                    Role::Teacher => tr("The teacher answers from here: it shows how, and changes nothing itself."),
+                    Role::Work => tr("The work agent answers from here."),
+                }
+                .into(),
+            ));
+        }
+        self.agent.take_role(role);
+        if let Some(note) = self.agent.turn_note(role) {
+            if !extra.is_empty() {
+                extra.push_str("\n\n");
+            }
+            extra.push_str(&note);
+        }
+        if chose == Some(true) {
+            if !extra.is_empty() {
+                extra.push_str("\n\n");
+            }
+            extra.push_str("The person chose to be shown how (Teach me, on the card the work agent asked with): show it in a lesson.");
+        }
+        if chose == Some(false) && !teaching {
+            if !extra.is_empty() {
+                extra.push_str("\n\n");
+            }
+            extra.push_str("The person chose to have it done rather than be shown how: make the change with the tools now, without asking again.");
+        }
+        // A card that asked and wasn't answered is passed over by what
+        // they wrote instead.
+        for e in self.agent.log.iter_mut() {
+            if let Entry::TeachOrDo { asked, .. } = e
+                && *asked == Asked::Open
+            {
+                *asked = Asked::Past;
+            }
         }
         let selected = self.selected_names();
         if !selected.is_empty() {
@@ -4496,6 +4976,9 @@ fn entry(ui: &mut egui::Ui, e: &Entry, time: f64) {
         // `choices_card`. Anywhere else, its title.)
         Entry::Choices { title, .. } => {
             quiet(ui, title.as_str());
+        }
+        Entry::TeachOrDo { task, .. } => {
+            quiet(ui, task.as_str());
         }
         // Under the prompt they went with, at its side.
         Entry::Images(paths) => {
@@ -5807,9 +6290,9 @@ mod tests {
     #[test]
     fn only_codex_is_told_to_generate_and_trace_images() {
         // Codex can generate images; Claude can't, and isn't told to.
-        let codex = AgentKind::Codex.brief();
+        let codex = AgentKind::Codex.brief(Role::Work);
         assert!(codex.starts_with(BRIEF) && codex.contains("trace_image"));
-        assert_eq!(AgentKind::Claude.brief(), BRIEF);
+        assert_eq!(AgentKind::Claude.brief(Role::Work), BRIEF);
     }
 
     #[test]
@@ -6460,6 +6943,317 @@ mod tests {
         ];
         h.run_steps(4);
         h
+    }
+
+    /// The teacher and the work agent are two agents: each message goes
+    /// to one of them, with that one's conversation, brief and tools, and
+    /// a line or two on what the other did since; neither is given the
+    /// other's instructions or carries on the other's session.
+    #[test]
+    fn the_teacher_and_the_work_agent_are_two_agents() {
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tl-two-agents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // A stand-in for `claude`: it writes down how it was started and
+        // what it was sent, takes a session of its own unless it was
+        // given one to carry on, and answers.
+        let (fake, heard, count) = (dir.join("claude"), dir.join("heard.txt"), dir.join("count"));
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\nn=$(cat '{1}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{1}'\n\
+                 echo \"ARGS: $*\" > '{0}'\ncat >> '{0}'\n\
+                 sid=new$n\nprev=\nfor a in \"$@\"; do if [ \"$prev\" = --resume ]; then sid=$a; fi; prev=$a; done\n\
+                 echo \"{{\\\"type\\\":\\\"system\\\",\\\"subtype\\\":\\\"init\\\",\\\"session_id\\\":\\\"$sid\\\"}}\"\n\
+                 echo \"{{\\\"type\\\":\\\"assistant\\\",\\\"message\\\":{{\\\"content\\\":[{{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"answer $n\\\"}}]}}}}\"\n\
+                 echo '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"duration_ms\":10}}'\n",
+                heard.display(),
+                count.display()
+            ),
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        unsafe { std::env::set_var("ZIGZAG_CLAUDE", &fake) };
+        let mut h = studio();
+        h.state_mut().agent.kind = AgentKind::Claude;
+        h.state_mut().agent.config = None;
+        h.state_mut().prefs.teaching = false;
+        h.state_mut().mcp =
+            Some(crate::mcp::start(0, crate::tools::tool_specs(), String::new(), || {}).unwrap());
+        let send = |h: &mut egui_kittest::Harness<'static, Studio>, text: &str| -> String {
+            std::fs::write(&heard, "").unwrap();
+            h.state_mut().agent.prompt = text.into();
+            let ctx = h.ctx.clone();
+            h.state_mut().agent_send(&ctx);
+            for _ in 0..300 {
+                h.run_steps(1);
+                if !h.state().agent.running() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(!h.state().agent.running(), "the agent's turn ended");
+            std::fs::read_to_string(&heard).unwrap_or_default()
+        };
+        // The work agent: its brief, its tools, a session of its own.
+        let told = send(&mut h, "make the sun red");
+        assert!(told.contains("role=work") && told.contains("You are the design agent"), "{told}");
+        assert!(!told.contains("--resume") && !told.contains("You are the teacher"), "{told}");
+        assert!(!told.contains("has been with ZigZag's"), "nothing to pass on yet: {told}");
+        assert_eq!((h.state().agent.role, h.state().agent.session.as_deref()), (Role::Work, Some("new1")));
+        // Teaching mode on: the teacher, who starts a conversation of its
+        // own (not the work agent's carried on), with its own brief and
+        // a line on what the work agent was asked and answered.
+        h.state_mut().prefs.teaching = true;
+        let told = send(&mut h, "how do I make it blue?");
+        assert!(told.contains("role=teacher") && told.contains("You are the teacher inside ZigZag"), "{told}");
+        assert!(
+            h.state().agent.log.iter().any(|e| matches!(e, Entry::Info(t) if t.starts_with("The teacher answers from here"))),
+            "the chat says who answers"
+        );
+        assert!(!told.contains("--resume"), "not the work agent's session: {told}");
+        assert!(!told.contains("You are the design agent"), "nor its brief: {told}");
+        assert!(told.contains("has been with ZigZag's work agent"), "{told}");
+        assert!(told.contains("\\\"make the sun red\\\"") || told.contains("\"make the sun red\""), "{told}");
+        assert!(told.contains("answer 1"), "{told}");
+        let a = &h.state().agent;
+        assert_eq!((a.role, a.session.as_deref()), (Role::Teacher, Some("new2")));
+        assert_eq!(a.work_session().map(String::as_str), Some("new1"), "the work agent's is kept beside it");
+        // Again: the teacher's own session is carried on, with nothing to
+        // pass on (the turn between was its own).
+        let told = send(&mut h, "and thicker?");
+        assert!(told.contains("role=teacher") && told.contains("--resume new2"), "{told}");
+        assert!(!told.contains("has been with ZigZag's"), "{told}");
+        // Off: the work agent again, its own session carried on, told in
+        // a line what the teacher was asked; and nothing of teaching mode.
+        h.state_mut().prefs.teaching = false;
+        let told = send(&mut h, "now make it green");
+        assert!(told.contains("role=work") && told.contains("--resume new1"), "{told}");
+        assert!(told.contains("has been with ZigZag's teacher"), "{told}");
+        assert!(told.contains("how do I make it blue?") && told.contains("and thicker?"), "{told}");
+        assert!(!told.contains("Teaching mode") && !told.contains("You are the teacher inside"), "{told}");
+        assert_eq!((h.state().agent.role, h.state().agent.session.as_deref()), (Role::Work, Some("new1")));
+        // One message that asks to be taught, with the switch off: the
+        // teacher's, for that message.
+        let told = send(&mut h, "teach me how to add a border");
+        assert!(told.contains("role=teacher") && told.contains("--resume new2"), "{told}");
+        assert!(told.contains("now make it green"), "{told}");
+        // A kept chat is the work agent's to carry on.
+        assert_eq!(h.state().agent.work_session().map(String::as_str), Some("new1"));
+        // A new chat: both start afresh.
+        h.state_mut().agent.new_chat();
+        let a = &h.state().agent;
+        assert!(a.session.is_none() && a.work_session().is_none() && a.role == Role::Work);
+        let told = send(&mut h, "how do I add a border?");
+        assert!(told.contains("role=work") && !told.contains("--resume") && !told.contains("has been with"), "{told}");
+        unsafe { std::env::remove_var("ZIGZAG_CLAUDE") };
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A call for a tool that isn't its role's is refused, whatever the
+    /// agent was listed: the teacher changes nothing, and the work agent
+    /// gives no lessons. An agent that isn't the panel's has every tool.
+    #[test]
+    fn a_call_outside_its_role_is_refused() {
+        let mut h = studio();
+        h.state_mut().agent.start_fake_run();
+        assert!(h.state().agent.running());
+        let n = h.state().doc.shapes.len();
+        let text = |r: &crate::mcp::ToolResult| match &r.content[0] {
+            crate::mcp::Content::Text(t) => t.clone(),
+            _ => String::new(),
+        };
+        // The teacher: reads, but doesn't delete.
+        h.state_mut().agent.role = Role::Teacher;
+        let r = h.state_mut().answer_call("delete_object", &json!({ "object": 0 }), true);
+        assert!(r.is_error && text(&r).contains("You're the teacher") && text(&r).contains("delete_object"), "{}", text(&r));
+        assert_eq!(h.state().doc.shapes.len(), n);
+        assert!(!h.state_mut().answer_call("get_design", &json!({}), true).is_error);
+        // The work agent: no lessons.
+        h.state_mut().agent.role = Role::Work;
+        let lesson = json!({ "steps": [{ "say": "Take Select.", "do": [{ "tool": "Select" }] }] });
+        let r = h.state_mut().answer_call("teach", &lesson, true);
+        assert!(r.is_error && text(&r).contains("Lessons are the teacher's work"), "{}", text(&r));
+        assert!(!h.state().teach.is_open());
+        // An agent of the person's own, not the panel's: every tool.
+        h.state_mut().agent.role = Role::Teacher;
+        let r = h.state_mut().answer_call("delete_object", &json!({ "object": 0 }), false);
+        assert!(!r.is_error, "{}", text(&r));
+        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        h.state_mut().agent.stop();
+    }
+
+    /// What one agent is told of the other's last turn.
+    #[test]
+    fn a_lessons_failed_step_is_a_quiet_line_and_other_failures_are_warnings() {
+        let long = "Step 7 couldn't be shown: nothing called \"Pink (085)\" is on screen. What is there (what's open in front first): #282828, Amber Red (333), Applique, and 155 more.";
+        match tool_failure("zigzag", "teach", long) {
+            Entry::Info(t) => assert_eq!(t, "Step 7 couldn't be shown: nothing called \"Pink (085)\" is on screen."),
+            _ => panic!("a warning"),
+        }
+        assert!(matches!(tool_failure("zigzag", "teach", "teach is called by itself"), Entry::Error(_)));
+        assert!(matches!(tool_failure("zigzag", "set_object", "Step 1 of what"), Entry::Error(_)));
+    }
+
+    #[test]
+    fn a_turn_is_passed_on_in_a_line_or_two() {
+        let mut a = AgentState::default();
+        assert_eq!(a.turn_note(Role::Work), None, "a new chat");
+        a.log.push(Entry::You("make   the sun\nred".into()));
+        a.log.push(Entry::Tool("get_design".into(), String::new(), Some(true)));
+        a.log.push(Entry::Tool("set_object".into(), String::new(), Some(true)));
+        a.log.push(Entry::Said("The sun is red now.".into()));
+        assert_eq!(a.turn_note(Role::Work), None, "its own turn is no news to it");
+        a.log.push(Entry::You("thicker".into()));
+        a.log.push(Entry::Said("Done.".into()));
+        let note = a.turn_note(Role::Teacher).expect("two turns of the work agent's");
+        assert!(note.contains("\"make the sun red\"") && note.contains("It used set_object."), "{note}");
+        assert!(note.contains("\"The sun is red now.\"") && note.contains("\"thicker\""), "{note}");
+        assert!(!note.contains("It used get_design"), "what only reads isn't news: {note}");
+        a.log.push(Entry::You("how is a border added?".into()));
+        a.log.push(Entry::Tool("teach".into(), String::new(), Some(true)));
+        a.log.push(Entry::Said("That's how.".into()));
+        let note = a.turn_note(Role::Work).expect("the teacher's turn");
+        assert!(note.contains("has been with ZigZag's teacher") && note.contains("It gave a lesson in the window."), "{note}");
+        assert!(!note.contains("make the sun red"), "not its own turns: {note}");
+        // The few last turns only.
+        for k in 0..6 {
+            a.log.push(Entry::You(format!("change {k}")));
+            a.log.push(Entry::Said("ok".into()));
+            assert_eq!(a.turn_note(Role::Work), None);
+        }
+        a.log.push(Entry::You("last".into()));
+        let note = a.turn_note(Role::Teacher).unwrap();
+        assert!(!note.contains("change 2") && note.contains("change 5"), "{note}");
+    }
+
+    /// The Teach me / Do it card: asked only where the answer isn't known
+    /// already, answered with a click that goes as the person's message
+    /// (with what the agent is to do), and passed over by a message
+    /// written instead.
+    #[test]
+    fn teach_me_or_do_it_is_asked_in_the_chat_and_a_click_answers() {
+        use egui_kittest::kittest::Queryable;
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tl-teach-or-do-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (fake, heard) = (dir.join("claude"), dir.join("heard.txt"));
+        std::fs::write(&fake, format!("#!/bin/sh\necho \"ARGS: $*\" >> '{0}'\ncat >> '{0}'\n", heard.display())).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        unsafe { std::env::set_var("ZIGZAG_CLAUDE", &fake) };
+        let mut h = studio();
+        h.state_mut().agent.kind = AgentKind::Claude;
+        h.state_mut().agent.config = None;
+        h.state_mut().prefs.teaching = false;
+        h.state_mut().mcp =
+            Some(crate::mcp::start(0, crate::tools::tool_specs(), String::new(), || {}).unwrap());
+        h.state_mut().dock.reveal(crate::dock::PanelId::Agent);
+        let ask = json!({ "task": "Straighten this line" });
+        let asked = |h: &mut egui_kittest::Harness<'static, Studio>| {
+            let r = h.state_mut().run_mcp_call("ask_teach_or_do", &ask);
+            assert!(!r.is_error);
+            r.content.iter().any(|c| matches!(c, crate::mcp::Content::Text(t) if t.contains("\"asked\":true") || t.contains("\"asked\": true")))
+        };
+        let cards = |h: &egui_kittest::Harness<'static, Studio>| -> Vec<Asked> {
+            h.state()
+                .agent
+                .log
+                .iter()
+                .filter_map(|e| match e {
+                    Entry::TeachOrDo { asked, .. } => Some(*asked),
+                    _ => None,
+                })
+                .collect()
+        };
+        let wait = |h: &mut egui_kittest::Harness<'static, Studio>| {
+            for _ in 0..200 {
+                h.run_steps(1);
+                if !h.state().agent.running() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            assert!(!h.state().agent.running(), "the agent's turn ended");
+        };
+        // They asked to be taught: nothing to ask.
+        h.state_mut().agent.log.push(Entry::You("teach me how to make this line straight".into()));
+        assert!(!asked(&mut h), "they said teach");
+        // Teaching mode is on: nothing to ask.
+        h.state_mut().agent.log.push(Entry::You("how do I make this line straight?".into()));
+        h.state_mut().prefs.teaching = true;
+        assert!(!asked(&mut h), "the switch is on");
+        h.state_mut().prefs.teaching = false;
+        assert!(cards(&h).is_empty());
+        // Asked, once.
+        assert!(asked(&mut h));
+        assert!(!asked(&mut h), "not twice in a reply");
+        assert_eq!(cards(&h), [Asked::Open]);
+        h.run_steps(3);
+        // Teach me: their message, and the agent is told to show it.
+        h.state_mut().agent.prompt = "half a thought".into();
+        h.get_by_label("Teach me").click();
+        h.run_steps(2);
+        assert_eq!(cards(&h), [Asked::Teach]);
+        assert!(matches!(
+            h.state().agent.log.iter().rev().find(|e| matches!(e, Entry::You(_))),
+            Some(Entry::You(t)) if t == "Teach me"
+        ));
+        assert_eq!(h.state().agent.prompt, "half a thought", "what they were writing is kept");
+        wait(&mut h);
+        let told = std::fs::read_to_string(&heard).unwrap_or_default();
+        // (It goes to the teacher, another agent: its own brief, its own
+        // tools, and a line on what the work agent was asked.)
+        assert!(told.contains("Teach me") && told.contains("chose to be shown how"), "{told}");
+        assert!(told.contains("role=teacher") && told.contains("You are the teacher inside ZigZag"), "{told}");
+        assert!(!told.contains("You are the design agent"), "{told}");
+        assert_eq!(h.state().agent.role, Role::Teacher);
+        // Answered: it isn't asked again for that answer.
+        assert!(!asked(&mut h), "they've just answered");
+        // Do it: told to make the change, and that the lesson mode is over.
+        h.state_mut().agent.prompt.clear();
+        h.state_mut().agent.log.push(Entry::You("how do I fix these issues?".into()));
+        assert!(asked(&mut h));
+        h.run_steps(3);
+        std::fs::write(&heard, "").unwrap();
+        h.get_by_label("Do it").click();
+        h.run_steps(2);
+        assert_eq!(cards(&h), [Asked::Teach, Asked::Do]);
+        wait(&mut h);
+        let told = std::fs::read_to_string(&heard).unwrap_or_default();
+        assert!(told.contains("Do it") && told.contains("chose to have it done"), "{told}");
+        // (The work agent's: it's never told of teaching mode.)
+        assert!(told.contains("role=work") && told.contains("You are the design agent"), "{told}");
+        assert!(!told.contains("Teaching mode") && !told.contains("You are the teacher"), "{told}");
+        assert_eq!(h.state().agent.role, Role::Work);
+        // A message written instead passes the card over.
+        h.state_mut().agent.log.push(Entry::You("why can't this be satin?".into()));
+        assert!(asked(&mut h));
+        h.state_mut().agent.prompt = "never mind, make it red".into();
+        let ctx = h.ctx.clone();
+        h.state_mut().agent_send(&ctx);
+        assert_eq!(cards(&h), [Asked::Teach, Asked::Do, Asked::Past]);
+        h.run_steps(2);
+        assert!(h.query_by_label("Teach me").is_none(), "its buttons are gone");
+        wait(&mut h);
+        // Kept with the chat, and read back closed.
+        for (asked, back) in [(Asked::Open, Asked::Past), (Asked::Teach, Asked::Teach), (Asked::Do, Asked::Do)] {
+            let e = Entry::TeachOrDo { task: "t".into(), asked };
+            assert_eq!(
+                crate::history::entry_from(&crate::history::entry_json(&e)),
+                Some(Entry::TeachOrDo { task: "t".into(), asked: back })
+            );
+        }
+        unsafe { std::env::remove_var("ZIGZAG_CLAUDE") };
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

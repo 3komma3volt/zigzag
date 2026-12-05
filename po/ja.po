@@ -179,7 +179,7 @@ msgstr "タタミ"
 msgid "Satin"
 msgstr "サテン"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "ランニング"
 
@@ -359,7 +359,7 @@ msgstr "中マド"
 msgid "Divide"
 msgstr "分割"
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr "刈り込み"
 
@@ -606,6 +606,10 @@ msgstr "針落ち点"
 #: src/studio/commands.rs
 msgid "Jump Stitches"
 msgstr "ジャンプ糸"
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
+msgstr "リアルな糸"
 
 #: src/studio/commands.rs
 msgid "Density Map"
@@ -1555,6 +1559,16 @@ msgstr "シェイプ形成"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr "消しゴム"
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr "はさみ"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr "パス上文字"
 
@@ -1887,6 +1901,10 @@ msgstr "システム"
 msgid "Chip"
 msgstr "チップ"
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr "モデル"
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "メモリ"
@@ -1902,10 +1920,6 @@ msgstr "画面の拡大率"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "ステッチの描画"
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
-msgstr "言語"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -1935,7 +1949,7 @@ msgstr "サインイン中"
 msgid "Screen name"
 msgstr "表示名"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -2004,6 +2018,22 @@ msgid "(or `{command}`)"
 msgstr "（または `{command}`）"
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr "自分でやる方法を覚えますか？ それとも代わりにやりましょうか？"
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr "エージェントが終わったら"
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr "教えて"
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr "やって"
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "以前に提案済み。"
 
@@ -2014,10 +2044,6 @@ msgstr "そのままにしました。"
 #: src/studio/agent.rs
 msgid "Done: {changes}."
 msgstr "完了：{changes}。"
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
-msgstr "エージェントが終わったら"
 
 #: src/studio/agent.rs
 msgid "Not now"
@@ -2202,8 +2228,16 @@ msgid "Offering choices"
 msgstr "選択肢を提示中"
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr "確認中"
+
+#: src/studio/agent.rs
 msgid "Reviewing"
 msgstr "レビュー中"
+
+#: src/studio/agent.rs
+msgid "Teaching"
+msgstr "レッスン中"
 
 #: src/studio/agent.rs
 msgid "Selecting"
@@ -2258,10 +2292,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr "{agent} にデザインや、このデザインの変更を頼んでください。作業の様子はカンバスで見られます。"
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr "以前のチャット · {ago} · 「{title}」"
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr "開いて読むか、続きを話す"
 
@@ -2299,8 +2329,20 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter で送信 · Shift-Enter で改行"
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr "ティーチングモード：エージェントが代わりに作業するだけでなく、ウィンドウ上で手順を一つずつ実演します"
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "注釈：カンバスをクリックしてエージェント向けのコメントを留めるか、範囲をドラッグで囲みます（N）"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr "ティーチングモードがオンです。やりたいことを伝えると、エージェントが手順を実演します。"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
+msgstr "ティーチングモードはオフです。"
 
 #: src/studio/agent.rs
 msgid "{agent} is working on {name}: it works on one document at a time. Send this when it's done, or type /stop to stop it."
@@ -2317,6 +2359,14 @@ msgstr "開始できませんでした（{error}）"
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "オフになっています（設定、または --no-mcp で起動）"
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr "ここからは先生が答えます。やり方を見せるだけで、自分では何も変更しません。"
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
+msgstr "ここからは作業エージェントが答えます。"
 
 #: src/studio/agent.rs
 msgid "Remove Queued Message"
@@ -2864,6 +2914,64 @@ msgid "Nothing cut: {error}."
 msgstr "切り分けませんでした：{error}。"
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "消したい所をドラッグ · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "選択したシェイプの上をドラッグして消去 · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "消しゴムの下に選択したシェイプはありません。"
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "消しゴムの下に何もありません。"
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "{n} 個のオブジェクトの一部を消去しました。"
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "{n} 個のオブジェクトをすべて消去しました。"
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "消去できませんでした：{error}"
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "サイズ"
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "消しゴムの幅。[ と ] でも変更できます。"
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "パスの輪郭をクリックすると、そこで切ります。"
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "線をクリックで 2 つに、シェイプの輪郭をクリックでそこを開きます"
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "そこで輪郭を開きました：切った所で始まり、終わります。"
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr "線を 2 つに切りました。"
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "そこでは切れません：{error}"
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr "塗りつぶしたシェイプを描く：接する同じ糸のタタミと結合します · [ と ] でブラシサイズ"
 
@@ -2878,10 +2986,6 @@ msgstr "新しいタタミを描きました。"
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
 msgstr "描けませんでした：{error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "サイズ"
 
 #: src/studio/build_tools.rs
 msgid "How wide the brush paints. [ and ] change it too."
@@ -2903,11 +3007,11 @@ msgstr "それらの部分を削除しました。"
 msgid "Made one shape of those parts."
 msgstr "それらの部分を 1 つのシェイプにしました。"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "レイヤーを表示/非表示"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "パネルを表示/非表示"
 
@@ -2926,6 +3030,14 @@ msgstr "針落ち点"
 #: src/studio/chrome.rs
 msgid "Jump stitches"
 msgstr "ジャンプ糸"
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "リアルな糸"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "ステッチを GPU で描画しているときのみ（設定 › 一般）。"
 
 #: src/studio/chrome.rs
 msgid "Fabric color"
@@ -2959,7 +3071,7 @@ msgstr "Skitch に送信"
 msgid "Sew it on your Skitch"
 msgstr "Skitch で縫う"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "回転"
@@ -3012,7 +3124,7 @@ msgstr "このストップの終わり、ミシンが止まる所へ進む (.)"
 msgid "Playback speed"
 msgstr "再生速度"
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr "糸"
 
@@ -3062,6 +3174,14 @@ msgstr "{agent} にデザインのこれらの問題を直してもらう"
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "エージェントが作業中です"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr "アイコン化"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
+msgstr "パネルを展開"
 
 #: src/studio/cloth_view.rs
 msgid "No Fabric"
@@ -3300,7 +3420,7 @@ msgstr "拡大・縮小"
 msgid "Horizontal"
 msgstr "水平方向"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr "垂直方向"
 
@@ -3410,7 +3530,7 @@ msgstr[0] "{effect}：{n} 個のパス。"
 msgid "Setup"
 msgstr "設定"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel} パネル"
 
@@ -3418,21 +3538,13 @@ msgstr "{panel} パネル"
 msgid "Agent:"
 msgstr "エージェント："
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr "{panel} タブ"
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
 msgstr "エージェントを選択"
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr "アイコン化"
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
-msgstr "アイコン化"
 
 #: src/studio/dock.rs
 msgid "{panel} menu"
@@ -3547,6 +3659,14 @@ msgstr "右にドック"
 msgid "Float"
 msgstr "フロート"
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr "パネルを展開"
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr "アイコン化"
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr "{panel} を分離"
@@ -3578,14 +3698,6 @@ msgstr "{panel} パネルの高さ"
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
 msgstr "ドラッグでこのパネルの高さを設定、ダブルクリックで中身に合わせる"
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr "パネルを展開"
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
-msgstr "パネルを展開"
 
 #: src/studio/dock.rs
 msgid "Agent panel divider"
@@ -3900,12 +4012,40 @@ msgid "Sew Straight"
 msgstr "まっすぐ縫う"
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "線なしで、フィル角度のまっすぐな列"
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr "シェイプに沿う"
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
 msgstr "シェイプの中央に線を引きます。列はシェイプの向きに、曲がりにも沿って進みます"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "円弧"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "弧の列：線を端から端までの円弧にします。もう一度クリックすると反転します"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "山形"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "山形の列：線を一点で合わさる二本の直線にします。もう一度クリックすると反転します"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S字の列：線を端から端までの波にします。もう一度クリックすると反転します"
 
 #: src/studio/dock.rs src/studio/swatches.rs
 msgid "Spacing"
@@ -4250,56 +4390,40 @@ msgid "End"
 msgstr "終点"
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr "このオブジェクトの縫い始め位置を輪郭上でクリック（マーカーをドラッグして移動）"
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr "このオブジェクトの縫い終わり位置を輪郭上でクリック（糸はそこから次へ進みます）"
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "始点と終点をプランナーに任せます"
 
 #: src/studio/dock.rs
-msgid "Clear"
-msgstr "消去"
+msgid "Set Start Point"
+msgstr "開始点を設定"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
-msgstr "変更前"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
+msgstr "このオブジェクトの縫い始め位置を輪郭上でクリック（マーカーをドラッグして移動）"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
-msgstr "変更後"
+#: src/studio/dock.rs
+msgid "Trim Before"
+msgstr "前で糸切り"
 
 #: src/studio/dock.rs
 msgid "Cut before this object if a thread is running; turn off to let the planner decide"
 msgstr "糸が続いている場合、このオブジェクトの前で切ります。オフにするとプランナーが判断します"
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr "次のオブジェクトが近くても、このオブジェクトの後で糸を切ります"
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr "このオブジェクトの後でミシンを一時停止します（フォームを置く、アップリケ布を切るなど）"
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "つなぐ"
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr "自動"
 
 #: src/studio/dock.rs
-msgid "Jump"
-msgstr "ジャンプ"
+msgid "Set End Point"
+msgstr "終了点を設定"
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
-msgstr "ZigZagが決めます：短い、または隠れる間隔は縫い渡し、それ以外は糸切り"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr "このオブジェクトの縫い終わり位置を輪郭上でクリック（糸はそこから次へ進みます）"
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
+msgstr "次のオブジェクトが近くても、このオブジェクトの後で糸を切ります"
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
@@ -4308,6 +4432,10 @@ msgstr "このオブジェクトの後で糸を切りません：針を次へ移
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
 msgstr "このオブジェクトの後で糸を切りません：次までまっすぐ縫い進めます。後から縫うもので覆われない限り見えます"
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
+msgstr "このオブジェクトの後でミシンを一時停止します（フォームを置く、アップリケ布を切るなど）"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -4746,6 +4874,15 @@ msgstr[0] "{n}個のフィルの列がシェイプに沿うようになりまし
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
 msgstr "シェイプに沿えませんでした：{error}"
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] "{n}個のフィルの列が新しい線に沿うようになりました。同じボタンをもう一度押すと反転します。フィル角度ツール (G) で曲げられます。"
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
+msgstr "線を引けませんでした：{error}"
 
 #: src/studio/layout.rs
 msgid "Outlined {n} line into shapes."
@@ -5649,6 +5786,10 @@ msgstr "アドレス"
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP、この Mac のみ。エージェントは最前面のタブを編集し、呼び出しごとに 1 回の取り消し単位になります。"
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "つなぐ"
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr "Claude Desktop などの stdio クライアント"
@@ -6112,6 +6253,10 @@ msgid "Annotate"
 msgstr "注釈"
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr "ティーチングモード"
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr "解決"
 
@@ -6127,6 +6272,14 @@ msgstr "コメントを追加…"
 msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] "{n} 個のバージョンを比較"
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr "変更前"
+
+#: src/studio/review.rs
+msgid "After"
+msgstr "変更後"
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6515,6 +6668,10 @@ msgid "Connections"
 msgstr "接続"
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr "言語"
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "システムに合わせる（{language}）"
 
@@ -6615,14 +6772,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "大きなデザインで高速です。このコンピュータでステッチが表示されない、または正しく表示されない場合はオフにしてください。"
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr "リアル"
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr "シンプル"
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "レンダラ"
 
@@ -6689,10 +6838,6 @@ msgstr "エージェントパネルが話す相手のエージェント。変更
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "デフォルト"
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
-msgstr "モデル"
 
 #: src/studio/settings.rs
 msgid "Effort"
@@ -7402,6 +7547,14 @@ msgid "Not shared yet."
 msgstr "まだ共有されていません。"
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr "例を見る"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy で共有されたデザインのページ"
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr "共有リンクを取得"
 
@@ -7814,6 +7967,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr "このオブジェクトのステッチは 1 つずつ編集できません。"
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "「{name}」のステッチを編集中です：縁のサテン。位置線と押さえ縫いは「下縫い」にチェックを入れると表示されます。終わったら Esc。"
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr "「{name}」のステッチを編集中です。針落ち点をドラッグして移動します。+ で追加、- で削除。終わったら Esc。"
 
@@ -8203,15 +8360,296 @@ msgstr "アウトライン：オン（クリックで段を開きます）"
 msgid "Move Task Bar"
 msgstr "タスクバーを移動"
 
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr "レッスンを準備中…"
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr "あと数秒"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr "あと約{n}秒"
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr "あと約1分"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr "あと約{n}分"
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr "レッスンの動画を作成中…"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr "レッスンの動画は保存されませんでした。"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr "レッスンの動画を保存できませんでした：{error}"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr "実演できないステップがあったため、動画は保存されませんでした。"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr "レッスンの動画を保存しました：{file}"
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr "これで完成！"
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr "こんなに簡単です。"
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr "たったこれだけです。"
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr "これで終わりです！"
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr "次はあなたの番です。"
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr "とてもシンプルです。"
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr "ほら、この通りです。"
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr "こうやって作ります。"
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr "すっきり簡単です。"
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr "さあ、やってみましょう！"
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr "ぜひ試してみてください！"
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr "きっとできます。"
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr "楽しんでくださいね！"
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr "あとは自分らしく仕上げましょう。"
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr "さあ、作ってみましょう！"
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr "刺しゅうを楽しんでください！"
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr "ウインドウと同じ"
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr "正方形"
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr "ポートレート"
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr "ここでシステムのファイルダイアログが開き、そこでファイルを選びます。レッスンでは「{file}」を使います。"
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr "クリック中に押したまま"
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr "ドラッグ中に押したまま"
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr "ズーム：ピンチするか、マウスホイールを回します"
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr "先生"
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr "あなたのデザイン"
+
+#: src/studio/teach.rs src/studio/theme.rs
+msgctxt "panel"
+msgid "More"
+msgstr "もっと見る"
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr "レッスン"
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr "レッスンの動画を保存中…"
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr "ステッチの種類はすでに「{kind}」です。もう一度クリックするとステッチがオフになります。"
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr "レッスンを動画として録画します"
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr "最初から再生されます。Esc を押すと保存せずに中止します。"
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr "このステップはうまくいきませんでした。{agent} が別の方法を探しています…"
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr "先生はこのステップを実演できませんでした。"
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr "ここまでを実演しました。{agent} はまだ作業中です…"
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr "レッスンは以上です。"
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr "ダイアログでファイルを選んでください。レッスンはそこから続きます。"
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr "ステップ {n} / {count}"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "終了"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "レッスンを終了して、元の作業に戻ります"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "レッスンを終了"
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr "もう一度再生"
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr "あなたの番です。自分のデザインで試してから、次のステップへ進んでください。"
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr "もう一度"
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr "前のステップ"
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr "レッスンを一時停止"
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr "レッスンを再生"
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr "次のステップ"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "レッスンの再生速度（押すと変わります）"
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr "自動再生"
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr "自動再生：レッスンが自動で最後まで進みます。オフにすると、各ステップの後で「次のステップ」を押すまで先生が待ちます"
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr "動画…"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "レッスンを動画として保存：バックグラウンドで作成され、その間も作業を続けられます"
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr "クイックカット"
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr "各操作へ直接進みます。ウインドウ内のポインターの移動はビデオから省かれます"
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr "分割"
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr "表示を分割：先生がデザインのコピーで各ステップを実演し、自分のデザインはそのまま試すのに使えます"
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr "動画を作成中"
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr "動画の作成を中止：何も残りません"
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr "動画をキャンセル"
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr "{percent}% 完了"
+
+#: src/studio/teach.rs
+msgid "You"
+msgstr "あなた"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
 msgstr "閉じる"
-
-#: src/studio/theme.rs
-msgctxt "panel"
-msgid "More"
-msgstr "もっと見る"
 
 #: src/studio/theme.rs
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."

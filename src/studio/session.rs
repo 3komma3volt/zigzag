@@ -365,6 +365,26 @@ fn read_recovery(
     Ok(doc)
 }
 
+/// A document written to `svg` as a recovery of it is, its pictures
+/// beside it: for a copy of ZigZag to read with [`read_copy`] (a lesson's
+/// rehearsal).
+pub(crate) fn write_copy(doc: &Document, svg: &Path) -> std::io::Result<()> {
+    let mut ops = Vec::new();
+    let xml = recovery_ops(doc, svg, &mut ops)
+        .ok_or_else(|| std::io::Error::other("the design couldn't be written out"))?;
+    for op in ops {
+        if let FileOp::Source { path, source } = op {
+            std::fs::write(path, source.as_bytes())?;
+        }
+    }
+    std::fs::write(svg, xml)
+}
+
+pub(crate) fn read_copy(svg: &Path, name: &str) -> anyhow::Result<Document> {
+    let xml = std::fs::read_to_string(svg)?;
+    read_recovery(&xml, name, None, svg)
+}
+
 /// A recovery file and the plan kept beside it go.
 fn remove_recovery(svg: &Path) {
     let _ = std::fs::remove_file(svg);
@@ -699,6 +719,11 @@ impl Studio {
     /// write waits for it to end (see [`QUIET_S`]).
     fn keep_session_at(&mut self, now: f64, closing: bool, busy: bool) -> Option<f64> {
         if self.session.dir.is_none() {
+            return None;
+        }
+        // A lesson's copy is in front, in the person's design's place:
+        // it isn't theirs to keep, and theirs was written before it came.
+        if self.teach.copy_in_front() {
             return None;
         }
         if closing {

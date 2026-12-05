@@ -1,14 +1,21 @@
 //! Running stitch along a line (satin columns live in `satin.rs`).
 
-use crate::geom::{P, Polyline, resample_keep_corners};
+use crate::geom::{P, Polyline, stitch_along};
+
+/// How far a running stitch may pass from the line it's sewn along, units
+/// (0.1 mm, a quarter of a 40 wt thread's width): what shortens stitches
+/// round a curve.
+pub const RUN_TOLERANCE: f64 = 1.0;
 
 /// Running stitch along `line`, `passes` times back and forth (odd = ends at the far end).
+/// Stitches of `len`, shorter round curves and up to corners (see
+/// [`stitch_along`]).
 pub fn running(line: &[P], closed: bool, len: f64, passes: u32) -> Polyline {
     let mut base: Polyline = line.to_vec();
     if closed && base.len() > 2 {
         base.push(base[0]);
     }
-    let one = resample_keep_corners(&base, len);
+    let one = stitch_along(&base, len, RUN_TOLERANCE);
     let mut out = one.clone();
     for pass in 1..passes.max(1) {
         if pass % 2 == 1 {
@@ -341,6 +348,7 @@ fn crossing(a: P, b: P, c: P, d: P) -> Option<P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geom::stitch_along;
 
     fn line(p: &[(f64, f64)]) -> Polyline {
         p.iter().map(|&(x, y)| P::new(x, y)).collect()
@@ -412,6 +420,83 @@ mod tests {
         let paths = joined(&o, 1.0);
         assert_eq!(paths.len(), 1);
         assert!((crate::geom::polyline_length(&paths[0]) - 40.0).abs() < 1e-9);
+    }
+
+    /// What broke a customer's thread (2026-12-03): the walk round the
+    /// inside of a fill's outline, sewn with a stitch at every point of
+    /// it, a tenth of a millimetre from the next where the outline was a
+    /// curve drawn in many short pieces.
+    #[test]
+    fn a_curve_in_many_short_pieces_is_sewn_in_stitches_of_a_length() {
+        // A 6 mm circle, its points in pairs 0.1 mm apart every 0.5 mm.
+        let mut ring = Vec::new();
+        let n = 38;
+        for i in 0..n {
+            for da in [0.0, 0.0033] {
+                let a = std::f64::consts::TAU * i as f64 / n as f64 + da;
+                ring.push(P::new(30.0 * a.cos(), 30.0 * a.sin()));
+            }
+        }
+        let r = running(&ring, true, 20.0, 1);
+        let shortest = r.windows(2).map(|w| w[0].dist(w[1])).fold(f64::MAX, f64::min);
+        let longest = r.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
+        assert!(shortest > 10.0 && longest <= 20.0 + 1e-3, "{shortest} {longest}");
+        assert_eq!(r.first(), r.last(), "all the way round");
+        // No stitch cuts further inside the curve than the tolerance
+        // (from the ring, itself up to 0.01 mm inside the circle).
+        for w in r.windows(2) {
+            let mid = w[0].lerp(w[1], 0.5);
+            assert!(mid.len() > 30.0 - RUN_TOLERANCE - 0.15, "{}", mid.len());
+        }
+    }
+
+    #[test]
+    fn corners_are_sewn_and_the_points_of_a_straight_line_are_not() {
+        // A line with points along it that turn nothing: stitches of one
+        // length, as if they weren't there.
+        let line = vec![P::new(0.0, 0.0), P::new(7.0, 0.0), P::new(8.0, 0.0), P::new(100.0, 0.0)];
+        let r = stitch_along(&line, 25.0, 1.0);
+        assert_eq!(r.len(), 5);
+        assert!(r.windows(2).all(|w| (w[0].dist(w[1]) - 25.0).abs() < 1e-3), "{r:?}");
+        // A square's corners each get a stitch, and its sides are divided
+        // evenly: what keeping every point gave.
+        let sq = vec![
+            P::new(0.0, 0.0),
+            P::new(70.0, 0.0),
+            P::new(70.0, 70.0),
+            P::new(0.0, 70.0),
+            P::new(0.0, 0.0),
+        ];
+        let r = stitch_along(&sq, 20.0, 1.0);
+        let old = crate::geom::resample_keep_corners(&sq, 20.0);
+        assert_eq!(r.len(), old.len());
+        assert!(r.iter().zip(&old).all(|(a, b)| a.dist(*b) < 1e-3), "{r:?}");
+        // A corner an outline moved inward turns in two steps is one
+        // corner: no stitch between the two.
+        let bevel = vec![P::new(0.0, 0.0), P::new(50.0, 0.0), P::new(50.7, 0.7), P::new(50.7, 50.0)];
+        let r = stitch_along(&bevel, 25.0, 1.0);
+        let shortest = r.windows(2).map(|w| w[0].dist(w[1])).fold(f64::MAX, f64::min);
+        assert!(shortest > 15.0, "{r:?}");
+    }
+
+    #[test]
+    fn what_is_left_at_the_end_of_a_curve_is_shared_with_the_stitch_before() {
+        // A quarter of a 2 mm circle and a little more: stitches as long
+        // as the curve lets them be would leave a sliver at the end.
+        for extra in [0.01, 0.05, 0.1, 0.2, 0.3] {
+            let arc: Vec<P> = (0..=200)
+                .map(|i| {
+                    let a = (std::f64::consts::FRAC_PI_2 + extra) * i as f64 / 200.0;
+                    P::new(10.0 * a.cos(), 10.0 * a.sin())
+                })
+                .collect();
+            let r = stitch_along(&arc, 25.0, 1.0);
+            let lens: Vec<f64> = r.windows(2).map(|w| w[0].dist(w[1])).collect();
+            let longest = lens.iter().copied().fold(0.0, f64::max);
+            let shortest = lens.iter().copied().fold(f64::MAX, f64::min);
+            assert!(shortest > 0.3 * longest, "{extra}: {lens:?}");
+            assert_eq!(r.last(), arc.last());
+        }
     }
 
     #[test]

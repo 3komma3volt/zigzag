@@ -494,6 +494,8 @@ impl Studio {
                 Tool::Brush
                     | Tool::Blob
                     | Tool::Knife
+                    | Tool::Eraser
+                    | Tool::Scissors
                     | Tool::ShapeBuilder
                     | Tool::Lasso
                     | Tool::Eyedropper
@@ -510,6 +512,8 @@ impl Studio {
             Tool::Curvature => self.curvature_canvas(ui, resp, painter, rect),
             Tool::Column => self.column_canvas(ui, resp, painter, rect),
             Tool::Knife => self.knife_canvas(ui, resp, painter, rect),
+            Tool::Eraser => self.eraser_canvas(ui, resp, painter, rect),
+            Tool::Scissors => self.scissors_canvas(ui, resp, painter, rect),
             Tool::Blob => self.blob_canvas(ui, resp, painter, rect),
             Tool::ShapeBuilder => self.builder_canvas(ui, resp, painter, rect),
             Tool::Text | Tool::TypeOnPath => {
@@ -886,7 +890,6 @@ mod tests {
 
     #[test]
     fn start_and_end_markers_are_placed_and_dragged() {
-        use egui_kittest::kittest::Queryable;
         let mut h = studio(Some("badge.svg"));
         // (Tall enough for the advanced Stitch panel's last rows, with its Inset row, to show Start.)
         h.set_size(Vec2::new(1400.0, 1000.0));
@@ -894,9 +897,9 @@ mod tests {
         let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
-        // The Stitch panel's Start button, then a click on the sun's left edge.
-        h.get_by_label("Start").click();
-        h.run_steps(1);
+        // The Stitch panel's Start menu's Set Start Point, then a click on
+        // the sun's left edge.
+        crate::dock::choose_in_sewing_menu(&mut h, "Start", "Set Start Point");
         assert_eq!(h.state().view_tools.marker_pick, Some(Marker::Start));
         let rect = h.state().canvas_rect;
         let b = crate::app::shape_bounds(&h.state().doc.shapes[sun]);
@@ -920,23 +923,24 @@ mod tests {
         let at2 = zigzag::design::outline_at(&h.state().doc.shapes[sun].geometry, t2).unwrap();
         assert!(at2.dist(P::new(b.max.x, b.center().y)) < 5.0, "{at2:?}");
         assert!(h.state().modified);
-        // Clear takes both away; the token round-trips through the SVG.
-        h.get_by_label("End").click();
-        h.run_steps(1);
+        // As Planned in each menu takes each away; the token round-trips
+        // through the SVG.
+        crate::dock::choose_in_sewing_menu(&mut h, "End", "Set End Point");
         click_at(&mut h, left);
         h.run_steps(2);
         assert!(h.state().doc.shapes[sun].params.end.is_some());
         let svg = h.state().doc.to_svg().unwrap();
         assert!(svg.contains("st=") && svg.contains("en="), "{svg}");
-        h.get_by_label("Clear").click();
-        h.run_steps(1);
+        crate::dock::choose_in_sewing_menu(&mut h, "Start", "As Planned");
+        let p = &h.state().doc.shapes[sun].params;
+        assert!(p.start.is_none() && p.end.is_some());
+        crate::dock::choose_in_sewing_menu(&mut h, "End", "As Planned");
         let p = &h.state().doc.shapes[sun].params;
         assert!(p.start.is_none() && p.end.is_none());
     }
 
     #[test]
     fn trim_stop_and_connect_are_in_the_panels() {
-        use egui_kittest::kittest::Queryable;
         let mut h = studio(Some("badge.svg"));
         // (Tall enough for the panel's last rows, which these are.)
         h.set_size(Vec2::new(1400.0, 940.0));
@@ -945,23 +949,28 @@ mod tests {
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
         let undos = h.state().undo.len();
-        h.get_by_label("Before").click();
-        h.run_steps(2);
+        let choose = crate::dock::choose_in_sewing_menu;
+        choose(&mut h, "Start", "Trim Before");
         assert_eq!(h.state().doc.shapes[sun].params.trim_before, Some(true));
         assert!(h.state().undo.len() > undos);
-        h.get_by_label("Before").click();
-        h.run_steps(2);
+        choose(&mut h, "Start", "Trim Before");
         assert_eq!(h.state().doc.shapes[sun].params.trim_before, None);
-        h.get_by_label("Before").click();
-        h.get_by_label("After").click();
-        h.get_by_label("Stop").click();
-        h.run_steps(2);
+        choose(&mut h, "Start", "Trim Before");
+        choose(&mut h, "End", "Trim After");
+        choose(&mut h, "End", "Stop");
         let p = &h.state().doc.shapes[sun].params;
         assert_eq!(p.trim_before, Some(true));
         assert_eq!((p.trim, p.stop), (Some(true), Some(true)));
+        // A run on to the next takes the cut after it off, and the other
+        // way round.
+        choose(&mut h, "End", "Run to Next");
+        let p = &h.state().doc.shapes[sun].params;
+        assert_eq!((p.trim, p.join), (None, Some(zigzag::params::Join::Run)));
+        choose(&mut h, "End", "Trim After");
+        let p = &h.state().doc.shapes[sun].params;
+        assert_eq!((p.trim, p.join), (Some(true), None));
         let blocks = h.state().design.blocks.len();
-        h.get_by_label("Stop").click();
-        h.run_steps(2);
+        choose(&mut h, "End", "Stop");
         assert_eq!(h.state().doc.shapes[sun].params.stop, None);
         assert!(h.state().design.blocks.len() <= blocks);
         // Connect gaps: kept in the document, and used by the plan.

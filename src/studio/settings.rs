@@ -106,7 +106,9 @@ pub struct Prefs {
     pub compact: bool,
     /// Draw stitches on the GPU when there is one.
     pub gpu: bool,
-    /// Realistic thread shading on the GPU (CPU drawing is always simple).
+    /// Draw stitches as realistic thread, twist and all (View › Realistic
+    /// Thread): on the GPU only, where its shader builds. Off, and on the
+    /// CPU, they're drawn plainly. Kept from one launch to the next.
     pub realistic_thread: bool,
     /// What draws the window, from the next launch.
     pub renderer: RendererChoice,
@@ -126,6 +128,22 @@ pub struct Prefs {
     /// Keep the prompt the Agent panel's agent was given with each object
     /// it makes, in the design (see `Document::set_prompt`).
     pub agent_prompts: bool,
+    /// Teaching mode: the Agent panel's agent shows how a thing is done,
+    /// in the window, instead of only doing it (see `teach`). For as long
+    /// as ZigZag is open: it isn't kept, and each start is with it off,
+    /// so that the agent does what it's asked unless told to teach.
+    pub teaching: bool,
+    /// A lesson plays through by itself, one step after another; off, the
+    /// teacher waits after each step for the person to ask for the next.
+    pub teach_autoplay: bool,
+    /// How fast a lesson is played: 1 is a hand's pace (see `teach`).
+    pub teach_speed: f32,
+    /// The shape a lesson's video was last saved in.
+    pub teach_shape: crate::teach::Shape,
+    /// A lesson's video goes straight to each thing done: the pointer's
+    /// trips across the window are cut to a dash (the Video button's
+    /// Quick Cuts).
+    pub teach_cuts: bool,
     /// Keep each document's chats with the agent on this computer (see
     /// `history`).
     pub agent_history: bool,
@@ -187,6 +205,11 @@ impl Default for Prefs {
             folds: Default::default(),
             agent_log: true,
             agent_prompts: true,
+            teaching: false,
+            teach_autoplay: true,
+            teach_speed: 1.0,
+            teach_shape: crate::teach::Shape::Window,
+            teach_cuts: true,
             agent_history: true,
             auto_update: true,
             auto_download: true,
@@ -315,6 +338,18 @@ impl Prefs {
         if let Some(on) = v["agent_prompts"].as_bool() {
             p.agent_prompts = on;
         }
+        if let Some(on) = v["teach_autoplay"].as_bool() {
+            p.teach_autoplay = on;
+        }
+        if let Some(s) = v["teach_shape"].as_str().and_then(crate::teach::Shape::from_key) {
+            p.teach_shape = s;
+        }
+        if let Some(b) = v["teach_cuts"].as_bool() {
+            p.teach_cuts = b;
+        }
+        if let Some(x) = v["teach_speed"].as_f64() {
+            p.teach_speed = crate::teach::speed_near(x as f32);
+        }
         if let Some(on) = v["agent_history"].as_bool() {
             p.agent_history = on;
         }
@@ -349,6 +384,12 @@ impl Prefs {
     pub fn save(&self) {
         crate::sync::touched();
         let Some(path) = &self.path else { return };
+        self.write(path);
+    }
+
+    /// These settings written to `path` (their own file, or a copy for a
+    /// lesson's rehearsal).
+    pub(crate) fn write(&self, path: &std::path::Path) {
         let v = serde_json::json!({
             "language": self.language,
             "installer_language": self.installer_language,
@@ -364,6 +405,10 @@ impl Prefs {
             "sections": self.folds,
             "agent_log": self.agent_log,
             "agent_prompts": self.agent_prompts,
+            "teach_autoplay": self.teach_autoplay,
+            "teach_speed": self.teach_speed,
+            "teach_shape": self.teach_shape.key(),
+            "teach_cuts": self.teach_cuts,
             "agent_history": self.agent_history,
             "thread_chart": self.thread_chart.id(),
             "share_defaults": self.share_defaults,
@@ -1583,16 +1628,6 @@ impl Studio {
                 ui,
                 tr("Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."),
             );
-            row(ui, tr("Thread"), |ui, _| {
-                ui.add_enabled_ui(gpu && prefs.gpu, |ui| {
-                    crate::theme::segmented(
-                        ui,
-                        "settings-thread",
-                        &mut prefs.realistic_thread,
-                        &[(true, tr("Realistic")), (false, tr("Simple"))],
-                    );
-                });
-            });
             let running = self.renderer;
             row(ui, tr("Renderer"), |ui, lid| {
                 let label = |r: RendererChoice| match r {
@@ -1868,6 +1903,8 @@ mod tests {
         p.agent_port = 9000;
         p.agent_log = false;
         p.agent_prompts = false;
+        assert!(!p.teaching, "teaching mode is off until it's turned on");
+        p.teach_shape = crate::teach::Shape::Vertical;
         p.auto_update = false;
         assert!(p.show_jumps, "jump stitches drawn unless they're turned off");
         p.show_jumps = false;
@@ -1881,6 +1918,15 @@ mod tests {
         assert!(!p.fold_open("before-you-sew", true) && p.fold_open("machine-details", false));
         let back = Prefs::load_from(Some(file.clone()));
         assert_eq!(back, p);
+        // Teaching mode is for as long as ZigZag is open: not kept, and
+        // not taken from a file an earlier version left it in.
+        p.teaching = true;
+        p.save();
+        assert!(!Prefs::load_from(Some(file.clone())).teaching);
+        p.teaching = false;
+        std::fs::write(&file, r#"{"teaching":true}"#).unwrap();
+        assert!(!Prefs::load_from(Some(file.clone())).teaching);
+        p.save();
         p.agent_server = false;
         p.save();
         assert_eq!(Prefs::load_from(Some(file.clone())).agent_port(), None);

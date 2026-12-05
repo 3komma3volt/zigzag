@@ -21,6 +21,8 @@ pub const TOPICS: [(&str, &str); 4] = [
 
 /// The longest message the server takes.
 const MAX_MESSAGE: usize = 5000;
+/// How many lines of the message show at once.
+const MESSAGE_ROWS: usize = 7;
 
 #[derive(Default)]
 pub struct SupportUi {
@@ -295,16 +297,49 @@ impl Studio {
                     .labelled_by(about.id);
                 ui.add_space(crate::theme::space::S);
                 let msg = label(ui, tr("Message"));
-                let r = ui
-                    .add_enabled(
-                        !busy,
-                        egui::TextEdit::multiline(&mut s.message)
-                            .hint_text(tr("What happened, or what's on your mind"))
-                            .char_limit(MAX_MESSAGE)
-                            .desired_rows(7)
-                            .desired_width(w),
-                    )
-                    .labelled_by(msg.id);
+                // (A box of one height, however much is written: past its
+                // seven lines it scrolls, the caret kept in view, a bar at
+                // its side saying there's more. Growing with the text, it
+                // pushed Send off the bottom of the window. The box is
+                // drawn here and the field inside has none, so the box's
+                // edges stay put while the text scrolls.)
+                let rows = ui.text_style_height(&egui::TextStyle::Body) * MESSAGE_ROWS as f32;
+                let pad = ui.spacing().button_padding;
+                let v = ui.visuals().clone();
+                let boxed = egui::Frame::new()
+                    .fill(v.text_edit_bg_color())
+                    .corner_radius(v.widgets.inactive.corner_radius)
+                    .inner_margin(egui::Margin::symmetric(pad.x as i8, pad.y as i8))
+                    .show(ui, |ui| {
+                        ui.spacing_mut().scroll.dormant_handle_opacity = 0.4;
+                        egui::ScrollArea::vertical()
+                            .id_salt("support-message")
+                            .max_height(rows)
+                            .min_scrolled_height(rows)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.add_enabled(
+                                    !busy,
+                                    egui::TextEdit::multiline(&mut s.message)
+                                        .hint_text(tr("What happened, or what's on your mind"))
+                                        .char_limit(MAX_MESSAGE)
+                                        .frame(egui::Frame::NONE)
+                                        .margin(egui::Margin::ZERO)
+                                        .desired_rows(MESSAGE_ROWS)
+                                        .desired_width(f32::INFINITY),
+                                )
+                            })
+                            .inner
+                    });
+                let r = boxed.inner.labelled_by(msg.id);
+                if r.has_focus() {
+                    ui.painter().rect_stroke(
+                        boxed.response.rect,
+                        v.widgets.inactive.corner_radius,
+                        v.selection.stroke,
+                        egui::StrokeKind::Inside,
+                    );
+                }
                 if !busy && s.message.is_empty() && !r.has_focus() && ui.memory(|m| m.focused().is_none()) {
                     r.request_focus();
                 }
@@ -375,6 +410,31 @@ mod tests {
         // it also takes "account", which isn't offered: there's no billing).
         let keys: Vec<&str> = TOPICS.iter().map(|t| t.0).collect();
         assert_eq!(keys, ["bug", "feature", "business", "other"]);
+    }
+
+    /// However much is written, the window stays the size it was and Send
+    /// stays in it: the message scrolls in its box.
+    #[test]
+    fn a_long_message_scrolls_in_its_box_and_send_stays_put() {
+        use egui_kittest::kittest::Queryable;
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::Vec2::new(1200.0, 800.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(2);
+        h.state_mut().run_action(crate::commands::Action::ContactSupport);
+        h.run_steps(4);
+        let (send, heading) = (h.get_by_label("Send").rect(), h.get_by_label("Contact Support").rect());
+        let line = "It happens every time I open the file.\n";
+        h.get_by_label("Message").type_text(&line.repeat(80));
+        h.run_steps(4);
+        assert_eq!(h.state().support.message.lines().count(), 80);
+        assert_eq!(h.get_by_label("Send").rect(), send, "Send where it was");
+        assert_eq!(h.get_by_label("Contact Support").rect(), heading);
+        // What's being typed, at the end, is what shows.
+        h.get_by_label("Message").type_text("The last line.");
+        h.run_steps(4);
+        assert!(h.state().support.message.ends_with("The last line."));
+        assert_eq!(h.get_by_label("Send").rect(), send);
     }
 
     #[test]

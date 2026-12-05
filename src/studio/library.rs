@@ -31,7 +31,7 @@
 
 use crate::app::Studio;
 use crate::share::{Api, Cred, Refused, UploadParts, server};
-use eframe::egui::{self, Color32, CornerRadius, Sense, Vec2};
+use eframe::egui::{self, Color32, Sense, Vec2};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -1700,11 +1700,6 @@ impl Studio {
         }
         let signed_in = self.account.signed_in();
         let p = crate::theme::pal(ctx);
-        let frame = egui::Frame::window(&ctx.global_style())
-            .fill(p.toolbar)
-            .stroke(egui::Stroke::new(1.0, p.separator))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(egui::Margin::same(16));
         let mut close = false;
         let mut open: Option<Item> = None;
         let mut delete: Option<Item> = None;
@@ -1719,7 +1714,7 @@ impl Studio {
         let order = self.library.ordered();
         let now = now_ms();
         let id = egui::Id::unique("my-designs");
-        let shown = egui::Modal::new(id).frame(frame).show(ctx, |ui| {
+        let shown = crate::dialog::show_with(ctx, id, crate::dialog::Place::Center, 16, |ui| {
             let width = (ctx.content_rect().width() - 80.0).clamp(300.0, 680.0);
             ui.set_width(width);
             ui.horizontal(|ui| {

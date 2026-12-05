@@ -1748,13 +1748,13 @@ impl Studio {
         let mut add = false;
         let mut cancel = false;
         let mut picked = false;
-        egui::Window::new(tr("Add Text"))
+        let window = egui::Window::new(tr("Add Text"))
             .id(egui::Id::unique("add-text"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
             .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_TOP, egui::Vec2::new(0.0, 90.0))
+            .collapsible(false);
+        crate::dialog::opens(window, ctx, egui::Align2::CENTER_TOP, egui::Vec2::new(0.0, 90.0))
             .default_width(360.0)
             .show(ctx, |ui| {
                 picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[]).0;
@@ -3185,6 +3185,32 @@ mod editing_tests {
         h.run_steps(2);
         assert!(h.state().lettering.typing.is_none());
         assert_eq!(texts(&h), ["  Hi"]);
+    }
+
+    #[test]
+    fn spaces_typed_on_the_canvas_are_all_there() {
+        let (mut h, _) = placed();
+        type_text(&mut h, "  Hi   there  ");
+        h.run_steps(2);
+        assert_eq!(texts(&h), ["  Hi   there  "]);
+        // The caret is past the last of them, each having moved it on.
+        {
+            let s = h.state();
+            let t = s.lettering.typing.as_ref().unwrap();
+            assert_eq!(t.cursor, 14);
+            let carets = s.doc.carets(0);
+            assert_eq!(carets.at.len(), 15);
+            assert!(carets.at[14].0.x > carets.at[13].0.x + 1.0);
+            assert!(carets.at[13].0.x > carets.at[12].0.x + 1.0);
+        }
+        // Backspace takes one at a time.
+        h.key_press(Key::Backspace);
+        h.run_steps(2);
+        assert_eq!(texts(&h), ["  Hi   there "]);
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        assert!(h.state().lettering.typing.is_none());
+        assert_eq!(texts(&h), ["  Hi   there "]);
     }
 
     #[test]

@@ -579,13 +579,13 @@ impl Studio {
         let found = d.found.map(|f| f.1).unwrap_or_default();
         let (mut ok, mut cancel) = (false, false);
         let mut open = true;
-        egui::Window::new(tr("Clean Up"))
+        let window = egui::Window::new(tr("Clean Up"))
             .id(egui::Id::unique("clean-up-window"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
             .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
+            .collapsible(false);
+        crate::dialog::opens(window, ctx, egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
             .show(ctx, |ui| {
                 let count = |n: usize| {
                     if n == 0 {

@@ -1365,6 +1365,31 @@ impl Studio {
         }
     }
 
+    /// The Stitch panel's Arc, Peak and Wave: each selected fill's rows
+    /// in arcs, chevrons or waves, along a line of that shape laid across
+    /// it; again, the other way (see `Document::lay_rows`).
+    pub fn lay_rows_selected(&mut self, shape: zigzag::document::RowShape) {
+        let idx: Vec<usize> = self
+            .subjects()
+            .into_iter()
+            .filter(|&i| self.is_fill(i))
+            .collect();
+        let mut n = 0;
+        match self.structural(|d| {
+            n = d.lay_rows(&idx, shape)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                self.status = trn!(
+                    "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it.",
+                    "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them.",
+                    n = n
+                );
+            }
+            Err(e) => self.status = tr!("Couldn't lay the line: {error}", error = format!("{e:#}")),
+        }
+    }
+
     pub fn outline_stroke_selected(&mut self) {
         let idx = self.sel_indices();
         let mut new = Vec::new();
@@ -1710,13 +1735,13 @@ impl Studio {
         };
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
-        egui::Window::new(tr("Offset Path"))
+        let window = egui::Window::new(tr("Offset Path"))
             .id(egui::Id::unique("offset-path"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
             .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
+            .collapsible(false);
+        crate::dialog::opens(window, ctx, egui::Align2::CENTER_TOP, Vec2::new(0.0, 90.0))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(tr("Offset"));
@@ -3320,6 +3345,14 @@ mod tests {
         h.state_mut()
             .run_action(crate::commands::Action::OffsetPath);
         h.run_steps(2);
+        // (It opens over the design it changes, and is dragged off it by
+        // its title.)
+        let ok = h.get_by_label("OK").rect();
+        let title = h.get_by_label("Offset Path").rect().center_top() + Vec2::new(0.0, 12.0);
+        drag(&mut h, title, title + Vec2::new(240.0, 150.0));
+        let moved = h.get_by_label("OK").rect();
+        assert!((moved.min - ok.min - Vec2::new(240.0, 150.0)).length() < 4.0, "{ok:?} -> {moved:?}");
+        assert!(h.state().layout.offset_dialog.is_some());
         h.get_by_label("OK").click();
         h.run_steps(3);
         assert_eq!(h.state().doc.shapes.len(), n + 1, "{}", h.state().status);

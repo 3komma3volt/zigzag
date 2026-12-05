@@ -112,6 +112,32 @@ fn seg_fs(i: SegOut) -> @location(0) vec4<f32> {
     return out_color(c, a);
 }
 
+struct PtOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn pt_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>) -> PtOut {
+    let cr = corner(vi);
+    let c = vec2<f32>(cr.x * 2.0 - 1.0, cr.y);
+    var o: PtOut;
+    o.pos = to_clip(to_canvas(a) + c * u.hw);
+    o.uv = c;
+    return o;
+}
+
+@fragment
+fn pt_fs(i: PtOut) -> @location(0) vec4<f32> {
+    let d = length(i.uv);
+    let a = (1.0 - smoothstep(1.0 - u.aa, 1.0, d)) * u.color.a;
+    return out_color(u.color.rgb, a);
+}
+"#;
+
+/// The Realistic look: its own module (the shared one with this added),
+/// so a device that rejects it still draws Simple.
+const REAL_SHADER: &str = r#"
 @group(1) @binding(0) var material: texture_2d<f32>;
 @group(1) @binding(1) var material_sampler: sampler;
 
@@ -170,38 +196,21 @@ fn real_fs(i: RealOut) -> @location(0) vec4<f32> {
         let tip = clamp(1.0-end_dist/max(min(radius*0.65,i.len*0.4),1e-4),0.0,1.0);
         let roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
         alpha *= mix(1.0,yarn.g*roundness,detail);
-        let body = smoothstep(0.0,max(i.len*0.5,1e-4),end_dist);
+        // The dip into the fabric is a few thread widths long, however
+        // long the stitch: a long satin stitch stays bright between its ends.
+        let body = smoothstep(0.0,max(min(radius*3.0,i.len*0.5),1e-4),end_dist);
         end_light = mix(end_light,(0.60+0.40*body)*i.row,detail);
     }
     let light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*i.light)*relief;
     let sheen = crown*(0.24+0.18*detail)*relief*relief;
     let dye = u.color.rgb;
-    let luster = min(dye*1.45+vec3<f32>(0.035),vec3<f32>(1.0));
+    // A dark thread has little of its own color to brighten: a faint
+    // neutral sheen keeps its stitches apart. A mid or light one is unchanged.
+    let dark = 1.0-dot(dye,vec3<f32>(0.299,0.587,0.114));
+    let luster = min(dye*1.45+vec3<f32>(0.035+0.16*dark*dark*dark*dark),vec3<f32>(1.0));
     let c = mix(dye,mix(dye*light,luster,sheen)*end_light,lod);
     let a = alpha*cap*u.color.a*select(0.0,1.0,i.len>=1e-5);
     return out_color(c,a);
-}
-
-struct PtOut {
-    @builtin(position) pos: vec4<f32>,
-    @location(0) uv: vec2<f32>,
-};
-
-@vertex
-fn pt_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>) -> PtOut {
-    let cr = corner(vi);
-    let c = vec2<f32>(cr.x * 2.0 - 1.0, cr.y);
-    var o: PtOut;
-    o.pos = to_clip(to_canvas(a) + c * u.hw);
-    o.uv = c;
-    return o;
-}
-
-@fragment
-fn pt_fs(i: PtOut) -> @location(0) vec4<f32> {
-    let d = length(i.uv);
-    let a = (1.0 - smoothstep(1.0 - u.aa, 1.0, d)) * u.color.a;
-    return out_color(u.color.rgb, a);
 }
 "#;
 
@@ -210,8 +219,9 @@ const SLOT: u64 = 64;
 
 pub(super) struct WgpuState {
     segs: wgpu::RenderPipeline,
-    realistic: wgpu::RenderPipeline,
-    material: [wgpu::BindGroup; 2],
+    /// The Realistic look's pipeline and its yarn materials (general,
+    /// satin). None where they wouldn't build: Simple draws instead.
+    realistic: Option<(wgpu::RenderPipeline, [wgpu::BindGroup; 2])>,
     pts: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// Bytes between slots (the device's uniform offset alignment).
@@ -275,6 +285,90 @@ impl WgpuState {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let linear = [("LINEAR", if rs.target_format.is_srgb() { 1.0 } else { 0.0 })];
+        let pipeline = |module: &wgpu::ShaderModule,
+                        layout: &wgpu::PipelineLayout,
+                        vs: &str,
+                        fs: &str,
+                        stride: u64,
+                        attrs: &[wgpu::VertexAttribute]| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("stitches"),
+                layout: Some(layout),
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some(vs),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: stride,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: attrs,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &linear,
+                        ..Default::default()
+                    },
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some(fs),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: rs.target_format,
+                        // Premultiplied, as egui's own.
+                        blend: Some(wgpu::BlendState {
+                            color: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::One,
+                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                            alpha: wgpu::BlendComponent {
+                                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+                                dst_factor: wgpu::BlendFactor::One,
+                                operation: wgpu::BlendOperation::Add,
+                            },
+                        }),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &linear,
+                        ..Default::default()
+                    },
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let segs = pipeline(
+            &module,
+            &pipeline_layout,
+            "seg_vs",
+            "seg_fs",
+            16,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+        );
+        let pts = pipeline(
+            &module,
+            &pipeline_layout,
+            "pt_vs",
+            "pt_fs",
+            8,
+            &wgpu::vertex_attr_array![0 => Float32x2],
+        );
+        // The Realistic look, in a scope of its own: where it won't build,
+        // Simple draws (`realistic` None) rather than none of this.
+        // (Both kinds of error: a driver that won't take the shader says
+        // so as an internal one, when the pipeline is made.)
+        let real_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let real_inner = device.push_error_scope(wgpu::ErrorFilter::Internal);
+        let real_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("realistic stitches"),
+            source: wgpu::ShaderSource::Wgsl(format!("{SHADER}{REAL_SHADER}").into()),
+        });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("thread material"),
             entries: &[
@@ -311,77 +405,22 @@ impl WgpuState {
             label: Some("realistic stitches"), bind_group_layouts: &[Some(&layout), Some(&material_layout)],
             immediate_size: 0,
         });
-        let linear = [("LINEAR", if rs.target_format.is_srgb() { 1.0 } else { 0.0 })];
-        let pipeline = |vs: &str, fs: &str, stride: u64, attrs: &[wgpu::VertexAttribute]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("stitches"),
-                layout: Some(if fs == "real_fs" { &real_layout } else { &pipeline_layout }),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some(vs),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: stride,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: attrs,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &linear,
-                        ..Default::default()
-                    },
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some(fs),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: rs.target_format,
-                        // Premultiplied, as egui's own.
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
-                                dst_factor: wgpu::BlendFactor::One,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                        }),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &linear,
-                        ..Default::default()
-                    },
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let segs = pipeline(
-            "seg_vs",
-            "seg_fs",
-            16,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
-        );
-        let realistic = pipeline(
+        let realistic_pipeline = pipeline(
+            &real_module,
+            &real_layout,
             "real_vs",
             "real_fs",
             16,
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
         );
-        let pts = pipeline(
-            "pt_vs",
-            "pt_fs",
-            8,
-            &wgpu::vertex_attr_array![0 => Float32x2],
-        );
+        let real_error = now(real_inner.pop());
+        let realistic = match now(real_scope.pop()).or(real_error) {
+            None => Some((realistic_pipeline, material)),
+            Some(e) => {
+                eprintln!("Realistic thread isn't available: {e}");
+                None
+            }
+        };
         if let Some(e) = now(scope.pop()) {
             return Err(format!("shader: {e}"));
         }
@@ -389,7 +428,6 @@ impl WgpuState {
         Ok(WgpuState {
             segs,
             realistic,
-            material,
             pts,
             layout,
             stride: SLOT.div_ceil(align) * align,
@@ -402,6 +440,11 @@ impl WgpuState {
                 format: rs.target_format,
             }),
         })
+    }
+
+    /// Whether the Realistic look was built (else Simple draws).
+    pub(super) fn has_realistic(&self) -> bool {
+        self.realistic.is_some()
     }
 
     /// A uniform buffer of at least `slots` slots for this callback: its
@@ -504,9 +547,12 @@ impl WgpuState {
         let u = &self.uniforms[i];
         let n = d.cmds.len();
         let mut drawn = 0;
-        pass.set_pipeline(if d.realistic { &self.realistic } else { &self.segs });
-        if d.realistic {
-            pass.set_bind_group(1, &self.material[0], &[]);
+        // (`d.realistic` only where there's a Realistic pipeline: see
+        // `StitchGpu::realistic`.)
+        let real = self.realistic.as_ref().filter(|_| d.realistic);
+        pass.set_pipeline(real.map_or(&self.segs, |r| &r.0));
+        if let Some((_, material)) = real {
+            pass.set_bind_group(1, &material[0], &[]);
         }
         let mut satin = false;
         for _ in 0..super::bench::repeat() {
@@ -521,9 +567,11 @@ impl WgpuState {
                 pass.set_bind_group(0, &u.group, &[(k as u64 * self.stride) as u32]);
                 pass.set_vertex_buffer(0, buf.slice(..));
                 for (range, material) in c.material_ranges(m) {
-                    if d.realistic && satin != material {
+                    if let Some((_, groups)) = real
+                        && satin != material
+                    {
                         satin = material;
-                        pass.set_bind_group(1, &self.material[satin as usize], &[]);
+                        pass.set_bind_group(1, &groups[satin as usize], &[]);
                     }
                     pass.draw(0..4, range);
                 }
@@ -708,6 +756,7 @@ mod tests {
         assert!(SHADER.contains("rgb = linear(c);"));
         assert!(SHADER.contains("return vec4<f32>(rgb * a, a);"));
         assert!(SHADER.contains("d / max(len, 1e-5)"));
-        assert!(SHADER.contains("select(0.0,1.0,i.len>=1e-5)"));
+        assert!(REAL_SHADER.contains("select(0.0,1.0,i.len>=1e-5)"));
+        assert!(!SHADER.contains("real_fs"), "Simple builds without the Realistic look");
     }
 }

@@ -280,7 +280,7 @@ pub fn use_kept_fonts() {
 
 /// Bytes at `url`, by curl (as the rest of the app reaches the network).
 fn curl_get(url: &str) -> Result<Vec<u8>, String> {
-    let mut c = std::process::Command::new("curl");
+    let mut c = std::process::Command::new(crate::teach::rehearse::program_quiet("curl"));
     crate::no_console(&mut c);
     let out = c
         .args(["--fail", "--silent", "--show-error", "--location"])

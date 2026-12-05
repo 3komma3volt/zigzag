@@ -138,6 +138,14 @@ pub fn entry_json(e: &Entry) -> Value {
             "items": choices.iter().map(|c| json!({ "label": c.label, "detail": c.detail, "steps": c.steps })).collect::<Vec<_>>(),
             "applied": applied,
         }),
+        Entry::TeachOrDo { task, asked } => json!({
+            "teach_or_do": task,
+            "asked": match asked {
+                crate::agent::Asked::Teach => "teach",
+                crate::agent::Asked::Do => "do",
+                crate::agent::Asked::Open | crate::agent::Asked::Past => "past",
+            },
+        }),
     }
 }
 
@@ -190,6 +198,16 @@ pub fn entry_from(v: &Value) -> Option<Entry> {
                     .filter_map(|x| x.as_str().map(str::to_string))
                     .collect(),
             ),
+        }
+    } else if let Some(t) = s("teach_or_do") {
+        // (An earlier chat's card comes back closed.)
+        Entry::TeachOrDo {
+            task: t,
+            asked: match v["asked"].as_str() {
+                Some("teach") => crate::agent::Asked::Teach,
+                Some("do") => crate::agent::Asked::Do,
+                _ => crate::agent::Asked::Past,
+            },
         }
     } else if let Some(p) = v["images"].as_array() {
         Entry::Images(
@@ -539,7 +557,7 @@ impl Studio {
                 .position(|e| matches!(e, Entry::Tool(_, _, None)))
                 .unwrap_or(a.log.len() - a.hist_saved);
         let new = settled > a.hist_saved;
-        let session_moved = a.hist_id.is_some() && a.hist_session != a.session;
+        let session_moved = a.hist_id.is_some() && a.hist_session.as_ref() != a.work_session();
         if !new && !session_moved {
             return;
         }
@@ -598,12 +616,14 @@ impl Studio {
             // (Whose session it is, while it has one: the agent in use
             // may be another by now.)
             meta.agent = a
-                .session_kind()
-                .filter(|_| a.session.is_some())
+                .work_session_kind()
+                .filter(|_| a.work_session().is_some())
                 .unwrap_or(a.kind);
         }
-        meta.session = a.session.clone();
-        a.hist_session = a.session.clone();
+        // (The work agent's: the teacher's conversation isn't kept, and
+        // starts afresh in a chat that's opened again.)
+        meta.session = a.work_session().cloned();
+        a.hist_session = a.work_session().cloned();
         // The index is written when a chat begins, its session changes or
         // a turn ends; in between, only its own file grows.
         if begun || session_moved || !a.running() {

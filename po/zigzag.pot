@@ -176,7 +176,7 @@ msgstr ""
 msgid "Satin"
 msgstr ""
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr ""
 
@@ -356,7 +356,7 @@ msgstr ""
 msgid "Divide"
 msgstr ""
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr ""
 
@@ -602,6 +602,10 @@ msgstr ""
 
 #: src/studio/commands.rs
 msgid "Jump Stitches"
+msgstr ""
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
 msgstr ""
 
 #: src/studio/commands.rs
@@ -1552,6 +1556,16 @@ msgstr ""
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr ""
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr ""
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr ""
 
@@ -1884,6 +1898,10 @@ msgstr ""
 msgid "Chip"
 msgstr ""
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr ""
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr ""
@@ -1898,10 +1916,6 @@ msgstr ""
 
 #: src/studio/support.rs
 msgid "Stitches drawn by"
-msgstr ""
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
 msgstr ""
 
 #: src/studio/about.rs
@@ -1932,7 +1946,7 @@ msgstr ""
 msgid "Screen name"
 msgstr ""
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr ""
 
@@ -2001,6 +2015,22 @@ msgid "(or `{command}`)"
 msgstr ""
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr ""
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr ""
 
@@ -2010,10 +2040,6 @@ msgstr ""
 
 #: src/studio/agent.rs
 msgid "Done: {changes}."
-msgstr ""
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
 msgstr ""
 
 #: src/studio/agent.rs
@@ -2200,7 +2226,15 @@ msgid "Offering choices"
 msgstr ""
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr ""
+
+#: src/studio/agent.rs
 msgid "Reviewing"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Teaching"
 msgstr ""
 
 #: src/studio/agent.rs
@@ -2256,10 +2290,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr ""
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr ""
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr ""
 
@@ -2298,7 +2328,19 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr ""
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr ""
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
 msgstr ""
 
 #: src/studio/agent.rs
@@ -2315,6 +2357,14 @@ msgstr ""
 
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr ""
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
 msgstr ""
 
 #: src/studio/agent.rs
@@ -2872,6 +2922,66 @@ msgid "Nothing cut: {error}."
 msgstr ""
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr ""
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr ""
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr ""
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr ""
 
@@ -2885,10 +2995,6 @@ msgstr ""
 
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
-msgstr ""
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
 msgstr ""
 
 #: src/studio/build_tools.rs
@@ -2911,11 +3017,11 @@ msgstr ""
 msgid "Made one shape of those parts."
 msgstr ""
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr ""
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr ""
 
@@ -2933,6 +3039,14 @@ msgstr ""
 
 #: src/studio/chrome.rs
 msgid "Jump stitches"
+msgstr ""
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr ""
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr ""
 
 #: src/studio/chrome.rs
@@ -2967,7 +3081,7 @@ msgstr ""
 msgid "Sew it on your Skitch"
 msgstr ""
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr ""
@@ -3020,7 +3134,7 @@ msgstr ""
 msgid "Playback speed"
 msgstr ""
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr ""
 
@@ -3072,6 +3186,14 @@ msgstr ""
 
 #: src/studio/chrome.rs
 msgid "The agent is working"
+msgstr ""
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr ""
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
 msgstr ""
 
 #: src/studio/cloth_view.rs
@@ -3315,7 +3437,7 @@ msgstr ""
 msgid "Horizontal"
 msgstr ""
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr ""
 
@@ -3427,7 +3549,7 @@ msgstr[1] ""
 msgid "Setup"
 msgstr ""
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr ""
 
@@ -3435,20 +3557,12 @@ msgstr ""
 msgid "Agent:"
 msgstr ""
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr ""
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -3565,6 +3679,14 @@ msgstr ""
 msgid "Float"
 msgstr ""
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr ""
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr ""
@@ -3595,14 +3717,6 @@ msgstr ""
 
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -3926,11 +4040,39 @@ msgid "Sew Straight"
 msgstr ""
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr ""
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr ""
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr ""
 
 #: src/studio/dock.rs src/studio/swatches.rs
@@ -4276,27 +4418,19 @@ msgid "End"
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr ""
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "Clear"
+msgid "Set Start Point"
 msgstr ""
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
 msgstr ""
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
+#: src/studio/dock.rs
+msgid "Trim Before"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -4304,27 +4438,19 @@ msgid "Cut before this object if a thread is running; turn off to let the planne
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr ""
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr ""
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr ""
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "Jump"
+msgid "Set End Point"
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -4333,6 +4459,10 @@ msgstr ""
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -4784,6 +4914,16 @@ msgstr[1] ""
 
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
+msgstr ""
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
 msgstr ""
 
 #: src/studio/layout.rs
@@ -5699,6 +5839,10 @@ msgstr ""
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr ""
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr ""
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr ""
@@ -6180,6 +6324,10 @@ msgid "Annotate"
 msgstr ""
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr ""
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr ""
 
@@ -6196,6 +6344,14 @@ msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr ""
+
+#: src/studio/review.rs
+msgid "After"
+msgstr ""
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6590,6 +6746,10 @@ msgid "Connections"
 msgstr ""
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr ""
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr ""
 
@@ -6690,14 +6850,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr ""
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr ""
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr ""
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr ""
 
@@ -6763,10 +6915,6 @@ msgstr ""
 
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
-msgstr ""
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
 msgstr ""
 
 #: src/studio/settings.rs
@@ -7482,6 +7630,14 @@ msgid "Not shared yet."
 msgstr ""
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr ""
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr ""
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr ""
 
@@ -7898,6 +8054,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr ""
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr ""
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr ""
 
@@ -8292,14 +8452,295 @@ msgstr ""
 msgid "Move Task Bar"
 msgstr ""
 
-#: src/studio/theme.rs
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr ""
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr ""
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr ""
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr ""
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr ""
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr ""
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr ""
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr ""
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr ""
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr ""
+
+#: src/studio/teach.rs src/studio/theme.rs
 msgctxt "panel"
-msgid "Less"
+msgid "More"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr ""
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr ""
+
+#: src/studio/teach.rs
+msgid "You"
 msgstr ""
 
 #: src/studio/theme.rs
 msgctxt "panel"
-msgid "More"
+msgid "Less"
 msgstr ""
 
 #: src/studio/theme.rs

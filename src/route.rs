@@ -72,6 +72,172 @@ impl Zone {
         let min = P::new(bounds.min.x - cell, bounds.min.y - cell);
         let w = (bw / cell).ceil() as usize + 2;
         let h = (bh / cell).ceil() as usize + 2;
+        // (Cells start as far in as counts, [`CLEAR`], and are brought down
+        // to how far in they are below.)
+        let mut clear = vec![0u8; w * h];
+        let mut any = false;
+        // Each row's crossings with the outline, an edge at a time (an edge
+        // only meets the rows it spans).
+        let mut rows: Vec<Vec<(f64, i32)>> = vec![Vec::new(); h];
+        for (rings, rule) in parts {
+            rows.iter_mut().for_each(Vec::clear);
+            for ring in rings.iter() {
+                let n = ring.len();
+                if n < 3 {
+                    continue;
+                }
+                let mut a = ring[n - 1];
+                for &b in ring {
+                    let (lo, hi) = (a.y.min(b.y), a.y.max(b.y));
+                    // Rows whose center line y has lo <= y < hi.
+                    let r0 = ((lo - min.y) / cell - 0.5).ceil().max(0.0) as usize;
+                    let r1 = ((hi - min.y) / cell - 0.5).ceil().min(h as f64);
+                    if r1 > 0.0 && hi > lo {
+                        for (row, xs) in rows.iter_mut().enumerate().take(r1 as usize).skip(r0) {
+                            let y = min.y + (row as f64 + 0.5) * cell;
+                            if (a.y <= y) != (b.y <= y) {
+                                let x = a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x);
+                                xs.push((x, if b.y > a.y { 1 } else { -1 }));
+                            }
+                        }
+                    }
+                    a = b;
+                }
+            }
+            for (row, xs) in rows.iter_mut().enumerate() {
+                if xs.len() < 2 {
+                    continue;
+                }
+                // (In the order they came where two are at the same x: which
+                // is counted first decides a cell whose center is there.)
+                xs.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let mut wind = 0;
+                for pair in xs.windows(2) {
+                    wind += pair[0].1;
+                    if !rule.inside(wind) {
+                        continue;
+                    }
+                    // Cells whose centers lie between the two crossings.
+                    let c0 = ((pair[0].0 - min.x) / cell - 0.5).ceil().max(0.0) as usize;
+                    let c1 = ((pair[1].0 - min.x) / cell - 0.5).floor();
+                    if c1 < 0.0 {
+                        continue;
+                    }
+                    let c1 = (c1 as usize).min(w - 1);
+                    if c0 <= c1 {
+                        clear[row * w + c0..=row * w + c1].fill(CLEAR);
+                        any = true;
+                    }
+                }
+            }
+        }
+        if !any {
+            return None;
+        }
+        // How far each cell is from the edge, as far as it matters: one more
+        // than its nearest neighbour to it, there and back over the grid.
+        // What's off the grid is outside the zone, so a cell on the grid's
+        // own edge is one from it. A row at a time, each cell after the
+        // one beside it (which it looks at).
+        for back in [false, true] {
+            for i in 0..h {
+                let r = if back { h - 1 - i } else { i };
+                // The row looked back at: the one above going down, the
+                // one below coming back. (None for the first of each.)
+                let (this, other) = if back {
+                    let (head, tail) = clear.split_at_mut((r + 1) * w);
+                    (&mut head[r * w..], (r + 1 < h).then(|| &tail[..w]))
+                } else {
+                    let (head, tail) = clear.split_at_mut(r * w);
+                    (&mut tail[..w], (r > 0).then(|| &head[(r - 1) * w..]))
+                };
+                for j in 0..w {
+                    let c = if back { w - 1 - j } else { j };
+                    if this[c] == 0 {
+                        continue;
+                    }
+                    // (The cell beside it already done: before it going
+                    // down, after it coming back.)
+                    let beside = if back { c + 1 } else { c.wrapping_sub(1) };
+                    let near = match other {
+                        Some(o) if c > 0 && c + 1 < w => {
+                            o[c - 1].min(o[c]).min(o[c + 1]).min(this[beside])
+                        }
+                        _ => 0,
+                    };
+                    this[c] = this[c].min(near + 1);
+                }
+            }
+        }
+        // The pieces: cells that can be walked between. A diagonal step
+        // needs both cells beside it in the zone ([`Zone::steps`]), so
+        // whatever is reached with one is reached by two steps straight;
+        // the pieces are the same found by straight steps alone, a run of
+        // cells along a row at a time. Numbered as they're come to, row by
+        // row.
+        let mut piece = vec![0u32; w * h];
+        let mut pieces = 0;
+        let mut stack: Vec<usize> = Vec::new();
+        for k in 0..w * h {
+            if clear[k] == 0 || piece[k] != 0 {
+                continue;
+            }
+            pieces += 1;
+            stack.push(k);
+            while let Some(k) = stack.pop() {
+                if piece[k] != 0 {
+                    continue;
+                }
+                // The whole run of the row that `k` is in.
+                let row = k - k % w;
+                let (mut c0, mut c1) = (k, k);
+                while c0 > row && clear[c0 - 1] != 0 {
+                    c0 -= 1;
+                }
+                while c1 + 1 < row + w && clear[c1 + 1] != 0 {
+                    c1 += 1;
+                }
+                piece[c0..=c1].fill(pieces);
+                // And what's over and under it, a cell of each run there.
+                for other in [row.checked_sub(w), (row + w < w * h).then_some(row + w)] {
+                    let Some(other) = other else { continue };
+                    let mut open = false;
+                    for c in c0 - row..=c1 - row {
+                        let n = other + c;
+                        let here = clear[n] != 0 && piece[n] == 0;
+                        if here && !open {
+                            stack.push(n);
+                        }
+                        open = here;
+                    }
+                }
+            }
+        }
+        Some(Zone {
+            min,
+            cell,
+            w,
+            h,
+            clear,
+            piece,
+            search: RefCell::default(),
+            gaps: RefCell::default(),
+        })
+    }
+
+    /// [`Zone::new`] as it was first written, a cell at a time: what the
+    /// quicker one is held to, cell for cell.
+    #[cfg(test)]
+    fn new_plainly(parts: &[(&[Polyline], FillRule)], bounds: Bounds) -> Option<Zone> {
+        if bounds.is_empty() {
+            return None;
+        }
+        let (bw, bh) = (bounds.width().max(1.0), bounds.height().max(1.0));
+        let cell = CELL.max((bw * bh / MAX_CELLS).sqrt());
+        // A ring of empty cells all round: the edge is always an edge.
+        let min = P::new(bounds.min.x - cell, bounds.min.y - cell);
+        let w = (bw / cell).ceil() as usize + 2;
+        let h = (bh / cell).ceil() as usize + 2;
         let mut inside = vec![false; w * h];
         // Each row's crossings with the outline, an edge at a time (an edge
         // only meets the rows it spans).
@@ -519,6 +685,85 @@ mod tests {
             a = b;
             ok
         })
+    }
+
+    #[test]
+    fn the_zone_built_by_rows_is_the_one_built_a_cell_at_a_time() {
+        // `Zone::new` works a row at a time; `new_plainly` is the build
+        // as first written. Every route is found on these cells: they
+        // have to be the same cells, as far from the edge, in the same
+        // numbered pieces. Shapes of every sort: boxes on the grid's own
+        // lines (centers exactly on an edge), stars with slivers and
+        // crossings, holes, shapes hanging over the bounds asked for,
+        // and many small ones (a dither's blocks, cornerwise to each
+        // other).
+        let mut seed = 0x9e3779b97f4a7c15u64;
+        let mut rnd = move |n: usize| -> usize {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        let (mut built, mut pieces) = (0, 0);
+        for trial in 0..400 {
+            let size = [40.0, 150.0, 600.0, 3000.0][trial % 4];
+            let mut parts: Vec<(Vec<Polyline>, FillRule)> = Vec::new();
+            for _ in 0..1 + rnd(4) {
+                let mut rings = Vec::new();
+                for _ in 0..1 + rnd(if trial % 5 == 0 { 40 } else { 4 }) {
+                    let at = |rnd: &mut dyn FnMut(usize) -> usize| {
+                        // (Half of them on quarter-millimetre lines, where
+                        // the grid's own are.)
+                        let v = rnd(1000) as f64 / 1000.0 * size * 1.4 - size * 0.2;
+                        if rnd(2) == 0 { (v / 1.25).round() * 1.25 } else { v }
+                    };
+                    let (cx, cy) = (at(&mut rnd), at(&mut rnd));
+                    let r = 1.0 + rnd(1000) as f64 / 1000.0 * size * 0.3;
+                    rings.push(match rnd(3) {
+                        0 => rect(cx, cy, cx + r, cy + (r * 0.5).max(1.25)),
+                        1 => {
+                            // A star: every other point near the middle.
+                            let n = 6 + rnd(20);
+                            (0..n)
+                                .map(|k| {
+                                    let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                                    let rr = if k % 2 == 0 { r } else { r * (0.1 + rnd(8) as f64 / 10.0) };
+                                    P::new(cx + rr * a.cos(), cy + rr * a.sin())
+                                })
+                                .collect()
+                        }
+                        // Any points at all: it crosses itself.
+                        _ => (0..3 + rnd(9))
+                            .map(|_| P::new(cx + rnd(1000) as f64 / 1000.0 * r, cy + rnd(1000) as f64 / 1000.0 * r))
+                            .collect(),
+                    });
+                }
+                parts.push((rings, if rnd(2) == 0 { FillRule::NonZero } else { FillRule::EvenOdd }));
+            }
+            let parts: Vec<(&[Polyline], FillRule)> = parts.iter().map(|(r, f)| (r.as_slice(), *f)).collect();
+            // (The bounds asked for: sometimes less than the shapes.)
+            let inset = if trial % 3 == 0 { size * 0.25 } else { 0.0 };
+            let bounds = Bounds {
+                min: P::new(inset, inset),
+                max: P::new(size - inset, size - inset),
+            };
+            let (fast, plain) = (Zone::new(&parts, bounds), Zone::new_plainly(&parts, bounds));
+            assert_eq!(fast.is_some(), plain.is_some(), "trial {trial}");
+            let (Some(fast), Some(plain)) = (fast, plain) else {
+                continue;
+            };
+            assert_eq!(
+                (fast.min, fast.cell, fast.w, fast.h),
+                (plain.min, plain.cell, plain.w, plain.h),
+                "trial {trial}"
+            );
+            assert!(fast.clear == plain.clear, "trial {trial}: how far in");
+            assert!(fast.piece == plain.piece, "trial {trial}: pieces");
+            built += 1;
+            pieces += (fast.piece.iter().max().copied().unwrap_or(0) > 1) as usize;
+        }
+        // (And the trials were of something: zones, most in several pieces.)
+        assert!(built > 350 && pieces > 150, "{built} {pieces}");
     }
 
     #[test]

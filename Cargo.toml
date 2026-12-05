@@ -1,6 +1,6 @@
 [package]
 name = "zigzag"
-version = "0.1.17"
+version = "0.1.18"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
@@ -66,13 +66,20 @@ vectorcraft-trace = { path = "vendor/vectorcraft-trace" }
 kurbo = "0.13"
 
 tiny_http = { version = "0.12", optional = true }
+# A lesson saved as a GIF (studio). Already here by way of the image reader.
+gif = { version = "0.14", optional = true }
 
 # The macOS menu bar (studio). Elsewhere the menus are drawn in the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21", default-features = false }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSApplication", "NSImage"] }
-objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSData", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL"] }
+objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSData", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSDictionary", "NSValue", "NSError", "NSObject", "NSArray"] }
+# A lesson saved as a video (studio): the system's own H.264 encoder.
+objc2-av-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack"] }
+objc2-core-media = { version = "0.3", optional = true, default-features = false, features = ["std", "CMTime", "CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", optional = true, default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
+objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 
 [features]
 default = []
@@ -80,7 +87,7 @@ default = []
 # OpenGL, chosen in Settings › General › Performance (see `gpu`).
 gui = ["gui-gl", "wgpu"]
 # The studio on OpenGL alone (smaller; no Renderer choice).
-gui-gl = ["dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation"]
+gui-gl = ["dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
 menu-check = ["gui", "dep:muda"]
 wgpu = ["gui-gl", "eframe/wgpu"]
 ble = ["dep:btleplug", "dep:futures", "dep:tokio", "dep:uuid", "dep:libdbus-sys"]

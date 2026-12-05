@@ -32,6 +32,9 @@ and update the hash. Upstream's own tests can be run on the result from a
 copy of the two folders outside this workspace (`cargo test --release` in
 `vectorcraft-trace`): 376 unit and 11 boundary tests at this commit.
 
+Every piece taken from VectorCraft, vendored or not, is listed in
+`UPSTREAM.md` with the upstream file it came from.
+
 Ported pieces (not vendored) are credited where they live: CIEDE2000 in
 `src/formats/mod.rs`, curve fitting and corner cutting in `src/bezier.rs`,
 snap targets in `src/studio/snap.rs`, the Distort & Transform effects in

@@ -439,13 +439,13 @@ impl Studio {
         };
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
-        egui::Window::new(tr(d.kind.name()))
+        let window = egui::Window::new(tr(d.kind.name()))
             .id(egui::Id::unique("shape-size-window"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
             .resizable(false)
-            .collapsible(false)
-            .anchor(egui::Align2::CENTER_CENTER, Vec2::new(0.0, -60.0))
+            .collapsible(false);
+        crate::dialog::opens(window, ctx, egui::Align2::CENTER_CENTER, Vec2::new(0.0, -60.0))
             .show(ctx, |ui| {
                 let num = |ui: &mut egui::Ui, v: &mut f64, label: &str, suffix: &str| {
                     ui.horizontal(|ui| {

@@ -91,6 +91,37 @@ pub(crate) enum OnRoute {
     Point(usize),
     /// A stretch between two.
     Stretch,
+    /// The middle of a straight stretch (from which anchor): a point to
+    /// pull out, a new turn of the thread.
+    Middle(usize),
+}
+
+/// The middles of a connection's straight stretches, each with the anchor
+/// its stretch starts at: where a point is pulled out to re-route it.
+pub(crate) fn route_middles(sp: &SubPath) -> Vec<(usize, P)> {
+    sp.segments()
+        .into_iter()
+        .filter(|&(a, b)| {
+            let c = sp.cubic(a, b);
+            c[1] == c[0] && c[2] == c[3] && c[0] != c[3]
+        })
+        .map(|(a, b)| (a, sp.anchors[a].p.lerp(sp.anchors[b].p, 0.5)))
+        .collect()
+}
+
+/// A connection's middle point drawn at `c`: a ring in the connection's
+/// colour, emptier than the points it turns at.
+pub(crate) fn draw_route_middle(painter: &egui::Painter, c: Pos2) {
+    let [r, g, b] = crate::tools::ROUTE_RGB;
+    painter.circle_filled(c, 4.5, Color32::from_rgba_unmultiplied(0, 0, 0, 150));
+    painter.circle_filled(c, 3.5, Color32::from_rgb(r, g, b));
+    painter.circle_filled(c, 2.0, Color32::from_rgb(20, 20, 20));
+}
+
+/// Whether a stretch from `a` to `b` on screen is long enough to show a
+/// middle point between its ends without crowding them.
+pub(crate) fn middle_has_room(a: Pos2, b: Pos2) -> bool {
+    a.distance(b) >= 28.0
 }
 
 /// Where an object's direction line is in the path being edited.
@@ -166,6 +197,9 @@ pub struct PointDrag {
     /// (the stitches follow); this is what to put back when it ends: the
     /// document revision it was shown in, and each shape's geometry by uid.
     shown: Option<(u64, Vec<(usize, Geometry)>)>,
+    /// The path's points that stay put, which the dragged one snaps to:
+    /// the same for the whole of a drag, so found at its first move.
+    others: Option<Rc<[P]>>,
     pub path: BezPath,
 }
 
@@ -189,6 +223,22 @@ enum Grab {
     /// The Anchor Point tool dragging from a point: a pair of smooth
     /// handles pulled out of it, the leading one under the pointer.
     Pull { at: AnchorRef },
+}
+
+/// Whether anchor `k` of `sp` is a point with no handles in a straight
+/// stretch: its neighbours either side of it, in line with it (as a point
+/// clicked onto a straight line is).
+fn in_a_straight(sp: &SubPath, k: usize) -> bool {
+    let (Some(a), Some(m), Some(b)) = (k.checked_sub(1).and_then(|j| sp.anchors.get(j)), sp.anchors.get(k), sp.anchors.get(k + 1))
+    else {
+        return false;
+    };
+    let (u, v) = (m.p - a.p, b.p - m.p);
+    !m.has_handles()
+        && a.h_out == a.p
+        && b.h_in == b.p
+        && u.dot(v) > 0.0
+        && zigzag::geom::cross(u, v).abs() <= 1e-3 * u.len() * v.len()
 }
 
 /// What's under the pointer.
@@ -383,6 +433,19 @@ impl Studio {
     /// planner's connection once it's been clicked): one of the points it
     /// turns at (which, among its path's), or a stretch of it. Not its
     /// two ends, which aren't its to move.
+    /// The stretch of connection `sp` whose middle point is at `q`: one
+    /// that's drawn (see [`middle_has_room`]), not one too short to show.
+    fn route_middle_at(&self, sp: &SubPath, q: P, tol: f64) -> Option<usize> {
+        let to = |p: P| self.view.to_screen(self.canvas_rect, p);
+        route_middles(sp)
+            .into_iter()
+            .find(|&(a, m)| {
+                let b = (a + 1) % sp.anchors.len();
+                m.dist(q) <= tol && middle_has_room(to(sp.anchors[a].p), to(sp.anchors[b].p))
+            })
+            .map(|(a, _)| a)
+    }
+
     pub(crate) fn on_connection(&self, q: P, tol: f64) -> Option<OnRoute> {
         if !self.prefs.edit_connections || self.shows_shapes() {
             return None;
@@ -396,6 +459,9 @@ impl Studio {
         let last = path[0].anchors.len().saturating_sub(1);
         if let Some((_, k)) = bezier::hit_anchor(&path, q, tol) {
             return (k > 0 && k < last).then_some(OnRoute::Point(k));
+        }
+        if let Some(a) = self.route_middle_at(&path[0], q, tol) {
+            return Some(OnRoute::Middle(a));
         }
         bezier::hit_segment(&path, q, tol).map(|_| OnRoute::Stretch)
     }
@@ -417,6 +483,12 @@ impl Studio {
             self.path_edit.selected = vec![(n, k)];
             self.begin_point_drag((*path).clone(), q, Grab::Anchors, Some((n, k)));
             return true;
+        }
+        // (A stretch's middle point: one pulled out right there.)
+        if let Some(a) = self.route_middle_at(sub, q, tol) {
+            let mods = DragMods { alt: false, ..mods };
+            self.press_segment((*path).clone(), (n, a, 0.5), q, mods);
+            return self.path_edit.drag.is_some();
         }
         if let Some((_, a, t)) = bezier::hit_segment(&alone, q, tol) {
             self.press_segment((*path).clone(), (n, a, t), q, mods);
@@ -599,7 +671,19 @@ impl Studio {
                     which.iter().filter(|r| r.0 == n).map(|&(_, k)| (0, k)).collect();
                 let rest: Vec<AnchorRef> = which.iter().copied().filter(|r| r.0 != n).collect();
                 bezier::delete(path, &rest);
-                bezier::delete(&mut line, &of_line);
+                // (The line through the points left, as the Curvature
+                // tool takes one out: two left are a straight line, an
+                // angle, however they curved into the one between.)
+                let mut ks: Vec<usize> = of_line.iter().map(|r| r.1).collect();
+                ks.sort_unstable_by(|a, b| b.cmp(a));
+                ks.dedup();
+                if line[0].anchors.len() >= ks.len() + 2 {
+                    for k in ks {
+                        bezier::curvature_remove(&mut line[0], k);
+                    }
+                } else {
+                    bezier::delete(&mut line, &of_line);
+                }
                 self.path_edit.line = match line.pop() {
                     Some(l) => {
                         path.push(l);
@@ -851,6 +935,22 @@ impl Studio {
         }
     }
 
+    /// Whether one of `path`'s points is under `q`: a corner widget, a
+    /// handle's end or an anchor. It is what [`Studio::direct_hit`] finds
+    /// before it looks along the segments and through the document's
+    /// objects, which a pointer only passing over needn't wait for.
+    fn over_point(&self, path: Option<&BezPath>, q: P, tol: f64) -> bool {
+        let Some(path) = path else {
+            return false;
+        };
+        self.corner_at(q).is_some()
+            || self
+                .shown_handles(path)
+                .into_iter()
+                .any(|(a, out)| (handle_pos(path, a, out) - q).len() <= tol)
+            || bezier::hit_anchor(path, q, tol).is_some()
+    }
+
     fn direct_hit(&self, path: Option<&BezPath>, q: P, tol: f64) -> Hit {
         if let Some(path) = path {
             if let Some(at) = self.corner_at(q) {
@@ -863,6 +963,14 @@ impl Studio {
             }
             if let Some(a) = bezier::hit_anchor(path, q, tol) {
                 return Hit::Anchor(a);
+            }
+            // (The middle of a connection's straight stretch: a point
+            // pulled out of it there.)
+            if let Some(n) = self.path_edit.route.as_ref().map(|r| r.at)
+                && let Some(sp) = path.get(n)
+                && let Some(a) = self.route_middle_at(sp, q, tol)
+            {
+                return Hit::Segment(n, a, 0.5);
             }
             if let Some((s, a, t)) = bezier::hit_segment(path, q, tol)
                 // (The straight line of a fill that has just an angle is
@@ -1014,6 +1122,7 @@ impl Studio {
             now: None,
             moved: false,
             shown: None,
+            others: None,
             path,
         });
     }
@@ -1070,21 +1179,27 @@ impl Studio {
 
     fn update_point_drag(&mut self, q: P, mods: DragMods) {
         let selected = self.path_edit.selected.clone();
-        let Some(d) = &self.path_edit.drag else {
+        let Some(d) = &mut self.path_edit.drag else {
             return;
         };
         let uid = self.doc.shapes.get(d.index).map(|s| s.uid);
         let (start, base_path, grab, lead) = (d.start, d.base_path.clone(), d.grab, d.lead);
-        self.snap_targets(uid, true);
         // The rest of this path's points are targets too.
         // Not the points being dragged, nor a handle's own anchor (it
-        // would snap onto it and vanish).
-        let skip: Vec<AnchorRef> = match grab {
-            Grab::Anchors => selected.clone(),
-            Grab::Handle { at, .. } | Grab::Pull { at } => vec![at],
-            _ => vec![],
-        };
-        let others = Studio::anchors_except(&base_path, &skip);
+        // would snap onto it and vanish). (Neither the path nor what's
+        // dragged changes under a drag: they're gathered once.)
+        let others = d
+            .others
+            .get_or_insert_with(|| {
+                let skip: Vec<AnchorRef> = match grab {
+                    Grab::Anchors => selected.clone(),
+                    Grab::Handle { at, .. } | Grab::Pull { at } => vec![at],
+                    _ => vec![],
+                };
+                Studio::anchors_except(&base_path, &skip).into()
+            })
+            .clone();
+        self.snap_targets(uid, true);
         let mut delta = q - start;
         // The grabbed point snaps (Shift: keeps to 45° from where it was,
         // sliding into line with a target); the others move with it.
@@ -1127,6 +1242,22 @@ impl Studio {
             (Some(_), LineSlot::At(n)) => Some(n),
             _ => None,
         };
+        // With the Fill Angle tool, a smooth point of the fill's line on
+        // its own (or a point in a straight stretch of it) bends the line
+        // through it, as the Curvature tool drags a point: only the two
+        // stretches at it change, and an end next to it that curves still
+        // curves into them. A corner, like a Peak's point, just moves.
+        let bend = match (self.tool, grab, lead, self.path_edit.line) {
+            (Tool::Angle, Grab::Anchors, Some((s, k)), LineSlot::At(n))
+                if s == n && middle.is_none() && selected == [(s, k)] =>
+            {
+                base_path
+                    .get(s)
+                    .filter(|sp| !bezier::open_end(sp, k) && (bezier::curvature_is_smooth(sp, k) || in_a_straight(sp, k)))
+                    .map(|_| (s, k))
+            }
+            _ => None,
+        };
         let Some(d) = &mut self.path_edit.drag else {
             return;
         };
@@ -1167,6 +1298,31 @@ impl Studio {
             }
             Grab::Segment { s, a, t } => {
                 bezier::bend_segment(&mut path[s], a, t, delta, !mods.alt);
+            }
+            Grab::Anchors if bend.is_some() => {
+                let (s, k) = bend.unwrap_or_default();
+                let sp = &mut path[s];
+                let to = sp.anchors[k].p + delta;
+                let last = sp.anchors.len() - 1;
+                if last == 2 {
+                    // (Three points: the arc of the circle through them,
+                    // an end that was a corner one still.)
+                    let ends = [sp.anchors[0].has_handles(), sp.anchors[2].has_handles()];
+                    *sp = bezier::curvature_spline(
+                        &[(sp.anchors[0].p, !ends[0]), (to, false), (sp.anchors[2].p, !ends[1])],
+                        false,
+                    );
+                } else {
+                    if !sp.anchors[k].has_handles() {
+                        bezier::curvature_smooth(sp, k);
+                    }
+                    bezier::curvature_move(sp, k, to);
+                    for end in [k - 1, k + 1] {
+                        if (end == 0 || end == last) && sp.anchors[end].has_handles() {
+                            bezier::curvature_smooth(sp, end);
+                        }
+                    }
+                }
             }
             Grab::Anchors => {
                 for &(s, k) in &selected {
@@ -1216,8 +1372,9 @@ impl Studio {
             (*a, *b) = (first, last);
         }
         // A straight line's middle point: pulled aside, the line bends
-        // through it, smoothly (it leaves the way the line goes from end
-        // to end); with an end pulled, it stays in the middle of a line
+        // through it as an arc of the circle through its ends and it
+        // (each end curving into it, as the Curvature tool curves three
+        // points); with an end pulled, it stays in the middle of a line
         // that's straight still.
         if let Some(n) = middle
             && matches!(d.grab, Grab::Anchors)
@@ -1225,9 +1382,7 @@ impl Studio {
             && let [a, m, b] = &mut sp.anchors[..]
         {
             if selected.contains(&(n, 1)) {
-                let way = (b.p - a.p).norm();
-                m.h_in = m.p - way * (m.p.dist(a.p) / 3.0);
-                m.h_out = m.p + way * (m.p.dist(b.p) / 3.0);
+                *sp = bezier::curvature_spline(&[(a.p, false), (m.p, false), (b.p, false)], false);
             } else {
                 *m = bezier::Anchor::corner(a.p.lerp(b.p, 0.5));
             }
@@ -1690,10 +1845,7 @@ impl Studio {
         let on_point = resp.hover_pos().is_some_and(|h| {
             self.path_edit.drag.is_none()
                 && self.drag.is_none()
-                && matches!(
-                    self.direct_hit(path.as_deref(), self.view.to_design(rect, h), tol),
-                    Hit::Anchor(_) | Hit::Handle(..) | Hit::Corner(_)
-                )
+                && self.over_point(path.as_deref(), self.view.to_design(rect, h), tol)
         });
         let _ = ctx;
         self.want_cursor(crate::cursors::Glyph::Hollow(on_point));
@@ -2240,6 +2392,19 @@ impl Studio {
                 } else {
                     painter.rect_filled(r, 0.0, Color32::WHITE);
                     painter.rect_stroke(r, 0.0, Stroke::new(1.0, BLUE), egui::StrokeKind::Inside);
+                }
+            }
+        }
+        // The connection's straight stretches, each with a point at its
+        // middle to pull out (not while something's being dragged).
+        if let Some(n) = route_at.filter(|&n| n < shown && self.path_edit.drag.is_none())
+            && let Some(sp) = path.get(n)
+        {
+            for (a, m) in route_middles(sp) {
+                let b = (a + 1) % sp.anchors.len();
+                let c = to(m);
+                if seen.contains(c) && middle_has_room(to(sp.anchors[a].p), to(sp.anchors[b].p)) {
+                    draw_route_middle(painter, c);
                 }
             }
         }
@@ -4230,5 +4395,90 @@ mod tests {
             cached.is_some_and(|(r, p)| r == rev && p.is_some_and(|p| p[0].anchors.len() == 4)),
             "its outline read once and kept for drawing its points"
         );
+    }
+
+    #[test]
+    fn the_pointer_over_a_point_is_told_without_the_whole_hit_test() {
+        // What shows the pointer is over a point (`over_point`) is the
+        // start of what a press there finds (`direct_hit`): they agree
+        // everywhere, whatever is picked and so whichever handles show.
+        let mut h = studio();
+        let i = sun(&h);
+        h.state_mut().set_selection(&[i]);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(2);
+        let path = h.state_mut().editable_path().expect("the sun's outline");
+        let every: Vec<AnchorRef> = (0..path[0].anchors.len()).map(|k| (0, k)).collect();
+        let tol = 6.0 / h.state().view.scale as f64;
+        // Round every point and handle end, closer than the reach and
+        // further, and across the whole of the shape between them.
+        let mut b = zigzag::geom::Bounds::empty();
+        let mut at = Vec::new();
+        for a in &path[0].anchors {
+            for p in [a.p, a.h_in, a.h_out] {
+                b.add(p);
+                for (dx, dy) in (-4..=4).flat_map(|x| (-4..=4).map(move |y| (x, y))) {
+                    at.push(p + P::new(dx as f64, dy as f64) * (tol * 0.45));
+                }
+            }
+        }
+        for (gx, gy) in (0..=60).flat_map(|x| (0..=60).map(move |y| (x, y))) {
+            at.push(P::new(
+                b.min.x + (b.max.x - b.min.x) * gx as f64 / 60.0,
+                b.min.y + (b.max.y - b.min.y) * gy as f64 / 60.0,
+            ));
+        }
+        for picked in [vec![], vec![(0, 0)], every] {
+            h.state_mut().path_edit.selected = picked.clone();
+            let s = h.state();
+            let (mut over, mut handles) = (0, 0);
+            for &q in &at {
+                let hit = s.direct_hit(Some(&path), q, tol);
+                let want = matches!(hit, Hit::Anchor(_) | Hit::Handle(..) | Hit::Corner(_));
+                assert_eq!(s.over_point(Some(&path), q, tol), want, "{q:?}, {picked:?} picked");
+                over += want as usize;
+                handles += matches!(hit, Hit::Handle(..)) as usize;
+                assert!(!s.over_point(None, q, tol));
+            }
+            assert!(over > 0 && over < at.len(), "{over} of {}, {picked:?} picked", at.len());
+            assert_eq!(handles > 0, !picked.is_empty(), "{picked:?} picked");
+        }
+    }
+
+    #[test]
+    fn a_dragged_points_neighbours_are_gathered_once() {
+        // The points a dragged one snaps to are the path's others: found
+        // at the drag's first move and kept, and the point still lands on
+        // one of them.
+        let mut h = studio();
+        let i = sun(&h);
+        h.state_mut().set_selection(&[i]);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(2);
+        let path = h.state_mut().editable_path().expect("the sun's outline");
+        let n: usize = path.iter().map(|sp| sp.anchors.len()).sum();
+        let (a, to) = (path[0].anchors[0].p, path[0].anchors[1].p);
+        let (from, near) = (screen(&h, a), screen(&h, to) + Vec2::new(3.0, 2.0));
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        let mut seen: Option<Rc<[P]>> = None;
+        for k in 1..=4 {
+            h.hover_at(from + (near - from) * (k as f32 / 4.0));
+            h.run_steps(1);
+            let others = h.state().path_edit.drag.as_ref().and_then(|d| d.others.clone());
+            let others = others.expect("gathered by the first move");
+            assert_eq!(others.len(), n - 1);
+            assert!(!others.contains(&a) && others.contains(&to));
+            if let Some(was) = &seen {
+                assert!(Rc::ptr_eq(was, &others), "not gathered again");
+            }
+            seen = Some(others);
+        }
+        h.drop_at(near);
+        h.run_steps(3);
+        let now = h.state().doc.edit_path(i).unwrap();
+        assert!(now[0].anchors[0].p.dist(to) < 1e-6, "snapped onto its neighbour: {:?}", now[0].anchors[0].p);
     }
 }

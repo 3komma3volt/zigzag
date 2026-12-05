@@ -33,6 +33,8 @@ struct Job {
     shapes: Vec<Shape>,
     opt: PlanOptions,
     hoop: (f64, f64),
+    /// The cloth's color, for what a thread in the open lies on.
+    cloth: [u8; 3],
 }
 
 struct Done {
@@ -96,7 +98,7 @@ impl Planner {
                             &job.opt,
                             &mut cache,
                         );
-                        let issues = checks::check(&job.shapes, &design, &job.opt, Some(job.hoop));
+                        let issues = checks::check(&job.shapes, &design, &job.opt, Some(job.hoop), job.cloth);
                         (design, issues)
                     })
                     .map_err(|e| panic_text(&e));
@@ -216,6 +218,7 @@ impl Studio {
             shapes: self.doc.shapes.clone(),
             opt: self.doc.plan_options(),
             hoop: self.hoop_dims(),
+            cloth: self.doc.settings.cloth,
         };
         let sent = self
             .planner

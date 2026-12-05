@@ -131,7 +131,7 @@ impl Setup {
 
     /// Install `kind` with its maker's installer.
     pub fn install(&mut self, kind: AgentKind, ctx: &egui::Context) {
-        if self.busy() {
+        if self.busy() || crate::teach::rehearse::stops_at("an agent's installer") {
             return;
         }
         self.step = match start(installer(kind), kind, false, ctx) {
@@ -153,7 +153,7 @@ impl Setup {
         path: Option<String>,
         ctx: &egui::Context,
     ) {
-        if self.busy() {
+        if self.busy() || crate::teach::rehearse::stops_at("an agent's sign-in") {
             return;
         }
         let mut cmd = match kind {

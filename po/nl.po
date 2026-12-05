@@ -179,7 +179,7 @@ msgstr "Vulsteek"
 msgid "Satin"
 msgstr "Satijnsteek"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "Rechte steek"
 
@@ -359,7 +359,7 @@ msgstr "Uitsluiten"
 msgid "Divide"
 msgstr "Verdelen"
 
-#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
+#: src/document/pathfinder.rs src/studio/commands.rs
 msgid "Trim"
 msgstr "Bijsnijden"
 
@@ -606,6 +606,10 @@ msgstr "Naaldpunten"
 #: src/studio/commands.rs
 msgid "Jump Stitches"
 msgstr "Sprongsteken"
+
+#: src/studio/commands.rs
+msgid "Realistic Thread"
+msgstr "Realistisch garen"
 
 #: src/studio/commands.rs
 msgid "Density Map"
@@ -1555,6 +1559,16 @@ msgstr "Vormbouwer"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Eraser"
+msgstr "Gum"
+
+#: src/studio/commands.rs
+msgctxt "tool"
+msgid "Scissors"
+msgstr "Schaar"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Type on a Path"
 msgstr "Tekst op pad"
 
@@ -1887,6 +1901,10 @@ msgstr "Systeem"
 msgid "Chip"
 msgstr "Chip"
 
+#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+msgid "Model"
+msgstr "Model"
+
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Geheugen"
@@ -1902,10 +1920,6 @@ msgstr "Schermschaal"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Steken getekend door"
-
-#: src/studio/settings.rs src/studio/support.rs
-msgid "Language"
-msgstr "Taal"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -1935,7 +1949,7 @@ msgstr "Ingelogd als"
 msgid "Screen name"
 msgstr "Schermnaam"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "Annuleer"
 
@@ -2004,6 +2018,22 @@ msgid "(or `{command}`)"
 msgstr "(of `{command}`)"
 
 #: src/studio/agent.rs
+msgid "Want to learn how to do this yourself, or should I do it?"
+msgstr "Wil je leren hoe je dit zelf doet, of zal ik het doen?"
+
+#: src/studio/agent.rs
+msgid "Once the agent is done"
+msgstr "Zodra de agent klaar is"
+
+#: src/studio/agent.rs
+msgid "Teach me"
+msgstr "Leer het me"
+
+#: src/studio/agent.rs
+msgid "Do it"
+msgstr "Doe het"
+
+#: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "Eerder aangeboden."
 
@@ -2014,10 +2044,6 @@ msgstr "Gelaten zoals het was."
 #: src/studio/agent.rs
 msgid "Done: {changes}."
 msgstr "Klaar: {changes}."
-
-#: src/studio/agent.rs
-msgid "Once the agent is done"
-msgstr "Zodra de agent klaar is"
 
 #: src/studio/agent.rs
 msgid "Not now"
@@ -2203,8 +2229,16 @@ msgid "Offering choices"
 msgstr "Biedt keuzes"
 
 #: src/studio/agent.rs
+msgid "Asking"
+msgstr "Vraagt"
+
+#: src/studio/agent.rs
 msgid "Reviewing"
 msgstr "Beoordeelt"
+
+#: src/studio/agent.rs
+msgid "Teaching"
+msgstr "Lesgeven"
 
 #: src/studio/agent.rs
 msgid "Selecting"
@@ -2259,10 +2293,6 @@ msgid "Ask {agent} for a design, or a change to this one. It works on the canvas
 msgstr "Vraag {agent} om een ontwerp, of een wijziging in dit ontwerp. Hij werkt op het canvas terwijl je kijkt."
 
 #: src/studio/agent.rs
-msgid "Earlier chat · {ago} · “{title}”"
-msgstr "Eerdere chat · {ago} · “{title}”"
-
-#: src/studio/agent.rs
 msgid "Open it, to read it or carry on"
 msgstr "Open om te lezen of verder te gaan"
 
@@ -2301,8 +2331,20 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter verstuurt · Shift-Enter voor een nieuwe regel"
 
 #: src/studio/agent.rs
+msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
+msgstr "Lesmodus: de agent laat je in het venster stap voor stap zien hoe het moet, in plaats van het alleen te doen"
+
+#: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "Annoteer: klik op het canvas om een opmerking voor de agent vast te prikken, of sleep een kader rond een gebied (N)"
+
+#: src/studio/agent.rs
+msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
+msgstr "Lesmodus staat aan: vraag iets en de agent laat je zien hoe het moet."
+
+#: src/studio/agent.rs
+msgid "Teaching mode is off."
+msgstr "Lesmodus staat uit."
 
 #: src/studio/agent.rs
 msgid "{agent} is working on {name}: it works on one document at a time. Send this when it's done, or type /stop to stop it."
@@ -2319,6 +2361,14 @@ msgstr "kan niet starten ({error})"
 #: src/studio/agent.rs
 msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "uit staat (in Instellingen, of gestart met --no-mcp)"
+
+#: src/studio/agent.rs
+msgid "The teacher answers from here: it shows how, and changes nothing itself."
+msgstr "Vanaf hier antwoordt de leraar: die laat zien hoe het moet en verandert zelf niets."
+
+#: src/studio/agent.rs
+msgid "The work agent answers from here."
+msgstr "Vanaf hier antwoordt de werkagent."
 
 #: src/studio/agent.rs
 msgid "Remove Queued Message"
@@ -2875,6 +2925,66 @@ msgid "Nothing cut: {error}."
 msgstr "Niets gesneden: {error}."
 
 #: src/studio/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "Sleep over wat weg moet · Alt voor een rechthoek (Shift: een vierkant) · [ en ] wijzigen de grootte"
+
+#: src/studio/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "Sleep over de geselecteerde vormen om ze weg te gummen · Alt voor een rechthoek (Shift: een vierkant) · [ en ] wijzigen de grootte"
+
+#: src/studio/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "Niets van de geselecteerde vormen onder de gum."
+
+#: src/studio/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "Niets onder de gum."
+
+#: src/studio/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "Deel van {n} object gewist."
+msgstr[1] "Deel van {n} objecten gewist."
+
+#: src/studio/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "{n} object helemaal weggegumd."
+msgstr[1] "{n} objecten helemaal weggegumd."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "Kon dat niet wissen: {error}"
+
+#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "Grootte"
+
+#: src/studio/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "Hoe breed de gum wist. Ook met [ en ]."
+
+#: src/studio/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "Klik op de omtrek van een pad om het daar te knippen."
+
+#: src/studio/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "Klik op een lijn om die in tweeën te knippen, of op de omtrek van een vorm om die daar te openen"
+
+#: src/studio/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "Omtrek daar geopend: hij begint en eindigt bij de knip."
+
+#: src/studio/build_tools.rs
+msgid "Cut the line in two."
+msgstr "Lijn in tweeën geknipt."
+
+#: src/studio/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "Kon daar niet knippen: {error}"
+
+#: src/studio/build_tools.rs
 msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
 msgstr "Teken een gevulde vorm: die wordt samengevoegd met vullingen in hetzelfde garen die hij raakt · [ en ] bepalen de penseelgrootte"
 
@@ -2889,10 +2999,6 @@ msgstr "Nieuwe vulling getekend."
 #: src/studio/build_tools.rs
 msgid "Couldn't paint that: {error}"
 msgstr "Kan dat niet tekenen: {error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "Grootte"
 
 #: src/studio/build_tools.rs
 msgid "How wide the brush paints. [ and ] change it too."
@@ -2914,11 +3020,11 @@ msgstr "Die delen zijn weggehaald."
 msgid "Made one shape of those parts."
 msgstr "Eén vorm gemaakt van die delen."
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Toon of verberg lagen"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "Toon of verberg panelen"
 
@@ -2937,6 +3043,14 @@ msgstr "Naaldpunten"
 #: src/studio/chrome.rs
 msgid "Jump stitches"
 msgstr "Sprongsteken"
+
+#: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Realistisch garen"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Alleen als steken op de GPU worden getekend (Instellingen › Algemeen)."
 
 #: src/studio/chrome.rs
 msgid "Fabric color"
@@ -2970,7 +3084,7 @@ msgstr "Stuur naar Skitch"
 msgid "Sew it on your Skitch"
 msgstr "Borduur het op je Skitch"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
 msgid "Rotate"
 msgstr "Roteer"
@@ -3023,7 +3137,7 @@ msgstr "Door naar het einde van deze stop, waar de machine stopt (.)"
 msgid "Playback speed"
 msgstr "Afspeelsnelheid"
 
-#: src/studio/chrome.rs src/studio/settings.rs
+#: src/studio/chrome.rs
 msgid "Thread"
 msgstr "Garen"
 
@@ -3076,6 +3190,14 @@ msgstr "Vraag {agent} deze in het ontwerp op te lossen"
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "De agent is bezig"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Collapse to icons"
+msgstr "Vouw samen tot symbolen"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Expand the panels"
+msgstr "Vouw de panelen uit"
 
 #: src/studio/cloth_view.rs
 msgid "No Fabric"
@@ -3318,7 +3440,7 @@ msgstr "Schaal"
 msgid "Horizontal"
 msgstr "Horizontaal"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/teach.rs
 msgid "Vertical"
 msgstr "Verticaal"
 
@@ -3430,7 +3552,7 @@ msgstr[1] "{effect}: {n} paden."
 msgid "Setup"
 msgstr "Instellen"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "Paneel {panel}"
 
@@ -3438,21 +3560,13 @@ msgstr "Paneel {panel}"
 msgid "Agent:"
 msgstr "Agent:"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} tab"
 msgstr "Tab {panel}"
 
 #: src/studio/dock.rs
 msgid "Choose Agent"
 msgstr "Kies agent"
-
-#: src/studio/dock.rs
-msgid "Collapse to Icons"
-msgstr "Vouw samen tot symbolen"
-
-#: src/studio/dock.rs
-msgid "Collapse to icons"
-msgstr "Vouw samen tot symbolen"
 
 #: src/studio/dock.rs
 msgid "{panel} menu"
@@ -3568,6 +3682,14 @@ msgstr "Koppel rechts"
 msgid "Float"
 msgstr "Zwevend"
 
+#: src/studio/dock.rs src/studio/teach.rs
+msgid "Expand Panels"
+msgstr "Vouw panelen uit"
+
+#: src/studio/dock.rs
+msgid "Collapse to Icons"
+msgstr "Vouw samen tot symbolen"
+
 #: src/studio/dock.rs
 msgid "Separate {panel}"
 msgstr "Maak {panel} los"
@@ -3599,14 +3721,6 @@ msgstr "Hoogte paneel {panel}"
 #: src/studio/dock.rs
 msgid "Drag to set this panel's height; double-click to fit what's in it"
 msgstr "Sleep om de hoogte van dit paneel in te stellen; dubbelklik om het passend te maken"
-
-#: src/studio/dock.rs
-msgid "Expand Panels"
-msgstr "Vouw panelen uit"
-
-#: src/studio/dock.rs
-msgid "Expand the panels"
-msgstr "Vouw de panelen uit"
 
 #: src/studio/dock.rs
 msgid "Agent panel divider"
@@ -3929,12 +4043,40 @@ msgid "Sew Straight"
 msgstr "Recht borduren"
 
 #: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Rechte rijen in de vulhoek, zonder lijn"
+
+#: src/studio/dock.rs
 msgid "Follow Shape"
 msgstr "Vorm volgen"
 
 #: src/studio/dock.rs
 msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
 msgstr "Legt de lijn door het midden van de vorm: de rijen lopen zoals de vorm loopt, ook door de bochten"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Boog"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Rijen in bogen: de lijn als cirkelboog van kant tot kant. Klik nog eens om hem om te draaien"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Punt"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "Rijen in punten: de lijn als twee helften die in een punt samenkomen. Klik nog eens om hem om te draaien"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Golf"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "Rijen in een S: de lijn als golf van kant tot kant. Klik nog eens om hem om te draaien"
 
 #: src/studio/dock.rs src/studio/swatches.rs
 msgid "Spacing"
@@ -4279,56 +4421,40 @@ msgid "End"
 msgstr "Einde"
 
 #: src/studio/dock.rs
-msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
-msgstr "Klik op de omtrek waar dit object moet beginnen met borduren (sleep de markering om hem te verplaatsen)"
-
-#: src/studio/dock.rs
-msgid "Click on the outline where this object should finish (the thread goes on from there)"
-msgstr "Klik op de omtrek waar dit object moet eindigen (de draad gaat vanaf daar verder)"
-
-#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "Laat de planner kiezen waar het begint en eindigt"
 
 #: src/studio/dock.rs
-msgid "Clear"
-msgstr "Wis"
+msgid "Set Start Point"
+msgstr "Beginpunt kiezen"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "Before"
-msgstr "Voor"
+#: src/studio/dock.rs
+msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
+msgstr "Klik op de omtrek waar dit object moet beginnen met borduren (sleep de markering om hem te verplaatsen)"
 
-#: src/studio/dock.rs src/studio/review.rs
-msgid "After"
-msgstr "Na"
+#: src/studio/dock.rs
+msgid "Trim Before"
+msgstr "Knip ervoor"
 
 #: src/studio/dock.rs
 msgid "Cut before this object if a thread is running; turn off to let the planner decide"
 msgstr "Knip af vóór dit object als er een draad loopt; zet uit om de planner te laten beslissen"
 
 #: src/studio/dock.rs
-msgid "Cut the thread after this object, even if the next one is close"
-msgstr "Knip de draad af na dit object, ook als het volgende dichtbij is"
-
-#: src/studio/dock.rs
-msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
-msgstr "Pauzeer de machine na dit object (om foam te leggen of applicatiestof bij te knippen)"
-
-#: src/studio/dock.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "Verbind"
-
-#: src/studio/dock.rs
 msgid "As Planned"
 msgstr "Zoals gepland"
 
 #: src/studio/dock.rs
-msgid "Jump"
-msgstr "Sprong"
+msgid "Set End Point"
+msgstr "Eindpunt kiezen"
 
 #: src/studio/dock.rs
-msgid "ZigZag decides: sewn across a short gap or one that's hidden, cut otherwise"
-msgstr "ZigZag beslist: gestikt over een korte of verborgen opening, anders geknipt"
+msgid "Click on the outline where this object should finish (the thread goes on from there)"
+msgstr "Klik op de omtrek waar dit object moet eindigen (de draad gaat vanaf daar verder)"
+
+#: src/studio/dock.rs
+msgid "Cut the thread after this object, even if the next one is close"
+msgstr "Knip de draad af na dit object, ook als het volgende dichtbij is"
 
 #: src/studio/dock.rs
 msgid "Never cut after this object: the needle is carried to the next one, leaving a loose thread (tied at both ends) to snip by hand"
@@ -4337,6 +4463,10 @@ msgstr "Nooit knippen na dit object: de naald wordt naar het volgende gebracht e
 #: src/studio/dock.rs
 msgid "Never cut after this object: the thread is sewn straight to the next one. It shows unless something sewn later covers it"
 msgstr "Nooit knippen na dit object: de draad wordt recht naar het volgende gestikt. Hij is zichtbaar, tenzij iets dat later wordt gestikt hem bedekt"
+
+#: src/studio/dock.rs
+msgid "Pause the machine after this object (to lay foam, or trim appliqué fabric)"
+msgstr "Pauzeer de machine na dit object (om foam te leggen of applicatiestof bij te knippen)"
 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should start sewing. Esc cancels."
@@ -4788,6 +4918,16 @@ msgstr[1] "De rijen van {n} vullingen volgen nu hun vormen. Elke lijn is een pad
 #: src/studio/layout.rs
 msgid "Couldn't follow the shape: {error}"
 msgstr "Kon de vorm niet volgen: {error}"
+
+#: src/studio/layout.rs
+msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
+msgstr[0] "De rijen van {n} vulling volgen de nieuwe lijn. Dezelfde knop legt hem nog eens andersom; het gereedschap Vulhoek (G) buigt hem."
+msgstr[1] "De rijen van {n} vullingen volgen hun nieuwe lijnen. Dezelfde knop legt ze nog eens andersom; het gereedschap Vulhoek (G) buigt ze."
+
+#: src/studio/layout.rs
+msgid "Couldn't lay the line: {error}"
+msgstr "Kon de lijn niet leggen: {error}"
 
 #: src/studio/layout.rs
 msgid "Outlined {n} line into shapes."
@@ -5702,6 +5842,10 @@ msgstr "Adres"
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP, alleen op deze Mac. Agents wijzigen de tab vooraan; elke aanroep is één stap om te herstellen."
 
+#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "Verbind"
+
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
 msgstr "Claude Desktop en andere stdio-clients"
@@ -6183,6 +6327,10 @@ msgid "Annotate"
 msgstr "Annoteer"
 
 #: src/studio/review.rs
+msgid "Teaching Mode"
+msgstr "Lesmodus"
+
+#: src/studio/review.rs
 msgid "Resolve"
 msgstr "Handel af"
 
@@ -6199,6 +6347,14 @@ msgid "Compare {n} Version"
 msgid_plural "Compare {n} Versions"
 msgstr[0] "Vergelijk {n} versie"
 msgstr[1] "Vergelijk {n} versies"
+
+#: src/studio/review.rs
+msgid "Before"
+msgstr "Voor"
+
+#: src/studio/review.rs
+msgid "After"
+msgstr "Na"
 
 #: src/studio/review.rs
 msgid "Side by Side"
@@ -6593,6 +6749,10 @@ msgid "Connections"
 msgstr "Verbindingen"
 
 #: src/studio/settings.rs
+msgid "Language"
+msgstr "Taal"
+
+#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Zoals systeem ({language})"
 
@@ -6693,14 +6853,6 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "Sneller bij grote ontwerpen. Zet het uit als steken op deze computer niet of verkeerd verschijnen."
 
 #: src/studio/settings.rs
-msgid "Realistic"
-msgstr "Realistisch"
-
-#: src/studio/settings.rs
-msgid "Simple"
-msgstr "Eenvoudig"
-
-#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "Renderer"
 
@@ -6767,10 +6919,6 @@ msgstr "De agent waarmee het agentpaneel praat. Wijzigen begint een nieuwe chat.
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Standaard"
-
-#: src/studio/settings.rs src/studio/sew.rs
-msgid "Model"
-msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"
@@ -7485,6 +7633,14 @@ msgid "Not shared yet."
 msgstr "Nog niet gedeeld."
 
 #: src/studio/share.rs
+msgid "See an example"
+msgstr "Bekijk een voorbeeld"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "De pagina van een gedeeld ontwerp op zigzag.diy"
+
+#: src/studio/share.rs
 msgid "Get Share Link"
 msgstr "Kopieer deellink"
 
@@ -7901,6 +8057,10 @@ msgid "This object's stitches can't be edited one by one."
 msgstr "De steken van dit object kunnen niet één voor één worden bewerkt."
 
 #: src/studio/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "De steken van ‘{name}’ worden bewerkt: de satijnrand. Vink Onderlaag aan voor de plaatsingslijn en de vastzetsteek. Esc als je klaar bent."
+
+#: src/studio/stitch_edit.rs
 msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
 msgstr "De steken van ‘{name}’ worden bewerkt. Sleep een naaldpunt om het te verplaatsen; + voegt er een toe, - haalt er een weg. Esc als je klaar bent."
 
@@ -8295,15 +8455,296 @@ msgstr "Omranding: aan (klik om de rij te openen)"
 msgid "Move Task Bar"
 msgstr "Verplaats taakbalk"
 
+#: src/studio/teach/rehearse.rs
+msgid "Preparing the lesson…"
+msgstr "Les wordt voorbereid…"
+
+#: src/studio/teach/unseen.rs
+msgid "A few seconds left"
+msgstr "Nog een paar seconden"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} seconds left"
+msgstr "Nog ongeveer {n} seconden"
+
+#: src/studio/teach/unseen.rs
+msgid "About a minute left"
+msgstr "Nog ongeveer een minuut"
+
+#: src/studio/teach/unseen.rs
+msgid "About {n} minutes left"
+msgstr "Nog ongeveer {n} minuten"
+
+#: src/studio/teach/unseen.rs
+msgid "Making the lesson's video…"
+msgstr "Video van de les wordt gemaakt…"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "The lesson's video wasn't saved."
+msgstr "De video van de les is niet opgeslagen."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Couldn't save the lesson's video: {error}"
+msgstr "Kan de video van de les niet opslaan: {error}"
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "A step couldn't be shown, so no video was saved."
+msgstr "Een stap kon niet worden getoond, dus er is geen video opgeslagen."
+
+#: src/studio/teach.rs src/studio/teach/unseen.rs
+msgid "Saved the lesson's video: {file}"
+msgstr "Video van de les opgeslagen: {file}"
+
+#: src/studio/teach.rs
+msgid "That's it!"
+msgstr "Dat is het!"
+
+#: src/studio/teach.rs
+msgid "It's that easy."
+msgstr "Zo makkelijk is het."
+
+#: src/studio/teach.rs
+msgid "That's all there is to it."
+msgstr "Meer is er niet nodig."
+
+#: src/studio/teach.rs
+msgid "And you're done!"
+msgstr "En klaar!"
+
+#: src/studio/teach.rs
+msgid "Now you try it."
+msgstr "Nu jij."
+
+#: src/studio/teach.rs
+msgid "Simple as that."
+msgstr "Zo simpel is het."
+
+#: src/studio/teach.rs
+msgid "Just like that."
+msgstr "Zo, dat is het."
+
+#: src/studio/teach.rs
+msgid "That's how it's done."
+msgstr "Zo doe je dat."
+
+#: src/studio/teach.rs
+msgid "Nice and simple."
+msgstr "Lekker eenvoudig."
+
+#: src/studio/teach.rs
+msgid "Your turn!"
+msgstr "Jouw beurt!"
+
+#: src/studio/teach.rs
+msgid "Give it a try!"
+msgstr "Probeer het eens!"
+
+#: src/studio/teach.rs
+msgid "You've got this."
+msgstr "Dat lukt je wel."
+
+#: src/studio/teach.rs
+msgid "Have fun with it!"
+msgstr "Veel plezier ermee!"
+
+#: src/studio/teach.rs
+msgid "Now make it yours."
+msgstr "Maak het nu van jou."
+
+#: src/studio/teach.rs
+msgid "Go make something!"
+msgstr "Ga iets moois maken!"
+
+#: src/studio/teach.rs
+msgid "Happy stitching!"
+msgstr "Veel borduurplezier!"
+
+#: src/studio/teach.rs
+msgid "As the window"
+msgstr "Als het venster"
+
+#: src/studio/teach.rs
+msgid "Square"
+msgstr "Vierkant"
+
+#: src/studio/teach.rs
+msgid "Portrait"
+msgstr "Portret"
+
+#: src/studio/teach.rs
+msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
+msgstr "Hier opent het bestandsvenster van het systeem, waarin je het bestand kiest. De les neemt “{file}”."
+
+#: src/studio/teach.rs
+msgid "Held for the click"
+msgstr "Ingedrukt tijdens het klikken"
+
+#: src/studio/teach.rs
+msgid "Held for the drag"
+msgstr "Ingedrukt tijdens het slepen"
+
+#: src/studio/teach.rs
+msgid "Zoom: pinch, or turn the mouse wheel"
+msgstr "Zoomen: knijp of draai aan het muiswiel"
+
+#: src/studio/teach.rs
+msgid "Teacher"
+msgstr "Leraar"
+
+#: src/studio/teach.rs
+msgid "Your design"
+msgstr "Je ontwerp"
+
+#: src/studio/teach.rs src/studio/theme.rs
+msgctxt "panel"
+msgid "More"
+msgstr "Meer"
+
+#: src/studio/teach.rs
+msgid "Lesson"
+msgstr "Les"
+
+#: src/studio/teach.rs
+msgid "Saving the lesson's video…"
+msgstr "Video van de les opslaan…"
+
+#: src/studio/teach.rs
+msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
+msgstr "{kind} is al het steektype. Nog een klik zou het borduren uitzetten."
+
+#: src/studio/teach.rs
+msgid "Recording the lesson as a video"
+msgstr "De les wordt als video opgenomen"
+
+#: src/studio/teach.rs
+msgid "It plays from the start. Press Esc to stop without saving."
+msgstr "Hij speelt vanaf het begin. Druk op Esc om te stoppen zonder op te slaan."
+
+#: src/studio/teach.rs
+msgid "That step didn't work. {agent} is finding another way to show it…"
+msgstr "Die stap werkte niet. {agent} zoekt een andere manier om hem te laten zien…"
+
+#: src/studio/teach.rs
+msgid "The teacher couldn't show this step."
+msgstr "De leraar kon deze stap niet laten zien."
+
+#: src/studio/teach.rs
+msgid "That part is shown. {agent} is still working…"
+msgstr "Dat deel is getoond. {agent} is nog bezig…"
+
+#: src/studio/teach.rs
+msgid "That's the whole lesson."
+msgstr "Dat was de hele les."
+
+#: src/studio/teach.rs
+msgid "Choose the file in the dialog: the lesson goes on from there."
+msgstr "Kies het bestand in het venster: de les gaat van daaruit verder."
+
+#: src/studio/teach.rs
+msgid "Step {n} of {count}"
+msgstr "Stap {n} van {count}"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "Beëindigen"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "Les beëindigen en terug naar waar je mee bezig was"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "Les beëindigen"
+
+#: src/studio/teach.rs
+msgid "Play it again"
+msgstr "Opnieuw afspelen"
+
+#: src/studio/teach.rs
+msgid "Your turn: try it on your design, then go on to the next step."
+msgstr "Jouw beurt: probeer het op je ontwerp en ga dan naar de volgende stap."
+
+#: src/studio/teach.rs
+msgid "Replay"
+msgstr "Opnieuw"
+
+#: src/studio/teach.rs
+msgid "Previous Step"
+msgstr "Vorige stap"
+
+#: src/studio/teach.rs
+msgid "Pause Lesson"
+msgstr "Les pauzeren"
+
+#: src/studio/teach.rs
+msgid "Play Lesson"
+msgstr "Les afspelen"
+
+#: src/studio/teach.rs
+msgid "Next Step"
+msgstr "Volgende stap"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "Hoe snel de les wordt afgespeeld (druk om te wijzigen)"
+
+#: src/studio/teach.rs
+msgid "Autoplay"
+msgstr "Autoplay"
+
+#: src/studio/teach.rs
+msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
+msgstr "Autoplay: de les speelt vanzelf door. Uit: de leraar wacht na elke stap tot je op Volgende stap drukt"
+
+#: src/studio/teach.rs
+msgid "Video…"
+msgstr "Video…"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "Les opslaan als video: hij wordt op de achtergrond gemaakt en je kunt intussen doorgaan"
+
+#: src/studio/teach.rs
+msgid "Quick Cuts"
+msgstr "Snelle sneden"
+
+#: src/studio/teach.rs
+msgid "Go straight to each thing done: the pointer's trips across the window are left out of the video"
+msgstr "Gaat direct naar elke handeling: de weg van de aanwijzer door het venster blijft uit de video"
+
+#: src/studio/teach.rs
+msgid "Split"
+msgstr "Splitsen"
+
+#: src/studio/teach.rs
+msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
+msgstr "Weergave splitsen: de leraar laat elke stap zien op een kopie van je ontwerp, en je eigen ontwerp blijft van jou om het te proberen"
+
+#: src/studio/teach.rs
+msgid "Making the video"
+msgstr "Video wordt gemaakt"
+
+#: src/studio/teach.rs
+msgid "Stop making the video: nothing of it is kept"
+msgstr "Stop met het maken van de video: er blijft niets van bewaard"
+
+#: src/studio/teach.rs
+msgid "Cancel the video"
+msgstr "Annuleer de video"
+
+#: src/studio/teach.rs
+msgid "{percent}% made"
+msgstr "{percent}% klaar"
+
+#: src/studio/teach.rs
+msgid "You"
+msgstr "Jij"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
 msgstr "Minder"
-
-#: src/studio/theme.rs
-msgctxt "panel"
-msgid "More"
-msgstr "Meer"
 
 #: src/studio/theme.rs
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."

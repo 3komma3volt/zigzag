@@ -238,6 +238,14 @@ impl Studio {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 
+    /// The Trace Image window is open and still tracing (or about to,
+    /// an option having changed): its result isn't there to place yet.
+    pub(crate) fn trace_busy(&self) -> bool {
+        self.trace
+            .as_ref()
+            .is_some_and(|t| t.running.is_some() || t.traced.as_ref() != Some(&(t.opts.clone(), t.use_threads)))
+    }
+
     /// The Trace Image window.
     pub fn trace_window(&mut self, ctx: &egui::Context) {
         if self.trace.is_none() {

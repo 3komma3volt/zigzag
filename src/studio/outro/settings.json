@@ -1,0 +1,212 @@
+[
+  {
+    "zigzagIntro": 1,
+    "take": "two-shots",
+    "palette": "ocean",
+    "stitches": "per-letter",
+    "speed": 2.5,
+    "camera": "overshoot",
+    "strength": "subtle",
+    "handheld": true,
+    "onScreen": "medium",
+    "sound": "lofi",
+    "ticks": false,
+    "finalSound": {
+      "instr": "lofi",
+      "chord": "min9",
+      "key": "B",
+      "oct": "mid",
+      "steps": 8,
+      "bpm": 128,
+      "len": "medium",
+      "echo": "some",
+      "reverb": "room",
+      "tone": "warm",
+      "vinyl": "off",
+      "wow": "off",
+      "follow": "on",
+      "grid": {
+        "strum": "......x.",
+        "t5": ".....x..",
+        "t4": "....x...",
+        "t3": "...x....",
+        "t2": "..x...x.",
+        "t1": ".x......",
+        "t0": "x.......",
+        "bass": "......x."
+      }
+    },
+    "colors": [
+      [
+        60,
+        232,
+        220
+      ],
+      [
+        40,
+        190,
+        255
+      ],
+      [
+        90,
+        140,
+        255
+      ],
+      [
+        140,
+        116,
+        255
+      ],
+      [
+        40,
+        224,
+        170
+      ],
+      [
+        150,
+        230,
+        255
+      ]
+    ]
+  },
+  {
+    "zigzagIntro": 1,
+    "take": "two-shots",
+    "palette": "berry",
+    "stitches": "per-letter",
+    "speed": 2.5,
+    "camera": "overshoot",
+    "strength": "subtle",
+    "handheld": true,
+    "onScreen": "medium",
+    "sound": "lofi",
+    "ticks": false,
+    "finalSound": {
+      "instr": "lofi",
+      "chord": "min9",
+      "key": "B",
+      "oct": "mid",
+      "steps": 8,
+      "bpm": 128,
+      "len": "medium",
+      "echo": "some",
+      "reverb": "room",
+      "tone": "warm",
+      "vinyl": "off",
+      "wow": "off",
+      "follow": "on",
+      "grid": {
+        "strum": "......x.",
+        "t5": ".....x..",
+        "t4": "....x...",
+        "t3": "...x....",
+        "t2": "..x...x.",
+        "t1": ".x......",
+        "t0": "x.......",
+        "bass": "......x."
+      }
+    },
+    "colors": [
+      [
+        255,
+        70,
+        150
+      ],
+      [
+        200,
+        80,
+        255
+      ],
+      [
+        255,
+        124,
+        204
+      ],
+      [
+        150,
+        90,
+        255
+      ],
+      [
+        255,
+        90,
+        116
+      ],
+      [
+        232,
+        146,
+        255
+      ]
+    ]
+  },
+  {
+    "zigzagIntro": 1,
+    "take": "two-shots",
+    "palette": "retro",
+    "stitches": "per-letter",
+    "speed": 2.5,
+    "camera": "overshoot",
+    "strength": "subtle",
+    "handheld": true,
+    "onScreen": "medium",
+    "sound": "lofi",
+    "ticks": false,
+    "finalSound": {
+      "instr": "lofi",
+      "chord": "min9",
+      "key": "B",
+      "oct": "mid",
+      "steps": 8,
+      "bpm": 128,
+      "len": "medium",
+      "echo": "some",
+      "reverb": "room",
+      "tone": "warm",
+      "vinyl": "off",
+      "wow": "off",
+      "follow": "on",
+      "grid": {
+        "strum": "......x.",
+        "t5": ".....x..",
+        "t4": "....x...",
+        "t3": "...x....",
+        "t2": "..x...x.",
+        "t1": ".x......",
+        "t0": "x.......",
+        "bass": "......x."
+      }
+    },
+    "colors": [
+      [
+        255,
+        96,
+        64
+      ],
+      [
+        255,
+        192,
+        50
+      ],
+      [
+        40,
+        204,
+        184
+      ],
+      [
+        255,
+        140,
+        60
+      ],
+      [
+        90,
+        170,
+        255
+      ],
+      [
+        250,
+        232,
+        190
+      ]
+    ]
+  }
+]

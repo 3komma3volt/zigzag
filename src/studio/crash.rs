@@ -197,6 +197,9 @@ pub fn issue_url(log: &str) -> String {
 
 /// Show a file where it is: selected in Finder or Explorer, or its folder.
 pub fn reveal(path: &Path) {
+    if crate::teach::rehearse::stops_at("a file shown in the system's file browser") {
+        return;
+    }
     let mut cmd = if cfg!(target_os = "macos") {
         let mut c = std::process::Command::new("open");
         c.arg("-R").arg(path);

@@ -167,6 +167,7 @@ mod tests {
         h.state_mut().dock.reveal(PanelId::Agent);
         let ctx = h.ctx.clone();
         h.state_mut().add_note(zigzag::geom::P::new(0.0, 0.0), None);
+        h.state_mut().review.notes[0].text = "longer rays".into();
         h.state_mut().set_annotating(true);
         h.run_steps(6);
         for label in ["Agent panel", "MCP status"] {

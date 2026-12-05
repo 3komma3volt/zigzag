@@ -253,7 +253,8 @@ impl Studio {
             return;
         };
         let over = canvas.hovered() || canvas.dragged() || canvas.is_pointer_button_down_on();
-        if !over || !canvas.rect.contains(at) {
+        // (Nor under a lesson's bar, where the pointer is the bar's.)
+        if !over || !canvas.rect.contains(at) || self.teach.bar_at(at) {
             return;
         }
         ctx.set_cursor_icon(egui::CursorIcon::None);

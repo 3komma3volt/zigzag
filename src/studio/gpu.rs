@@ -105,6 +105,8 @@ pub struct StitchGpu {
     /// Per slot (the design, the design as sent to the machine): each
     /// block's content hash and bounds, for the plan generation.
     keys: Vec<Option<(u64, Vec<BlockInfo>)>>,
+    /// The Realistic look was built (see [`StitchGpu::realistic`]).
+    realistic: bool,
 }
 
 struct BlockInfo {
@@ -461,10 +463,22 @@ impl StitchGpu {
     }
 
     fn with(backend: Backend) -> Self {
+        let realistic = match &backend {
+            Backend::Gl(s) => s.lock().is_ok_and(|s| s.has_realistic()),
+            #[cfg(feature = "wgpu")]
+            Backend::Wgpu(s) => s.lock().is_ok_and(|s| s.has_realistic()),
+        };
         StitchGpu {
             backend,
             keys: vec![None, None],
+            realistic,
         }
+    }
+
+    /// Whether this GPU can draw the Realistic thread (View › Realistic
+    /// Thread): where its shader wouldn't build, Simple draws.
+    pub fn realistic(&self) -> bool {
+        self.realistic
     }
 
     /// Which renderer draws, for the status bar and the benches.
@@ -567,11 +581,13 @@ impl StitchGpu {
         let ppp = painter.ctx().pixels_per_point();
         let detail = crate::canvas::detail(painter.ctx());
         let fiber_detail = thread_detail(w, ppp);
-        let realistic = !lines && realistic_thread;
+        let realistic = !lines && realistic_thread && self.realistic;
         let clip = painter.clip_rect().intersect(rect);
         let pad = w * 0.5 + 2.0 / ppp.max(0.5) + 1.0;
         let point_r = (lines && crate::canvas::needle_points(detail, view))
             .then(|| (view.scale * 0.06).clamp(1.2, 2.2));
+        // (The needle points are culled with their block.)
+        let pad = pad.max(point_r.map_or(0.0, |r| r + 1.5));
         let mut remaining = opt.limit;
         let mut cmds = Vec::with_capacity(d.blocks.len());
         let mut wanted = Vec::with_capacity(d.blocks.len());
@@ -662,7 +678,7 @@ impl StitchGpu {
             // (A copy being dragged off: where it was as well, under it.)
             // Culling only affects GPU draw submission, not the player,
             // jumps, order or buffer residency. Test the copy separately.
-            let visible = |m| !realistic || keys[k].visible(view, rect, clip, m, pad);
+            let visible = |m| keys[k].visible(view, rect, clip, m, pad);
             if moved && opt.copy && visible(zigzag::geom::IDENTITY) {
                 cmds.push(through(zigzag::geom::IDENTITY));
             }

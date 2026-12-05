@@ -332,6 +332,7 @@ fn open(sim: Option<Sim>) -> anyhow::Result<Session> {
 
 #[cfg(feature = "ble")]
 fn ble_link() -> anyhow::Result<Box<dyn Transport>> {
+    anyhow::ensure!(!crate::teach::rehearse::stops_at("a machine over Bluetooth"), "a lesson's rehearsal connects to no machine");
     Ok(Box::new(zigzag::machine::skitch::BleLink::connect(
         Duration::from_secs(12),
     )?))

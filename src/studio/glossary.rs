@@ -35,7 +35,7 @@ pub struct ToolEntry {
 
 /// The tool strip's tools, top to bottom, each group's in its flyout's
 /// order.
-pub const TOOLS: [Tool; 24] = [
+pub const TOOLS: [Tool; 26] = [
     Tool::Select,
     Tool::Direct,
     Tool::Lasso,
@@ -54,6 +54,8 @@ pub const TOOLS: [Tool; 24] = [
     Tool::Shape,
     Tool::Rotate,
     Tool::ShapeBuilder,
+    Tool::Eraser,
+    Tool::Scissors,
     Tool::Knife,
     Tool::Angle,
     Tool::Eyedropper,
@@ -277,6 +279,28 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "With shapes selected it cuts only those; with nothing selected, anything it crosses.",
             ],
         ),
+        Tool::Eraser => (
+            "Eraser",
+            "Shift+E",
+            BUILD,
+            "Rub out part of shapes and lines.",
+            &[
+                "Drag over what you want gone: fills lose that area, lines are cut where it passes.",
+                "With shapes selected it rubs out only those; with nothing selected, anything under it.",
+                "Hold {alt} as you start to rub out everything inside a box.",
+                "{[} and {]} make the eraser smaller and bigger.",
+            ],
+        ),
+        Tool::Scissors => (
+            "Scissors",
+            "",
+            BUILD,
+            "Cut a path at a point.",
+            &[
+                "Click a line to cut it in two there: the second piece is sewn straight after the first.",
+                "Click a closed shape's outline to open it there, so a run around it starts and ends at that point.",
+            ],
+        ),
         Tool::Angle => (
             "Fill Angle",
             "G",
@@ -285,7 +309,7 @@ pub fn tool(t: Tool) -> ToolEntry {
             &[
                 "Select a fill, then drag across it in the direction you want the stitches to go.",
                 "Its line has a point at each end and one in its middle. Drag an end to turn the line, or the middle to bend it: the rows follow it, along a leaf, round a bend, in waves. Click the line for another point.",
-                "The line is a path. Direct Selection and the Pen's tools edit it too, and Follow Shape in the Stitch panel lays it down the middle of the shape.",
+                "The line is a path. Direct Selection and the Pen's tools edit it too. In the Stitch panel, the row icons lay it for you: down the middle of the shape (Follow Shape), or from side to side as an arc, a peak or a wave. Click one again to turn it over.",
                 "{Shift} keeps the drag to 15° steps. {Esc} when you're done.",
                 "Stitches that follow the shape's direction, like the length of a leaf, catch the light better.",
             ],
@@ -370,6 +394,8 @@ pub fn icon(t: Tool) -> Icon {
         Tool::Rotate => Icon::RotateTool,
         Tool::ShapeBuilder => Icon::ShapeBuilder,
         Tool::Knife => Icon::Knife,
+        Tool::Scissors => Icon::Scissors,
+        Tool::Eraser => Icon::Eraser,
         Tool::Angle => Icon::Angle,
         Tool::Eyedropper => Icon::Eyedropper,
         Tool::Measure => Icon::Measure,

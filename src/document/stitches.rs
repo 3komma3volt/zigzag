@@ -16,9 +16,9 @@ pub enum NoStitchEdit {
     Text,
     /// It isn't sewn (Don't Stitch).
     NotSewn,
-    /// It's sewn in more than one thread (a tartan, a satin in colors),
-    /// or with stops in it (an appliqué): its stitches aren't one
-    /// thread's to keep.
+    /// It's sewn in more than one thread (a tartan, a satin in colors):
+    /// its stitches aren't one thread's to keep. (An appliqué's are: its
+    /// steps are kept with the stops between them.)
     ManyThreads,
     /// Its element has no id to keep them by.
     Unnamed,
@@ -43,7 +43,7 @@ impl Document {
         }
         match s.params.kind.unwrap_or(Kind::Fill) {
             Kind::Skip => Err(NoStitchEdit::NotSewn),
-            Kind::Tartan | Kind::Applique => Err(NoStitchEdit::ManyThreads),
+            Kind::Tartan => Err(NoStitchEdit::ManyThreads),
             _ if s.params.colors.as_ref().is_some_and(|c| !c.is_empty()) => {
                 Err(NoStitchEdit::ManyThreads)
             }

@@ -149,6 +149,9 @@ pub enum Action {
     ToggleStitchLines,
     TogglePoints,
     ToggleJumps,
+    /// Draw the stitches as realistic thread, or plainly (View ›
+    /// Realistic Thread; on the GPU only).
+    ToggleRealisticThread,
     /// Show the connections between objects, and a selected fill's
     /// direction line (View › Connections, View › Stitch Direction).
     ToggleEditConnections,
@@ -538,6 +541,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::ToggleTaskBar, "Contextual Task Bar", None),
                 Item(Action::TogglePoints, "Needle Points", None),
                 Item(Action::ToggleJumps, "Jump Stitches", None),
+                Item(Action::ToggleRealisticThread, "Realistic Thread", None),
                 Item(Action::ToggleDensity, "Density Map", None),
                 Item(Action::ToggleOrder, "Sewing Order", None),
                 Sep,
@@ -882,6 +886,7 @@ impl Studio {
         let has_design = ms.has_design;
         match a {
             Action::ImportReference => !self.images.import_busy(),
+            Action::ToggleRealisticThread => self.realistic_thread_possible(),
             Action::Lock | Action::Hide => has_objects,
             Action::UnlockAll => ms.has_locked,
             Action::ShowAll => ms.has_hidden,
@@ -963,6 +968,13 @@ impl Studio {
         }
     }
 
+    /// Whether the stitches can be drawn as realistic thread: on the GPU,
+    /// where its shader built.
+    pub(crate) fn realistic_thread_possible(&self) -> bool {
+        self.view_tools.gpu_stitches
+            && self.gpu.as_ref().is_some_and(|g| g.borrow().realistic())
+    }
+
     pub fn action_enabled(&self, a: Action) -> bool {
         if of_ai(a) && !self.ai() {
             return false;
@@ -972,6 +984,7 @@ impl Studio {
         let has_design = !self.design.blocks.is_empty();
         match a {
             Action::ImportReference => !self.images.import_busy(),
+            Action::ToggleRealisticThread => self.realistic_thread_possible(),
             Action::Lock | Action::Hide => has_objects,
             Action::UnlockAll => {
                 self.doc.shapes.iter().any(|s| s.params.locked())
@@ -1109,6 +1122,7 @@ impl Studio {
             }
             Action::TogglePoints => self.view_tools.points,
             Action::ToggleJumps => self.prefs.show_jumps,
+            Action::ToggleRealisticThread => self.prefs.realistic_thread && self.realistic_thread_possible(),
             Action::ToggleEditConnections => self.prefs.edit_connections,
             Action::ToggleEditDirection => self.prefs.edit_direction,
             Action::ToggleDensity => self.view_tools.density,
@@ -1125,6 +1139,10 @@ impl Studio {
     }
 
     pub fn run_action(&mut self, a: Action) {
+        // (On the person's own design, not a lesson's copy of it.)
+        if crate::teach::of_files(a) {
+            self.teach_own_design();
+        }
         if a == Action::ImportReference && self.reject_busy_reference_import() {
             return;
         }
@@ -1347,6 +1365,12 @@ impl Studio {
                 self.prefs.show_jumps = !self.prefs.show_jumps;
                 self.prefs.save();
             }
+            Action::ToggleRealisticThread => {
+                if self.realistic_thread_possible() {
+                    self.prefs.realistic_thread = !self.prefs.realistic_thread;
+                    self.prefs.save();
+                }
+            }
             Action::ToggleEditConnections => {
                 self.prefs.edit_connections = !self.prefs.edit_connections;
                 self.prefs.save();
@@ -1477,9 +1501,9 @@ impl Studio {
             self.set_tool(Tool::Anchor);
             return;
         }
-        // Shift+M, Shift+B and Shift+` are the Shape Builder, the Blob Brush
-        // and Curvature, as in Illustrator, and Shift+P the Satin Column:
-        // taken before M, B and P alone.
+        // Shift+M, Shift+B, Shift+` and Shift+E are the Shape Builder, the
+        // Blob Brush, Curvature and the Eraser, as in Illustrator, and
+        // Shift+P the Satin Column: taken before M, B, E and P alone.
         if !ctx.egui_wants_keyboard_input() {
             let t = ctx.input_mut(|i| {
                 [
@@ -1487,6 +1511,7 @@ impl Studio {
                     (Key::B, Tool::Blob),
                     (Key::Backtick, Tool::Curvature),
                     (Key::P, Tool::Column),
+                    (Key::E, Tool::Eraser),
                 ]
                 .into_iter()
                 .find(|(k, _)| i.consume_key(Modifiers::SHIFT, *k))
@@ -1601,7 +1626,24 @@ impl Studio {
             ui.visuals_mut().button_frame = false;
             ui.spacing_mut().item_spacing.x = 12.0;
             for (title, entries) in self.menus() {
-                ui.menu_button(tr(title), |ui| self.menu_entries(ui, &ctx, &entries));
+                // A menu hangs from its title, so it has the window below
+                // that to open in: more rows than fit there scroll. The
+                // title's bottom edge is last frame's (it was drawn before
+                // it could be clicked), measured and not worked out from
+                // the bar: the titles sit centred in a taller title bar,
+                // and a menu thought to have more room than it has opens
+                // beside its title, over the next ones.
+                let hangs_from = egui::Id::unique(("menu-title-bottom", title));
+                let top = ui
+                    .data(|d| d.get_temp::<f32>(hangs_from))
+                    .unwrap_or_else(|| ui.max_rect().bottom());
+                let max_h = menu_max_height(ui, top);
+                let title_resp = ui
+                    .menu_button(tr(title), |ui| {
+                        menu_scrolled(ui, max_h, |ui| self.menu_entries(ui, &ctx, &entries));
+                    })
+                    .response;
+                ui.data_mut(|d| d.insert_temp(hangs_from, title_resp.rect.bottom()));
             }
         });
     }
@@ -1652,31 +1694,41 @@ impl Studio {
                     ui.separator();
                 }
                 Sub(title, v) => {
-                    ui.menu_button(row(false, tr(*title)), |ui| {
-                        self.menu_entries_with(ui, ctx, v, ms)
-                    });
+                    let sub = ui
+                        .menu_button(row(false, tr(*title)), |ui| {
+                            menu_scrolled(ui, submenu_max_height(ui), |ui| {
+                                self.menu_entries_with(ui, ctx, v, ms);
+                            });
+                        })
+                        .response;
+                    self.menu_reveal(&sub, tr(*title));
                 }
                 RecentMenu => {
                     ui.menu_button(row(false, tr(RECENT_TITLE)), |ui| {
-                        ui.set_min_width(220.0);
-                        for (i, label) in self.recent.labels().into_iter().enumerate() {
-                            let full = self.recent.files()[i].display().to_string();
-                            if ui.button(label).on_hover_text(full).clicked() {
-                                self.run_action(Action::OpenRecent(i));
+                        menu_scrolled(ui, submenu_max_height(ui), |ui| {
+                            ui.set_min_width(220.0);
+                            for (i, label) in self.recent.labels().into_iter().enumerate() {
+                                let full = self.recent.files()[i].display().to_string();
+                                if ui.button(label).on_hover_text(full).clicked() {
+                                    self.run_action(Action::OpenRecent(i));
+                                    ui.close();
+                                }
+                            }
+                            if !self.recent.files().is_empty() {
+                                ui.separator();
+                            }
+                            let clear = egui::Button::new(tr(CLEAR_RECENT));
+                            if ui
+                                .add_enabled(
+                                    self.action_enabled_with(Action::ClearRecent, ms),
+                                    clear,
+                                )
+                                .clicked()
+                            {
+                                self.run_action(Action::ClearRecent);
                                 ui.close();
                             }
-                        }
-                        if !self.recent.files().is_empty() {
-                            ui.separator();
-                        }
-                        let clear = egui::Button::new(tr(CLEAR_RECENT));
-                        if ui
-                            .add_enabled(self.action_enabled_with(Action::ClearRecent, ms), clear)
-                            .clicked()
-                        {
-                            self.run_action(Action::ClearRecent);
-                            ui.close();
-                        }
+                        });
                     });
                 }
                 Item(a, label, sc) => {
@@ -1688,12 +1740,27 @@ impl Studio {
                         b = b.shortcut_text(ctx.format_shortcut(&sc.egui()));
                     }
                     let resp = ui.add_enabled(self.action_enabled_with(*a, ms), b);
+                    self.menu_reveal(&resp, tr(*label));
                     if resp.clicked() {
                         self.run_action(*a);
                         ui.close();
                     }
                 }
             }
+        }
+    }
+
+    /// A menu's row the teacher is looking for (see `Teach::menu_reveal`):
+    /// the menu is scrolled to it, where it's longer than the window has
+    /// room for.
+    fn menu_reveal(&mut self, row: &egui::Response, label: &str) {
+        let Some((name, since)) = &self.teach.menu_reveal else { return };
+        if row.ctx.input(|i| i.time) - since > 1.5 {
+            self.teach.menu_reveal = None;
+        } else if *name == crate::teach::plain(label) {
+            row.scroll_to_me(Some(egui::Align::Center));
+            row.ctx.request_repaint();
+            self.teach.menu_reveal = None;
         }
     }
 
@@ -1712,9 +1779,56 @@ impl Studio {
 /// The width of the check-mark column in an in-window menu.
 const MENU_CHECK: f32 = 12.0;
 
+/// The least of a menu's rows shown, however short the window: two rows.
+const MENU_MIN_HEIGHT: f32 = 40.0;
+
+/// The most room the rows of an in-window menu get when the menu opens at
+/// `top`: the window from there down, less the menu's own frame and a
+/// little air under it. (egui has no such limit: a menu taller than the
+/// window is moved up over the bar and its last rows can't be reached.)
+fn menu_max_height(ui: &egui::Ui, top: f32) -> f32 {
+    let frame = ui.spacing().menu_margin.sum().y;
+    let air = crate::theme::space::M;
+    (ui.ctx().content_rect().bottom() - top - frame - air).max(MENU_MIN_HEIGHT)
+}
+
+/// The same for a submenu, which opens beside its row and is moved up to
+/// fit: the whole window, with air above as well.
+fn submenu_max_height(ui: &egui::Ui) -> f32 {
+    menu_max_height(ui, ui.ctx().content_rect().top() + crate::theme::space::M)
+}
+
+/// A menu's rows, scrolling once there are more than `max_h` of them. A
+/// menu that fits is laid out as it was without this. One that doesn't
+/// shows a thin scroll bar from the start, and not only once the pointer
+/// is over it, to say there's more below; the bar has a strip of its
+/// own, clear of the shortcuts and the submenu arrows.
+fn menu_scrolled(ui: &mut egui::Ui, max_h: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let scroll = &mut ui.spacing_mut().scroll;
+    scroll.dormant_handle_opacity = 0.5;
+    scroll.floating_allocated_width = 6.0;
+    egui::ScrollArea::vertical()
+        .max_height(max_h)
+        .min_scrolled_height(max_h)
+        .show(ui, add);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn realistic_thread_needs_stitches_drawn_on_the_gpu() {
+        // No GPU (as on a computer whose graphics can't draw them): View ›
+        // Realistic Thread is off and can't be turned on; the choice kept
+        // for when it can is left as it was.
+        let mut s = crate::app::Studio::with_file(None, None);
+        assert!(s.gpu.is_none() && s.prefs.realistic_thread);
+        assert!(!s.action_enabled(Action::ToggleRealisticThread));
+        assert_eq!(s.action_checked(Action::ToggleRealisticThread), Some(false));
+        s.run_action(Action::ToggleRealisticThread);
+        assert!(s.prefs.realistic_thread);
+    }
 
     #[test]
     fn a_menu_without_some_commands_has_no_stray_rules() {
@@ -1870,5 +1984,93 @@ mod tests {
         );
         assert!(body.contains(&format!("ZigZag%20{}%20on", env!("CARGO_PKG_VERSION"))));
         assert!(body.starts_with("%2A%2AWhat%20happened%2A%2A%0A"));
+    }
+
+    /// The Object menu's rows in a window `size`, the bar laid out by
+    /// `bar`: where "Object" ends, and the first and last rows before and
+    /// after the wheel is turned over the menu.
+    fn object_menu_in(
+        size: egui::Vec2,
+        bar: impl FnMut(&mut egui::Ui, &mut crate::app::Studio),
+    ) -> (f32, [egui::Rect; 2], [egui::Rect; 2]) {
+        use egui_kittest::kittest::Queryable;
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(size)
+            .build_ui_state(bar, crate::app::Studio::with_file(None, None));
+        let menus = h.state().menus();
+        let (_, object) = menus.iter().find(|(t, _)| *t == "Object").unwrap();
+        let (Some(Sub(first, _)), Some(Item(_, last, _))) = (object.first(), object.last()) else {
+            panic!("the Object menu no longer starts with a submenu and ends with a command");
+        };
+        let rect = |h: &egui_kittest::Harness<'_, crate::app::Studio>, label: &str| {
+            let r = h.get_by_label(label).rect();
+            egui::Rect::from_min_max(
+                egui::pos2(r.left() as f32, r.top() as f32),
+                egui::pos2(r.right() as f32, r.bottom() as f32),
+            )
+        };
+        let title = rect(&h, "Object");
+        h.get_by_label("Object").click();
+        h.run_steps(6);
+        let before = [rect(&h, first), rect(&h, last)];
+        h.hover_at(before[0].center());
+        h.run_steps(2);
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -2000.0),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(8);
+        (title.bottom(), before, [rect(&h, first), rect(&h, last)])
+    }
+
+    #[test]
+    fn a_menu_taller_than_the_window_stays_under_its_title_and_scrolls() {
+        // The bar as the title bar lays it out (the titles centred in a
+        // strip taller than they are), and as a plain row.
+        for in_titlebar in [true, false] {
+            for height in [300.0, 420.0] {
+                let (title_bottom, before, after) =
+                    object_menu_in(egui::Vec2::new(600.0, height), move |ui, s| {
+                        if in_titlebar {
+                            egui::Panel::top("titlebar")
+                                .exact_size(crate::chrome::Bars::STANDARD.titlebar)
+                                .show(ui, |ui| ui.horizontal_centered(|ui| s.menu_bar(ui)));
+                        } else {
+                            ui.horizontal(|ui| s.menu_bar(ui));
+                        }
+                    });
+                let name = if in_titlebar { "title bar" } else { "row" };
+                let at = format!("{name}, {height} high");
+                // Under "Object", not over the bar or beside the title.
+                assert!(
+                    before[0].top() >= title_bottom,
+                    "{at}: the menu opens at {}, its title ends at {title_bottom}",
+                    before[0].top()
+                );
+                // Its last command starts out past the window's edge,
+                assert!(before[1].bottom() > height, "{at}: the menu fits, nothing to test");
+                // and the wheel brings it in.
+                assert!(
+                    after[1].bottom() <= height,
+                    "{at}: the last command is still out of reach at {}",
+                    after[1].bottom()
+                );
+                assert!(after[0].top() < before[0].top(), "{at}: the rows didn't move");
+            }
+        }
+    }
+
+    #[test]
+    fn a_menu_that_fits_has_all_its_rows_showing() {
+        let (title_bottom, before, after) = object_menu_in(egui::Vec2::new(600.0, 1000.0), |ui, s| {
+            ui.horizontal(|ui| s.menu_bar(ui));
+        });
+        assert!(before[0].top() >= title_bottom);
+        assert!(before[1].bottom() < 1000.0, "the last row ends at {}", before[1].bottom());
+        // Nothing to scroll: the wheel leaves it where it is.
+        assert_eq!(before, after);
     }
 }

@@ -43,12 +43,12 @@ pub struct Tab {
     stable: Document,
     design: Design,
     issues: Vec<Issue>,
-    names: Vec<String>,
+    pub(crate) names: Vec<String>,
     dirty: bool,
     plan_ms: f64,
     pub(crate) modified: bool,
     pub(crate) selected: Option<usize>,
-    multi: Vec<usize>,
+    pub(crate) multi: Vec<usize>,
     images: Vec<String>,
     isolated: Vec<String>,
     expanded: HashSet<String>,
@@ -101,6 +101,29 @@ impl Tab {
             chat: Default::default(),
             deleted_names: Vec::new(),
         }
+    }
+
+    /// What's left in a tab's place while it's swapped with the document
+    /// in front: nothing of its own.
+    fn husk() -> Tab {
+        Tab::blank(0)
+    }
+
+    pub(crate) fn design(&self) -> &Design {
+        &self.design
+    }
+
+    /// The view it's drawn through while it isn't in front: its own, once
+    /// it has been fitted to the canvas; until then `live`'s.
+    pub(crate) fn view_or(&self, live: View) -> View {
+        if self.fit_pending { live } else { self.view }
+    }
+
+    /// The view it's drawn through from now on, set while it isn't in
+    /// front (and kept when it comes to the front: it isn't fitted over).
+    pub(crate) fn view_set(&mut self, view: View) {
+        self.view = view;
+        self.fit_pending = false;
     }
 
     /// Its plan is of the document as it is (it was planned when it was
@@ -257,8 +280,17 @@ impl Studio {
 
     /// Swap the document in front with tab `i`'s.
     fn swap_live(&mut self, i: usize) {
+        let mut t = std::mem::replace(&mut self.tabs.list[i], Tab::husk());
+        self.swap_doc(&mut t);
+        self.session.swap_doc(&mut t.saved, &mut t.rec, &mut t.plan);
+        self.agent.swap_chat(&mut t.chat);
+        self.tabs.list[i] = t;
+    }
+
+    /// Swap the document in front with `t`'s: the document and what's
+    /// shown of it, not its recovery file or its chat.
+    fn swap_doc(&mut self, t: &mut Tab) {
         use std::mem::swap;
-        let t = &mut self.tabs.list[i];
         swap(&mut self.doc, &mut t.doc);
         swap(&mut self.stable, &mut t.stable);
         swap(&mut self.design, &mut t.design);
@@ -280,8 +312,37 @@ impl Studio {
         swap(&mut self.player, &mut t.player);
         swap(&mut self.plan_cache, &mut t.plan_cache);
         swap(&mut self.deleted_names, &mut t.deleted_names);
-        self.session.swap_doc(&mut t.saved, &mut t.rec, &mut t.plan);
-        self.agent.swap_chat(&mut t.chat);
+    }
+
+    /// A copy of the document in front, to keep aside: a lesson's, which
+    /// the teacher works on beside the person's own (see `teach`). It has
+    /// no recovery file and no chat, and is in no tab.
+    pub(crate) fn copy_aside(&self, fit: bool) -> Tab {
+        Tab {
+            fit_pending: fit,
+            modified: self.modified,
+            doc: self.doc.clone(),
+            stable: self.doc.clone(),
+            design: self.design.clone(),
+            issues: self.issues.clone(),
+            names: self.names.clone(),
+            dirty: self.dirty,
+            plan_ms: self.plan_ms,
+            selected: self.selected,
+            multi: self.layout.multi.clone(),
+            view: self.view,
+            ..Tab::blank(u32::MAX)
+        }
+    }
+
+    /// Put `t`'s document in front and the one in front in `t`, as a
+    /// change of tab does, the recovery file and the chat staying as they
+    /// are: while a copy kept aside is in front, nothing is written for
+    /// recovery (see `keep_session_at`).
+    pub(crate) fn swap_aside(&mut self, t: &mut Tab) {
+        self.leave_tab();
+        self.swap_doc(t);
+        self.enter_tab();
     }
 
     /// The tab holding the document with recovery number `rec`.
@@ -414,6 +475,9 @@ impl Studio {
         if j == self.tabs.active || j >= self.tab_count() {
             return;
         }
+        // (Tabs are the person's documents: never a lesson's copy of one.
+        // A lesson stays with the tab it was given in.)
+        self.teach_leave_tab();
         // (Another tab looked at: the one opened last is a tab like any
         // other from here on.)
         self.tabs.opened_from = None;
@@ -427,6 +491,7 @@ impl Studio {
 
     /// Open a new, empty tab after the one in front and bring it forward.
     pub fn new_tab(&mut self) {
+        self.teach_leave_tab();
         let from = self.session.rec;
         self.leave_tab();
         let a = self.tabs.active;
@@ -477,6 +542,7 @@ impl Studio {
 
     /// Close tab `i`, asking first if it has unsaved changes.
     pub fn close_tab(&mut self, i: usize) {
+        self.teach_own_design();
         if i >= self.tab_count() {
             return;
         }
@@ -497,6 +563,7 @@ impl Studio {
     /// Close tab `i` without asking. The last tab closed leaves an empty
     /// document.
     pub fn discard_tab(&mut self, i: usize) {
+        self.teach_own_design();
         if i >= self.tab_count() {
             return;
         }
@@ -505,6 +572,8 @@ impl Studio {
         } else {
             self.tabs.list[i].rec
         };
+        // (A lesson given in it goes with it.)
+        self.teach_closing(rec);
         self.images.cancel_import_for(rec);
         if self.tab_count() == 1 {
             self.leave_tab();
@@ -973,6 +1042,11 @@ impl Studio {
     /// loses nothing: the documents come back next time as they are, and
     /// their files stay as they were.
     pub fn quit_prompt(&mut self, ctx: &egui::Context) {
+        // (A lesson ends with the window: asked of the person's documents,
+        // not of a lesson's copy of one.)
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.teach_end();
+        }
         if ctx.input(|i| i.viewport().close_requested()) && !self.may_close() {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }

@@ -474,7 +474,7 @@ impl Api {
         // Two minutes, and longer for a big upload on a slow line (as if
         // at 20 kB a second).
         let max_time = (120 + body.map_or(0, |b| b.1.len()) / 20_000).to_string();
-        let mut cmd = Command::new("curl");
+        let mut cmd = Command::new(crate::teach::rehearse::program("curl"));
         cmd.args(["--silent", "--show-error", "--request", method])
             .args([
                 "--proto",
@@ -1063,6 +1063,10 @@ fn choice_w(ui: &mut egui::Ui, on: bool, title: &str, what: &str, w: f32) -> boo
 /// How wide the share settings' menus are.
 const MENU_W: f32 = 300.0;
 
+/// A shared design's page, for those who haven't shared one yet. The
+/// site forwards it to the design it names (zigzag-front, EXAMPLE_SHARE).
+const EXAMPLE_URL: &str = "https://zigzag.diy/share/example";
+
 /// A line between a menu's options.
 pub(crate) fn divider(ui: &mut egui::Ui) {
     ui.add_space(2.0);
@@ -1225,6 +1229,8 @@ fn value_link(ui: &mut egui::Ui, text: &str, icon: Icon, what: &str) -> egui::Re
 impl Studio {
     /// The toolbar's Share and Export button: the panel, or away with it.
     pub(crate) fn toggle_share_panel(&mut self) {
+        // (The person's own design is what's shared, not a lesson's copy.)
+        self.teach_own_design();
         if self.share.open.is_some() && !self.share.from_menu {
             self.share.open = None;
         } else {
@@ -1576,6 +1582,14 @@ impl Studio {
                     crate::theme::caption(ui, tr("Sharing…"));
                 } else {
                     crate::theme::caption(ui, tr("Not shared yet."));
+                    // Never shared anything: what a share looks like.
+                    if self.share.store().shares.is_empty()
+                        && underlined(ui, tr("See an example"))
+                            .on_hover_text(tr("A shared design's page on zigzag.diy"))
+                            .clicked()
+                    {
+                        crate::sew::open_url(EXAMPLE_URL);
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if accent_button(

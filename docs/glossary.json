@@ -350,6 +350,32 @@
     {
       "group": "Shape Builder Tools",
       "how": [
+        "Drag over what you want gone: fills lose that area, lines are cut where it passes.",
+        "With shapes selected it rubs out only those; with nothing selected, anything under it.",
+        "Hold {alt} as you start to rub out everything inside a box.",
+        "{[} and {]} make the eraser smaller and bigger."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"14.4,1.44 21.6,8.64 10.08,20.16 2.88,12.96\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"6.72,9.12 13.92,16.32 10.08,20.16 2.88,12.96\" fill=\"currentColor\"/><polyline points=\"13.44,23 23.04,23\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
+      "id": "eraser",
+      "key": "Shift+E",
+      "name": "Eraser",
+      "summary": "Rub out part of shapes and lines."
+    },
+    {
+      "group": "Shape Builder Tools",
+      "how": [
+        "Click a line to cut it in two there: the second piece is sewn straight after the first.",
+        "Click a closed shape's outline to open it there, so a run around it starts and ends at that point."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"7.2,14.88 20.64,1.92\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"16.8,14.88 3.36,1.92\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"10.32\" r=\"0.96\" fill=\"currentColor\"/><circle cx=\"5.28\" cy=\"18.96\" r=\"3.36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><circle cx=\"18.72\" cy=\"18.96\" r=\"3.36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
+      "id": "scissors",
+      "key": "",
+      "name": "Scissors",
+      "summary": "Cut a path at a point."
+    },
+    {
+      "group": "Shape Builder Tools",
+      "how": [
         "Draw a cut right across a filled shape to part it.",
         "Hold {alt} as you start for a straight cut.",
         "With shapes selected it cuts only those; with nothing selected, anything it crosses."
@@ -365,7 +391,7 @@
       "how": [
         "Select a fill, then drag across it in the direction you want the stitches to go.",
         "Its line has a point at each end and one in its middle. Drag an end to turn the line, or the middle to bend it: the rows follow it, along a leaf, round a bend, in waves. Click the line for another point.",
-        "The line is a path. Direct Selection and the Pen's tools edit it too, and Follow Shape in the Stitch panel lays it down the middle of the shape.",
+        "The line is a path. Direct Selection and the Pen's tools edit it too. In the Stitch panel, the row icons lay it for you: down the middle of the shape (Follow Shape), or from side to side as an arc, a peak or a wave. Click one again to turn it over.",
         "{Shift} keeps the drag to 15° steps. {Esc} when you're done.",
         "Stitches that follow the shape's direction, like the length of a leaf, catch the light better."
       ],
@@ -430,5 +456,5 @@
       "summary": "Add lettering along a path."
     }
   ],
-  "version": "0.1.17"
+  "version": "0.1.18"
 }

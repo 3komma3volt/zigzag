@@ -280,6 +280,26 @@ pub fn hit_segment(path: &[SubPath], q: P, tol: f64) -> Option<(usize, usize, f6
             if q.x < lo.x - tol || q.x > hi.x + tol || q.y < lo.y - tol || q.y > hi.y + tol {
                 continue;
             }
+            // A straight segment (both handles on their anchors): `q`
+            // dropped onto the line, rather than the curve walked. That
+            // says how far along the line it is, `u`; what's asked for is
+            // the curve's own parameter (`split` and `bend_segment` take
+            // it), and the curve is 3t² − 2t³ of the way along at `t`:
+            // this is that, solved for `t`.
+            if c[1] == c[0] && c[2] == c[3] {
+                let d = c[3] - c[0];
+                let u = if d.dot(d) > 1e-12 {
+                    ((q - c[0]).dot(d) / d.dot(d)).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let dist = (c[0] + d * u - q).len();
+                if dist <= tol && best.is_none_or(|(bd, _)| dist < bd) {
+                    let t = 0.5 - ((1.0 - 2.0 * u).asin() / 3.0).sin();
+                    best = Some((dist, (s, a, t.clamp(0.0, 1.0))));
+                }
+                continue;
+            }
             const N: usize = 48;
             for k in 0..N {
                 let (t0, t1) = (k as f64 / N as f64, (k + 1) as f64 / N as f64);
@@ -1856,13 +1876,41 @@ fn arc_handle_len(chord: P, dir: P) -> f64 {
     2.0 * HANDLE_K * l / (1.0 + cos)
 }
 
+/// cos 75°: the circle's tangent at a smooth point is kept while each of
+/// its two segments is at most 150° of the circle ([`bisect_past_semicircle`]).
+const PAST_ARC: f64 = 0.258_819_045_102_520_8;
+
+/// The direction a smooth point's curve leaves along: `u`, the tangent of
+/// the circle through it and its neighbours, while that's ahead along both
+/// chords (`into`, the way the incoming chord arrives, and `out`, the way
+/// the outgoing one leaves; unit vectors). The tangent leaves each chord at
+/// half that segment's share of the circle, so where a segment is more
+/// than a semicircle of it (a short chord beside a long one that turns
+/// back) the tangent points away from that neighbour, and the curve hooks
+/// out and loops round to it. From 150° the direction turns toward the
+/// bisector of the two chords, which leads along both, and is the bisector
+/// from 180°, so it changes smoothly as a point is dragged through.
+fn bisect_past_semicircle(u: P, into: P, out: P) -> P {
+    let worst = u.dot(into).min(u.dot(out));
+    let bisector = into + out;
+    let lb = bisector.len();
+    if worst >= PAST_ARC || lb <= 1e-9 {
+        return u;
+    }
+    let w = (1.0 - worst / PAST_ARC).min(1.0);
+    let d = u * (1.0 - w) + bisector * (w / lb);
+    // (Both lie within the turn, which is under a half turn: never opposed.)
+    d * (1.0 / d.len().max(1e-12))
+}
+
 /// The handles (in, out) of a smooth point `p` between `prev` and `next`,
 /// so that the curve through the three follows the circle through them:
-/// both along that circle's tangent at `p`, each as long as [`arc_handle_len`]
-/// says for its own segment; in a turn tighter than 30° shorter, by the
-/// square of how far it is under, so a narrow V comes to a point. None
-/// when there's no direction (a chord of no length, or a fold straight
-/// back on itself): the point is then a corner.
+/// both along that circle's tangent at `p` (unless a segment would go more
+/// than 150° round it: [`bisect_past_semicircle`]), each as long as
+/// [`arc_handle_len`] says for its own segment; in a turn tighter than 30°
+/// shorter, by the square of how far it is under, so a narrow V comes to a
+/// point. None when there's no direction (a chord of no length, or a fold
+/// straight back on itself): the point is then a corner.
 pub fn smooth_handles(prev: P, p: P, next: P) -> Option<(P, P)> {
     let (a, b) = (prev - p, next - p);
     let (la2, lb2) = (a.dot(a), b.dot(b));
@@ -1878,7 +1926,7 @@ pub fn smooth_handles(prev: P, p: P, next: P) -> Option<(P, P)> {
     if !lt.is_finite() || lt * la2.sqrt().min(lb2.sqrt()) <= 1e-9 {
         return None;
     }
-    let u = t * (1.0 / lt);
+    let u = bisect_past_semicircle(t * (1.0 / lt), -a * (1.0 / la2.sqrt()), b * (1.0 / lb2.sqrt()));
     // sin(φ/2) = √((1 − cos φ) / 2), φ the angle at `p` between the chords.
     let cos = (a.dot(b) / (la2.sqrt() * lb2.sqrt())).clamp(-1.0, 1.0);
     let k = (((1.0 - cos) / 2.0).sqrt() / TIGHT_TURN).min(1.0).powi(2);
@@ -2978,6 +3026,74 @@ mod tests {
         assert!(smooth_handles(a, a, c).is_none());
     }
 
+    /// Every segment's handles lead along its chord: none points back,
+    /// which would hook the curve before it reaches the next point.
+    fn no_hooks(sp: &SubPath) {
+        for (a, b) in sp.segments() {
+            let c = sp.cubic(a, b);
+            let chord = c[3] - c[0];
+            assert!((c[1] - c[0]).dot(chord) >= -1e-9, "hook leaving {a}: {c:?}");
+            assert!((c[3] - c[2]).dot(chord) >= -1e-9, "hook arriving at {b}: {c:?}");
+        }
+    }
+
+    #[test]
+    fn curvature_short_then_long_chord_has_no_hook() {
+        // A short step, then a long one back past where it began: the
+        // circle through the three would leave the middle point going the
+        // wrong way and loop round its far side to the next.
+        let (a, b) = (P::new(0.0, 0.0), P::new(10.0, 0.0));
+        for next in [P::new(-100.0, 100.0), P::new(-20.0, 30.0), P::new(-300.0, 60.0)] {
+            for (first, last) in [(false, false), (true, true), (false, true)] {
+                let pts = [(a, first), (b, false), (next, last)];
+                let sp = curvature_spline(&pts, false);
+                assert!(sp.anchors[1].is_smooth());
+                no_hooks(&sp);
+            }
+            no_hooks(&curvature_spline(&[(a, false), (b, false), (next, false)], true));
+        }
+        // A short first step, a long climb, a corner.
+        let pts = [
+            (P::new(0.0, 0.0), true),
+            (P::new(1.0, 0.0), false),
+            (P::new(0.5, 100.0), false),
+            (P::new(80.0, 100.0), true),
+        ];
+        no_hooks(&curvature_spline(&pts, false));
+        // Unevenly spaced points all round: never a hook.
+        for i in 0..24 {
+            for j in 0..24 {
+                let ang = |k: i32| (k as f64 * 15.0).to_radians();
+                let prev = P::new(5.0 * ang(i).cos(), 5.0 * ang(i).sin());
+                let next = P::new(120.0 * ang(j).cos() + 30.0, 120.0 * ang(j).sin());
+                let pts = [(prev, false), (P::new(0.0, 0.0), false), (next, false)];
+                no_hooks(&curvature_spline(&pts, false));
+            }
+        }
+    }
+
+    #[test]
+    fn curvature_handles_turn_gradually_past_a_semicircle() {
+        // Moving the next point a little moves the middle point's handles a
+        // little, through the turn where the circle's tangent gives way.
+        let (prev, p) = (P::new(0.0, 0.0), P::new(10.0, 0.0));
+        let mut last: Option<(P, P)> = None;
+        for k in 0..=400 {
+            let t = k as f64 / 400.0 * std::f64::consts::PI * 0.95;
+            let next = p + P::new(100.0 * t.cos(), 100.0 * t.sin());
+            let (h_in, h_out) = smooth_handles(prev, p, next).unwrap();
+            if let Some((i0, o0)) = last {
+                assert!(
+                    h_in.dist(i0) < 0.5 && h_out.dist(o0) < 2.0,
+                    "jump at {k}: {:?} → {:?}",
+                    (i0, o0),
+                    (h_in, h_out)
+                );
+            }
+            last = Some((h_in, h_out));
+        }
+    }
+
     #[test]
     fn measured_handles_zero_length_closing_segment_and_nan_part() {
         let sp = SubPath {
@@ -3142,5 +3258,40 @@ mod curvature_edit_tests {
             assert!(hit_segment(&line, P::new(x, 10.0), 5.0).is_none());
             assert!(hit_segment(&line, P::new(106.0, 0.0), 5.0).is_none());
         }
+    }
+
+    #[test]
+    fn a_straight_segment_is_hit_where_the_pointer_is() {
+        // A straight segment isn't walked: the pointer is dropped onto the
+        // line. What comes back is still the curve's parameter, which
+        // isn't how far along the line that is.
+        let (a, b) = (P::new(10.0, 20.0), P::new(130.0, 70.0));
+        let line = vec![SubPath { anchors: vec![Anchor::corner(a), Anchor::corner(b)], closed: false }];
+        let c = line[0].cubic(0, 1);
+        let off = P::new(-5.0, 12.0) * (1.0 / 13.0);
+        for k in 0..=40 {
+            let u = k as f64 / 40.0;
+            let on = a.lerp(b, u);
+            let (s, i, t) = hit_segment(&line, on + off * 2.0, 3.0).unwrap();
+            assert_eq!((s, i), (0, 0));
+            assert!(cubic_at(&c, t).dist(on) < 1e-9, "{u}: {t} is {:?}", cubic_at(&c, t));
+            let mut cut = line.clone();
+            let at = split(&mut cut, s, i, t);
+            assert!(cut[at.0].anchors[at.1].p.dist(on) < 1e-9, "{u}");
+            assert!(hit_segment(&line, on + off * 4.0, 3.0).is_none(), "{u}");
+        }
+        // Past an end, the end; of two segments, the nearer.
+        let (_, _, t) = hit_segment(&line, b + P::new(1.0, 0.0), 3.0).unwrap();
+        assert_eq!(t, 1.0);
+        let two = vec![line[0].clone(), SubPath {
+            anchors: vec![Anchor::corner(a + off * 3.0), Anchor::corner(b + off * 3.0)],
+            closed: false,
+        }];
+        assert_eq!(hit_segment(&two, a.lerp(b, 0.5) + off * 2.0, 3.0).unwrap().0, 1);
+        assert_eq!(hit_segment(&two, a.lerp(b, 0.5) + off, 3.0).unwrap().0, 0);
+        // A point alone, or two on one spot: within reach of it.
+        let dot = vec![SubPath { anchors: vec![Anchor::corner(a), Anchor::corner(a)], closed: false }];
+        assert!(hit_segment(&dot, a + P::new(2.0, 0.0), 3.0).is_some());
+        assert!(hit_segment(&dot, a + P::new(4.0, 0.0), 3.0).is_none());
     }
 }

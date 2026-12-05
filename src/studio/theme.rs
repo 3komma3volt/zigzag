@@ -93,6 +93,13 @@ pub fn pal_ui(ui: &egui::Ui) -> Pal {
 
 /// System UI font: San Francisco on macOS, else Inter or another clean sans.
 fn system_font() -> Option<(String, Vec<u8>, u32)> {
+    system_font_at(usvg::fontdb::Weight::NORMAL)
+}
+
+/// The system UI font's face nearest a weight. (San Francisco is one file
+/// with a weight axis: the same at any weight, and set on the axis by
+/// whoever asked.)
+fn system_font_at(weight: usvg::fontdb::Weight) -> Option<(String, Vec<u8>, u32)> {
     for path in [
         "/System/Library/Fonts/SFNS.ttf",
         "/System/Library/Fonts/SFNSText.ttf",
@@ -113,6 +120,7 @@ fn system_font() -> Option<(String, Vec<u8>, u32)> {
     ] {
         let query = usvg::fontdb::Query {
             families: &[usvg::fontdb::Family::Name(family)],
+            weight,
             ..Default::default()
         };
         if let Some(id) = db.query(&query)
@@ -253,6 +261,19 @@ pub fn semibold(size: f32) -> FontId {
     }
 }
 
+const HEAVY: &str = "heavy";
+
+/// The font of a lesson's video captions: the system font at its heavy
+/// weight, as the words over a phone video are. (The ordinary font where
+/// the system's has no weights, and until [`install`] has run.)
+pub fn heavy(size: f32) -> FontId {
+    if HAS_SEMIBOLD.load(std::sync::atomic::Ordering::Relaxed) {
+        FontId::new(size, FontFamily::Name(HEAVY.into()))
+    } else {
+        FontId::proportional(size)
+    }
+}
+
 /// Fonts and both appearances; the system setting picks between them.
 pub fn install(ctx: &egui::Context) {
     install_look(ctx);
@@ -281,6 +302,18 @@ pub(crate) fn install_look(ctx: &egui::Context) {
         let mut bold = data.clone();
         bold.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", 600.0)]);
         fonts.font_data.insert(SEMIBOLD.into(), Arc::new(bold));
+        // And at its heaviest, for the words over a lesson's video: on the
+        // weight axis, or the family's bold face where it has no axis.
+        let mut black = match system_font_at(usvg::fontdb::Weight::EXTRA_BOLD) {
+            Some((_, bytes, index)) => {
+                let mut d = FontData::from_owned(bytes);
+                d.index = index;
+                d
+            }
+            None => data.clone(),
+        };
+        black.tweak.coords = egui::epaint::text::VariationCoords::new([(b"wght", 800.0)]);
+        fonts.font_data.insert(HEAVY.into(), Arc::new(black));
         heavy = true;
         fonts.font_data.insert(name.clone(), Arc::new(data));
         fonts
@@ -297,9 +330,16 @@ pub(crate) fn install_look(ctx: &egui::Context) {
     if heavy {
         family.insert(0, SEMIBOLD.into());
     }
+    let mut heaviest = family.clone();
+    if heavy {
+        heaviest[0] = HEAVY.into();
+    }
     fonts
         .families
         .insert(FontFamily::Name(SEMIBOLD.into()), family);
+    fonts
+        .families
+        .insert(FontFamily::Name(HEAVY.into()), heaviest);
     ctx.set_fonts(fonts);
     let base = (*ctx.global_style()).clone();
     ctx.set_style_of(Theme::Light, style_for(&LIGHT, &base));
@@ -490,19 +530,6 @@ pub fn small_button_w(ui: &egui::Ui, label: &str) -> f32 {
     let font = egui::TextStyle::Button.resolve(ui.style());
     let text = ui.painter().layout_no_wrap(label.to_string(), font, Color32::WHITE);
     text.size().x + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
-}
-
-/// Whether checkboxes named `names` fit side by side in what's left of a
-/// row.
-fn checks_fit(ui: &egui::Ui, names: &[&str]) -> bool {
-    let font = egui::TextStyle::Button.resolve(ui.style());
-    let s = ui.spacing();
-    let each = |n: &&str| {
-        let text = ui.painter().layout_no_wrap(n.to_string(), font.clone(), Color32::WHITE);
-        s.icon_width + s.icon_spacing + text.size().x
-    };
-    let gaps = s.item_spacing.x * names.len().saturating_sub(1) as f32;
-    names.iter().map(each).sum::<f32>() + gaps <= ui.available_width()
 }
 
 /// A stitch setting's unit. Where units are left off, "mm" is while it's
@@ -699,27 +726,53 @@ impl ShowValue for egui::ComboBox<'_> {
     }
 }
 
-/// Several checkboxes (`names`) for one setting: side by side, or where
-/// they don't fit on their line, under a menu that says what they're set
-/// to (`now`).
-pub fn folded<R>(
+/// Icons painted in a box in a color (one of [`icons::paint`]'s, or the
+/// Layers list's marks), and how wide they are.
+pub type PaintIcon<'a> = (f32, &'a dyn Fn(&egui::Painter, Rect, Color32));
+
+/// A menu of checkboxes (what `add` puts in it), saying `now` what's on,
+/// after `icon`s if it has any, `width` wide at most; pointed at, `all` of
+/// it (`now` may be short of it). What `add` returned, if the menu was
+/// open.
+#[allow(clippy::too_many_arguments)]
+pub fn checks_menu<R>(
     ui: &mut egui::Ui,
     id: &str,
     label: egui::Id,
     now: &str,
-    names: &[&str],
+    all: &str,
+    icon: Option<PaintIcon>,
+    width: f32,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
-    if !snug(ui) || checks_fit(ui, names) {
-        return Some(add(ui));
-    }
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let side = font.size;
+    let text: egui::WidgetText = match icon {
+        None => value_text(ui, now).into(),
+        // (Room before the words for the icon, drawn over it.)
+        Some((w, _)) => {
+            let mut job = egui::text::LayoutJob::default();
+            // (In the menu's own text color, as a menu's words are.)
+            job.append(now, w + 4.0, egui::TextFormat::simple(font, Color32::PLACEHOLDER));
+            job.into()
+        }
+    };
     let r = egui::ComboBox::from_id_salt(id)
-        .selected_text(value_text(ui, now))
-        .width(ui.available_width())
+        .selected_text(text)
+        .width(width.min(ui.available_width()))
         .truncate()
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_value(ui, add);
-    r.response.labelled_by(label).on_hover_text(now);
+    if let Some((w, icon)) = icon {
+        let left = r.response.rect.left() + ui.spacing().button_padding.x;
+        let place = Rect::from_min_size(
+            egui::Pos2::new(left, r.response.rect.center().y - side / 2.0),
+            Vec2::new(w, side),
+        );
+        let c = if ui.is_enabled() { pal_ui(ui).secondary } else { pal_ui(ui).tertiary };
+        icon(ui.painter(), place, c);
+    }
+    r.response.labelled_by(label).on_hover_text(all);
     r.inner
 }
 
