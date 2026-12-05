@@ -50,12 +50,25 @@ impl Studio {
     /// active with something selected, and nothing is being dragged.
     pub fn task_bar_shown(&self) -> bool {
         self.dock.task_bar
+            && !self.teach_hides_task_bar()
             && self.tool == Tool::Select
             && !self.sel_indices().is_empty()
             && self.drag.is_none()
             && self.path_edit.drag.is_none()
             && !self.playing
             && !self.panning
+    }
+
+    /// The bar is out of the way while the teacher has the canvas: with
+    /// teaching mode on in the Agent panel, and for as long as a lesson
+    /// is open (or its video is made), but for the person's own design
+    /// beside it in Split. It floats over the work a lesson is showing,
+    /// and takes clicks meant for what's under it. The setting isn't
+    /// touched: the bar is back as it was when the lesson is closed and
+    /// teaching mode is off.
+    fn teach_hides_task_bar(&self) -> bool {
+        (self.teach.is_open() || self.prefs.teaching)
+            && (!self.teach.beside() || self.teach.copy_in_front())
     }
 
     /// Draw the task bar under the selection (above it when there's no

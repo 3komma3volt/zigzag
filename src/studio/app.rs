@@ -2657,6 +2657,16 @@ impl Studio {
 
         let pal = crate::theme::pal(&ctx);
         let bars = crate::chrome::bars(&ctx);
+        // (A lesson's video has the step's words on a band at its top:
+        // the app is laid out under it, so nothing is behind them.)
+        if let Some(h) = self.teach.film_band(ctx.content_rect()) {
+            egui::Panel::top("lesson-words")
+                .exact_size(h)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::new().fill(egui::Color32::from_rgb(12, 12, 14)))
+                .show(ui, |_| {});
+        }
         egui::Panel::top("titlebar")
             .exact_size(bars.titlebar)
             .resizable(false)

@@ -337,6 +337,19 @@
   when the work was at its foot and back down the moment it wasn't, so
   in one step they could go up, down and up again. Now they move only
   from over what's being done, and stay where they went.
+- The task bar under the selection is put away while the teacher has
+  the canvas: with teaching mode on, and for as long as a lesson is
+  open or its video is made (your own side of a Split keeps it). It
+  floated over the work being shown, in videos too. Its setting isn't
+  touched, so it's back as it was afterwards.
+- A point the teacher can't reach as the view is no longer costs the
+  closeness the lesson asked for, or the step. Zoomed in on the top of
+  a drawing, a Pen click just out of view used to bring the whole
+  design back into view, and could then land under the Pen's options
+  and be refused. Now the canvas is slid until the point is in view and
+  clear, and after any change of view the teacher looks again at what's
+  over it.
+- A lesson video has each step's words on a band across its top, the same height for the whole video. The words no longer move between the top and the foot, and nothing of the work is behind them: ZigZag is laid out under the band while the video is made. Each step's words fade in where the last were.
 - Teaching mode is off when ZigZag starts. It used to be kept from the
   last time, so the Agent panel could open with the teacher answering
   when you meant to ask for a change.

@@ -1508,6 +1508,9 @@ pub(crate) struct Filming {
     /// Its title card: the words, and when it came up (by the window's
     /// clock), once it has.
     card: Option<(String, Option<f64>)>,
+    /// The words on its band, and when they came up (the window's clock):
+    /// each step's come in softly, in place.
+    said: Option<(String, f64)>,
 }
 
 /// What a lesson's video says over its last picture: one of a number of
@@ -1693,16 +1696,45 @@ impl Shape {
         }
     }
 
-    /// The part of its frame between the lesson's name and the step's
-    /// words at the foot, as parts of its height: where the design is, and
-    /// what's being done.
-    fn clear(self) -> (f32, f32) {
-        if self == Shape::Window {
-            return (0.17, 0.67);
-        }
-        let (lay, h) = (self.lay(), self.stage(Rect::ZERO).height());
-        (lay.top + 92.0 / h, 1.0 - lay.foot - 190.0 / h)
+    /// The part of its frame under the band the step's words are on
+    /// (`band` of its height, at its top), as parts of its height: where
+    /// the design is, and what's being done.
+    fn clear(self, band: f32) -> (f32, f32) {
+        (band, 1.0 - self.lay().foot - 0.03)
     }
+
+    /// The band across the top of its frame that the step's words are on,
+    /// as a part of its height: room for the longest of `says`, so that it
+    /// is as tall for the whole video, and nothing of the app is under it.
+    fn band(self, ctx: &egui::Context, says: &[String]) -> f32 {
+        let lay = self.lay();
+        let sheet = self.stage(ctx.content_rect());
+        let tall = says
+            .iter()
+            .map(|say| film_words(ctx, self, sheet.width(), say).rect.height())
+            .fold(lay.sizes[0] * 1.2, f32::max);
+        (lay.top + (tall + 2.0 * BAND_PAD) / sheet.height()).min(0.4)
+    }
+}
+
+/// The room over and under the words on a video's band (points of its
+/// sheet), and the band's colour.
+const BAND_PAD: f32 = 16.0;
+/// How long a step's words take to come in on it (seconds).
+const WORDS_IN: f64 = 0.3;
+const BAND: Color32 = Color32::from_rgb(12, 12, 14);
+
+/// A step's words as a video has them: as large as leaves them three
+/// lines or fewer (four, where the frame is tall and narrow).
+fn film_words(ctx: &egui::Context, shape: Shape, across: f32, say: &str) -> std::sync::Arc<egui::Galley> {
+    let lay = shape.lay();
+    let words = |size: f32| {
+        let mut job =
+            egui::text::LayoutJob::simple(say.to_string(), crate::theme::heavy(size), Color32::WHITE, lay.say_w * across);
+        job.halign = egui::Align::Center;
+        ctx.fonts_mut(|f| f.layout_job(job))
+    };
+    lay.sizes.into_iter().map(words).find(|g| g.rows.len() <= lay.rows).unwrap_or_else(|| words(lay.least))
 }
 
 /// The camera of a lesson's video: the part of the window a frame shows,
@@ -1722,10 +1754,10 @@ struct Camera {
     /// How close it settles on what's in hand: a note beside a control is
     /// sized to be read at that.
     near: f32,
-    /// The step's words are at the top of the frame (what's being done is
-    /// low in it), and how much of the lesson's name shows (none while
-    /// what's being done is under its place).
-    up: bool,
+    /// How much of the frame's height the band of the step's words has,
+    /// at its top (see [`Shape::band`]); and how much of the lesson's
+    /// name shows (none while what's being done is under its place).
+    band: f32,
     head: f32,
     /// The window's clock when it last moved.
     seen: Option<f64>,
@@ -1741,7 +1773,7 @@ impl Camera {
             vz: 0.0,
             to: (Pos2::ZERO, 1.0),
             near: 1.0,
-            up: false,
+            band: shape.lay().top + 0.12,
             head: 1.0,
             seen: None,
         }
@@ -1778,7 +1810,7 @@ impl Camera {
         let dt = ((now - self.seen.replace(now).unwrap_or(now)) as f32).clamp(0.0, 0.1);
         let base = self.shape.frame(screen);
         let narrow = self.shape.narrow(screen);
-        let clear = self.shape.clear();
+        let clear = self.shape.clear(self.band);
         if first {
             self.c = rest;
             self.to = (self.c, 1.0);
@@ -1912,27 +1944,16 @@ impl Camera {
         if led {
             let half = base / self.z * 0.44;
             self.c.x = self.c.x.clamp(lead.x - half.x, lead.x + half.x);
-            self.c.y = self.c.y.clamp(lead.y - half.y, lead.y + half.y);
+            // (And never under the band of the step's words.)
+            let high = base.y / self.z * (0.5 - self.band - 0.04);
+            self.c.y = self.c.y.clamp(lead.y - half.y, lead.y + half.y.min(high));
         }
-        // Where what's being done is in the frame: low in it, the step's
-        // words go to the top; at the top, the lesson's name gives way.
+        // Where what's being done is in the frame: at the top, the
+        // lesson's name gives way.
         let part = self.part(screen);
         let mut head = 1.0;
         let at = |y: f32| (y - part.top()) / part.height();
         if let Some((b, _)) = focus {
-            // (The words keep their place for as long as they're off the
-            // work there: they went back to the foot whenever the work
-            // left it, and words that go up and down as the pointer
-            // comes and goes are hard to read and harder to ignore. They
-            // move only from over what's being done, and only to where
-            // they aren't over it too.)
-            let low = at(b.center().y) > clear.1 - 0.03;
-            let high = at(b.top()) < 1.0 - clear.1;
-            if !self.up && low && !high {
-                self.up = true;
-            } else if self.up && high && !low && at(b.bottom()) < clear.1 - 0.03 {
-                self.up = false;
-            }
             if at(b.top()) < clear.0 {
                 head = 0.0;
             }
@@ -3088,12 +3109,14 @@ impl Studio {
             Where::MenuBar(title) => {
                 // In the window, where the menus are drawn there; else
                 // the system's bar over it, at the window's top.
+                // (Under the band of a video's words, while one is made.)
+                let top = screen.top() + self.teach.film_band(screen).unwrap_or(0.0);
                 let found = self.teach.seen().into_iter().find(|s| {
-                    s.role == accesskit::Role::Button && s.label == *title && s.rect.top() < screen.top() + 40.0
+                    s.role == accesskit::Role::Button && s.label == *title && s.rect.top() < top + 40.0
                 });
                 match found {
                     Some(s) => Ok(Spot::Control(s.rect)),
-                    None if title == APP_MENU => Ok(Spot::Point(Pos2::new(screen.left() + 150.0, screen.top() + 5.0))),
+                    None if title == APP_MENU => Ok(Spot::Point(Pos2::new(screen.left() + 150.0, top + 5.0))),
                     None => {
                         // (Drawn from the next frame on: looked for again.)
                         self.teach.menus = true;
@@ -4850,13 +4873,22 @@ impl Studio {
             // (A copy of ZigZag with no window hands each frame over.)
             rec: if rehearse::on() { rec.unseen() } else { rec },
             stage: Stage::Lead(now + FILM_LEAD),
-            cam: Camera::new(shape),
+            cam: {
+                let mut cam = Camera::new(shape);
+                if let Some(ctx) = &self.teach.ctx {
+                    let mut says: Vec<String> = run.lesson.steps.iter().map(|s| film_say(&s.say)).collect();
+                    says.push(closing(chance / 7));
+                    cam.band = shape.band(ctx, &says);
+                }
+                cam
+            },
             speed: FILM_PACE.max(self.prefs.teach_speed as f64).min(FILM_FASTEST),
             wait: false,
             view: (shape != Shape::Window).then_some(self.view),
             // (Any of them, no two videos in a row alike but by chance.)
             closing: chance / 7,
             card: card_words(&run.lesson).map(|w| (w, None)),
+            said: None,
         });
         // (A frame narrower than the window: the design is fitted to it,
         // between the lesson's name and the step's words (see
@@ -5766,6 +5798,31 @@ impl Studio {
                     let canvas = self.canvas_rect;
                     let room = canvas.shrink(12.0);
                     let spots: Vec<Pos2> = places.iter().filter_map(|w| self.teach_canvas_spot(w)).collect();
+                    // (Out of view by less than the view is wide: the
+                    // canvas is slid until they're in, at the closeness
+                    // it has, which may be one the lesson asked for.
+                    // What's over them there is seen to next.)
+                    let safe = room.shrink(28.0);
+                    let all = spots.iter().fold(Rect::NOTHING, |r, s| r.union(Rect::from_center_size(*s, Vec2::ZERO)));
+                    let slides = matches!(&run.state, State::Acting(d) if d.cleared < 3);
+                    if spots.iter().any(|s| !room.contains(*s))
+                        && slides
+                        && all.width() <= safe.width()
+                        && all.height() <= safe.height()
+                    {
+                        let by = Vec2::new(
+                            (safe.left() - all.left()).max(0.0) + (safe.right() - all.right()).min(0.0),
+                            (safe.top() - all.top()).max(0.0) + (safe.bottom() - all.bottom()).min(0.0),
+                        );
+                        let State::Acting(d) = &mut run.state else { unreachable!() };
+                        d.cleared += 1;
+                        run.own_view.get_or_insert(self.view);
+                        d.ops.push_front(Op::Hold(0.15));
+                        d.ops.push_front(Op::Slide(by));
+                        d.slid = Vec2::ZERO;
+                        d.since = now;
+                        return Ok(());
+                    }
                     if spots.iter().any(|s| !room.contains(*s)) {
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         run.own_view.get_or_insert(self.view);
@@ -5793,6 +5850,12 @@ impl Studio {
                         // (No further out than the canvas itself goes.)
                         self.view.scale = (self.view.scale / (most * 1.06)).clamp(1.0, 120.0);
                         self.fit_pending = false;
+                        // (Looked at again from there, for what may be
+                        // over them where they've come to.)
+                        if d.sight < 3 {
+                            d.sight += 1;
+                            return Ok(());
+                        }
                         frame = true;
                     } else if run.bar.is_positive() && spots.iter().any(|s| run.bar.expand(6.0).contains(*s)) {
                         // Under the lesson's own bar: that makes way
@@ -6313,7 +6376,7 @@ fn paint_lead(ctx: &egui::Context, canvas: Rect) {
 /// What a lesson's video has over the window, as the words over a phone
 /// video are: the lesson's name at the top (and nothing over it: the apps a
 /// video is shared in put bars of their own there); and the step's sentence, large and heavy, on
-/// a dark tab at the foot (or under the name, when `cam.up`). Laid out on
+/// a dark band across the top, which is as tall for the whole video. Laid out on
 /// the sheet the video's shape has for them, on `layer`, which is then
 /// drawn at the size and place that puts it so over `part`, the part of
 /// the window the video's frame shows. The words' tab, where it is in the
@@ -6327,6 +6390,7 @@ fn paint_film(
     cam: &Camera,
     title: &str,
     say: &str,
+    fresh: f32,
 ) -> Rect {
     use egui::text::LayoutJob;
     // (Laid out on the video's own sheet: the window, or for a shape of
@@ -6355,22 +6419,23 @@ fn paint_film(
         }
         top = r.bottom() + 14.0;
     }
-    // The step's sentence.
-    // (As large as leaves it three lines or fewer: four, where the frame
-    // is tall and narrow.)
-    let words = |size: f32| {
-        let mut job = LayoutJob::simple(say.to_string(), crate::theme::heavy(size), white, lay.say_w * screen.width());
-        job.halign = egui::Align::Center;
-        p.layout_job(job)
-    };
-    let g = lay.sizes.into_iter().map(words).find(|g| g.rows.len() <= lay.rows).unwrap_or_else(|| words(lay.least));
-    let pad = Vec2::new(22.0, 13.0);
-    let y = if cam.up { top + pad.y } else { foot - 34.0 - pad.y - g.rect.height() };
-    let at = Pos2::new(screen.center().x, y);
-    let words = g.rect.translate(at.to_vec2()).expand2(pad);
-    p.rect_filled(words.translate(Vec2::new(0.0, 3.0)), 18.0, Color32::from_black_alpha(70));
-    p.rect_filled(words, 18.0, Color32::from_rgba_unmultiplied(12, 12, 14, 238));
-    p.galley(at, g, white);
+    // The step's sentence: on a band across the top of the frame, as
+    // tall for the whole video, the words in the middle of it. They never
+    // move, and nothing of the app is under them: the app is laid out
+    // under the band while the video is made, and the camera keeps what's
+    // being done below it.
+    let _ = (top, foot);
+    let band = Rect::from_min_max(screen.min, Pos2::new(screen.right(), screen.top() + cam.band * screen.height()));
+    p.rect_filled(band, 0.0, BAND);
+    let g = film_words(ctx, cam.shape, screen.width(), say);
+    let room = Rect::from_min_max(Pos2::new(band.left(), head), band.max);
+    // (Coming in: faded up, and risen a few points into its place.)
+    let e = 1.0 - (1.0 - fresh).powi(3);
+    let at = Pos2::new(screen.center().x, room.center().y - g.rect.height() / 2.0 + (1.0 - e) * 7.0);
+    let mut over = p.clone();
+    over.set_opacity(e);
+    over.galley(at, g, white);
+    let words = band;
     // Over the part of the window the frame shows.
     let k = part.width() / screen.width();
     let to = egui::emath::TSTransform::new(part.min.to_vec2() - screen.min.to_vec2() * k, k);
@@ -6392,13 +6457,21 @@ impl Teach {
     /// its frame shows at rest, between the lesson's name and the step's
     /// words. A fit of the view puts the design there, not in the middle
     /// of a canvas the frame shows only some of.
+    /// While a video is made: how tall the band of the step's words is
+    /// at the top of the window (points), which the app is laid out
+    /// under.
+    pub(crate) fn film_band(&self, screen: Rect) -> Option<f32> {
+        let cam = &self.film.as_ref()?.cam;
+        Some((cam.band * cam.shape.frame(screen).y).round())
+    }
+
     pub(crate) fn film_zone(&self, screen: Rect, canvas: Rect) -> Option<Rect> {
         let shape = self.film.as_ref()?.cam.shape;
         if shape == Shape::Window {
             return None;
         }
         let frame = shape.rest(screen, canvas);
-        let (a, b) = shape.clear();
+        let (a, b) = shape.clear(self.film.as_ref()?.cam.band);
         let zone = Rect::from_min_max(
             Pos2::new(frame.left(), frame.top() + a * frame.height()),
             Pos2::new(frame.right(), frame.top() + b * frame.height()),
@@ -6847,7 +6920,14 @@ impl Studio {
             let part = f.cam.part(screen);
             let layer = egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("teacher's video"));
             // (Its name was the title card's to say: not over every frame.)
-            let words = paint_film(ctx, layer, screen, part, &f.cam, "", &say);
+            // (Each step's words come in softly where the last were: a
+            // sign that they've changed, and nothing that moves about.)
+            let clock = ctx.input(|i| i.time);
+            if f.said.as_ref().is_none_or(|(was, _)| *was != say) {
+                f.said = Some((say.clone(), clock));
+            }
+            let fresh = f.said.as_ref().map_or(1.0, |(_, since)| ((clock - since) / WORDS_IN).clamp(0.0, 1.0) as f32);
+            let words = paint_film(ctx, layer, screen, part, &f.cam, "", &say, fresh);
             // (Its title card, over all of it, while that's up.)
             if let Some((card, Some(since))) = &f.card
                 && !paint_card(ctx, part, card, ctx.input(|i| i.time) - since)
@@ -9893,28 +9973,130 @@ mod tests {
         assert!((b.min.y / 10.0 - top.y).abs() < 0.5 && (b.max.y / 10.0 - foot.y).abs() < 0.5, "{b:?}");
     }
 
-    /// A video's words keep their place while they're off the work
-    /// there: they move from over what's being done, and not back again
-    /// because it has gone elsewhere.
+    /// A video's words are on a band at the top of its frame, wherever
+    /// the work is: what's being done, and the pointer, are kept under
+    /// it, and the app itself is laid out under it while the video's made.
     #[test]
-    fn a_videos_words_stay_where_they_are_while_theyre_off_the_work() {
+    fn a_videos_words_are_on_a_band_at_the_top_that_the_work_is_kept_under() {
         let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1400.0, 900.0));
-        let mut cam = Camera::new(Shape::Window);
-        let mut t = 0.0;
-        let mut on = |cam: &mut Camera, y: f32| {
-            for _ in 0..60 {
-                t += 1.0 / 60.0;
+        for shape in Shape::ALL {
+            let mut cam = Camera::new(shape);
+            cam.band = 0.2;
+            let rest = screen.center();
+            let mut t = 0.0;
+            for (y, near) in [(450.0, 1.0), (800.0, 2.0), (300.0, 2.0), (880.0, 2.0), (520.0, 1.0), (240.0, 2.0)] {
                 let b = Rect::from_center_size(Pos2::new(700.0, y), Vec2::splat(28.0));
-                cam.step(screen, screen.center(), b.center(), Some((b, 1.0)), false, &[], t);
+                for _ in 0..90 {
+                    t += 1.0 / 60.0;
+                    cam.step(screen, rest, b.center(), Some((b, near)), false, &[], t);
+                }
+                let part = cam.part(screen);
+                let band = part.top() + cam.band * part.height();
+                assert!(part.contains_rect(b) && b.top() >= band, "{shape:?} {y}: {b:?} under the band of {part:?}");
             }
-            cam.up
-        };
-        assert!(!on(&mut cam, 450.0), "at the foot to begin with");
-        assert!(on(&mut cam, 800.0), "work at the foot: the words go up");
-        assert!(on(&mut cam, 450.0), "and stay up when the work is in the middle");
-        assert!(on(&mut cam, 520.0) && on(&mut cam, 800.0) && on(&mut cam, 400.0));
-        assert!(!on(&mut cam, 60.0), "work at the top: down, off it");
-        assert!(!on(&mut cam, 450.0) && !on(&mut cam, 380.0), "and they stay down");
+        }
+        // The app is laid out under the band while a video is made.
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        play(&mut h, 3000);
+        let before = h.state().canvas_rect;
+        h.state_mut().teach_film(scratch_video("sun-band.gif"));
+        h.run_steps(3);
+        let s = h.state();
+        let tall = s.teach.film_band(h.ctx.content_rect()).expect("a band");
+        assert!(tall > 40.0 && (s.canvas_rect.top() - before.top() - tall).abs() < 1.0, "{tall} {:?} {before:?}", s.canvas_rect);
+    }
+
+    /// Drawn in close on the top of the design, a point of the Pen's
+    /// under the Pen's own options (or just out of view): the canvas
+    /// makes way, whichever it was.
+    #[test]
+    fn a_pens_point_at_the_top_of_a_close_view_is_reached() {
+        let mut h = harness();
+        let n = h.state().doc.shapes.len();
+        let steps: Value = serde_json::from_str(r##"[{"say": "Part 1.", "do": [{"tool": "Rectangle"}, {"drag": {"from": {"mm": [-4, 20]}, "to": {"mm": [4, 33]}}}, {"click": "Thread Color"}, {"click": "Dark Brown (058)"}, {"key": "Escape"}]}, {"say": "Part 2.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tip": "Click the first point again to close a filled shape.", "tool": "Pen"}, {"click": {"mm": [0, -9]}}, {"click": {"mm": [24, 22]}}, {"click": {"mm": [-24, 22]}}, {"click": {"mm": [0, -9]}}, {"click": "Thread Color"}, {"click": "Deep Green (808)"}, {"key": "Escape"}]}, {"say": "Part 3.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tool": "Pen"}, {"click": {"mm": [0, -22]}}, {"click": {"mm": [18, 7]}}, {"click": {"mm": [-18, 7]}}, {"click": {"mm": [0, -22]}}]}, {"say": "Part 4.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tool": "Pen"}, {"click": {"mm": [0, -33]}}, {"click": {"mm": [12, -7]}}, {"click": {"mm": [-12, -7]}}, {"click": {"mm": [0, -33]}}]}, {"say": "Part 5.", "do": [{"menu": "Edit \u203a Deselect All"}, {"zoom": {"across_mm": 28, "mm": [0, -34]}}, {"tool": "Pen"}, {"click": {"mm": [0, -41]}}, {"click": {"mm": [1.5, -36.1]}}, {"click": {"mm": [6.7, -36.1]}}, {"click": {"mm": [2.5, -33]}}, {"click": {"mm": [4.1, -28.1]}}, {"click": {"mm": [0, -31.1]}}, {"click": {"mm": [-4.1, -28.1]}}, {"click": {"mm": [-2.5, -33]}}, {"click": {"mm": [-6.7, -36.1]}}, {"click": {"mm": [-1.5, -36.1]}}, {"click": {"mm": [0, -41]}}]}]"##).unwrap();
+        teach(&mut h, json!({ "steps": steps }));
+        play(&mut h, 60000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), n + 5);
+        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert!((b.min.y / 10.0 + 41.0).abs() < 0.3 && (b.max.x / 10.0 - 6.7).abs() < 0.3, "{b:?}");
+    }
+
+    /// The task bar under the selection is out of the way while the
+    /// teacher has the canvas, and back as it was afterwards: its
+    /// setting isn't changed.
+    #[test]
+    fn the_task_bar_is_put_away_for_a_lesson_and_back_after_it() {
+        let mut h = harness();
+        let sun = h.state().names.iter().position(|x| x == "sun").unwrap();
+        h.state_mut().tool = Tool::Select;
+        h.state_mut().set_selection(&[sun]);
+        h.run_steps(3);
+        assert!(h.state().dock.task_bar && h.state().task_bar_shown());
+        // Teaching mode on in the Agent panel.
+        h.state_mut().prefs.teaching = true;
+        assert!(!h.state().task_bar_shown());
+        h.state_mut().prefs.teaching = false;
+        assert!(h.state().task_bar_shown());
+        // A lesson open, to its end and until it's closed.
+        teach(&mut h, json!({ "steps": [{ "say": "Its stitches.", "do": [{ "panel": "Stitch" }, { "click": "Satin" }] }] }));
+        h.run_steps(3);
+        assert!(!h.state().task_bar_shown());
+        play(&mut h, 4000);
+        assert_eq!(h.state().teach.failure(), None);
+        assert!(h.state().teach.finished() && !h.state().task_bar_shown());
+        h.state_mut().teach_end();
+        h.run_steps(3);
+        h.state_mut().tool = Tool::Select;
+        h.state_mut().set_selection(&[sun]);
+        assert!(h.state().dock.task_bar && h.state().task_bar_shown(), "as it was");
+        // Turned off by the person, it stays off.
+        h.state_mut().dock.task_bar = false;
+        assert!(!h.state().task_bar_shown());
+    }
+
+    #[test]
+    fn a_windows_caption_band_fits_its_words_in_the_actual_window() {
+        let h = harness();
+        let short = vec!["Select the sun.".to_string()];
+        let long = vec![
+            "Select the sun and change its stitching to satin before moving it beneath the lettering near the top of the design.".to_string(),
+        ];
+        let small = Shape::Window.band(&h.ctx, &short);
+        let tall = Shape::Window.band(&h.ctx, &long);
+        assert!(small > 0.04 && small < 0.2, "a short caption leaves most of the window for the app: {small}");
+        assert!(tall > small, "more lines need a taller band: {small} {tall}");
+        for (says, band) in [(&short, small), (&long, tall)] {
+            let screen = h.ctx.content_rect();
+            let words = film_words(&h.ctx, Shape::Window, screen.width(), &says[0]);
+            assert!(words.rect.height() + 2.0 * BAND_PAD <= band * screen.height() + 1.0);
+        }
+    }
+
+    #[test]
+    fn teaching_keeps_the_task_bar_on_the_persons_side_of_split() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        play(&mut h, 3000);
+        assert_eq!(h.state().teach.failure(), None);
+        h.state_mut().teach_split(true);
+        h.state_mut().prefs.teaching = true;
+        let sun = h.state().names.iter().position(|x| x == "sun").unwrap();
+        h.state_mut().tool = Tool::Select;
+        h.state_mut().set_selection(&[sun]);
+        assert!(h.state().teach.beside() && !h.state().teach.copy_in_front());
+        assert!(h.state().task_bar_shown(), "the person's own side keeps its task bar with teaching mode on");
+        h.state_mut().teach_side(true);
+        h.state_mut().tool = Tool::Select;
+        h.state_mut().set_selection(&[sun]);
+        assert!(!h.state().task_bar_shown(), "the teacher's copy keeps the work clear");
+        h.state_mut().teach_side(false);
+        assert!(h.state().task_bar_shown(), "back on the person's side");
+        h.state_mut().dock.task_bar = false;
+        assert!(!h.state().task_bar_shown(), "the person's setting still applies");
+        h.state_mut().teach_end();
     }
 
     #[test]
@@ -9993,7 +10175,6 @@ mod tests {
         let part = cam.part(screen);
         assert!(screen.contains_rect(part) && part.contains_rect(knob));
         assert_eq!(part.right_bottom(), screen.right_bottom());
-        assert!(cam.up, "the words go to the top when the work is at the foot");
         // Something wide is shown whole rather than close.
         let wide = Rect::from_min_size(Pos2::new(100.0, 300.0), Vec2::new(1100.0, 200.0));
         for _ in 0..120 {
@@ -10168,7 +10349,6 @@ mod tests {
         assert!((cam.z - 2.0 * 506.25 / NEAR_ACROSS).abs() < 0.02, "{}", cam.z);
         assert!((cam.part(screen).width() - 340.0).abs() < 4.0);
         assert!(cam.part(screen).contains_rect(knob));
-        assert!(cam.up, "the words go to the top when the work is at the foot");
         // The pointer sets off across the window, further than the frame
         // is wide: the frame goes with it, the pointer in it all the way.
         let (from, to) = (knob.center(), Pos2::new(140.0, 300.0));
@@ -10188,7 +10368,6 @@ mod tests {
         // (On the design it doesn't come in by itself: out at the whole,
         // where the design was fitted to the frame.)
         assert!((cam.z - 1.0).abs() < 0.02, "{}", cam.z);
-        assert!(!cam.up);
         // A square one comes in as far, though its frame at rest is wider.
         let mut square = Camera::new(Shape::Square);
         for k in 0..150 {
@@ -10214,8 +10393,8 @@ mod tests {
         assert_eq!(Shape::Window.frame(screen), screen.size());
         assert_eq!(Shape::Square.frame(screen), Vec2::new(900.0, 900.0));
         assert_eq!(Shape::Portrait.frame(screen), Vec2::new(720.0, 900.0));
-        let (a, b) = Shape::Vertical.clear();
-        assert!(a > 0.15 && b < 0.66 && b - a > 0.35, "{a} {b}");
+        let (a, b) = Shape::Vertical.clear(0.2);
+        assert!(a == 0.2 && b < 0.82 && b - a > 0.35, "{a} {b}");
         for s in Shape::ALL {
             assert_eq!(Shape::from_key(s.key()), Some(s));
         }
