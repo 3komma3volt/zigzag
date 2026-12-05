@@ -1887,10 +1887,6 @@ msgstr "系统"
 msgid "Chip"
 msgstr "芯片"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "型号"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "内存"
@@ -1906,6 +1902,10 @@ msgstr "屏幕缩放"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "针迹绘制方式"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "语言"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -3012,7 +3012,7 @@ msgstr "前往此停止的结尾，即机器停下处 (.)"
 msgid "Playback speed"
 msgstr "播放速度"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "绣线"
 
@@ -6515,10 +6515,6 @@ msgid "Connections"
 msgstr "连接"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "语言"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "跟随系统（{language}）"
 
@@ -6619,6 +6615,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "大图案时更快。如果这台电脑上针迹不显示或显示错误，请关闭它。"
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr "逼真"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "简单"
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "渲染器"
 
@@ -6685,6 +6689,10 @@ msgstr "“智能体”面板所对话的智能体。更改它会开始新对话
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "默认"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "型号"
 
 #: src/studio/settings.rs
 msgid "Effort"

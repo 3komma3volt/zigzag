@@ -1884,10 +1884,6 @@ msgstr ""
 msgid "Chip"
 msgstr ""
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr ""
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr ""
@@ -1902,6 +1898,10 @@ msgstr ""
 
 #: src/studio/support.rs
 msgid "Stitches drawn by"
+msgstr ""
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
 msgstr ""
 
 #: src/studio/about.rs
@@ -3020,7 +3020,7 @@ msgstr ""
 msgid "Playback speed"
 msgstr ""
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr ""
 
@@ -6590,10 +6590,6 @@ msgid "Connections"
 msgstr ""
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr ""
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr ""
 
@@ -6694,6 +6690,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr ""
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr ""
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr ""
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr ""
 
@@ -6759,6 +6763,10 @@ msgstr ""
 
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
+msgstr ""
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
 msgstr ""
 
 #: src/studio/settings.rs

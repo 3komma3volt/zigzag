@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Thread view on the GPU uses a textured yarn material at close zooms,
+  with broad thread shading retained at smaller sizes. Settings › General › Performance › Thread
+  switches between Realistic (default) and the previous Simple shading.
+  CPU drawing and the thread width are unchanged.
+
 - New "Underlay inset" setting per object (Advanced mode; `underlay_inset_mm` in the agent tools):
   how far inside the edge a satin's contour and zigzag underlay, or a fill's
   edge walk and underlay rows, run, 0 to 3 mm. Unset sews as before.

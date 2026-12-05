@@ -1303,7 +1303,7 @@ impl Studio {
         {
             return gpu
                 .borrow_mut()
-                .draw(painter, rect, view, d, opt, slot, generation);
+                .draw(painter, rect, view, d, opt, slot, generation, self.prefs.realistic_thread);
         }
         if slot >= 2 && opt.limit == usize::MAX {
             let mut panes = self.review.meshes.borrow_mut();

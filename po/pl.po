@@ -1887,10 +1887,6 @@ msgstr "System"
 msgid "Chip"
 msgstr "Układ"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "Model"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Pamięć"
@@ -1906,6 +1902,10 @@ msgstr "Skala ekranu"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Ściegi rysuje"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Język"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -3034,7 +3034,7 @@ msgstr "Przejdź do końca tego postoju, gdzie maszyna się zatrzymuje (.)"
 msgid "Playback speed"
 msgstr "Szybkość odtwarzania"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Nić"
 
@@ -6671,10 +6671,6 @@ msgid "Connections"
 msgstr "Połączenia"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Język"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Jak w systemie ({language})"
 
@@ -6775,6 +6771,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "Szybsze przy dużych projektach. Wyłącz, jeśli ściegi nie są widoczne lub wyglądają źle na tym komputerze."
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Realistyczny"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Prosty"
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "Renderer"
 
@@ -6841,6 +6845,10 @@ msgstr "Agent, z którym rozmawia panel Agent. Zmiana rozpoczyna nowy czat."
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Domyślny"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"

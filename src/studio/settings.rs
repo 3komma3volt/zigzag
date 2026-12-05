@@ -106,6 +106,8 @@ pub struct Prefs {
     pub compact: bool,
     /// Draw stitches on the GPU when there is one.
     pub gpu: bool,
+    /// Realistic thread shading on the GPU (CPU drawing is always simple).
+    pub realistic_thread: bool,
     /// What draws the window, from the next launch.
     pub renderer: RendererChoice,
     /// The AI features: the Agent panel and the server agents connect to
@@ -177,6 +179,7 @@ impl Default for Prefs {
             ui_size: crate::platform::FIRST_UI_SIZE,
             compact: crate::platform::COMPACT_FIRST,
             gpu: true,
+            realistic_thread: true,
             renderer: RendererChoice::Automatic,
             ai: true,
             agent_server: true,
@@ -248,6 +251,9 @@ impl Prefs {
         }
         if let Some(on) = v["advanced"].as_bool() {
             p.advanced = on;
+        }
+        if let Some(on) = v["realistic_thread"].as_bool() {
+            p.realistic_thread = on;
         }
         if let Some(on) = v["show_jumps"].as_bool() {
             p.show_jumps = on;
@@ -350,6 +356,7 @@ impl Prefs {
             "interface_size": self.ui_size,
             "layout": if self.compact { "compact" } else { "standard" },
             "gpu": self.gpu,
+            "realistic_thread": self.realistic_thread,
             "renderer": self.renderer.id(),
             "ai_features": self.ai,
             "agent_server": self.agent_server,
@@ -1576,6 +1583,16 @@ impl Studio {
                 ui,
                 tr("Faster for big designs. Turn it off if stitches don't show, or show wrongly, on this computer."),
             );
+            row(ui, tr("Thread"), |ui, _| {
+                ui.add_enabled_ui(gpu && prefs.gpu, |ui| {
+                    crate::theme::segmented(
+                        ui,
+                        "settings-thread",
+                        &mut prefs.realistic_thread,
+                        &[(true, tr("Realistic")), (false, tr("Simple"))],
+                    );
+                });
+            });
             let running = self.renderer;
             row(ui, tr("Renderer"), |ui, lid| {
                 let label = |r: RendererChoice| match r {
@@ -1842,6 +1859,8 @@ mod tests {
         p.compact = true;
         p.appearance = Appearance::Dark;
         p.gpu = false;
+        assert!(p.realistic_thread);
+        p.realistic_thread = false;
         assert_eq!(p.renderer, RendererChoice::Automatic);
         p.renderer = RendererChoice::OpenGl;
         assert!(p.ai, "the AI features, unless they're turned off");
@@ -1869,7 +1888,7 @@ mod tests {
         // as it comes.
         std::fs::write(
             &file,
-            r#"{"appearance":"plaid","gpu":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan"}"#,
+            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan"}"#,
         )
         .unwrap();
         let odd = Prefs::load_from(Some(file.clone()));
@@ -1887,6 +1906,7 @@ mod tests {
         assert_eq!(odd.appearance, Appearance::System);
         assert_eq!(odd.ui_size, 100, "a size that isn't offered");
         assert!(odd.gpu);
+        assert!(odd.realistic_thread);
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
         let _ = std::fs::remove_file(&file);

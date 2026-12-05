@@ -1887,10 +1887,6 @@ msgstr "시스템"
 msgid "Chip"
 msgstr "칩"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "모델"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "메모리"
@@ -1906,6 +1902,10 @@ msgstr "화면 배율"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "스티치 렌더링"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "언어"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -3012,7 +3012,7 @@ msgstr "이 정지의 끝, 기계가 멈추는 곳으로 이동 (.)"
 msgid "Playback speed"
 msgstr "재생 속도"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "실"
 
@@ -6515,10 +6515,6 @@ msgid "Connections"
 msgstr "연결"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "언어"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "시스템 설정에 맞춤({language})"
 
@@ -6619,6 +6615,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "큰 디자인에서 더 빠릅니다. 이 컴퓨터에서 스티치가 보이지 않거나 잘못 보이면 끄십시오."
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr "사실적"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "단순"
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "렌더러"
 
@@ -6685,6 +6689,10 @@ msgstr "에이전트 패널이 대화하는 에이전트입니다. 변경하면 
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "기본값"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "모델"
 
 #: src/studio/settings.rs
 msgid "Effort"

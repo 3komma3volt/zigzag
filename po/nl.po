@@ -1887,10 +1887,6 @@ msgstr "Systeem"
 msgid "Chip"
 msgstr "Chip"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "Model"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Geheugen"
@@ -1906,6 +1902,10 @@ msgstr "Schermschaal"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Steken getekend door"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Taal"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -3023,7 +3023,7 @@ msgstr "Door naar het einde van deze stop, waar de machine stopt (.)"
 msgid "Playback speed"
 msgstr "Afspeelsnelheid"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "Garen"
 
@@ -6593,10 +6593,6 @@ msgid "Connections"
 msgstr "Verbindingen"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Taal"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Zoals systeem ({language})"
 
@@ -6697,6 +6693,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "Sneller bij grote ontwerpen. Zet het uit als steken op deze computer niet of verkeerd verschijnen."
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr "Realistisch"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "Eenvoudig"
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "Renderer"
 
@@ -6763,6 +6767,10 @@ msgstr "De agent waarmee het agentpaneel praat. Wijzigen begint een nieuwe chat.
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Standaard"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"

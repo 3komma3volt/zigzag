@@ -1887,10 +1887,6 @@ msgstr "システム"
 msgid "Chip"
 msgstr "チップ"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "モデル"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "メモリ"
@@ -1906,6 +1902,10 @@ msgstr "画面の拡大率"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "ステッチの描画"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "言語"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -3012,7 +3012,7 @@ msgstr "このストップの終わり、ミシンが止まる所へ進む (.)"
 msgid "Playback speed"
 msgstr "再生速度"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/settings.rs
 msgid "Thread"
 msgstr "糸"
 
@@ -6515,10 +6515,6 @@ msgid "Connections"
 msgstr "接続"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "言語"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "システムに合わせる（{language}）"
 
@@ -6619,6 +6615,14 @@ msgid "Faster for big designs. Turn it off if stitches don't show, or show wrong
 msgstr "大きなデザインで高速です。このコンピュータでステッチが表示されない、または正しく表示されない場合はオフにしてください。"
 
 #: src/studio/settings.rs
+msgid "Realistic"
+msgstr "リアル"
+
+#: src/studio/settings.rs
+msgid "Simple"
+msgstr "シンプル"
+
+#: src/studio/settings.rs
 msgid "Renderer"
 msgstr "レンダラ"
 
@@ -6685,6 +6689,10 @@ msgstr "エージェントパネルが話す相手のエージェント。変更
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "デフォルト"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "モデル"
 
 #: src/studio/settings.rs
 msgid "Effort"

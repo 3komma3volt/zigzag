@@ -14,6 +14,8 @@ pub(super) struct GlState {
     /// reliable on every driver, Apple's among them.)
     corners: glow::Buffer,
     segs: Program,
+    realistic: Program,
+    material: [glow::Texture; 2],
     pts: Program,
     pub(super) store: Store<GlBufs>,
     /// The bench's GPU timer (see [`GlState::timed_copy`]).
@@ -46,6 +48,7 @@ struct Program {
     u_px: Option<glow::UniformLocation>,
     u_shade: Option<glow::UniformLocation>,
     u_color: Option<glow::UniformLocation>,
+    u_material: Option<glow::UniformLocation>,
 }
 
 const SEG_VERT: &str = r#"
@@ -116,6 +119,102 @@ void main() {
     hi *= smoothstep(0.15 - u_px / safe_len, 0.15, along) * (1.0 - smoothstep(0.85, 0.85 + u_px / safe_len, along));
     c = mix(c, mix(u_color.rgb, vec3(1.0), 0.45), hi * u_shade * (1.0 - edge));
     f_color = vec4(c * a, a);
+}
+"#;
+
+const REAL_VERT: &str = r#"
+uniform mat2 u_lin;
+uniform vec2 u_origin;
+uniform vec2 u_size;
+uniform float u_half;
+uniform float u_px;
+in vec2 a_corner;
+in vec2 a_a;
+in vec2 a_b;
+out float v_t;
+out float v_s;
+flat out float v_len;
+flat out float v_seed;
+flat out float v_light;
+flat out float v_row;
+void main() {
+    // The quad's corner: which end of the segment (0 or 1), which side (±1).
+    float end = a_corner.x;
+    float side = a_corner.y;
+    vec2 sa = u_lin * a_a + u_origin;
+    vec2 sb = u_lin * a_b + u_origin;
+    bool reverse = a_a.x > a_b.x || (a_a.x == a_b.x && a_a.y > a_b.y);
+    if (reverse) {
+        vec2 tmp = sa;
+        sa = sb;
+        sb = tmp;
+    }
+    vec2 d = sb - sa;
+    float len = length(d);
+    vec2 dir = len > 1e-5 ? d / len : vec2(1.0, 0.0);
+    vec2 n = vec2(-dir.y, dir.x);
+    float pad = u_half;
+    float along = mix(-0.5*u_px,len+0.5*u_px,end);
+    vec2 p = sa + dir * along + n * (pad * side);
+    gl_Position = vec4(p.x / u_size.x * 2.0 - 1.0, 1.0 - p.y / u_size.y * 2.0, 0.0, 1.0);
+    v_t = pad * side / max(u_half - 0.5 * u_px, 1e-4);
+    v_len = len / u_px;
+    v_s = along / u_px;
+    // Stable in document space, not screen space: no crawling when panning.
+    v_seed = fract(dot(min(a_a, a_b), vec2(0.071, 0.113)));
+    v_light = dot(n, vec2(-0.32, -0.48));
+    v_row = reverse ? 0.93 : 1.0;
+}
+"#;
+
+const REAL_FRAG: &str = r#"
+uniform vec4 u_color;
+uniform float u_px;
+uniform float u_half;
+uniform float u_shade;
+uniform float u_aa;
+uniform sampler2D u_material;
+in float v_t;
+in float v_s;
+flat in float v_len;
+flat in float v_seed;
+flat in float v_light;
+flat in float v_row;
+out vec4 f_color;
+void main() {
+    if (v_len < 1e-5) {
+        f_color = vec4(0.0);
+        return;
+    }
+    float radius = max(u_half / u_px - 0.5, 1e-4);
+    float x = clamp(v_t, -1.0, 1.0);
+    float crown = 1.0 - x*x;
+    float detail = u_shade;
+    float end_dist = min(v_s, v_len-v_s);
+    float lod = u_aa;
+    // Keep the footprint and width fixed. Rounded tips are inside the
+    // segment span, so no extra shadow or capsule overdraw is needed.
+    // Analytic pixel coverage, including subpixel strands.
+    float cap = clamp(min(v_len, end_dist + 0.5), 0.0, 1.0);
+    float alpha = clamp(min(2.0*radius,(1.0-abs(v_t))*radius+0.5),0.0,1.0);
+    float relief = 1.0;
+    float end_light = mix(1.0, 2.0*v_row-1.0, lod);
+    if (detail > 0.0) {
+        vec4 yarn = texture(u_material, vec2(v_s/(9.0*radius) + 0.15*v_seed, x*0.5+0.5));
+        relief = mix(1.0, 0.80+0.28*clamp((yarn.r-0.70)/0.28,0.0,1.0), detail);
+        float tip = clamp(1.0-end_dist/max(min(radius*0.65,v_len*0.4),1e-4),0.0,1.0);
+        float roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
+        alpha *= mix(1.0,yarn.g*roundness,detail);
+        float body = smoothstep(0.0,max(v_len*0.5,1e-4),end_dist);
+        end_light = mix(end_light, (0.60+0.40*body)*v_row, detail);
+    }
+    float light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*v_light)*relief;
+    float sheen = crown*(0.24+0.18*detail)*relief*relief;
+    vec3 dye = u_color.rgb;
+    vec3 luster = min(dye*1.45+vec3(0.035),vec3(1.0));
+    vec3 c = mix(dye,mix(dye*light,luster,sheen)*end_light,lod);
+    float a = alpha*cap*u_color.a;
+    f_color = vec4(c*a,a);
 }
 "#;
 
@@ -212,6 +311,7 @@ unsafe fn compile(gl: &glow::Context, vert: &str, frag: &str) -> Result<Program,
             u_px: u("u_px"),
             u_shade: u("u_shade"),
             u_color: u("u_color"),
+            u_material: u("u_material"),
         })
     }
 }
@@ -266,11 +366,63 @@ impl GlState {
                     return Err(e);
                 }
             };
+            let realistic = match compile(&gl, REAL_VERT, REAL_FRAG) {
+                Ok(p) => p,
+                Err(e) => {
+                    gl.delete_program(segs.id);
+                    gl.delete_program(pts.id);
+                    gl.delete_buffer(corners);
+                    gl.delete_vertex_array(vao);
+                    return Err(e);
+                }
+            };
+            let mut textures = Vec::new();
+            for satin in [false, true] {
+                let texture = match gl.create_texture() {
+                    Ok(t) => t,
+                    Err(e) => {
+                        for t in textures {
+                            gl.delete_texture(t);
+                        }
+                        gl.delete_program(realistic.id);
+                        gl.delete_program(segs.id);
+                        gl.delete_program(pts.id);
+                        gl.delete_buffer(corners);
+                        gl.delete_vertex_array(vao);
+                        return Err(e);
+                    }
+                };
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                let data = super::thread_material(satin);
+                let [mut w, mut h] = super::MATERIAL_SIZE;
+                let mut start = 0;
+                for level in 0..super::MATERIAL_LEVELS {
+                    let end = start + (w * h * 2) as usize;
+                    gl.tex_image_2d(glow::TEXTURE_2D, level as i32, glow::RG8 as i32,
+                        w as i32, h as i32, 0, glow::RG, glow::UNSIGNED_BYTE,
+                        glow::PixelUnpackData::Slice(Some(&data[start..end])));
+                    start = end;
+                    w = (w / 2).max(1);
+                    h = (h / 2).max(1);
+                }
+                for (name, value) in [(glow::TEXTURE_WRAP_S, glow::REPEAT),
+                    (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                    (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+                    (glow::TEXTURE_MAG_FILTER, glow::LINEAR)] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+                }
+                textures.push(texture);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let material = [textures[0], textures[1]];
             Ok(GlState {
                 gl,
                 vao,
                 corners,
                 segs,
+                realistic,
+                material,
                 pts,
                 store: Store::new(),
                 timer: None,
@@ -290,6 +442,10 @@ impl GlState {
                 self.gl.delete_texture(t.tex);
             }
             self.gl.delete_program(self.segs.id);
+            self.gl.delete_program(self.realistic.id);
+            for texture in self.material {
+                self.gl.delete_texture(texture);
+            }
             self.gl.delete_program(self.pts.id);
             self.gl.delete_buffer(self.corners);
             self.gl.delete_vertex_array(self.vao);
@@ -303,21 +459,27 @@ impl GlState {
             let (px, aa) = draw.px_aa();
             let repeat = super::bench::repeat();
             let mut drawn = 0;
-            let p = &self.segs;
+            let p = if draw.realistic { &self.realistic } else { &self.segs };
             gl.use_program(Some(p.id));
+            if draw.realistic {
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.material[0]));
+                gl.uniform_1_i32(p.u_material.as_ref(), 0);
+            }
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.corners));
             gl.enable_vertex_attrib_array(p.attr_corner);
             gl.vertex_attrib_divisor(p.attr_corner, 0);
             gl.vertex_attrib_pointer_f32(p.attr_corner, 2, glow::FLOAT, false, 8, 0);
             gl.uniform_2_f32(p.u_size.as_ref(), draw.size[0], draw.size[1]);
             gl.uniform_1_f32(p.u_half.as_ref(), draw.half);
-            gl.uniform_1_f32(p.u_aa.as_ref(), aa);
+            gl.uniform_1_f32(p.u_aa.as_ref(), draw.lighting_or_aa(aa));
             gl.uniform_1_f32(p.u_px.as_ref(), px);
-            gl.uniform_1_f32(p.u_shade.as_ref(), if draw.shade { 1.0 } else { 0.0 });
+            gl.uniform_1_f32(p.u_shade.as_ref(), draw.detail_or_shade());
             gl.enable_vertex_attrib_array(p.attr);
             gl.enable_vertex_attrib_array(p.attr_b);
             gl.vertex_attrib_divisor(p.attr, 1);
             gl.vertex_attrib_divisor(p.attr_b, 1);
+            let mut satin = false;
             for _ in 0..repeat {
                 for c in &draw.cmds {
                     let Some(b) = self.store.blocks.get(&c.key) else {
@@ -328,8 +490,6 @@ impl GlState {
                         continue;
                     }
                     gl.bind_buffer(glow::ARRAY_BUFFER, Some(b.bufs.segs));
-                    gl.vertex_attrib_pointer_f32(p.attr, 2, glow::FLOAT, false, 16, 0);
-                    gl.vertex_attrib_pointer_f32(p.attr_b, 2, glow::FLOAT, false, 16, 8);
                     gl.uniform_matrix_2_f32_slice(p.u_lin.as_ref(), false, &c.lin);
                     gl.uniform_2_f32(p.u_origin.as_ref(), c.origin[0], c.origin[1]);
                     gl.uniform_4_f32(
@@ -339,7 +499,16 @@ impl GlState {
                         c.color[2],
                         c.color[3],
                     );
-                    gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, n as i32);
+                    for (range, material) in c.material_ranges(n) {
+                        if draw.realistic && satin != material {
+                            satin = material;
+                            gl.bind_texture(glow::TEXTURE_2D, Some(self.material[satin as usize]));
+                        }
+                        let offset = range.start as i32 * 16;
+                        gl.vertex_attrib_pointer_f32(p.attr, 2, glow::FLOAT, false, 16, offset);
+                        gl.vertex_attrib_pointer_f32(p.attr_b, 2, glow::FLOAT, false, 16, offset + 8);
+                        gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, range.len() as i32);
+                    }
                     drawn += n;
                 }
             }
@@ -349,6 +518,9 @@ impl GlState {
             gl.disable_vertex_attrib_array(p.attr_b);
             gl.disable_vertex_attrib_array(p.attr_corner);
 
+            if draw.realistic {
+                gl.bind_texture(glow::TEXTURE_2D, None);
+            }
             if let Some(r) = draw.point_r {
                 let p = &self.pts;
                 gl.use_program(Some(p.id));
@@ -515,5 +687,7 @@ mod tests {
     fn fragment_shader_guards_zero_length_stitches() {
         assert!(!SEG_FRAG.contains("/ v_len"));
         assert!(SEG_FRAG.contains("float safe_len = max(v_len, 1e-3);"));
+        assert!(REAL_FRAG.contains("if (v_len < 1e-5)"));
+        assert!(REAL_VERT.contains("max(u_half - 0.5 * u_px, 1e-4)"));
     }
 }
