@@ -26,56 +26,68 @@ use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use zigzag::design::Design;
-use zigzag::geom::P;
+use zigzag::geom::{Bounds, P};
 
 // One periodic, colorless yarn material shared by both GPU backends.
 // The alpha silhouette and the ply relief are baked once, not per pixel.
 // Each level is a box-filtered copy of the previous one.
 const MATERIAL_SIZE: [u32; 2] = [256, 64];
-const MATERIAL_LEVELS: u32 = 9;
+const MATERIAL_LEVELS: u32 = MATERIAL_SIZE[0].ilog2() + 1;
 
-fn thread_material() -> Vec<u8> {
+// Two channels suffice: relief and coverage. Keep the same mip chain
+// on GL and WebGPU, without storing three copies of the luminance.
+fn thread_material(satin: bool) -> Vec<u8> {
     let [mut w, mut h] = MATERIAL_SIZE;
-    let mut level = Vec::with_capacity((w * h * 4) as usize);
+    let mut data = Vec::with_capacity((w * h * 8 / 3 + 8) as usize);
     for y in 0..h {
         for x in 0..w {
-            let u = (x as f32 + 0.5) / w as f32;
+            let phase = (x as f32 + 0.5) / w as f32 * std::f32::consts::TAU;
             let v = (y as f32 + 0.5) / h as f32 * 2.0 - 1.0;
-            let phase = u * std::f32::consts::TAU;
             let center = 0.040 * phase.sin();
-            let width = 0.925 + 0.070 * (phase * 2.0).cos()
-                + 0.012 * (phase * 3.0 + 0.6).sin();
+            let width = if satin {
+                // A fuller strand with less pronounced grooves.
+                0.965 + 0.025 * (phase * 2.0).cos()
+            } else {
+                0.925 + 0.070 * (phase * 2.0).cos()
+                    + 0.012 * (phase * 3.0 + 0.6).sin()
+            };
             let alpha = ((width - (v - center).abs()) * h as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
             let across = ((v - center) / width).clamp(-1.0, 1.0);
             let twist = (phase * 2.0 + across * 2.6).cos();
             let groove = (0.5 + 0.5 * twist).powi(2);
-            let relief = 0.98 - 0.26 * groove
-                + 0.025 * (phase * 8.0 + across * 9.0).cos();
-            let lum = (255.0 * relief.clamp(0.0, 1.0)).round() as u8;
-            level.extend([lum, lum, lum, (alpha * 255.0).round() as u8]);
+            let relief = if satin {
+                // Keep the ply texture; darken the sides of the rounded strand.
+                0.96 - 0.14 * groove + 0.045 * (phase + across * 1.7).cos()
+                    - 0.10 * across * across
+            } else {
+                0.98 - 0.26 * groove
+                    + 0.025 * (phase * 8.0 + across * 9.0).cos()
+            };
+            data.extend([
+                (255.0 * relief.clamp(0.0, 1.0)).round() as u8,
+                (alpha * 255.0).round() as u8,
+            ]);
         }
     }
-    let mut data = level.clone();
+    let mut start = 0;
     while w > 1 || h > 1 {
         let nw = (w / 2).max(1);
         let nh = (h / 2).max(1);
-        let mut next = Vec::with_capacity((nw * nh * 4) as usize);
         for y in 0..nh {
             for x in 0..nw {
-                for c in 0..4 {
+                for c in 0..2 {
                     let mut sum = 0u32;
                     for dy in 0..2 {
                         for dx in 0..2 {
-                            let i = ((2*y+dy).min(h-1)*w+(2*x+dx).min(w-1))*4+c;
-                            sum += level[i as usize] as u32;
+                            let i = ((2 * y + dy).min(h - 1) * w + (2 * x + dx).min(w - 1)) * 2 + c;
+                            sum += data[start + i as usize] as u32;
                         }
                     }
-                    next.push(((sum + 2) / 4) as u8);
+                    data.push(((sum + 2) / 4) as u8);
                 }
             }
         }
-        data.extend_from_slice(&next);
-        level = next;
+        start += (w * h * 2) as usize;
         w = nw;
         h = nh;
     }
@@ -90,8 +102,31 @@ const KEEP_FRAMES: u64 = 240;
 pub struct StitchGpu {
     backend: Backend,
     /// Per slot (the design, the design as sent to the machine): each
-    /// block's content hash, for the plan generation it was hashed from.
-    keys: Vec<Option<(u64, Vec<u64>)>>,
+    /// block's content hash and bounds, for the plan generation.
+    keys: Vec<Option<(u64, Vec<BlockInfo>)>>,
+}
+
+struct BlockInfo {
+    key: u64,
+    bounds: Bounds,
+    satin: bool,
+}
+
+impl BlockInfo {
+    // Conservative bounds of the *whole* block, through the same affine
+    // as the shader. Include the thread and the antialiasing fringe.
+    fn visible(&self, view: &View, rect: Rect, clip: Rect, m: zigzag::geom::Affine, pad: f32) -> bool {
+        if self.bounds.is_empty() {
+            return false;
+        }
+        let mut screen = Rect::NOTHING;
+        for x in [self.bounds.min.x, self.bounds.max.x] {
+            for y in [self.bounds.min.y, self.bounds.max.y] {
+                screen.extend_with(view.to_screen(rect, zigzag::geom::affine_apply(m, P::new(x, y))));
+            }
+        }
+        screen.expand(pad).intersects(clip)
+    }
 }
 
 enum Backend {
@@ -214,6 +249,7 @@ impl<B> Store<B> {
 /// One block's draw for a frame.
 struct Cmd {
     key: u64,
+    satin: bool,
     /// Segments (and points) to draw: fewer than the block has when the
     /// player is part way through it.
     segs: u32,
@@ -247,6 +283,18 @@ fn thread_detail(w: f32, ppp: f32) -> f32 {
 }
 
 impl FrameDraw {
+    // The Realistic shader uses the same uniform slot for its broad
+    // lighting strength. Compute it once per draw, not per fragment.
+    fn aa_value(&self, aa: f32) -> f32 {
+        if self.realistic {
+            let (px, _) = self.px_aa();
+            let t = ((self.half / px - 0.5 - 0.35) / 0.95).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        } else {
+            aa
+        }
+    }
+
     fn shade_value(&self) -> f32 {
         if self.realistic {
             self.fiber_detail
@@ -434,13 +482,22 @@ impl StitchGpu {
         // the sewing view and review panes draw more than once.)
         let frame = painter.ctx().cumulative_frame_nr();
         if self.keys.len() <= slot {
-            self.keys.resize(slot + 1, None);
+            self.keys.resize_with(slot + 1, || None);
         }
         let fresh = matches!(&self.keys[slot], Some((g, k)) if *g == generation && k.len() == d.blocks.len());
         if !fresh {
-            self.keys[slot] = Some((generation, d.blocks.iter().map(block_key).collect()));
+            let satin: std::collections::HashSet<_> =
+                d.satin_columns.iter().map(|&(shape, _, _)| shape).collect();
+            let blocks = d.blocks.iter().enumerate().map(|(k, block)| {
+                let mut info = block_info(block);
+                info.satin = d.block_shapes.get(k).is_some_and(|shapes| {
+                    !shapes.is_empty() && shapes.iter().all(|shape| satin.contains(shape))
+                });
+                info
+            }).collect();
+            self.keys[slot] = Some((generation, blocks));
         }
-        let keys: &[u64] = self.keys[slot]
+        let keys: &[BlockInfo] = self.keys[slot]
             .as_ref()
             .map(|(_, k)| k.as_slice())
             .unwrap_or(&[]);
@@ -451,6 +508,9 @@ impl StitchGpu {
         let ppp = painter.ctx().pixels_per_point();
         let detail = crate::canvas::detail(painter.ctx());
         let fiber_detail = thread_detail(w, ppp);
+        let realistic = !lines && realistic_thread;
+        let clip = painter.clip_rect().intersect(rect);
+        let pad = w * 0.5 + 2.0 / ppp.max(0.5) + 1.0;
         let point_r = (lines && crate::canvas::needle_points(detail, view))
             .then(|| (view.scale * 0.06).clamp(1.2, 2.2));
         let mut remaining = opt.limit;
@@ -463,11 +523,11 @@ impl StitchGpu {
 
         for (k, blk) in d.blocks.iter().enumerate() {
             if remaining == 0 {
-                kept.push(keys.get(k).copied().unwrap_or(0));
+                kept.push(keys[k].key);
                 continue;
             }
             if opt.hides_block(d, k) {
-                kept.push(keys.get(k).copied().unwrap_or(0));
+                kept.push(keys[k].key);
                 remaining = remaining.saturating_sub(blk.runs.iter().map(|r| r.pts.len()).sum());
                 last = None;
                 continue;
@@ -478,7 +538,7 @@ impl StitchGpu {
                 _ => (zigzag::geom::IDENTITY, false),
             };
             let at = |p: P| view.to_screen(rect, zigzag::geom::affine_apply(m, p));
-            let key = keys.get(k).copied().unwrap_or(0);
+            let key = keys[k].key;
             wanted.push((key, blk));
             // How much of the block the player shows, and the jumps
             // between its runs (thin dashed lines, drawn by the painter).
@@ -525,6 +585,7 @@ impl StitchGpu {
             let vc = view.center;
             let through = |m: zigzag::geom::Affine| Cmd {
                 key,
+                satin: keys[k].satin,
                 segs: n_segs,
                 pts: n_pts,
                 color: c,
@@ -540,10 +601,15 @@ impl StitchGpu {
                 ],
             };
             // (A copy being dragged off: where it was as well, under it.)
-            if moved && opt.copy {
+            // Culling only affects GPU draw submission, not the player,
+            // jumps, order or buffer residency. Test the copy separately.
+            let visible = |m| !realistic || keys[k].visible(view, rect, clip, m, pad);
+            if moved && opt.copy && visible(zigzag::geom::IDENTITY) {
                 cmds.push(through(zigzag::geom::IDENTITY));
             }
-            cmds.push(through(m));
+            if visible(m) {
+                cmds.push(through(m));
+            }
         }
 
         let draw = FrameDraw {
@@ -561,7 +627,7 @@ impl StitchGpu {
                 w / 2.0 + 0.5 / ppp.max(0.5)
             },
             shade: !lines && crate::canvas::shaded(detail, w),
-            realistic: !lines && realistic_thread,
+            realistic,
             fiber_detail,
             point_r,
         };
@@ -598,22 +664,23 @@ impl StitchGpu {
     }
 }
 
-/// A block's stitches, hashed (so its buffers can be kept while they're
-/// the same).
-fn block_key(blk: &zigzag::design::Block) -> u64 {
+/// Hash and bounds of the stitches, computed together once per generation.
+fn block_info(blk: &zigzag::design::Block) -> BlockInfo {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     // (Not its colour: that's given with each draw, so a thread changed
     // or another chart chosen draws the same buffers.)
+    let mut bounds = Bounds::empty();
     blk.runs.len().hash(&mut h);
     for r in &blk.runs {
         r.pts.len().hash(&mut h);
         for p in &r.pts {
             p.x.to_bits().hash(&mut h);
             p.y.to_bits().hash(&mut h);
+            bounds.add(*p);
         }
     }
-    h.finish()
+    BlockInfo { key: h.finish(), bounds, satin: false }
 }
 
 /// A block's segments (a, b per segment, in sewing order) and its points.
@@ -738,6 +805,25 @@ mod material_tests {
     use super::*;
 
     #[test]
+    fn culling_keeps_transformed_and_edge_stitches() {
+        let block = zigzag::design::Block {
+            color: [0, 0, 0],
+            runs: vec![zigzag::design::Run {
+                pts: vec![P::new(-100., -20.), P::new(-90., 20.)],
+                trim_before: false,
+            }],
+        };
+        let info = block_info(&block);
+        let view = View { center: P::new(0., 0.), scale: 10.0 };
+        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(100., 100.));
+        assert!(!info.visible(&view, rect, rect, zigzag::geom::IDENTITY, 3.0));
+        let m = [1., 0., 0., 1., 38., 0.];
+        assert!(info.visible(&view, rect, rect, m, 3.0), "thread fringe still visible");
+        let m = [0., 1., -1., 0., 0., 95.];
+        assert!(info.visible(&view, rect, rect, m, 3.0), "rotated block in view");
+    }
+
+    #[test]
     fn fiber_detail_is_independent_of_broad_lighting() {
         assert_eq!(thread_detail(1.0, 1.0), 0.0);
         assert_eq!(thread_detail(3.0, 1.0), 0.0);
@@ -748,19 +834,36 @@ mod material_tests {
     }
 
     #[test]
+    fn compact_coverage_matches_the_interval() {
+        // In the Thread view the minimum diameter is one logical point.
+        // Include subpixel and short stitches in the pixel-space comparison.
+        for half in [0.25_f32, 0.5, 1.0, 2.5, 10.0] {
+            for i in -100..=100 {
+                let x = i as f32 * 0.13;
+                let exact = ((x + 0.5).min(half) - (x - 0.5).max(-half)).clamp(0.0, 1.0);
+                let compact = ((half - x.abs() + 0.5).min(2.0 * half)).clamp(0.0, 1.0);
+                assert!((exact - compact).abs() < 1e-5);
+            }
+        }
+    }
+
+    #[test]
     fn thread_material_has_complete_mip_chain() {
-        let data = thread_material();
+        let data = thread_material(false);
         let [mut w, mut h] = MATERIAL_SIZE;
         let mut size = 0;
         for _ in 0..MATERIAL_LEVELS {
-            size += w*h*4;
+            size += w * h * 2;
             w = (w/2).max(1);
             h = (h/2).max(1);
         }
         assert_eq!(data.len(), size as usize);
-        let base = &data[..(MATERIAL_SIZE[0]*MATERIAL_SIZE[1]*4) as usize];
-        assert!(base.chunks_exact(4).any(|p| p[3] == 0));
-        assert!(base.chunks_exact(4).any(|p| p[3] == 255));
+        let base = &data[..(MATERIAL_SIZE[0] * MATERIAL_SIZE[1] * 2) as usize];
+        assert!(base.chunks_exact(2).any(|p| p[1] == 0));
+        assert!(base.chunks_exact(2).any(|p| p[1] == 255));
+        let satin = thread_material(true);
+        assert_eq!(satin.len(), data.len());
+        assert_ne!(satin, data);
     }
 
     #[test]
@@ -776,6 +879,7 @@ mod material_tests {
             point_r: None,
         };
         assert_eq!(draw.shade_value(), 1.0);
+        assert_eq!(draw.aa_value(0.4), 0.4);
         draw.shade = false;
         assert_eq!(draw.shade_value(), 0.0);
         draw.realistic = true;

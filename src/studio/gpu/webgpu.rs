@@ -142,28 +142,25 @@ fn real_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>, @location(
     let p = sa + dir * along + n * (pad * side);
     var o: RealOut;
     o.pos = to_clip(p);
-    o.t = pad * side;
-    o.len = len;
-    o.s = along;
+    o.t = pad * side / max(u.hw - 0.5 * u.px, 1e-4);
+    o.len = len / u.px;
+    o.s = along / u.px;
     o.seed = fract(dot(min(a, b), vec2<f32>(0.071, 0.113)));
     o.light = dot(n, vec2<f32>(-0.32, -0.48));
     o.row = select(1.0, 0.93, reverse);
     return o;
 }
 
-fn coverage(x: f32, lo: f32, hi: f32) -> f32 {
-    return clamp((min(x+0.5*u.px,hi)-max(x-0.5*u.px,lo))/u.px,0.0,1.0);
-}
 @fragment
 fn real_fs(i: RealOut) -> @location(0) vec4<f32> {
-    let radius = max(u.hw-0.5*u.px,1e-4);
-    let x = clamp(i.t/radius,-1.0,1.0);
+    let radius = max(u.hw/u.px-0.5,1e-4);
+    let x = clamp(i.t,-1.0,1.0);
     let crown = 1.0-x*x;
     let detail = u.shade;
     let end_dist = min(i.s,i.len-i.s);
-    let lod = smoothstep(0.35,1.3,radius/u.px);
-    let cap = coverage(i.s,0.0,i.len);
-    var alpha = coverage(i.t,-radius,radius);
+    let lod = u.aa;
+    let cap = clamp(min(i.len,end_dist+0.5),0.0,1.0);
+    var alpha = clamp(min(2.0*radius,(1.0-abs(i.t))*radius+0.5),0.0,1.0);
     var relief = 1.0;
     var end_light = mix(1.0,2.0*i.row-1.0,lod);
     // Uniform condition: all fragments of this draw have the same LOD.
@@ -172,7 +169,7 @@ fn real_fs(i: RealOut) -> @location(0) vec4<f32> {
         relief = mix(1.0,0.80+0.28*clamp((yarn.r-0.70)/0.28,0.0,1.0),detail);
         let tip = clamp(1.0-end_dist/max(min(radius*0.65,i.len*0.4),1e-4),0.0,1.0);
         let roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
-        alpha *= mix(1.0,yarn.a*roundness,detail);
+        alpha *= mix(1.0,yarn.g*roundness,detail);
         let body = smoothstep(0.0,max(i.len*0.5,1e-4),end_dist);
         end_light = mix(end_light,(0.60+0.40*body)*i.row,detail);
     }
@@ -214,7 +211,7 @@ const SLOT: u64 = 64;
 pub(super) struct WgpuState {
     segs: wgpu::RenderPipeline,
     realistic: wgpu::RenderPipeline,
-    material: wgpu::BindGroup,
+    material: [wgpu::BindGroup; 2],
     pts: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// Bytes between slots (the device's uniform offset alignment).
@@ -289,24 +286,26 @@ impl WgpuState {
             ],
         });
         let [width,height] = super::MATERIAL_SIZE;
-        let texture = device.create_texture_with_data(&rs.queue, &wgpu::TextureDescriptor {
-            label: Some("thread material"),
-            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-            mip_level_count: super::MATERIAL_LEVELS, sample_count: 1,
-            dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
-        }, wgpu::util::TextureDataOrder::LayerMajor, &super::thread_material());
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default()
         });
-        let material = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("thread material"), layout: &material_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-            ],
+        let material = [false, true].map(|satin| {
+            let texture = device.create_texture_with_data(&rs.queue, &wgpu::TextureDescriptor {
+                label: Some("thread material"),
+                size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                mip_level_count: super::MATERIAL_LEVELS, sample_count: 1,
+                dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rg8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
+            }, wgpu::util::TextureDataOrder::LayerMajor, &super::thread_material(satin));
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("thread material"), layout: &material_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                ],
+            })
         });
         let real_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("realistic stitches"), bind_group_layouts: &[Some(&layout), Some(&material_layout)],
@@ -507,8 +506,9 @@ impl WgpuState {
         let mut drawn = 0;
         pass.set_pipeline(if d.realistic { &self.realistic } else { &self.segs });
         if d.realistic {
-            pass.set_bind_group(1, &self.material, &[]);
+            pass.set_bind_group(1, &self.material[0], &[]);
         }
+        let mut satin = false;
         for _ in 0..super::bench::repeat() {
             for (k, c) in d.cmds.iter().enumerate() {
                 let Some(b) = self.store.blocks.get(&c.key) else {
@@ -518,6 +518,10 @@ impl WgpuState {
                 let Some(buf) = b.bufs.segs.as_ref().filter(|_| m > 0) else {
                     continue;
                 };
+                if d.realistic && d.fiber_detail > 0.0 && satin != c.satin {
+                    satin = c.satin;
+                    pass.set_bind_group(1, &self.material[satin as usize], &[]);
+                }
                 pass.set_bind_group(0, &u.group, &[(k as u64 * self.stride) as u32]);
                 pass.set_vertex_buffer(0, buf.slice(..));
                 pass.draw(0..4, 0..m);
@@ -622,6 +626,7 @@ impl egui_wgpu::CallbackTrait for Paint {
         if slots > 0 {
             let i = s.take_uniforms(device, slots);
             let (px, aa) = d.px_aa();
+            let thread_aa = d.aa_value(aa);
             let floats = (s.stride / 4) as usize;
             let len = slots as usize * floats;
             s.scratch.clear();
@@ -639,7 +644,7 @@ impl egui_wgpu::CallbackTrait for Paint {
                 data[o + 15] = d.shade_value();
             };
             for (k, c) in d.cmds.iter().enumerate() {
-                put(k, c, d.half, aa);
+                put(k, c, d.half, thread_aa);
                 if let Some(r) = d.point_r {
                     put(n as usize + k, c, r, (px / r).clamp(0.05, 1.0));
                 }
