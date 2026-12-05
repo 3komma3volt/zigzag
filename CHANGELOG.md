@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Thread view on the GPU has softer round-thread shading and needle
-  detail at close zooms. Settings › General › Performance › Thread
+- Thread view on the GPU uses a textured yarn material at close zooms,
+  with broad thread shading retained at smaller sizes. Settings › General › Performance › Thread
   switches between Realistic (default) and the previous Simple shading.
   CPU drawing and the thread width are unchanged.
 

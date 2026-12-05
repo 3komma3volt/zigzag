@@ -15,6 +15,7 @@ pub(super) struct GlState {
     corners: glow::Buffer,
     segs: Program,
     realistic: Program,
+    material: glow::Texture,
     pts: Program,
     pub(super) store: Store<GlBufs>,
     /// The bench's GPU timer (see [`GlState::timed_copy`]).
@@ -47,6 +48,7 @@ struct Program {
     u_px: Option<glow::UniformLocation>,
     u_shade: Option<glow::UniformLocation>,
     u_color: Option<glow::UniformLocation>,
+    u_material: Option<glow::UniformLocation>,
 }
 
 const SEG_VERT: &str = r#"
@@ -133,13 +135,16 @@ out float v_t;
 out float v_s;
 flat out float v_len;
 flat out float v_seed;
+flat out float v_light;
+flat out float v_row;
 void main() {
     // The quad's corner: which end of the segment (0 or 1), which side (±1).
     float end = a_corner.x;
     float side = a_corner.y;
     vec2 sa = u_lin * a_a + u_origin;
     vec2 sb = u_lin * a_b + u_origin;
-    if (a_a.x > a_b.x || (a_a.x == a_b.x && a_a.y > a_b.y)) {
+    bool reverse = a_a.x > a_b.x || (a_a.x == a_b.x && a_a.y > a_b.y);
+    if (reverse) {
         vec2 tmp = sa;
         sa = sb;
         sb = tmp;
@@ -149,29 +154,32 @@ void main() {
     vec2 dir = len > 1e-5 ? d / len : vec2(1.0, 0.0);
     vec2 n = vec2(-dir.y, dir.x);
     float pad = u_half;
-    float along = mix(-0.5 * u_px, len + 0.5 * u_px, end);
+    float along = mix(-0.5*u_px,len+0.5*u_px,end);
     vec2 p = sa + dir * along + n * (pad * side);
     gl_Position = vec4(p.x / u_size.x * 2.0 - 1.0, 1.0 - p.y / u_size.y * 2.0, 0.0, 1.0);
     v_t = pad * side;
     v_len = len;
     v_s = along;
     // Stable in document space, not screen space: no crawling when panning.
-    v_seed = dot(min(a_a, a_b), vec2(0.071, 0.113));
+    v_seed = fract(dot(min(a_a, a_b), vec2(0.071, 0.113)));
+    v_light = dot(n, vec2(-0.32, -0.48));
+    v_row = reverse ? 0.93 : 1.0;
 }
 "#;
 
 const REAL_FRAG: &str = r#"
 uniform vec4 u_color;
-uniform float u_aa;
 uniform float u_px;
 uniform float u_half;
+uniform float u_shade;
+uniform sampler2D u_material;
 in float v_t;
 in float v_s;
 flat in float v_len;
 flat in float v_seed;
+flat in float v_light;
+flat in float v_row;
 out vec4 f_color;
-// Integrate the overlap with a one-pixel footprint. In particular, a
-// subpixel thread must not acquire a wider, solid-looking plateau.
 float coverage(float x, float lo, float hi) {
     return clamp((min(x + 0.5 * u_px, hi) - max(x - 0.5 * u_px, lo)) / u_px, 0.0, 1.0);
 }
@@ -181,63 +189,33 @@ void main() {
         return;
     }
     float radius = max(u_half - 0.5 * u_px, 1e-4);
-    float pixels = radius / u_px;
-    float end_dist = min(v_s, v_len - v_s);
+    float x = clamp(v_t / radius, -1.0, 1.0);
+    float crown = 1.0 - x*x;
+    float detail = u_shade;
+    float end_dist = min(v_s, v_len-v_s);
+    float lod = smoothstep(0.35, 1.3, radius/u_px);
+    // Keep the footprint and width fixed. Rounded tips are inside the
+    // segment span, so no extra shadow or capsule overdraw is needed.
     float cap = coverage(v_s, 0.0, v_len);
-    float lod = smoothstep(1.0, 2.5, pixels);
-    float ends = smoothstep(2.0, 4.5, pixels);
-    // Model a flattened yarn under tension, with an axial slope into the
-    // needle penetration. Width is the projected width, not its height.
-    float rise = 1.0;
-    float r = radius;
-    float slope = 0.0;
-    if (ends > 0.0) {
-        float dive_len = max(min(radius * 1.6, v_len * 0.45), 1e-4);
-        float t = clamp(end_dist / dive_len, 0.0, 1.0);
-        rise = t * t * (3.0 - 2.0 * t);
-        r *= 1.0 - 0.52 * (1.0 - rise) * ends;
-        slope = 3.12 * radius / dive_len * t * (1.0 - t) * ends;
-    }
-    float x = clamp(v_t / r, -1.0, 1.0);
-    float z = sqrt(max(0.0, 1.0 - x * x));
-    float a = coverage(v_t, -r, r) * cap;
-
-    // Fine, gently twisted filaments rather than a repeated rope pattern.
-    // Frequencies are faded before they exceed the pixel footprint.
-    float detail = smoothstep(2.0, 5.0, pixels);
-    float fine_detail = smoothstep(5.0, 12.0, pixels);
-    float ply = 0.0;
-    float fine = 0.0;
-    float bump = 0.0;
+    float alpha = coverage(v_t, -radius, radius);
+    float relief = 1.0;
+    float end_light = mix(1.0, 2.0*v_row-1.0, lod);
     if (detail > 0.0) {
-        float phase = 6.2831853 * (v_s / (7.0 * radius) + 1.15 * x) + v_seed;
-        ply = cos(phase) * detail;
-        bump = 0.055 * sin(phase) * detail * z;
-        if (fine_detail > 0.0) {
-            fine = cos(phase * 2.3 + 0.8) * fine_detail;
-        }
+        vec4 yarn = texture(u_material, vec2(v_s/(9.0*radius) + 0.15*v_seed, x*0.5+0.5));
+        relief = mix(1.0, 0.80+0.28*clamp((yarn.r-0.70)/0.28,0.0,1.0), detail);
+        float tip = clamp(1.0-end_dist/max(min(radius*0.65,v_len*0.4),1e-4),0.0,1.0);
+        float roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
+        alpha *= mix(1.0,yarn.a*roundness,detail);
+        float body = smoothstep(0.0,max(v_len*0.5,1e-4),end_dist);
+        end_light = mix(end_light, (0.60+0.40*body)*v_row, detail);
     }
-    vec3 N = normalize(vec3(slope * z, 0.52 * x + bump, max(z, 0.01)));
-    // Soft overhead lighting, symmetric in stitch direction. A narrow
-    // fiber lobe is added in light space, not a white stripe in sRGB.
-    float diffuse = 0.42 + 0.58 * N.z;
-    float valley = 1.0 - 0.37 * (1.0 - rise) * ends;
-    float filament = 1.0 + 0.045 * ply + 0.025 * fine;
-    float n2 = N.z * N.z;
-    float sheen = 0.09 * n2 * n2 * n2 * N.z * mix(1.0, rise, ends) * (0.8 + 0.2 * ply);
-    vec3 dye = u_color.rgb * u_color.rgb;
-    vec3 lit = dye * diffuse * valley * filament + sheen * (0.12 + 0.88 * dye);
-    vec3 c = mix(u_color.rgb, sqrt(clamp(lit, 0.0, 1.0)), lod);
-
-    // The dark needle depression is inside the normal thread footprint.
-    // No expanded shadow quad (and no extra overdraw on dense fills).
-    float shadow = 0.0;
-    if (ends > 0.0) {
-        float hole = dot(vec2(v_t, end_dist), vec2(v_t, end_dist)) / (radius * radius);
-        shadow = 0.12 * (1.0 - smoothstep(0.0225, 0.7225, hole)) * ends * u_color.a;
-    }
-    a *= u_color.a;
-    f_color = vec4(c * a, a + shadow * (1.0 - a));
+    float light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*v_light)*relief;
+    float sheen = crown*(0.24+0.18*detail)*relief*relief;
+    vec3 dye = u_color.rgb;
+    vec3 luster = min(dye*1.45+vec3(0.035),vec3(1.0));
+    vec3 c = mix(dye,mix(dye*light,luster,sheen)*end_light,lod);
+    float a = alpha*cap*u_color.a;
+    f_color = vec4(c*a,a);
 }
 "#;
 
@@ -334,6 +312,7 @@ unsafe fn compile(gl: &glow::Context, vert: &str, frag: &str) -> Result<Program,
             u_px: u("u_px"),
             u_shade: u("u_shade"),
             u_color: u("u_color"),
+            u_material: u("u_material"),
         })
     }
 }
@@ -398,12 +377,45 @@ impl GlState {
                     return Err(e);
                 }
             };
+            let material = match gl.create_texture() {
+                Ok(t) => t,
+                Err(e) => {
+                    gl.delete_program(realistic.id);
+                    gl.delete_program(segs.id);
+                    gl.delete_program(pts.id);
+                    gl.delete_buffer(corners);
+                    gl.delete_vertex_array(vao);
+                    return Err(e);
+                }
+            };
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(material));
+            let data = super::thread_material();
+            let [mut w, mut h] = super::MATERIAL_SIZE;
+            let mut start = 0;
+            for level in 0..super::MATERIAL_LEVELS {
+                let end = start + (w*h*4) as usize;
+                gl.tex_image_2d(glow::TEXTURE_2D, level as i32, glow::RGBA8 as i32,
+                    w as i32, h as i32, 0, glow::RGBA, glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(Some(&data[start..end])));
+                start = end;
+                w = (w/2).max(1);
+                h = (h/2).max(1);
+            }
+            for (name, value) in [(glow::TEXTURE_WRAP_S, glow::REPEAT),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR_MIPMAP_LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR)] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
             Ok(GlState {
                 gl,
                 vao,
                 corners,
                 segs,
                 realistic,
+                material,
                 pts,
                 store: Store::new(),
                 timer: None,
@@ -424,6 +436,7 @@ impl GlState {
             }
             self.gl.delete_program(self.segs.id);
             self.gl.delete_program(self.realistic.id);
+            self.gl.delete_texture(self.material);
             self.gl.delete_program(self.pts.id);
             self.gl.delete_buffer(self.corners);
             self.gl.delete_vertex_array(self.vao);
@@ -439,6 +452,11 @@ impl GlState {
             let mut drawn = 0;
             let p = if draw.realistic { &self.realistic } else { &self.segs };
             gl.use_program(Some(p.id));
+            if draw.realistic {
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(self.material));
+                gl.uniform_1_i32(p.u_material.as_ref(), 0);
+            }
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.corners));
             gl.enable_vertex_attrib_array(p.attr_corner);
             gl.vertex_attrib_divisor(p.attr_corner, 0);
@@ -447,7 +465,7 @@ impl GlState {
             gl.uniform_1_f32(p.u_half.as_ref(), draw.half);
             gl.uniform_1_f32(p.u_aa.as_ref(), aa);
             gl.uniform_1_f32(p.u_px.as_ref(), px);
-            gl.uniform_1_f32(p.u_shade.as_ref(), if draw.shade { 1.0 } else { 0.0 });
+            gl.uniform_1_f32(p.u_shade.as_ref(), draw.shade_value());
             gl.enable_vertex_attrib_array(p.attr);
             gl.enable_vertex_attrib_array(p.attr_b);
             gl.vertex_attrib_divisor(p.attr, 1);
@@ -483,6 +501,9 @@ impl GlState {
             gl.disable_vertex_attrib_array(p.attr_b);
             gl.disable_vertex_attrib_array(p.attr_corner);
 
+            if draw.realistic {
+                gl.bind_texture(glow::TEXTURE_2D, None);
+            }
             if let Some(r) = draw.point_r {
                 let p = &self.pts;
                 gl.use_program(Some(p.id));

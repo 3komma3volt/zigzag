@@ -112,12 +112,17 @@ fn seg_fs(i: SegOut) -> @location(0) vec4<f32> {
     return out_color(c, a);
 }
 
+@group(1) @binding(0) var material: texture_2d<f32>;
+@group(1) @binding(1) var material_sampler: sampler;
+
 struct RealOut {
     @builtin(position) pos: vec4<f32>,
     @location(0) t: f32,
     @location(1) s: f32,
     @location(2) @interpolate(flat) len: f32,
     @location(3) @interpolate(flat) seed: f32,
+    @location(4) @interpolate(flat) light: f32,
+    @location(5) @interpolate(flat) row: f32,
 };
 
 @vertex
@@ -133,77 +138,51 @@ fn real_vs(@builtin(vertex_index) vi: u32, @location(0) a: vec2<f32>, @location(
     let dir = select(vec2<f32>(1.0, 0.0), d / max(len, 1e-5), len > 1e-5);
     let n = vec2<f32>(-dir.y, dir.x);
     let pad = u.hw;
-    let along = mix(-0.5 * u.px, len + 0.5 * u.px, end);
+    let along = mix(-0.5*u.px,len+0.5*u.px,end);
     let p = sa + dir * along + n * (pad * side);
     var o: RealOut;
     o.pos = to_clip(p);
     o.t = pad * side;
     o.len = len;
     o.s = along;
-    o.seed = dot(min(a, b), vec2<f32>(0.071, 0.113));
+    o.seed = fract(dot(min(a, b), vec2<f32>(0.071, 0.113)));
+    o.light = dot(n, vec2<f32>(-0.32, -0.48));
+    o.row = select(1.0, 0.93, reverse);
     return o;
 }
 
 fn coverage(x: f32, lo: f32, hi: f32) -> f32 {
-    return clamp((min(x + 0.5 * u.px, hi) - max(x - 0.5 * u.px, lo)) / u.px, 0.0, 1.0);
+    return clamp((min(x+0.5*u.px,hi)-max(x-0.5*u.px,lo))/u.px,0.0,1.0);
 }
-
 @fragment
 fn real_fs(i: RealOut) -> @location(0) vec4<f32> {
-    if i.len < 1e-5 {
-        return vec4<f32>(0.0);
-    }
-    let radius = max(u.hw - 0.5 * u.px, 1e-4);
-    let pixels = radius / u.px;
-    let end_dist = min(i.s, i.len - i.s);
-    let cap = coverage(i.s, 0.0, i.len);
-    let lod = smoothstep(1.0, 2.5, pixels);
-    let ends = smoothstep(2.0, 4.5, pixels);
-    var rise = 1.0;
-    var r = radius;
-    var slope = 0.0;
-    if ends > 0.0 {
-        let dive_len = max(min(radius * 1.6, i.len * 0.45), 1e-4);
-        let t = clamp(end_dist / dive_len, 0.0, 1.0);
-        rise = t * t * (3.0 - 2.0 * t);
-        r *= 1.0 - 0.52 * (1.0 - rise) * ends;
-        slope = 3.12 * radius / dive_len * t * (1.0 - t) * ends;
-    }
-    let x = clamp(i.t / r, -1.0, 1.0);
-    let z = sqrt(max(0.0, 1.0 - x * x));
-    var a = coverage(i.t, -r, r) * cap;
-
-    let detail = smoothstep(2.0, 5.0, pixels);
-    let fine_detail = smoothstep(5.0, 12.0, pixels);
-    var ply = 0.0;
-    var fine = 0.0;
-    var bump = 0.0;
+    let radius = max(u.hw-0.5*u.px,1e-4);
+    let x = clamp(i.t/radius,-1.0,1.0);
+    let crown = 1.0-x*x;
+    let detail = u.shade;
+    let end_dist = min(i.s,i.len-i.s);
+    let lod = smoothstep(0.35,1.3,radius/u.px);
+    let cap = coverage(i.s,0.0,i.len);
+    var alpha = coverage(i.t,-radius,radius);
+    var relief = 1.0;
+    var end_light = mix(1.0,2.0*i.row-1.0,lod);
+    // Uniform condition: all fragments of this draw have the same LOD.
     if detail > 0.0 {
-        let phase = 6.2831853 * (i.s / (7.0 * radius) + 1.15 * x) + i.seed;
-        ply = cos(phase) * detail;
-        bump = 0.055 * sin(phase) * detail * z;
-        if fine_detail > 0.0 {
-            fine = cos(phase * 2.3 + 0.8) * fine_detail;
-        }
+        let yarn = textureSample(material,material_sampler,vec2<f32>(i.s/(9.0*radius)+0.15*i.seed,x*0.5+0.5));
+        relief = mix(1.0,0.80+0.28*clamp((yarn.r-0.70)/0.28,0.0,1.0),detail);
+        let tip = clamp(1.0-end_dist/max(min(radius*0.65,i.len*0.4),1e-4),0.0,1.0);
+        let roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
+        alpha *= mix(1.0,yarn.a*roundness,detail);
+        let body = smoothstep(0.0,max(i.len*0.5,1e-4),end_dist);
+        end_light = mix(end_light,(0.60+0.40*body)*i.row,detail);
     }
-    let N = normalize(vec3<f32>(slope * z, 0.52 * x + bump, max(z, 0.01)));
-    let diffuse = 0.42 + 0.58 * N.z;
-    let valley = 1.0 - 0.37 * (1.0 - rise) * ends;
-    let filament = 1.0 + 0.045 * ply + 0.025 * fine;
-    let n2 = N.z * N.z;
-    let sheen = 0.09 * n2 * n2 * n2 * N.z * mix(1.0, rise, ends) * (0.8 + 0.2 * ply);
-    let dye = u.color.rgb * u.color.rgb;
-    let lit = dye * diffuse * valley * filament + sheen * (vec3<f32>(0.12) + 0.88 * dye);
-    let c = mix(u.color.rgb, sqrt(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0))), lod);
-
-    var shadow = 0.0;
-    if ends > 0.0 {
-        let hole = dot(vec2<f32>(i.t, end_dist), vec2<f32>(i.t, end_dist)) / (radius * radius);
-        shadow = 0.12 * (1.0 - smoothstep(0.0225, 0.7225, hole)) * ends * u.color.a;
-    }
-    a *= u.color.a;
-    let body = out_color(c, a);
-    return vec4<f32>(body.rgb, a + shadow * (1.0 - a));
+    let light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*i.light)*relief;
+    let sheen = crown*(0.24+0.18*detail)*relief*relief;
+    let dye = u.color.rgb;
+    let luster = min(dye*1.45+vec3<f32>(0.035),vec3<f32>(1.0));
+    let c = mix(dye,mix(dye*light,luster,sheen)*end_light,lod);
+    let a = alpha*cap*u.color.a*select(0.0,1.0,i.len>=1e-5);
+    return out_color(c,a);
 }
 
 struct PtOut {
@@ -235,6 +214,7 @@ const SLOT: u64 = 64;
 pub(super) struct WgpuState {
     segs: wgpu::RenderPipeline,
     realistic: wgpu::RenderPipeline,
+    material: wgpu::BindGroup,
     pts: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     /// Bytes between slots (the device's uniform offset alignment).
@@ -298,11 +278,45 @@ impl WgpuState {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("thread material"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry { binding: 0, visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2, multisampled: false }, count: None },
+                wgpu::BindGroupLayoutEntry { binding: 1, visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+            ],
+        });
+        let [width,height] = super::MATERIAL_SIZE;
+        let texture = device.create_texture_with_data(&rs.queue, &wgpu::TextureDescriptor {
+            label: Some("thread material"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: super::MATERIAL_LEVELS, sample_count: 1,
+            dimension: wgpu::TextureDimension::D2, format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
+        }, wgpu::util::TextureDataOrder::LayerMajor, &super::thread_material());
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default()
+        });
+        let material = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("thread material"), layout: &material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.create_view(&Default::default())) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        });
+        let real_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("realistic stitches"), bind_group_layouts: &[Some(&layout), Some(&material_layout)],
+            immediate_size: 0,
+        });
         let linear = [("LINEAR", if rs.target_format.is_srgb() { 1.0 } else { 0.0 })];
         let pipeline = |vs: &str, fs: &str, stride: u64, attrs: &[wgpu::VertexAttribute]| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("stitches"),
-                layout: Some(&pipeline_layout),
+                layout: Some(if fs == "real_fs" { &real_layout } else { &pipeline_layout }),
                 vertex: wgpu::VertexState {
                     module: &module,
                     entry_point: Some(vs),
@@ -376,6 +390,7 @@ impl WgpuState {
         Ok(WgpuState {
             segs,
             realistic,
+            material,
             pts,
             layout,
             stride: SLOT.div_ceil(align) * align,
@@ -491,6 +506,9 @@ impl WgpuState {
         let n = d.cmds.len();
         let mut drawn = 0;
         pass.set_pipeline(if d.realistic { &self.realistic } else { &self.segs });
+        if d.realistic {
+            pass.set_bind_group(1, &self.material, &[]);
+        }
         for _ in 0..super::bench::repeat() {
             for (k, c) in d.cmds.iter().enumerate() {
                 let Some(b) = self.store.blocks.get(&c.key) else {
@@ -618,7 +636,7 @@ impl egui_wgpu::CallbackTrait for Paint {
                 data[o + 12] = hw;
                 data[o + 13] = aa;
                 data[o + 14] = px;
-                data[o + 15] = if d.shade { 1.0 } else { 0.0 };
+                data[o + 15] = d.shade_value();
             };
             for (k, c) in d.cmds.iter().enumerate() {
                 put(k, c, d.half, aa);

@@ -28,6 +28,60 @@ use std::sync::{Arc, Mutex};
 use zigzag::design::Design;
 use zigzag::geom::P;
 
+// One periodic, colorless yarn material shared by both GPU backends.
+// The alpha silhouette and the ply relief are baked once, not per pixel.
+// Each level is a box-filtered copy of the previous one.
+const MATERIAL_SIZE: [u32; 2] = [256, 64];
+const MATERIAL_LEVELS: u32 = 9;
+
+fn thread_material() -> Vec<u8> {
+    let [mut w, mut h] = MATERIAL_SIZE;
+    let mut level = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let v = (y as f32 + 0.5) / h as f32 * 2.0 - 1.0;
+            let phase = u * std::f32::consts::TAU;
+            let center = 0.040 * phase.sin();
+            let width = 0.925 + 0.070 * (phase * 2.0).cos()
+                + 0.012 * (phase * 3.0 + 0.6).sin();
+            let alpha = ((width - (v - center).abs()) * h as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
+            let across = ((v - center) / width).clamp(-1.0, 1.0);
+            let twist = (phase * 2.0 + across * 2.6).cos();
+            let groove = (0.5 + 0.5 * twist).powi(2);
+            let relief = 0.98 - 0.26 * groove
+                + 0.025 * (phase * 8.0 + across * 9.0).cos();
+            let lum = (255.0 * relief.clamp(0.0, 1.0)).round() as u8;
+            level.extend([lum, lum, lum, (alpha * 255.0).round() as u8]);
+        }
+    }
+    let mut data = level.clone();
+    while w > 1 || h > 1 {
+        let nw = (w / 2).max(1);
+        let nh = (h / 2).max(1);
+        let mut next = Vec::with_capacity((nw * nh * 4) as usize);
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let mut sum = 0u32;
+                    for dy in 0..2 {
+                        for dx in 0..2 {
+                            let i = ((2*y+dy).min(h-1)*w+(2*x+dx).min(w-1))*4+c;
+                            sum += level[i as usize] as u32;
+                        }
+                    }
+                    next.push(((sum + 2) / 4) as u8);
+                }
+            }
+        }
+        data.extend_from_slice(&next);
+        level = next;
+        w = nw;
+        h = nh;
+    }
+    data
+}
+
 /// Frames a block's buffers may go unused before they're freed.
 const KEEP_FRAMES: u64 = 240;
 
@@ -179,11 +233,30 @@ struct FrameDraw {
     /// Round-thread shading (else a flat line).
     shade: bool,
     realistic: bool,
+    /// Strength of the resolved fiber and silhouette detail.
+    fiber_detail: f32,
     /// Needle points' radius (points), in the Lines view when zoomed in.
     point_r: Option<f32>,
 }
 
+/// Fiber relief fades in only once a strand is resolved. Broad lighting
+/// stays visible at smaller sizes, independently of the fiber detail.
+fn thread_detail(w: f32, ppp: f32) -> f32 {
+    let t = ((w * ppp.max(0.5) - 4.0) / 5.0).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 impl FrameDraw {
+    fn shade_value(&self) -> f32 {
+        if self.realistic {
+            self.fiber_detail
+        } else if self.shade {
+            1.0
+        } else {
+            0.0
+        }
+    }
+
     /// Antialiasing: one device pixel (in points), and that as a fraction
     /// of the half width.
     fn px_aa(&self) -> (f32, f32) {
@@ -377,6 +450,7 @@ impl StitchGpu {
         let lines = opt.view == StitchView::Lines;
         let ppp = painter.ctx().pixels_per_point();
         let detail = crate::canvas::detail(painter.ctx());
+        let fiber_detail = thread_detail(w, ppp);
         let point_r = (lines && crate::canvas::needle_points(detail, view))
             .then(|| (view.scale * 0.06).clamp(1.2, 2.2));
         let mut remaining = opt.limit;
@@ -486,9 +560,9 @@ impl StitchGpu {
             } else {
                 w / 2.0 + 0.5 / ppp.max(0.5)
             },
-            // Unresolved realistic threads use the original flat shader.
-            shade: !lines && !realistic_thread && crate::canvas::shaded(detail, w),
-            realistic: !lines && realistic_thread && w * ppp.max(0.5) > 2.0,
+            shade: !lines && crate::canvas::shaded(detail, w),
+            realistic: !lines && realistic_thread,
+            fiber_detail,
             point_r,
         };
         let shape = match &self.backend {
@@ -656,5 +730,55 @@ pub mod bench {
 
     pub fn first_stitches() -> Option<Duration> {
         FIRST.get().copied()
+    }
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+
+    #[test]
+    fn fiber_detail_is_independent_of_broad_lighting() {
+        assert_eq!(thread_detail(1.0, 1.0), 0.0);
+        assert_eq!(thread_detail(3.0, 1.0), 0.0);
+        assert_eq!(thread_detail(4.0, 1.0), 0.0);
+        assert_eq!(thread_detail(6.5, 1.0), 0.5);
+        assert_eq!(thread_detail(9.0, 1.0), 1.0);
+        assert_eq!(thread_detail(2.0, 2.0), 0.0);
+    }
+
+    #[test]
+    fn thread_material_has_complete_mip_chain() {
+        let data = thread_material();
+        let [mut w, mut h] = MATERIAL_SIZE;
+        let mut size = 0;
+        for _ in 0..MATERIAL_LEVELS {
+            size += w*h*4;
+            w = (w/2).max(1);
+            h = (h/2).max(1);
+        }
+        assert_eq!(data.len(), size as usize);
+        let base = &data[..(MATERIAL_SIZE[0]*MATERIAL_SIZE[1]*4) as usize];
+        assert!(base.chunks_exact(4).any(|p| p[3] == 0));
+        assert!(base.chunks_exact(4).any(|p| p[3] == 255));
+    }
+
+    #[test]
+    fn fiber_detail_does_not_change_simple_shading() {
+        let mut draw = FrameDraw {
+            cmds: Vec::new(),
+            size: [100.0, 100.0],
+            ppp: 1.0,
+            half: 2.0,
+            shade: true,
+            realistic: false,
+            fiber_detail: 0.25,
+            point_r: None,
+        };
+        assert_eq!(draw.shade_value(), 1.0);
+        draw.shade = false;
+        assert_eq!(draw.shade_value(), 0.0);
+        draw.realistic = true;
+        assert_eq!(draw.shade_value(), 0.25);
     }
 }
