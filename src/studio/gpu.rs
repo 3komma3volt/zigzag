@@ -23,7 +23,8 @@ mod webgpu;
 
 use crate::canvas::{DrawOptions, StitchView, View, color32, contrasting};
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use zigzag::design::Design;
 use zigzag::geom::{Bounds, P};
@@ -109,7 +110,7 @@ pub struct StitchGpu {
 struct BlockInfo {
     key: u64,
     bounds: Bounds,
-    satin: bool,
+    materials: Option<Arc<[MaterialSpan]>>,
 }
 
 impl BlockInfo {
@@ -249,7 +250,7 @@ impl<B> Store<B> {
 /// One block's draw for a frame.
 struct Cmd {
     key: u64,
-    satin: bool,
+    materials: Option<Arc<[MaterialSpan]>>,
     /// Segments (and points) to draw: fewer than the block has when the
     /// player is part way through it.
     segs: u32,
@@ -258,6 +259,64 @@ struct Cmd {
     /// Design → canvas points: linear part (column major) and origin.
     lin: [f32; 4],
     origin: [f32; 2],
+}
+
+/// A contiguous range of instances in the existing segment buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MaterialSpan {
+    end: u32,
+    satin: bool,
+}
+
+impl Cmd {
+    /// Preserve sewing order and clip to the player's current segment count.
+    fn material_ranges(&self, count: u32) -> impl Iterator<Item = (Range<u32>, bool)> + '_ {
+        let spans = self.materials.as_deref().unwrap_or(&[]);
+        let mut start = 0;
+        spans.iter().copied().chain(std::iter::once(MaterialSpan { end: count, satin: false }))
+            .filter_map(move |span| {
+                let end = span.end.min(count);
+                let range = start..end;
+                start = end;
+                (!range.is_empty()).then_some((range, span.satin))
+            })
+    }
+}
+
+/// Use the owner of each segment's ending point. Metadata is optional
+/// (e.g. imported machine files); unknown stitches use the general yarn.
+fn material_spans(block: &zigzag::design::Block, owners: &[Vec<(usize, usize)>], satin: &HashSet<usize>) -> Option<Arc<[MaterialSpan]>> {
+    if satin.is_empty() { return None; }
+    let mut spans: Vec<MaterialSpan> = Vec::new();
+    let mut offset = 0;
+    for (i, run) in block.runs.iter().enumerate() {
+        let count = run.pts.len().saturating_sub(1) as u32;
+        let mut start = 0;
+        let mut is_satin = false;
+        let mut push = |end: u32, satin: bool| {
+            if let Some(last) = spans.last_mut().filter(|last| last.satin == satin) {
+                last.end = end;
+            } else {
+                spans.push(MaterialSpan { end, satin });
+            }
+        };
+        if let Some(owners) = owners.get(i) {
+            for &(point, shape) in owners {
+                let end = (point.saturating_sub(1) as u32).min(count);
+                if end > start {
+                    push(offset + end, is_satin);
+                    start = end;
+                }
+                is_satin = satin.contains(&shape);
+            }
+        }
+        if start < count {
+            push(offset + count, is_satin);
+        }
+        offset += count;
+    }
+    // No special material: one draw, no allocation in the hot path.
+    spans.iter().any(|span| span.satin).then(|| spans.into())
 }
 
 struct FrameDraw {
@@ -285,7 +344,7 @@ fn thread_detail(w: f32, ppp: f32) -> f32 {
 impl FrameDraw {
     // The Realistic shader uses the same uniform slot for its broad
     // lighting strength. Compute it once per draw, not per fragment.
-    fn aa_value(&self, aa: f32) -> f32 {
+    fn lighting_or_aa(&self, aa: f32) -> f32 {
         if self.realistic {
             let (px, _) = self.px_aa();
             let t = ((self.half / px - 0.5 - 0.35) / 0.95).clamp(0.0, 1.0);
@@ -295,7 +354,7 @@ impl FrameDraw {
         }
     }
 
-    fn shade_value(&self) -> f32 {
+    fn detail_or_shade(&self) -> f32 {
         if self.realistic {
             self.fiber_detail
         } else if self.shade {
@@ -486,13 +545,13 @@ impl StitchGpu {
         }
         let fresh = matches!(&self.keys[slot], Some((g, k)) if *g == generation && k.len() == d.blocks.len());
         if !fresh {
-            let satin: std::collections::HashSet<_> =
+            let satin: HashSet<_> =
                 d.satin_columns.iter().map(|&(shape, _, _)| shape).collect();
             let blocks = d.blocks.iter().enumerate().map(|(k, block)| {
                 let mut info = block_info(block);
-                info.satin = d.block_shapes.get(k).is_some_and(|shapes| {
-                    !shapes.is_empty() && shapes.iter().all(|shape| satin.contains(shape))
-                });
+                info.materials = material_spans(
+                    block, d.stitch_shapes.get(k).map_or(&[], Vec::as_slice), &satin,
+                );
                 info
             }).collect();
             self.keys[slot] = Some((generation, blocks));
@@ -585,7 +644,7 @@ impl StitchGpu {
             let vc = view.center;
             let through = |m: zigzag::geom::Affine| Cmd {
                 key,
-                satin: keys[k].satin,
+                materials: if realistic && fiber_detail > 0.0 { keys[k].materials.clone() } else { None },
                 segs: n_segs,
                 pts: n_pts,
                 color: c,
@@ -680,7 +739,7 @@ fn block_info(blk: &zigzag::design::Block) -> BlockInfo {
             bounds.add(*p);
         }
     }
-    BlockInfo { key: h.finish(), bounds, satin: false }
+    BlockInfo { key: h.finish(), bounds, materials: None }
 }
 
 /// A block's segments (a, b per segment, in sewing order) and its points.
@@ -848,6 +907,25 @@ mod material_tests {
     }
 
     #[test]
+    fn mixed_material_ranges_follow_sewing_order_and_player_limit() {
+        use zigzag::design::{Block, Run};
+        let run = |n| Run { pts: vec![P::default(); n], trim_before: false };
+        let block = Block { color: [0, 0, 0], runs: vec![run(6), run(3), run(2)] };
+        let owners = vec![vec![(0, 0), (3, 1), (5, 0)], vec![(0, 1)]];
+        let satin = HashSet::from([1]);
+        let mut cmd = Cmd {
+            key: 0, materials: material_spans(&block, &owners, &satin),
+            segs: 8, pts: 11, color: [1.; 4], lin: [1., 0., 0., 1.], origin: [0.; 2],
+        };
+        assert_eq!(cmd.material_ranges(8).collect::<Vec<_>>(),
+            vec![(0..2, false), (2..4, true), (4..5, false), (5..7, true), (7..8, false)]);
+        assert_eq!(cmd.material_ranges(3).collect::<Vec<_>>(), vec![(0..2, false), (2..3, true)]);
+        assert!(cmd.material_ranges(0).next().is_none());
+        cmd.materials = None;
+        assert_eq!(cmd.material_ranges(8).collect::<Vec<_>>(), vec![(0..8, false)]);
+    }
+
+    #[test]
     fn thread_material_has_complete_mip_chain() {
         let data = thread_material(false);
         let [mut w, mut h] = MATERIAL_SIZE;
@@ -878,11 +956,11 @@ mod material_tests {
             fiber_detail: 0.25,
             point_r: None,
         };
-        assert_eq!(draw.shade_value(), 1.0);
-        assert_eq!(draw.aa_value(0.4), 0.4);
+        assert_eq!(draw.detail_or_shade(), 1.0);
+        assert_eq!(draw.lighting_or_aa(0.4), 0.4);
         draw.shade = false;
-        assert_eq!(draw.shade_value(), 0.0);
+        assert_eq!(draw.detail_or_shade(), 0.0);
         draw.realistic = true;
-        assert_eq!(draw.shade_value(), 0.25);
+        assert_eq!(draw.detail_or_shade(), 0.25);
     }
 }

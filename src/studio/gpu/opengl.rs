@@ -472,9 +472,9 @@ impl GlState {
             gl.vertex_attrib_pointer_f32(p.attr_corner, 2, glow::FLOAT, false, 8, 0);
             gl.uniform_2_f32(p.u_size.as_ref(), draw.size[0], draw.size[1]);
             gl.uniform_1_f32(p.u_half.as_ref(), draw.half);
-            gl.uniform_1_f32(p.u_aa.as_ref(), draw.aa_value(aa));
+            gl.uniform_1_f32(p.u_aa.as_ref(), draw.lighting_or_aa(aa));
             gl.uniform_1_f32(p.u_px.as_ref(), px);
-            gl.uniform_1_f32(p.u_shade.as_ref(), draw.shade_value());
+            gl.uniform_1_f32(p.u_shade.as_ref(), draw.detail_or_shade());
             gl.enable_vertex_attrib_array(p.attr);
             gl.enable_vertex_attrib_array(p.attr_b);
             gl.vertex_attrib_divisor(p.attr, 1);
@@ -489,13 +489,7 @@ impl GlState {
                     if n == 0 {
                         continue;
                     }
-                    if draw.realistic && draw.fiber_detail > 0.0 && satin != c.satin {
-                        satin = c.satin;
-                        gl.bind_texture(glow::TEXTURE_2D, Some(self.material[satin as usize]));
-                    }
                     gl.bind_buffer(glow::ARRAY_BUFFER, Some(b.bufs.segs));
-                    gl.vertex_attrib_pointer_f32(p.attr, 2, glow::FLOAT, false, 16, 0);
-                    gl.vertex_attrib_pointer_f32(p.attr_b, 2, glow::FLOAT, false, 16, 8);
                     gl.uniform_matrix_2_f32_slice(p.u_lin.as_ref(), false, &c.lin);
                     gl.uniform_2_f32(p.u_origin.as_ref(), c.origin[0], c.origin[1]);
                     gl.uniform_4_f32(
@@ -505,7 +499,16 @@ impl GlState {
                         c.color[2],
                         c.color[3],
                     );
-                    gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, n as i32);
+                    for (range, material) in c.material_ranges(n) {
+                        if draw.realistic && satin != material {
+                            satin = material;
+                            gl.bind_texture(glow::TEXTURE_2D, Some(self.material[satin as usize]));
+                        }
+                        let offset = range.start as i32 * 16;
+                        gl.vertex_attrib_pointer_f32(p.attr, 2, glow::FLOAT, false, 16, offset);
+                        gl.vertex_attrib_pointer_f32(p.attr_b, 2, glow::FLOAT, false, 16, offset + 8);
+                        gl.draw_arrays_instanced(glow::TRIANGLE_STRIP, 0, 4, range.len() as i32);
+                    }
                     drawn += n;
                 }
             }
@@ -684,5 +687,7 @@ mod tests {
     fn fragment_shader_guards_zero_length_stitches() {
         assert!(!SEG_FRAG.contains("/ v_len"));
         assert!(SEG_FRAG.contains("float safe_len = max(v_len, 1e-3);"));
+        assert!(REAL_FRAG.contains("if (v_len < 1e-5)"));
+        assert!(REAL_VERT.contains("max(u_half - 0.5 * u_px, 1e-4)"));
     }
 }

@@ -518,13 +518,15 @@ impl WgpuState {
                 let Some(buf) = b.bufs.segs.as_ref().filter(|_| m > 0) else {
                     continue;
                 };
-                if d.realistic && d.fiber_detail > 0.0 && satin != c.satin {
-                    satin = c.satin;
-                    pass.set_bind_group(1, &self.material[satin as usize], &[]);
-                }
                 pass.set_bind_group(0, &u.group, &[(k as u64 * self.stride) as u32]);
                 pass.set_vertex_buffer(0, buf.slice(..));
-                pass.draw(0..4, 0..m);
+                for (range, material) in c.material_ranges(m) {
+                    if d.realistic && satin != material {
+                        satin = material;
+                        pass.set_bind_group(1, &self.material[satin as usize], &[]);
+                    }
+                    pass.draw(0..4, range);
+                }
                 drawn += m;
             }
         }
@@ -626,7 +628,7 @@ impl egui_wgpu::CallbackTrait for Paint {
         if slots > 0 {
             let i = s.take_uniforms(device, slots);
             let (px, aa) = d.px_aa();
-            let thread_aa = d.aa_value(aa);
+            let thread_aa = d.lighting_or_aa(aa);
             let floats = (s.stride / 4) as usize;
             let len = slots as usize * floats;
             s.scratch.clear();
@@ -641,7 +643,7 @@ impl egui_wgpu::CallbackTrait for Paint {
                 data[o + 12] = hw;
                 data[o + 13] = aa;
                 data[o + 14] = px;
-                data[o + 15] = d.shade_value();
+                data[o + 15] = d.detail_or_shade();
             };
             for (k, c) in d.cmds.iter().enumerate() {
                 put(k, c, d.half, thread_aa);
@@ -705,5 +707,7 @@ mod tests {
         assert!(SHADER.contains("let safe_len = max(i.len, 1e-3);"));
         assert!(SHADER.contains("rgb = linear(c);"));
         assert!(SHADER.contains("return vec4<f32>(rgb * a, a);"));
+        assert!(SHADER.contains("d / max(len, 1e-5)"));
+        assert!(SHADER.contains("select(0.0,1.0,i.len>=1e-5)"));
     }
 }
