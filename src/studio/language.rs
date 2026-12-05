@@ -104,8 +104,8 @@ pub fn apply(chosen: Option<&str>) -> &'static str {
 mod tests {
     use super::*;
     use crate::commands::{
-        ABOUT_ITEM, CLEAR_RECENT, Entry, QUIT_ITEM, RECENT_TITLE, SETTINGS_ITEM, UPDATES_ITEM,
-        menus,
+        ABOUT_ITEM, Action, CLEAR_RECENT, Entry, QUIT_ITEM, RECENT_TITLE, SETTINGS_ITEM,
+        UPDATES_ITEM, menus,
     };
     use eframe::egui;
     use std::collections::BTreeSet;
@@ -150,6 +150,10 @@ mod tests {
         fn walk(entries: &[Entry], add: &mut dyn FnMut(&str)) {
             for e in entries {
                 match e {
+                    Entry::Item(
+                        Action::About | Action::CheckForUpdates | Action::Settings | Action::Quit,
+                        _, _,
+                    ) => {}
                     Entry::Item(_, label, _) => add(label),
                     Entry::Sub(title, v) => {
                         add(title);
@@ -170,11 +174,13 @@ mod tests {
                 add_menu(title);
                 walk(&entries, &mut add_menu);
             }
-            // (Where these are differs between systems: all of them, always.)
-            walk(
-                &[ABOUT_ITEM, UPDATES_ITEM, SETTINGS_ITEM, QUIT_ITEM],
-                &mut add_menu,
-            );
+            // These commands move between menus on different systems.
+            // Always put their translations last, in the same order.
+            for item in [ABOUT_ITEM, UPDATES_ITEM, SETTINGS_ITEM, QUIT_ITEM] {
+                if let Entry::Item(_, label, _) = item {
+                    add_menu(label);
+                }
+            }
         }
         // Labels kept in tables, which are also keys or what agents are
         // told, and so are translated where they're shown (`tr(label)`).

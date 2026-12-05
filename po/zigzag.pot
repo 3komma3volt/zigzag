@@ -1884,10 +1884,6 @@ msgstr ""
 msgid "Chip"
 msgstr ""
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr ""
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr ""
@@ -1902,6 +1898,10 @@ msgstr ""
 
 #: src/studio/support.rs
 msgid "Stitches drawn by"
+msgstr ""
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
 msgstr ""
 
 #: src/studio/about.rs
@@ -6590,10 +6590,6 @@ msgid "Connections"
 msgstr ""
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr ""
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr ""
 
@@ -6767,6 +6763,10 @@ msgstr ""
 
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
+msgstr ""
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
 msgstr ""
 
 #: src/studio/settings.rs

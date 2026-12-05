@@ -1887,10 +1887,6 @@ msgstr "Sistema"
 msgid "Chip"
 msgstr "Chip"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "Modelo"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Memoria"
@@ -1906,6 +1902,10 @@ msgstr "Escala de pantalla"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Puntadas dibujadas por"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Idioma"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -6593,10 +6593,6 @@ msgid "Connections"
 msgstr "Conexiones"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Idioma"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Como el sistema ({language})"
 
@@ -6771,6 +6767,10 @@ msgstr "El agente con el que habla el panel Agente. Cambiarlo empieza un chat nu
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Predeterminado"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "Modelo"
 
 #: src/studio/settings.rs
 msgid "Effort"

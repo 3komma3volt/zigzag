@@ -1887,10 +1887,6 @@ msgstr "Sistem"
 msgid "Chip"
 msgstr "Yonga"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "Model"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Bellek"
@@ -1906,6 +1902,10 @@ msgstr "Ekran ölçeği"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Dikişleri çizen"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Dil"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -6593,10 +6593,6 @@ msgid "Connections"
 msgstr "Bağlantılar"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Dil"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Sistemle Eşle ({language})"
 
@@ -6771,6 +6767,10 @@ msgstr "Ajan panelinin konuştuğu ajan. Değiştirmek yeni bir sohbet başlatı
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Varsayılan"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"

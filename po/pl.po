@@ -1887,10 +1887,6 @@ msgstr "System"
 msgid "Chip"
 msgstr "Układ"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
-msgid "Model"
-msgstr "Model"
-
 #: src/studio/support.rs
 msgid "Memory"
 msgstr "Pamięć"
@@ -1906,6 +1902,10 @@ msgstr "Skala ekranu"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Ściegi rysuje"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Język"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -6671,10 +6671,6 @@ msgid "Connections"
 msgstr "Połączenia"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Język"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Jak w systemie ({language})"
 
@@ -6849,6 +6845,10 @@ msgstr "Agent, z którym rozmawia panel Agent. Zmiana rozpoczyna nowy czat."
 #: src/studio/settings.rs src/studio/slash.rs
 msgid "Default"
 msgstr "Domyślny"
+
+#: src/studio/settings.rs src/studio/sew.rs
+msgid "Model"
+msgstr "Model"
 
 #: src/studio/settings.rs
 msgid "Effort"
