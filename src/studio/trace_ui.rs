@@ -1,6 +1,8 @@
 //! The Trace Image window: open, drop or place a PNG/JPEG logo and it is
 //! traced into stitchable shapes (VectorCraft's Image Trace), with a live
-//! preview while you choose colours, size and how lines are sewn.
+//! preview while you choose colours, size and how lines are sewn. A photo
+//! can be sewn as a photo instead ([`zigzag::photo`]): its light and dark
+//! in rows of one thread.
 
 use crate::app::Studio;
 use crate::theme::{self, space};
@@ -8,6 +10,7 @@ use eframe::egui::{self, Color32, Key, Vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
+use zigzag::photo::{FlashOptions, Photo};
 use zigzag::trace::{Image, TraceOptions, Traced};
 use zigzag::{i18n::tr, tr, trn};
 
@@ -18,19 +21,67 @@ pub enum Target {
     Place,
 }
 
-type Done = (u64, Result<(Traced, egui::ColorImage), String>);
+/// What the image is made into: shapes to stitch, or a photo's stitches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Shapes,
+    Photo,
+}
+
+/// What the window made of the image.
+#[derive(Clone, Debug)]
+pub enum Made {
+    Shapes(Traced),
+    Photo(Photo),
+}
+
+impl Made {
+    fn svg(&self) -> &str {
+        match self {
+            Made::Shapes(t) => &t.svg,
+            Made::Photo(p) => &p.svg,
+        }
+    }
+}
+
+/// Everything what's made depends on.
+#[derive(Clone, PartialEq)]
+struct Want {
+    mode: Mode,
+    opts: TraceOptions,
+    use_threads: bool,
+    flash: FlashOptions,
+}
+
+type Done = (u64, Result<(Made, egui::ColorImage), String>);
+
+/// The thread a photo is sewn in on dark cloth (on light cloth, the
+/// engine's own dark one), until it's given another in the design.
+const LIGHT_THREAD: [u8; 3] = [0xf0, 0xf0, 0xf0];
+/// What the preview shows a photo on when the document's cloth isn't the
+/// kind chosen for it (light thread on light cloth wouldn't show).
+const DARK_CLOTH: [u8; 3] = [0x2b, 0x2d, 0x33];
+const LIGHT_CLOTH: [u8; 3] = [0xec, 0xe7, 0xdc];
+
+fn is_dark(c: [u8; 3]) -> bool {
+    0.299 * f32::from(c[0]) + 0.587 * f32::from(c[1]) + 0.114 * f32::from(c[2]) < 100.0
+}
 
 pub struct TraceUi {
     pub path: PathBuf,
     pub name: String,
     pub target: Target,
     image: Arc<Image>,
+    pub mode: Mode,
+    /// For shapes; its width is the photo's too.
     pub opts: TraceOptions,
+    /// For a photo.
+    pub flash: FlashOptions,
     /// Use the active palette's threads.
     pub use_threads: bool,
     /// Lock the height to the width (aspect kept): height from width.
     aspect: f64,
-    pub result: Option<Result<Traced, String>>,
+    pub result: Option<Result<Made, String>>,
     preview: Option<egui::TextureHandle>,
     original: Option<egui::TextureHandle>,
     show_original: bool,
@@ -38,7 +89,23 @@ pub struct TraceUi {
     running: Option<(u64, Receiver<Done>)>,
     asked: u64,
     shown: u64,
-    traced: Option<(TraceOptions, bool)>,
+    traced: Option<Want>,
+}
+
+impl TraceUi {
+    fn want(&self) -> Want {
+        let mut flash = self.flash.clone();
+        flash.width_mm = self.opts.width_mm;
+        if flash.dark_fabric {
+            flash.thread = LIGHT_THREAD;
+        }
+        Want {
+            mode: self.mode,
+            opts: self.opts.clone(),
+            use_threads: self.use_threads,
+            flash,
+        }
+    }
 }
 
 const PREVIEW: Vec2 = Vec2::new(380.0, 300.0);
@@ -121,6 +188,56 @@ pub(crate) fn thumbnail(img: &Image, max: Vec2) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([tw, th], &out)
 }
 
+/// The Photo side's options: `width_mm` wide (the shapes' width too),
+/// `aspect` times as tall.
+fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, aspect: f64) {
+    theme::form(ui, "photo-form", |f| {
+        f.row(tr("Width"), |ui, l| {
+            ui.add(crate::units::drag_mm(width_mm, 5.0..=400.0, 0.5))
+                .labelled_by(l);
+            theme::caption(ui, format!("× {}", crate::units::fmt_mm(*width_mm * aspect)));
+        });
+        f.row(tr("Angle"), |ui, l| {
+            // (A bar and its value, as a fill's angle has in the Stitch panel.)
+            ui.add(egui::Slider::new(&mut fl.angle, -90.0..=90.0).show_value(false).step_by(1.0))
+                .labelled_by(l);
+            ui.add(egui::DragValue::new(&mut fl.angle).range(-90.0..=90.0).speed(1.0).fixed_decimals(0).suffix("°"));
+        });
+        f.row(tr("Row spacing"), |ui, l| {
+            ui.add(crate::units::drag_mm(&mut fl.spacing_mm, zigzag::photo::SPACING_MM, 0.05))
+                .labelled_by(l);
+        });
+        f.row(tr("Contrast"), |ui, l| {
+            ui.add(egui::Slider::new(&mut fl.contrast, -100.0..=100.0).show_value(false)).labelled_by(l);
+        });
+        f.row(tr("Fabric"), |ui, _| {
+            theme::segmented(
+                ui,
+                "photo-fabric",
+                &mut fl.dark_fabric,
+                &[(false, tr("Light")), (true, tr("Dark"))],
+            );
+        });
+    });
+    ui.add_space(space::S);
+    ui.checkbox(&mut fl.remove_background, tr("Remove background"));
+    // (How much of the photo counts as its background: more, for one
+    // that isn't quite plain; less, when it takes the subject too.)
+    theme::form(ui, "photo-background", |f| {
+        if fl.remove_background {
+            f.row(tr("Tolerance"), |ui, l| {
+                ui.add(egui::Slider::new(&mut fl.background_tolerance, 0.0..=1.0).show_value(false))
+                    .labelled_by(l);
+            });
+        }
+    });
+    ui.add_space(space::S);
+    theme::caption(
+        ui,
+        tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."),
+    );
+}
+
 impl Studio {
     /// Start tracing an image file (from Open, a drop or Place).
     pub fn open_image(&mut self, path: &Path, target: Target) {
@@ -155,7 +272,12 @@ impl Studio {
                 .unwrap_or_default(),
             target,
             image: Arc::new(image),
+            mode: Mode::Shapes,
             opts,
+            flash: FlashOptions {
+                dark_fabric: is_dark(self.doc.settings.cloth),
+                ..FlashOptions::default()
+            },
             use_threads: false,
             aspect,
             result: None,
@@ -190,13 +312,13 @@ impl Studio {
                     t.running = None;
                     t.shown = n;
                     match done {
-                        Ok((traced, img)) => {
+                        Ok((made, img)) => {
                             t.preview = Some(ctx.load_texture(
                                 "trace-preview",
                                 img,
                                 egui::TextureOptions::LINEAR,
                             ));
-                            t.result = Some(Ok(traced));
+                            t.result = Some(Ok(made));
                         }
                         Err(e) => {
                             t.preview = None;
@@ -212,25 +334,27 @@ impl Studio {
                 Err(_) => t.running = None,
             }
         }
-        let want = (t.opts.clone(), t.use_threads);
+        let want = t.want();
         if t.traced.as_ref() == Some(&want) {
             return;
         }
-        t.traced = Some(want);
+        t.traced = Some(want.clone());
         t.asked += 1;
         let n = t.asked;
-        let mut opts = t.opts.clone();
+        let mut opts = want.opts;
         opts.threads = if t.use_threads { threads } else { Vec::new() };
         let image = t.image.clone();
         let (tx, rx) = channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let r = zigzag::trace::trace(&image, &opts)
-                .map_err(|e| format!("{e:#}"))
-                .and_then(|t| {
-                    let img = rasterize(&t.svg, PREVIEW).ok_or(tr("couldn't draw the preview"))?;
-                    Ok((t, img))
-                });
+            let made = match want.mode {
+                Mode::Shapes => zigzag::trace::trace(&image, &opts).map(Made::Shapes),
+                Mode::Photo => zigzag::photo::flash(&image, &want.flash).map(Made::Photo),
+            };
+            let r = made.map_err(|e| format!("{e:#}")).and_then(|m| {
+                let img = rasterize(m.svg(), PREVIEW).ok_or(tr("couldn't draw the preview"))?;
+                Ok((m, img))
+            });
             let _ = tx.send((n, r));
             repaint.request_repaint();
         });
@@ -243,7 +367,7 @@ impl Studio {
     pub(crate) fn trace_busy(&self) -> bool {
         self.trace
             .as_ref()
-            .is_some_and(|t| t.running.is_some() || t.traced.as_ref() != Some(&(t.opts.clone(), t.use_threads)))
+            .is_some_and(|t| t.running.is_some() || t.traced.as_ref() != Some(&t.want()))
     }
 
     /// The Trace Image window.
@@ -290,12 +414,22 @@ impl Studio {
                             ui,
                             "trace-view",
                             &mut t.show_original,
-                            &[(false, tr("Traced")), (true, tr("Original"))],
+                            &[
+                                (false, if t.mode == Mode::Photo { tr("Stitched") } else { tr("Traced") }),
+                                (true, tr("Original")),
+                            ],
                         );
                         ui.add_space(space::S);
                         let (r, _) = ui.allocate_exact_size(PREVIEW, egui::Sense::hover());
                         let p = theme::pal_ui(ui);
-                        // On the hat's color (Document › Preview on), as it will sew.
+                        // On the hat's color (Document › Preview on), as it will sew:
+                        // but a photo for dark cloth on dark, for light on light.
+                        let cloth = match (t.mode, t.flash.dark_fabric) {
+                            (Mode::Photo, dark) if dark != is_dark(cloth) && !t.show_original => {
+                                if dark { DARK_CLOTH } else { LIGHT_CLOTH }
+                            }
+                            _ => cloth,
+                        };
                         ui.painter().rect_filled(r, 6.0, Color32::from_rgb(cloth[0], cloth[1], cloth[2]));
                         let tex = if t.show_original { t.original.as_ref() } else { t.preview.as_ref() };
                         if let Some(tex) = tex {
@@ -310,14 +444,27 @@ impl Studio {
                             );
                         }
                         if busy && !t.show_original {
-                            ui.put(
-                                egui::Rect::from_center_size(r.center(), Vec2::splat(24.0)),
-                                egui::Spinner::new(),
-                            );
+                            // (Painted, not put: put there, the rows under the
+                            // picture went up under it, and the window with them.)
+                            egui::Spinner::new()
+                                .paint_at(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(24.0)));
                         }
                         ui.add_space(space::S);
                         let line = match &t.result {
-                            Some(Ok(r)) => {
+                            Some(Ok(Made::Photo(p))) => {
+                                let mut parts = vec![
+                                    trn!("{n} color", "{n} colors", n = 1),
+                                    trn!("{count} stitch", "{count} stitches", n = p.stitches, count = crate::sew::n(p.stitches)),
+                                ];
+                                // (None, unless its background's gone and
+                                // what's left is in pieces.)
+                                if p.trims > 0 {
+                                    parts.push(trn!("{n} trim", "{n} trims", n = p.trims));
+                                }
+                                parts.push(tr!("about {minutes} min", minutes = (p.stitches as f64 / crate::app::SPM).ceil() as u64));
+                                parts.join(" · ")
+                            }
+                            Some(Ok(Made::Shapes(r))) => {
                                 let mut parts = vec![
                                     trn!("{n} color", "{n} colors", n = r.colors.len()),
                                     trn!("{n} shape", "{n} shapes", n = r.shapes),
@@ -346,9 +493,14 @@ impl Studio {
                         ui.horizontal(|ui| {
                             ui.set_min_height(theme::LIST_SWATCH);
                             ui.spacing_mut().item_spacing.x = space::XS;
-                            if let Some(Ok(r)) = &t.result {
-                                let (shown, more) = swatches_shown(r.colors.len());
-                                for c in &r.colors[..shown] {
+                            let colors: &[[u8; 3]] = match &t.result {
+                                Some(Ok(Made::Shapes(r))) => &r.colors,
+                                Some(Ok(Made::Photo(p))) => std::slice::from_ref(&p.thread),
+                                _ => &[],
+                            };
+                            {
+                                let (shown, more) = swatches_shown(colors.len());
+                                for c in &colors[..shown] {
                                     let (sw, _) = ui.allocate_exact_size(Vec2::splat(theme::LIST_SWATCH), egui::Sense::hover());
                                     ui.painter().rect_filled(sw, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
                                     ui.painter().rect_stroke(sw, 3.0, egui::Stroke::new(1.0, p.separator), egui::StrokeKind::Inside);
@@ -362,6 +514,17 @@ impl Studio {
                     // Options.
                     ui.vertical(|ui| {
                         ui.set_width(280.0);
+                        theme::segmented(
+                            ui,
+                            "trace-mode",
+                            &mut t.mode,
+                            &[(Mode::Shapes, tr("Shapes")), (Mode::Photo, tr("Photo"))],
+                        );
+                        ui.add_space(space::S);
+                        if t.mode == Mode::Photo {
+                            photo_options(ui, &mut t.opts.width_mm, &mut t.flash, t.aspect);
+                            return;
+                        }
                         let o = &mut t.opts;
                         theme::form(ui, "trace-form", |f| {
                             f.row(tr("Colors"), |ui, l| {
@@ -408,6 +571,7 @@ impl Studio {
                             ui,
                             tr("Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."),
                         );
+
                     });
                 });
                 ui.add_space(space::M);
@@ -435,14 +599,14 @@ impl Studio {
         if ok {
             let t = self.trace.take();
             if let Some(TraceUi {
-                result: Some(Ok(r)),
+                result: Some(Ok(made)),
                 path,
                 name,
                 target,
                 ..
             }) = t
             {
-                self.finish_trace(&r, &path, &name, target);
+                self.finish_trace(&made, &path, &name, target);
             }
         } else if cancel || !open {
             self.trace = None;
@@ -450,16 +614,27 @@ impl Studio {
         }
     }
 
-    fn finish_trace(&mut self, r: &Traced, path: &Path, name: &str, target: Target) {
-        let what = tr!(
-            "{file} ({colors}, {objects})",
-            file = path.display(),
-            colors = trn!("{n} color", "{n} colors", n = r.colors.len()),
-            objects = trn!("{n} object", "{n} objects", n = r.shapes + r.lines)
-        );
+    fn finish_trace(&mut self, made: &Made, path: &Path, name: &str, target: Target) {
+        let what = match made {
+            Made::Shapes(r) => tr!(
+                "{file} ({colors}, {objects})",
+                file = path.display(),
+                colors = trn!("{n} color", "{n} colors", n = r.colors.len()),
+                objects = trn!("{n} object", "{n} objects", n = r.shapes + r.lines)
+            ),
+            Made::Photo(p) => tr!(
+                "{file} ({stitches})",
+                file = path.display(),
+                stitches = trn!("{count} stitch", "{count} stitches", n = p.stitches, count = crate::sew::n(p.stitches))
+            ),
+        };
+        let svg = made.svg();
         match target {
-            Target::Open => match zigzag::document::Document::from_svg(&r.svg, name, None) {
-                Ok(doc) => {
+            Target::Open => match zigzag::document::Document::from_svg(svg, name, None) {
+                Ok(mut doc) => {
+                    // In the hoop it was sized for (`open_image`), which
+                    // needn't be the usual one.
+                    doc.settings.hoop = self.hoop_dims();
                     self.open_document(doc);
                     self.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
                 }
@@ -468,7 +643,7 @@ impl Studio {
             Target::Place => {
                 let mut added = Vec::new();
                 match self.structural(|d| {
-                    added = d.add_svg(&r.svg, zigzag::document::Placement::default())?;
+                    added = d.add_svg(svg, zigzag::document::Placement::default())?;
                     Ok(())
                 }) {
                     Ok(()) => {
@@ -509,13 +684,156 @@ mod tests {
         for _ in 0..600 {
             h.run_steps(1);
             let t = h.state().trace.as_ref().unwrap();
-            let current = t.traced.as_ref() == Some(&(t.opts.clone(), t.use_threads));
+            let current = t.traced.as_ref() == Some(&t.want());
             if current && t.running.is_none() && t.shown == t.asked && t.result.is_some() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         panic!("the trace never finished");
+    }
+
+    /// The shapes the window has traced.
+    fn traced(h: &Harness<'_, Studio>) -> Traced {
+        match h.state().trace.as_ref().unwrap().result.clone().unwrap().unwrap() {
+            Made::Shapes(t) => t,
+            Made::Photo(_) => panic!("stitched as a photo"),
+        }
+    }
+
+    /// A picture that shades from dark to light, with a dark disc in it.
+    fn photo_png(dir: &Path) -> PathBuf {
+        let png = vectorcraft_trace::Raster::from_fn(200, 150, |x, y| {
+            let (fx, fy) = (x as f64 - 140.0, y as f64 - 75.0);
+            let v = if fx * fx + fy * fy < 30.0 * 30.0 { 25 } else { (40 + x) as u8 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let path = dir.join("portrait.png");
+        std::fs::write(&path, png).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_window_keeps_its_size_while_its_restitched() {
+        // (The spinner over the picture took the rows under it up with it:
+        // every change, the window was shorter until the stitches came.
+        // Dragging the angle's bar, it shook.)
+        let dir = std::env::temp_dir().join(format!("tl-trace-size-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = photo_png(&dir);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().open_image(&png, Target::Open);
+        wait_for_trace(&mut h);
+        let size = |h: &Harness<'_, Studio>| {
+            h.ctx
+                .memory(|m| m.area_rect(egui::Id::unique("trace-image-window")))
+                .unwrap()
+                .size()
+        };
+        for mode in [Mode::Photo, Mode::Shapes] {
+            h.state_mut().trace.as_mut().unwrap().mode = mode;
+            h.run_steps(2);
+            wait_for_trace(&mut h);
+            h.run_steps(2);
+            let settled = size(&h);
+            for k in 1..=3 {
+                let t = h.state_mut().trace.as_mut().unwrap();
+                t.flash.angle = 20.0 * f64::from(k);
+                t.opts.detail = 20.0 * f64::from(k);
+                let mut busy = 0;
+                for _ in 0..600 {
+                    h.run_steps(1);
+                    if !h.state().trace_busy() {
+                        break;
+                    }
+                    busy += 1;
+                    assert_eq!(size(&h), settled, "{mode:?}, while it's working");
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                assert!(busy > 0, "it never worked");
+                h.run_steps(2);
+                assert_eq!(size(&h), settled, "{mode:?}, once it's done");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_photo_opens_as_one_thread_of_stitches_with_no_trims() {
+        let dir = std::env::temp_dir().join(format!("tl-trace-photo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = photo_png(&dir);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().doc.settings.hoop = (130.0, 180.0);
+        h.state_mut().open_image(&png, Target::Open);
+        wait_for_trace(&mut h);
+        // As big as suits the hoop in front.
+        assert_eq!(h.state().trace.as_ref().unwrap().opts.width_mm, 104.0);
+        // It opens as shapes, as ever: Photo is a choice.
+        assert_eq!(h.state().trace.as_ref().unwrap().mode, Mode::Shapes);
+        h.get_by_label("Photo").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        assert_eq!(t.mode, Mode::Photo);
+        let Some(Ok(Made::Photo(p))) = &t.result else {
+            panic!("not stitched as a photo");
+        };
+        let (stitches, width) = (p.stitches, p.width_mm);
+        assert!(stitches > 1000, "{stitches}");
+        assert_eq!(width, t.opts.width_mm, "as wide as the window says");
+        // Rows further apart are fewer stitches.
+        h.state_mut().trace.as_mut().unwrap().flash.spacing_mm = 3.2;
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        let Some(Ok(Made::Photo(p))) = &h.state().trace.as_ref().unwrap().result else {
+            panic!("not stitched as a photo");
+        };
+        let fewer = p.stitches;
+        assert!(fewer < stitches * 3 / 4, "{fewer} of {stitches}");
+        // Without its background, fewer still: what of its shading is like
+        // its edges isn't sewn.
+        h.get_by_label("Remove background").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        assert!(h.query_by_label("Tolerance").is_some());
+        let Some(Ok(Made::Photo(p))) = &h.state().trace.as_ref().unwrap().result else {
+            panic!("not stitched as a photo");
+        };
+        assert!(p.stitches < fewer * 3 / 4, "{} of {fewer}", p.stitches);
+        h.get_by_label("Remove background").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        h.get_by_label("Open").click();
+        h.run_steps(3);
+        assert!(h.state().trace.is_none());
+        assert_eq!(h.state().doc.name, "portrait");
+        assert_eq!(h.state().doc.settings.hoop, (130.0, 180.0), "in the hoop it was sized for");
+        let d = h.state().doc.plan();
+        assert_eq!((d.blocks.len(), d.trim_count()), (1, 0));
+        assert!(d.stitch_count().abs_diff(fewer) < 20, "{} for {fewer}", d.stitch_count());
+        // Placed in that design, it's a second thread's worth, selected.
+        h.state_mut().open_image(&png, Target::Place);
+        wait_for_trace(&mut h);
+        h.get_by_label("Photo").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes.len(), 2);
+        assert_eq!(h.state().sel_indices().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -538,7 +856,7 @@ mod tests {
         };
         let few = window(&h);
         // A photo: a hundred and one colors, and a long thing to say.
-        if let Some(Ok(r)) = h.state_mut().trace.as_mut().unwrap().result.as_mut() {
+        if let Some(Ok(Made::Shapes(r))) = h.state_mut().trace.as_mut().unwrap().result.as_mut() {
             r.colors = (0..101).map(|k| [k as u8, 100, 200]).collect();
         }
         h.run_steps(3);
@@ -578,29 +896,13 @@ mod tests {
             );
         h.state_mut().open_image(&png, Target::Open);
         wait_for_trace(&mut h);
-        let r = h
-            .state()
-            .trace
-            .as_ref()
-            .unwrap()
-            .result
-            .clone()
-            .unwrap()
-            .unwrap();
+        let r = traced(&h);
         assert_eq!(r.colors.len(), 2);
         // Snap to the Brother threads, then open it.
         h.get_by_label("Use Brother thread colors").click();
         h.run_steps(2);
         wait_for_trace(&mut h);
-        let r = h
-            .state()
-            .trace
-            .as_ref()
-            .unwrap()
-            .result
-            .clone()
-            .unwrap()
-            .unwrap();
+        let r = traced(&h);
         let brother: Vec<[u8; 3]> = crate::threads::chart(crate::threads::Brand::Brother)
             .into_iter()
             .map(|c| c.0)

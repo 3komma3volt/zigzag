@@ -547,7 +547,7 @@ msgstr "缩小"
 msgid "Zoom to Fit"
 msgstr "缩放以适合"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "形状"
 
@@ -3133,7 +3133,7 @@ msgid "{n} color"
 msgid_plural "{n} colors"
 msgstr[0] "{n} 种颜色"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} 次剪线"
@@ -3428,7 +3428,7 @@ msgstr "垂直"
 msgid "Move"
 msgstr "移动"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "角度"
 
@@ -3982,7 +3982,7 @@ msgid "{n} object"
 msgid_plural "{n} objects"
 msgstr[0] "{n} 个对象"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} 针"
@@ -4445,7 +4445,7 @@ msgstr "点按对象轮廓上开始刺绣的位置。按 Esc 取消。"
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "点按对象轮廓上结束的位置。按 Esc 取消。"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "面料"
 
@@ -6467,11 +6467,11 @@ msgstr "已从上次中断的地方继续：{name}。"
 msgid "Match System"
 msgstr "跟随系统"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "浅色"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "深色"
 
@@ -7012,7 +7012,7 @@ msgstr "Brother 的视频：穿线、梭芯、绣框、断线、张力、清洁"
 msgid "Nothing to sew yet"
 msgstr "还没有可绣的内容"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "约 {minutes} 分钟"
 
@@ -8760,6 +8760,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "无法创建它的线条：{error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "行间距"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "对比度"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "去除背景"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "容差"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。它会以针迹打开，所以请在这里选好尺寸。"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "正在描摹 {file}…"
 
@@ -8770,6 +8790,10 @@ msgstr "无法绘制预览"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "描摹图像"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "绣制效果"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8792,6 +8816,10 @@ msgstr "正在描摹…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "照片"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8832,6 +8860,10 @@ msgstr "置入"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file}（{colors}，{objects}）"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file}（{stitches}）"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."

@@ -547,7 +547,7 @@ msgstr "Zoom arrière"
 msgid "Zoom to Fit"
 msgstr "Ajuster à la fenêtre"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Formes"
 
@@ -3147,7 +3147,7 @@ msgid_plural "{n} colors"
 msgstr[0] "{n} couleur"
 msgstr[1] "{n} couleurs"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} coupe"
@@ -3448,7 +3448,7 @@ msgstr "Vertical"
 msgid "Move"
 msgstr "Déplacement"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Angle"
 
@@ -4012,7 +4012,7 @@ msgid_plural "{n} objects"
 msgstr[0] "{n} objet"
 msgstr[1] "{n} objets"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} point"
@@ -4476,7 +4476,7 @@ msgstr "Cliquez sur le contour de l’objet là où il doit commencer à se brod
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Cliquez sur le contour de l’objet là où il doit se terminer. Échap pour annuler."
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "Tissu"
 
@@ -6548,11 +6548,11 @@ msgstr "Reprise là où vous en étiez : {name}."
 msgid "Match System"
 msgstr "Comme le système"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "Clair"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "Sombre"
 
@@ -7093,7 +7093,7 @@ msgstr "Les vidéos de Brother : enfilage, canette, cadre, fil cassé, tension, 
 msgid "Nothing to sew yet"
 msgstr "Rien à broder pour l’instant"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "environ {minutes} min"
 
@@ -8859,6 +8859,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "Impossible de créer sa ligne : {error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "Espacement des rangs"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "Contraste"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "Supprimer le fond"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "Tolérance"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "Un seul fil en rangs à travers la photo : large là où elle est sombre, une simple ligne là où elle est claire. Elle s'ouvre en points, choisissez donc sa taille ici."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "Vectorisation de {file}…"
 
@@ -8869,6 +8889,10 @@ msgstr "impossible de dessiner l’aperçu"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "Vectoriser l’image"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "Brodé"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8893,6 +8917,10 @@ msgstr "Vectorisation…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "Photo"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8933,6 +8961,10 @@ msgstr "Importer"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file} ({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."

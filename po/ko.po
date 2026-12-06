@@ -547,7 +547,7 @@ msgstr "축소"
 msgid "Zoom to Fit"
 msgstr "화면에 맞추기"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "도형"
 
@@ -3133,7 +3133,7 @@ msgid "{n} color"
 msgid_plural "{n} colors"
 msgstr[0] "{n}색"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "실 자르기 {n}회"
@@ -3428,7 +3428,7 @@ msgstr "세로"
 msgid "Move"
 msgstr "이동"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "각도"
 
@@ -3982,7 +3982,7 @@ msgid "{n} object"
 msgid_plural "{n} objects"
 msgstr[0] "오브젝트 {n}개"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count}땀"
@@ -4445,7 +4445,7 @@ msgstr "오브젝트의 윤곽선에서 수놓기를 시작할 위치를 클릭�
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "오브젝트의 윤곽선에서 끝날 위치를 클릭하십시오. Esc로 취소합니다."
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "원단"
 
@@ -6467,11 +6467,11 @@ msgstr "이전 작업을 이어서 엽니다: {name}."
 msgid "Match System"
 msgstr "시스템 설정에 맞춤"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "라이트"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "다크"
 
@@ -7012,7 +7012,7 @@ msgstr "Brother 동영상: 실 끼우기, 밑실, 자수틀, 실 끊김, 장력,
 msgid "Nothing to sew yet"
 msgstr "아직 수놓을 것이 없음"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "약 {minutes}분"
 
@@ -8760,6 +8760,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "선을 만들 수 없습니다: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "줄 간격"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "대비"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "배경 제거"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "허용 범위"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "실 하나로 사진을 가로지르는 줄을 놓습니다. 어두운 곳은 넓게, 밝은 곳은 한 줄로 놓입니다. 스티치로 열리므로 크기는 여기서 정하세요."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "따라 그리는 중: {file}…"
 
@@ -8770,6 +8790,10 @@ msgstr "미리보기를 그릴 수 없습니다"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "이미지 따라 그리기"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "스티치"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8792,6 +8816,10 @@ msgstr "따라 그리는 중…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "사진"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8832,6 +8860,10 @@ msgstr "가져오기"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file}({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."

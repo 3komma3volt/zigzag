@@ -46,6 +46,55 @@ enum Cmd {
         #[command(flatten)]
         settings: SettingsArgs,
     },
+    /// Sew a photo as it is, light and dark, where `convert` would trace
+    /// it into flat shapes: one thread in rows across the picture, wide
+    /// where the photo is dark and thinning to a running stitch where
+    /// it's light (Wilcom's Photo Flash). Output as for `convert`.
+    Photo {
+        input: PathBuf,
+        #[arg(short, long = "out", required = true)]
+        out: Vec<PathBuf>,
+        /// Width of the sewn picture, mm.
+        #[arg(long, value_name = "MM", default_value_t = 100.0)]
+        width: f64,
+        /// Which way the rows run, degrees (0 = across, 90 = up and down).
+        #[arg(long, value_name = "DEG", default_value_t = 0.0, allow_hyphen_values = true)]
+        angle: f64,
+        /// How far apart the rows are, mm (0.8 to 4): closer shows more
+        /// of the photo, in more stitches.
+        #[arg(long, value_name = "MM", default_value_t = 1.6)]
+        spacing: f64,
+        /// Starker (to 100) or flatter (to -100) than the photo.
+        #[arg(long, default_value_t = 0.0, allow_hyphen_values = true)]
+        contrast: f64,
+        /// For dark cloth and a light thread: the thread is the photo's
+        /// light.
+        #[arg(long)]
+        dark_fabric: bool,
+        /// Thread color, RRGGBB.
+        #[arg(long, value_name = "RRGGBB")]
+        thread: Option<String>,
+        /// The zigzag's spacing along a row, mm (a satin's).
+        #[arg(long, value_name = "MM", default_value_t = 0.45)]
+        density: f64,
+        /// How coverage follows the photo's darkness: 1 in proportion,
+        /// more sews the midtones heavier (to 3).
+        #[arg(long, default_value_t = 1.0)]
+        gamma: f64,
+        /// Leave the photo's background bare and sew its subject alone:
+        /// what's see-through in it, or the plain surround its edges are in.
+        #[arg(long)]
+        remove_background: bool,
+        /// How unlike its edges the photo can be and still be background
+        /// (0 to 1): more takes more of it away.
+        #[arg(long, default_value_t = 0.3)]
+        background_tolerance: f64,
+        /// The hoop for previews and checks, as for `convert`.
+        #[arg(long, value_parser = parse_hoop)]
+        hoop: Option<(f64, f64)>,
+        #[command(flatten)]
+        settings: SettingsArgs,
+    },
     /// Print stitch statistics and design checks for an SVG.
     Info {
         input: PathBuf,
@@ -138,7 +187,11 @@ struct SettingsArgs {
 
 impl SettingsArgs {
     fn open(&self, input: &Path) -> Result<Document> {
-        let mut doc = Document::open(input)?;
+        self.apply(Document::open(input)?)
+    }
+
+    /// These settings, over a document's own.
+    fn apply(&self, mut doc: Document) -> Result<Document> {
         if let Some(f) = &self.fabric {
             if zigzag::params::Fabric::by_id(f).is_none() {
                 bail!("unknown fabric '{f}' (see `zigzag fabrics`)");
@@ -315,6 +368,65 @@ fn main() -> Result<()> {
                 ms(t_plan),
                 ms(t0.elapsed())
             );
+        }
+        Cmd::Photo {
+            input,
+            out,
+            width,
+            angle,
+            spacing,
+            contrast,
+            dark_fabric,
+            thread,
+            density,
+            gamma,
+            remove_background,
+            background_tolerance,
+            hoop,
+            settings,
+        } => {
+            let mut o = zigzag::photo::FlashOptions {
+                width_mm: width,
+                angle,
+                spacing_mm: spacing,
+                contrast,
+                dark_fabric,
+                density_mm: density,
+                gamma,
+                remove_background,
+                background_tolerance,
+                ..Default::default()
+            };
+            if dark_fabric {
+                o.thread = [0xf0, 0xf0, 0xf0];
+            }
+            if let Some(t) = &thread {
+                let hex = t.trim_start_matches('#');
+                let Some(rgb) = (hex.len() == 6)
+                    .then(|| u32::from_str_radix(hex, 16).ok())
+                    .flatten()
+                else {
+                    bail!("--thread is a color as RRGGBB (1d2238)");
+                };
+                o.thread = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8];
+            }
+            let bytes = std::fs::read(&input).with_context(|| format!("reading {}", input.display()))?;
+            let img = zigzag::trace::Image::decode(&bytes)
+                .with_context(|| format!("reading {}", input.display()))?;
+            let photo = zigzag::photo::flash(&img, &o)?;
+            let name = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let doc = settings.apply(Document::from_svg(&photo.svg, &name, None)?)?;
+            let hoop = hoop.unwrap_or(doc.settings.hoop);
+            let d = doc.plan();
+            for path in &out {
+                write_output(&doc, &d, path, hoop)?;
+            }
+            eprintln!(
+                "photo: {:.1} × {:.1} mm, {} rows",
+                photo.width_mm, photo.height_mm, photo.rows
+            );
+            summary(&d);
+            print_checks(&doc, &d, hoop);
         }
         Cmd::Info { input, settings } => {
             let doc = settings.open(&input)?;

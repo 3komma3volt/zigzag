@@ -547,7 +547,7 @@ msgstr "Pomniejsz"
 msgid "Zoom to Fit"
 msgstr "Dopasuj do okna"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Kształty"
 
@@ -3161,7 +3161,7 @@ msgstr[0] "{n} kolor"
 msgstr[1] "{n} kolory"
 msgstr[2] "{n} kolorów"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} obcięcie"
@@ -3468,7 +3468,7 @@ msgstr "Pionowo"
 msgid "Move"
 msgstr "Przesuń"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Kąt"
 
@@ -4042,7 +4042,7 @@ msgstr[0] "{n} obiekt"
 msgstr[1] "{n} obiekty"
 msgstr[2] "{n} obiektów"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} ścieg"
@@ -4507,7 +4507,7 @@ msgstr "Kliknij na konturze obiektu, gdzie ma się zacząć haftować. Esc anulu
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Kliknij na konturze obiektu, gdzie ma się skończyć. Esc anuluje."
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "Tkanina"
 
@@ -6629,11 +6629,11 @@ msgstr "Wznowiono w miejscu, w którym przerwano: {name}."
 msgid "Match System"
 msgstr "Jak w systemie"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "Jasny"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "Ciemny"
 
@@ -7174,7 +7174,7 @@ msgstr "Filmy Brother: nawlekanie, szpulka, rama, zerwana nić, naprężenie, cz
 msgid "Nothing to sew yet"
 msgstr "Na razie nie ma czego haftować"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "około {minutes} min"
 
@@ -8958,6 +8958,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "Nie udało się utworzyć jego linii: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "Odstęp rzędów"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "Kontrast"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "Usuń tło"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "Tolerancja"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "Jedna nić w rzędach przez całe zdjęcie: szeroko tam, gdzie jest ciemne, pojedyncza linia tam, gdzie jest jasne. Otwiera się jako ściegi, więc rozmiar wybierz tutaj."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "Obrysowywanie {file}…"
 
@@ -8968,6 +8988,10 @@ msgstr "nie można narysować podglądu"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "Obrysuj obraz"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "Wyszyte"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8994,6 +9018,10 @@ msgstr "Obrysowywanie…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "Zdjęcie"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -9034,6 +9062,10 @@ msgstr "Umieść"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file} ({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."

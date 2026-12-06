@@ -544,7 +544,7 @@ msgstr ""
 msgid "Zoom to Fit"
 msgstr ""
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr ""
 
@@ -3144,7 +3144,7 @@ msgid_plural "{n} colors"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] ""
@@ -3445,7 +3445,7 @@ msgstr ""
 msgid "Move"
 msgstr ""
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr ""
 
@@ -4009,7 +4009,7 @@ msgid_plural "{n} objects"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] ""
@@ -4473,7 +4473,7 @@ msgstr ""
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr ""
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr ""
 
@@ -6545,11 +6545,11 @@ msgstr ""
 msgid "Match System"
 msgstr ""
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr ""
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr ""
 
@@ -7090,7 +7090,7 @@ msgstr ""
 msgid "Nothing to sew yet"
 msgstr ""
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr ""
 
@@ -8856,6 +8856,26 @@ msgid "Couldn't make its line: {error}"
 msgstr ""
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr ""
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr ""
 
@@ -8865,6 +8885,10 @@ msgstr ""
 
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
 msgstr ""
 
 #: src/studio/trace_ui.rs
@@ -8889,6 +8913,10 @@ msgstr ""
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
 msgstr ""
 
 #: src/studio/trace_ui.rs
@@ -8929,6 +8957,10 @@ msgstr ""
 
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
+msgstr ""
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
 msgstr ""
 
 #: src/studio/trace_ui.rs

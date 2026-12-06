@@ -1,0 +1,1032 @@
+//! Photo stitching: stitches made straight from a photograph's light and
+//! dark, where tracing would flatten it into a few patches of one fill.
+//!
+//! Flash is one thread in parallel rows across the whole picture. Where
+//! the photo is dark a row is a satin as wide as the rows are apart, so
+//! the rows close up into solid thread. As it lightens the satin narrows,
+//! then (a satin can only be so narrow) opens up into a looser and looser
+//! zigzag, and where the photo is lightest it's a running stitch. The
+//! rows are one line of sewing, joined along the picture's edge: no jumps,
+//! no trims. Seen from a little way off it reads as an engraving of the
+//! photo.
+//!
+//! What comes out is needle points (a machine file's worth, as
+//! [`crate::formats::read`] reads one): a design of manual stitches.
+
+use crate::formats::read::{StitchBlock, StitchFile};
+use crate::geom::P;
+use crate::trace::Image;
+use anyhow::{Result, bail};
+
+/// How a photo is sewn as Flash rows. Lengths are millimetres.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashOptions {
+    /// Width of the sewn picture.
+    pub width_mm: f64,
+    /// Which way the rows run, degrees (0 = across, 90 = up and down).
+    pub angle: f64,
+    /// How far apart the rows are: closer shows more of the photo, in
+    /// more stitches.
+    pub spacing_mm: f64,
+    /// −100 to 100: flatter, or starker, than the photo's own light and
+    /// dark (which are stretched to the whole range first).
+    pub contrast: f64,
+    /// Sewn on dark cloth in a light thread: the thread is the photo's
+    /// light, where on light cloth it's its dark.
+    pub dark_fabric: bool,
+    pub thread: [u8; 3],
+    /// A zigzag's stitches, one side to the next along the row: a
+    /// satin's spacing.
+    pub density_mm: f64,
+    /// A running stitch's length, where the photo is light.
+    pub run_mm: f64,
+    /// A zigzag is never narrower than this: where the photo is lighter
+    /// than that sews, its stitches are further apart instead.
+    pub min_width_mm: f64,
+    /// How much cloth a thread hides, across it.
+    pub thread_mm: f64,
+    /// How thread on cloth darkens with coverage: 1 covers in proportion
+    /// to the photo's (gamma-encoded) darkness, 2.2 in proportion to the
+    /// light it should reflect. More sews midtones heavier.
+    pub gamma: f64,
+    /// Leave the photo's background bare, the rows sewing its subject
+    /// alone: what's see-through in it or, when nothing is, the plain
+    /// surround its edges are in.
+    pub remove_background: bool,
+    /// How unlike its edges the photo can be and still be background, 0
+    /// to 1: more takes more of it away.
+    pub background_tolerance: f64,
+}
+
+impl Default for FlashOptions {
+    fn default() -> Self {
+        FlashOptions {
+            width_mm: 100.0,
+            angle: 0.0,
+            spacing_mm: 1.6,
+            contrast: 0.0,
+            dark_fabric: false,
+            thread: [0x1d, 0x22, 0x38],
+            density_mm: 0.45,
+            run_mm: 2.5,
+            min_width_mm: 0.5,
+            thread_mm: 0.35,
+            gamma: 1.0,
+            remove_background: false,
+            background_tolerance: 0.3,
+        }
+    }
+}
+
+/// A photo as stitches: an SVG of manual stitches, in millimetres.
+#[derive(Clone, Debug)]
+pub struct Photo {
+    pub svg: String,
+    pub thread: [u8; 3],
+    pub stitches: usize,
+    pub rows: usize,
+    /// Cuts of the thread: none, unless the background's left bare and
+    /// the subject is in more pieces than one line can sew.
+    pub trims: usize,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+/// The most stitches a photo may come to before it's refused.
+const MAX_STITCHES: usize = 400_000;
+/// Rows closer than this can't be sewn as rows; further apart than this
+/// they stop reading as a picture.
+pub const SPACING_MM: std::ops::RangeInclusive<f64> = 0.8..=4.0;
+/// How finely a row is walked, mm.
+const FINE: f64 = 0.1;
+/// With the background left bare: a row runs on over a gap in the subject
+/// shorter than this, a bit of subject shorter than this isn't sewn, and
+/// nor is a piece of it with less than this much row in all.
+const GAP_MM: f64 = 1.5;
+const BIT_MM: f64 = 1.5;
+const PIECE_MM: f64 = 8.0;
+/// How much narrower than its needle's swing a satin lies once sewn: the
+/// thread pulls it in. A full row is sewn that much wider, to still meet
+/// the next.
+const PULL_MM: f64 = 0.15;
+/// The photo's darkest tenth is all one tone: solid thread on light cloth
+/// (rows that nearly touch show its small differences as blotches, not as
+/// shading), bare cloth on dark (where they'd be ripples in rows that
+/// should run straight).
+const SOLID_FROM: f64 = 0.9;
+
+/// The image as cells about `cell_mm` across when it's sewn `width_mm`
+/// wide (never finer than its pixels): each cell's color over white, and
+/// how solid it is.
+struct Grid {
+    w: usize,
+    h: usize,
+    rgb: Vec<[f32; 3]>,
+    alpha: Vec<f32>,
+    width_mm: f64,
+    height_mm: f64,
+}
+
+impl Grid {
+    fn of(img: &Image, width_mm: f64, cell_mm: f64) -> Grid {
+        let (iw, ih) = img.size();
+        let (iw, ih) = (iw.max(1) as usize, ih.max(1) as usize);
+        let height_mm = width_mm * ih as f64 / iw as f64;
+        let w = ((width_mm / cell_mm).ceil() as usize).clamp(2, iw.max(2));
+        let h = ((height_mm / cell_mm).ceil() as usize).clamp(2, ih.max(2));
+        let mut sum = vec![[0f64; 4]; w * h];
+        let mut n = vec![0u32; w * h];
+        let rgba = img.rgba();
+        for y in 0..ih {
+            let gy = (y * h / ih).min(h - 1);
+            for x in 0..iw {
+                let gx = (x * w / iw).min(w - 1);
+                let p = &rgba[(y * iw + x) * 4..][..4];
+                let a = f64::from(p[3]) / 255.0;
+                let cell = &mut sum[gy * w + gx];
+                for c in 0..3 {
+                    cell[c] += f64::from(p[c]) / 255.0 * a + (1.0 - a);
+                }
+                cell[3] += a;
+                n[gy * w + gx] += 1;
+            }
+        }
+        let mean = |i: usize, c: usize| if n[i] == 0 { 1.0 } else { (sum[i][c] / f64::from(n[i])) as f32 };
+        Grid {
+            w,
+            h,
+            rgb: (0..w * h).map(|i| [mean(i, 0), mean(i, 1), mean(i, 2)]).collect(),
+            alpha: (0..w * h).map(|i| mean(i, 3)).collect(),
+            width_mm,
+            height_mm,
+        }
+    }
+
+    /// How dark each cell is, stretched so the lightest of those `kept`
+    /// is 0 and the darkest 1.
+    fn tone(&self, kept: Option<&[bool]>) -> Tone {
+        let mut v: Vec<f32> = self
+            .rgb
+            .iter()
+            .map(|c| 1.0 - (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]))
+            .collect();
+        // (A photo seldom has true black or white in it: its own range,
+        // but for a hundredth at each end, is the whole of the thread's.)
+        let mut sorted: Vec<f32> = match kept {
+            Some(k) => v.iter().zip(k).filter(|p| *p.1).map(|p| *p.0).collect(),
+            None => v.clone(),
+        };
+        if !sorted.is_empty() {
+            sorted.sort_by(f32::total_cmp);
+            let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
+            let (lo, hi) = (at(0.01), at(0.99));
+            if hi - lo > 0.05 {
+                for d in &mut v {
+                    *d = ((*d - lo) / (hi - lo)).clamp(0.0, 1.0);
+                }
+            }
+        }
+        Tone { w: self.w, h: self.h, v, width_mm: self.width_mm, height_mm: self.height_mm }
+    }
+
+    /// Which cells are the photo's subject. What's see-through isn't; in
+    /// a photo with nothing see-through, nor is the plain surround: what's
+    /// reached from the picture's edges through cells like its top edge
+    /// and upper sides (a portrait's shoulders go off the bottom), each
+    /// like the one before it, to within `tolerance` (0 to 1).
+    fn subject(&self, tolerance: f64) -> Vec<bool> {
+        let (w, h) = (self.w, self.h);
+        let clear = self.alpha.iter().filter(|&&a| a < 0.5).count();
+        let mut keep: Vec<bool> = if clear * 200 > w * h {
+            self.alpha.iter().map(|&a| a >= 0.5).collect()
+        } else {
+            let t = tolerance.clamp(0.0, 1.0) as f32;
+            // (Unlike the surround as a whole by up to `far`; unlike the
+            // cell it's reached from by up to `near`, so shading across
+            // the surround is followed and an edge isn't crossed.)
+            let (far, near) = (0.05 + 0.35 * t, 0.015 + 0.065 * t);
+            let unlike = |a: [f32; 3], b: [f32; 3]| (0..3).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
+            let mut edge: Vec<[f32; 3]> = (0..w).map(|x| self.rgb[x]).collect();
+            for y in 0..h / 2 {
+                edge.push(self.rgb[y * w]);
+                edge.push(self.rgb[y * w + w - 1]);
+            }
+            let mut like = [0f32; 3];
+            for (c, l) in like.iter_mut().enumerate() {
+                let mut one: Vec<f32> = edge.iter().map(|e| e[c]).collect();
+                one.sort_by(f32::total_cmp);
+                *l = one[one.len() / 2];
+            }
+            let mut back = vec![false; w * h];
+            let mut todo: Vec<usize> = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if (x == 0 || y == 0 || x == w - 1 || y == h - 1) && unlike(self.rgb[i], like) < far {
+                        back[i] = true;
+                        todo.push(i);
+                    }
+                }
+            }
+            while let Some(i) = todo.pop() {
+                let (x, y) = (i % w, i / w);
+                let mut go = |j: usize| {
+                    if !back[j] && unlike(self.rgb[j], like) < far && unlike(self.rgb[j], self.rgb[i]) < near {
+                        back[j] = true;
+                        todo.push(j);
+                    }
+                };
+                if x > 0 {
+                    go(i - 1);
+                }
+                if x + 1 < w {
+                    go(i + 1);
+                }
+                if y > 0 {
+                    go(i - w);
+                }
+                if y + 1 < h {
+                    go(i + w);
+                }
+            }
+            back.iter().map(|&b| !b).collect()
+        };
+        // Its edge smoothed: a cell is what most of those round it are.
+        for _ in 0..2 {
+            let was = keep.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    let (mut on, mut all) = (0, 0);
+                    for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                        for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                            all += 1;
+                            on += usize::from(was[yy * w + xx]);
+                        }
+                    }
+                    keep[y * w + x] = on * 2 > all;
+                }
+            }
+        }
+        // Bits of the surround the edges didn't reach (past a shadow, in
+        // a fold of a curtain) aren't the subject: what's left in pieces
+        // is its biggest piece, and those at least a tenth its size.
+        let mut piece = vec![usize::MAX; w * h];
+        let mut sizes: Vec<usize> = Vec::new();
+        for start in 0..w * h {
+            if !keep[start] || piece[start] != usize::MAX {
+                continue;
+            }
+            let id = sizes.len();
+            let mut size = 0;
+            let mut todo = vec![start];
+            piece[start] = id;
+            while let Some(i) = todo.pop() {
+                size += 1;
+                let (x, y) = (i % w, i / w);
+                let next = [
+                    (x > 0).then(|| i - 1),
+                    (x + 1 < w).then(|| i + 1),
+                    (y > 0).then(|| i - w),
+                    (y + 1 < h).then(|| i + w),
+                ];
+                for j in next.into_iter().flatten() {
+                    if keep[j] && piece[j] == usize::MAX {
+                        piece[j] = id;
+                        todo.push(j);
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+        let least = sizes.iter().copied().max().unwrap_or(0) / 10;
+        for i in 0..w * h {
+            if keep[i] && sizes[piece[i]] < least {
+                keep[i] = false;
+            }
+        }
+        keep
+    }
+}
+
+/// How dark the picture is, 0 (white: bare cloth) to 1 (black: solid
+/// thread), on a grid a little finer than the rows that will sew it.
+#[derive(Clone, Debug)]
+pub struct Tone {
+    w: usize,
+    h: usize,
+    v: Vec<f32>,
+    pub width_mm: f64,
+    pub height_mm: f64,
+}
+
+impl Tone {
+    /// The image's darkness, averaged over cells about `cell_mm` across
+    /// when it's sewn `width_mm` wide (never finer than its pixels), and
+    /// stretched so its lightest is 0 and its darkest 1. See-through
+    /// pixels are white.
+    pub fn of(img: &Image, width_mm: f64, cell_mm: f64) -> Tone {
+        Grid::of(img, width_mm, cell_mm).tone(None)
+    }
+
+    /// [`Tone::of`] the image's subject alone, and which of the picture
+    /// that is (see [`FlashOptions::remove_background`]): its lightest is
+    /// 0 and its darkest 1, whatever the background was.
+    pub fn of_subject(img: &Image, width_mm: f64, cell_mm: f64, tolerance: f64) -> (Tone, Mask) {
+        let g = Grid::of(img, width_mm, cell_mm);
+        let keep = g.subject(tolerance);
+        let mut tone = g.tone(Some(&keep));
+        // The subject's tones go on a little way into the background, so
+        // a row's end is the subject's tone and not half the background's.
+        let (w, h) = (g.w, g.h);
+        let mut known = keep.clone();
+        for _ in 0..3 {
+            let was = known.clone();
+            for y in 0..h {
+                for x in 0..w {
+                    if was[y * w + x] {
+                        continue;
+                    }
+                    let (mut sum, mut n) = (0f32, 0);
+                    for yy in y.saturating_sub(1)..(y + 2).min(h) {
+                        for xx in x.saturating_sub(1)..(x + 2).min(w) {
+                            if was[yy * w + xx] {
+                                sum += tone.v[yy * w + xx];
+                                n += 1;
+                            }
+                        }
+                    }
+                    if n > 0 {
+                        tone.v[y * w + x] = sum / n as f32;
+                        known[y * w + x] = true;
+                    }
+                }
+            }
+        }
+        let mask = Mask { w, h, keep, width_mm: g.width_mm, height_mm: g.height_mm };
+        (tone, mask)
+    }
+
+    /// A tone of its own values, row by row (for tests and drawings).
+    pub fn from_values(w: usize, h: usize, v: Vec<f32>, width_mm: f64) -> Tone {
+        assert_eq!(v.len(), w * h);
+        Tone { w, h, v, width_mm, height_mm: width_mm * h as f64 / w as f64 }
+    }
+
+    /// The darkness at a point of the sewn picture (mm from its top left).
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        // (A cell's value is its middle's.)
+        let fx = (x / self.width_mm * self.w as f64 - 0.5).clamp(0.0, (self.w - 1) as f64);
+        let fy = (y / self.height_mm * self.h as f64 - 0.5).clamp(0.0, (self.h - 1) as f64);
+        let (x0, y0) = (fx as usize, fy as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
+        let g = |x: usize, y: usize| f64::from(self.v[y * self.w + x]);
+        let top = g(x0, y0) * (1.0 - tx) + g(x1, y0) * tx;
+        let bottom = g(x0, y1) * (1.0 - tx) + g(x1, y1) * tx;
+        top * (1.0 - ty) + bottom * ty
+    }
+}
+
+/// Which of the picture is its subject, to sew, and which its background,
+/// left bare: on the same grid as its [`Tone`].
+#[derive(Clone, Debug)]
+pub struct Mask {
+    w: usize,
+    h: usize,
+    keep: Vec<bool>,
+    width_mm: f64,
+    height_mm: f64,
+}
+
+impl Mask {
+    /// A mask of its own values, row by row (for tests and drawings).
+    pub fn from_values(w: usize, h: usize, keep: Vec<bool>, width_mm: f64) -> Mask {
+        assert_eq!(keep.len(), w * h);
+        Mask { w, h, keep, width_mm, height_mm: width_mm * h as f64 / w as f64 }
+    }
+
+    /// Whether a point of the sewn picture (mm from its top left) is its
+    /// subject's.
+    pub fn at(&self, x: f64, y: f64) -> bool {
+        let gx = ((x / self.width_mm * self.w as f64) as usize).min(self.w - 1);
+        let gy = ((y / self.height_mm * self.h as f64) as usize).min(self.h - 1);
+        self.keep[gy * self.w + gx]
+    }
+
+    /// How much of the picture is its subject, 0 to 1.
+    pub fn share(&self) -> f64 {
+        self.keep.iter().filter(|&&k| k).count() as f64 / self.keep.len() as f64
+    }
+}
+
+/// How much of what a row can cover its thread should (0: the least, a
+/// running stitch; 1: all of it) where the picture is `dark` (0 to 1).
+fn cover(dark: f64, o: &FlashOptions) -> f64 {
+    // Contrast, about the middle.
+    let k = if o.contrast >= 0.0 { 1.0 + o.contrast / 50.0 } else { 1.0 + o.contrast / 125.0 };
+    let dark = ((0.5 + (dark - 0.5) * k) / SOLID_FROM).clamp(0.0, 1.0);
+    let d = if o.dark_fabric { 1.0 - dark } else { dark };
+    // The light the cloth should still show is the photo's, as the eye
+    // has it (`gamma` of 1) or as it's reflected (2.2).
+    1.0 - (1.0 - d).powf(o.gamma.clamp(0.5, 3.0))
+}
+
+/// How a row is sewn where it should `cover` (see [`cover`]): how far the
+/// needle swings across the row, and how far along it each stitch goes.
+fn stitch(cover: f64, spacing: f64, o: &FlashOptions) -> (f64, f64) {
+    let thread = o.thread_mm.clamp(0.1, spacing / 2.0);
+    let close = o.density_mm.clamp(0.25, 1.5) / 2.0;
+    let run = o.run_mm.clamp(1.0, 6.0);
+    let least = o.min_width_mm.clamp(0.2, spacing - thread);
+    // A running stitch hides a thread's breadth of its row already: that
+    // is the photo's white. Its black is rows that touch.
+    let hidden = thread + (spacing - thread) * cover.clamp(0.0, 1.0);
+    let satin = hidden - thread + PULL_MM;
+    if satin >= least {
+        return (satin.min(spacing), close);
+    }
+    // Too narrow for a satin: a zigzag of the least width, its stitches
+    // as far apart as lays that much thread (`per` mm of it a mm of row).
+    let per = hidden / thread;
+    let step = least / (per * per - 1.0).max(1e-9).sqrt();
+    if step.hypot(least) >= run { (0.0, run) } else { (least, step.max(close)) }
+}
+
+/// The rows a picture is sewn in: where they run, and how each is sewn.
+struct Rows<'a> {
+    tone: &'a Tone,
+    o: &'a FlashOptions,
+    spacing: f64,
+    close: f64,
+    run: f64,
+    /// Along the rows, and across them.
+    d: (f64, f64),
+    n: (f64, f64),
+}
+
+impl<'a> Rows<'a> {
+    fn new(tone: &'a Tone, o: &'a FlashOptions) -> Rows<'a> {
+        let th = o.angle.to_radians();
+        Rows {
+            tone,
+            o,
+            spacing: o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end()),
+            close: o.density_mm.clamp(0.25, 1.5) / 2.0,
+            run: o.run_mm.clamp(1.0, 6.0),
+            d: (th.cos(), th.sin()),
+            n: (-th.sin(), th.cos()),
+        }
+    }
+
+    /// The point `u` along the row that's `v` across (kept inside the
+    /// picture to the last decimal).
+    fn at(&self, v: f64, u: f64) -> (f64, f64) {
+        (
+            (v * self.n.0 + u * self.d.0).clamp(0.0, self.tone.width_mm),
+            (v * self.n.1 + u * self.d.1).clamp(0.0, self.tone.height_mm),
+        )
+    }
+
+    /// Each row's line: how far across it is, and from where to where
+    /// along it is inside the picture.
+    fn lines(&self) -> Vec<(f64, f64, f64)> {
+        let (w, h) = (self.tone.width_mm, self.tone.height_mm);
+        let (d, n) = (self.d, self.n);
+        // The rows, across the way they run: from the corner furthest back.
+        let across = |x: f64, y: f64| x * n.0 + y * n.1;
+        let corners = [across(0.0, 0.0), across(w, 0.0), across(0.0, h), across(w, h)];
+        let (v0, v1) = (
+            corners.iter().copied().fold(f64::INFINITY, f64::min),
+            corners.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        );
+        let count = ((v1 - v0) / self.spacing).floor().max(1.0) as usize;
+        // (Whole rows, the leftover shared between the two sides.)
+        let first = v0 + ((v1 - v0) - count as f64 * self.spacing) / 2.0 + self.spacing / 2.0;
+        let mut lines = Vec::with_capacity(count);
+        for k in 0..count {
+            let v = first + k as f64 * self.spacing;
+            let (mut u0, mut u1) = (f64::NEG_INFINITY, f64::INFINITY);
+            let mut inside = true;
+            for (base, dir, most) in [(v * n.0, d.0, w), (v * n.1, d.1, h)] {
+                if dir.abs() < 1e-9 {
+                    inside &= (0.0..=most).contains(&base);
+                } else {
+                    let (a, b) = ((0.0 - base) / dir, (most - base) / dir);
+                    u0 = u0.max(a.min(b));
+                    u1 = u1.min(a.max(b));
+                }
+            }
+            if inside && u1 - u0 >= 1.0 {
+                lines.push((v, u0, u1));
+            }
+        }
+        lines
+    }
+
+    /// The row `v` across, sewn from `u0` to `u1` along it.
+    fn sew(&self, v: f64, u0: f64, u1: f64) -> Vec<(f64, f64)> {
+        let (w, h) = (self.tone.width_mm, self.tone.height_mm);
+        let mut row: Vec<(f64, f64)> = vec![self.at(v, u0)];
+        let sewn = |u: f64| {
+            let c = self.at(v, u);
+            (c, stitch(cover(self.tone.at(c.0, c.1), self.o), self.spacing, self.o))
+        };
+        // Along the row a little at a time, a stitch wherever a stitch's
+        // worth of it has gone by: each as long as the photo there asks.
+        let mut side = 1.0;
+        let mut due = 0.0;
+        let mut u = u0;
+        while u + FINE < u1 {
+            let (_, (_, step)) = sewn(u + FINE / 2.0);
+            let gone = FINE / step;
+            if due + gone >= 1.0 {
+                let here = u + FINE * (1.0 - due) / gone;
+                // (Not a sliver of a stitch before the row's end.)
+                if u1 - here < self.close {
+                    break;
+                }
+                let (c, (swing, _)) = sewn(here);
+                let off = side * swing / 2.0;
+                row.push(((c.0 + off * self.n.0).clamp(0.0, w), (c.1 + off * self.n.1).clamp(0.0, h)));
+                if swing > 0.0 {
+                    side = -side;
+                }
+                due += gone - 1.0;
+            } else {
+                due += gone;
+            }
+            u += FINE;
+        }
+        row.push(self.at(v, u1));
+        row
+    }
+
+    /// Running stitches from `from` to `to`, added to `out` (`from`
+    /// itself isn't).
+    fn link(&self, from: (f64, f64), to: (f64, f64), out: &mut Vec<(f64, f64)>) {
+        let far = (to.0 - from.0).hypot(to.1 - from.1);
+        if far < 1e-6 {
+            return;
+        }
+        let parts = (far / self.run).ceil().max(1.0) as usize;
+        for i in 1..=parts {
+            let t = i as f64 / parts as f64;
+            out.push((from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t));
+        }
+    }
+}
+
+/// The picture's needle points in sewing order (mm from its top left),
+/// and how many rows they make.
+pub fn flash_points(tone: &Tone, o: &FlashOptions) -> (Vec<(f64, f64)>, usize) {
+    let r = Rows::new(tone, o);
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    let mut rows = 0;
+    for (v, u0, u1) in r.lines() {
+        let mut row = r.sew(v, u0, u1);
+        if rows % 2 == 1 {
+            row.reverse();
+        }
+        // Along the picture's edge from the row before to this one.
+        if let (Some(&from), Some(&to)) = (out.last(), row.first()) {
+            let mut last = from;
+            for p in edge_path(from, to, tone.width_mm, tone.height_mm).into_iter().chain([to]) {
+                r.link(last, p, &mut out);
+                last = p;
+            }
+            out.extend(row.into_iter().skip(1));
+        } else {
+            out.extend(row);
+        }
+        rows += 1;
+    }
+    (out, rows)
+}
+
+/// [`flash_points`] of the picture's subject alone (what `mask` keeps),
+/// its background left bare: a line of sewing for each piece of it rows
+/// can sew without crossing the background, the thread cut between them,
+/// and how many rows they make.
+///
+/// A row goes only as far as the subject does. From one to the next the
+/// thread runs along a row's own line (under the stitches about to be
+/// sewn, or over those just sewn), never over bare cloth.
+pub fn flash_subject(tone: &Tone, mask: &Mask, o: &FlashOptions) -> (Vec<Vec<(f64, f64)>>, usize) {
+    let r = Rows::new(tone, o);
+    let lines = r.lines();
+    // Each piece: the stretches of rows that follow one another, one a row.
+    let mut pieces: Vec<Vec<(usize, f64, f64)>> = Vec::new();
+    let mut before: Vec<(usize, f64, f64)> = Vec::new();
+    let mut rows = 0;
+    let over = |a: (f64, f64), b: (f64, f64)| a.0.max(b.0) + 0.5 < a.1.min(b.1);
+    for (k, &(v, u0, u1)) in lines.iter().enumerate() {
+        // Where the row is on the subject.
+        let mut on: Vec<(f64, f64)> = Vec::new();
+        let mut u = u0;
+        while u < u1 {
+            let p = r.at(v, (u + FINE / 2.0).min(u1));
+            if mask.at(p.0, p.1) {
+                match on.last_mut() {
+                    Some(last) if u - last.1 < GAP_MM => last.1 = (u + FINE).min(u1),
+                    _ => on.push((u, (u + FINE).min(u1))),
+                }
+            }
+            u += FINE;
+        }
+        on.retain(|s| s.1 - s.0 >= BIT_MM);
+        rows += usize::from(!on.is_empty());
+        // A stretch goes on with the piece above it. Where two are under
+        // one, or one under two, the pair that share the most row go on
+        // together and the other starts, or ends, a piece.
+        let mut pairs: Vec<(f64, usize, usize)> = Vec::new();
+        for (i, &s) in on.iter().enumerate() {
+            for (j, b) in before.iter().enumerate() {
+                if over(s, (b.1, b.2)) {
+                    pairs.push((s.1.min(b.2) - s.0.max(b.1), i, j));
+                }
+            }
+        }
+        pairs.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let mut goes: Vec<Option<usize>> = vec![None; on.len()];
+        let mut taken = vec![false; before.len()];
+        for (_, i, j) in pairs {
+            if goes[i].is_none() && !taken[j] {
+                goes[i] = Some(before[j].0);
+                taken[j] = true;
+            }
+        }
+        let mut now = Vec::with_capacity(on.len());
+        for (&s, piece) in on.iter().zip(goes) {
+            let piece = piece.unwrap_or_else(|| {
+                pieces.push(Vec::new());
+                pieces.len() - 1
+            });
+            pieces[piece].push((k, s.0, s.1));
+            now.push((piece, s.0, s.1));
+        }
+        before = now;
+    }
+    let mut out = Vec::new();
+    for piece in pieces {
+        if piece.iter().map(|s| s.2 - s.1).sum::<f64>() < PIECE_MM {
+            continue;
+        }
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        for (j, &(k, a, b)) in piece.iter().enumerate() {
+            let v = lines[k].0;
+            let forward = j % 2 == 0;
+            let mut row = r.sew(v, a, b);
+            if !forward {
+                row.reverse();
+            }
+            if let Some(&last) = pts.last() {
+                // From the end of the row before (`e` along) to the start
+                // of this one (`s` along): across to this row where it
+                // reaches further than that one did and then out along
+                // it, else back along that one and then across.
+                let (kb, ab, bb) = piece[j - 1];
+                let (e, s) = if forward { (ab, a) } else { (bb, b) };
+                let further = if forward { s < e } else { s > e };
+                let corner = if further { r.at(v, e) } else { r.at(lines[kb].0, s) };
+                r.link(last, corner, &mut pts);
+                r.link(corner, row[0], &mut pts);
+                pts.extend(row.into_iter().skip(1));
+            } else {
+                pts.extend(row);
+            }
+        }
+        out.push(pts);
+    }
+    (out, rows)
+}
+
+/// The corners passed going round the edge of a `w` by `h` picture from
+/// `a` to `b` (both on its edge), the shorter way.
+fn edge_path(a: (f64, f64), b: (f64, f64), w: f64, h: f64) -> Vec<(f64, f64)> {
+    let around = 2.0 * (w + h);
+    // How far round from the top left corner, clockwise.
+    let along = |p: (f64, f64)| {
+        let e = 1e-6;
+        if p.1 <= e {
+            p.0
+        } else if p.0 >= w - e {
+            w + p.1
+        } else if p.1 >= h - e {
+            w + h + (w - p.0)
+        } else {
+            2.0 * w + h + (h - p.1)
+        }
+    };
+    let corner = [(0.0, (0.0, 0.0)), (w, (w, 0.0)), (w + h, (w, h)), (2.0 * w + h, (0.0, h))];
+    let (ta, tb) = (along(a), along(b));
+    let forward = (tb - ta).rem_euclid(around);
+    let clockwise = forward <= around - forward;
+    let far = if clockwise { forward } else { around - forward };
+    let mut on: Vec<(f64, (f64, f64))> = corner
+        .iter()
+        .filter_map(|&(t, p)| {
+            let gone = if clockwise { (t - ta).rem_euclid(around) } else { (ta - t).rem_euclid(around) };
+            (gone > 1e-6 && gone < far - 1e-6).then_some((gone, p))
+        })
+        .collect();
+    on.sort_by(|x, y| x.0.total_cmp(&y.0));
+    on.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Sew `img` as Flash rows.
+pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
+    if !(o.width_mm.is_finite() && (5.0..=1000.0).contains(&o.width_mm)) {
+        bail!("a photo is sewn 5 to 1000 mm wide");
+    }
+    let spacing = o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end());
+    let (tone, lines, rows) = if o.remove_background {
+        let (tone, mask) = Tone::of_subject(img, o.width_mm, spacing / 2.0, o.background_tolerance);
+        let (lines, rows) = flash_subject(&tone, &mask, o);
+        if lines.is_empty() {
+            bail!("with its background gone there's nothing of the photo left to sew");
+        }
+        (tone, lines, rows)
+    } else {
+        let tone = Tone::of(img, o.width_mm, spacing / 2.0);
+        let (points, rows) = flash_points(&tone, o);
+        (tone, vec![points], rows)
+    };
+    let count: usize = lines.iter().map(Vec::len).sum();
+    if count > MAX_STITCHES {
+        bail!("that's {count} stitches: sew it smaller, or with its rows further apart");
+    }
+    // Needle points sit on whole 0.1 mm units.
+    let mut runs: Vec<Vec<P>> = Vec::with_capacity(lines.len());
+    for line in lines {
+        let mut run: Vec<P> = Vec::with_capacity(line.len());
+        for (x, y) in line {
+            let p = P::new((x * 10.0).round(), (y * 10.0).round());
+            if run.last() != Some(&p) {
+                run.push(p);
+            }
+        }
+        if run.len() > 1 {
+            runs.push(run);
+        }
+    }
+    let stitches = runs.iter().map(Vec::len).sum();
+    let trims = runs.len().saturating_sub(1);
+    let cut = (0..runs.len()).map(|i| i > 0).collect();
+    let file = StitchFile {
+        name: String::new(),
+        blocks: vec![StitchBlock { color: o.thread, runs, trims: cut }],
+        notes: Vec::new(),
+    };
+    Ok(Photo {
+        svg: crate::formats::read::to_svg(&file),
+        thread: o.thread,
+        stitches,
+        rows,
+        trims,
+        width_mm: tone.width_mm,
+        height_mm: tone.height_mm,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Dark on the left, light on the right, 40 by 20 mm.
+    fn ramp() -> Tone {
+        let (w, h) = (40, 20);
+        let v = (0..w * h).map(|i| 1.0 - (i % w) as f32 / (w - 1) as f32).collect();
+        Tone::from_values(w, h, v, 40.0)
+    }
+
+    /// One tone all over, 40 by 20 mm.
+    fn flat(dark: f32) -> Tone {
+        Tone::from_values(4, 2, vec![dark; 8], 40.0)
+    }
+
+    /// How far the needle swings across its row, and how far along it a
+    /// stitch goes, on average over the stitches wholly between `from`
+    /// and `to` mm across the picture.
+    fn sewing(pts: &[(f64, f64)], from: f64, to: f64) -> (f64, f64) {
+        let inside: Vec<_> = pts.windows(2).filter(|s| s.iter().all(|p| p.0 > from && p.0 < to)).collect();
+        let mean = |f: fn(&[(f64, f64)]) -> f64| inside.iter().map(|s| f(s)).sum::<f64>() / inside.len() as f64;
+        (mean(|s| (s[1].1 - s[0].1).abs()), mean(|s| (s[1].0 - s[0].0).abs()))
+    }
+
+    /// How much of the cloth a thread `thread` mm wide hides in each of
+    /// `bands` equal bands across the middle of a 40 by 20 mm picture
+    /// (2 mm in from its sides, where the rows turn).
+    fn hidden(pts: &[(f64, f64)], thread: f64, bands: usize) -> Vec<f64> {
+        const PX: f64 = 0.05;
+        let (cols, rows) = ((40.0 / PX) as usize, (20.0 / PX) as usize);
+        let mut ink = vec![false; cols * rows];
+        let r = thread / 2.0;
+        for s in pts.windows(2) {
+            let far = (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
+            let n = (far / (PX / 2.0)).ceil().max(1.0) as usize;
+            for i in 0..=n {
+                let t = i as f64 / n as f64;
+                let (x, y) = (s[0].0 + (s[1].0 - s[0].0) * t, s[0].1 + (s[1].1 - s[0].1) * t);
+                let (x0, x1) = (((x - r) / PX).floor().max(0.0) as usize, (((x + r) / PX).ceil() as usize).min(cols));
+                let (y0, y1) = (((y - r) / PX).floor().max(0.0) as usize, (((y + r) / PX).ceil() as usize).min(rows));
+                for py in y0..y1 {
+                    for px in x0..x1 {
+                        let (dx, dy) = ((px as f64 + 0.5) * PX - x, (py as f64 + 0.5) * PX - y);
+                        if dx * dx + dy * dy <= r * r {
+                            ink[py * cols + px] = true;
+                        }
+                    }
+                }
+            }
+        }
+        // (Whole rows only: 12 of them, 1.6 mm apart, in the 20 mm.)
+        let (top, bottom) = ((0.4 / PX) as usize, (19.6 / PX) as usize);
+        (0..bands)
+            .map(|b| {
+                let x0 = ((2.0 + 36.0 * b as f64 / bands as f64) / PX) as usize;
+                let x1 = ((2.0 + 36.0 * (b + 1) as f64 / bands as f64) / PX) as usize;
+                let on = (top..bottom).map(|y| ink[y * cols + x0..y * cols + x1].iter().filter(|&&i| i).count()).sum::<usize>();
+                on as f64 / ((bottom - top) * (x1 - x0)) as f64
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_row_is_a_satin_where_the_photo_is_dark_and_a_running_stitch_where_its_white() {
+        let o = FlashOptions::default();
+        let (pts, rows) = flash_points(&flat(1.0), &o);
+        assert_eq!(rows, 12, "20 mm of rows 1.6 mm apart");
+        let (swing, along) = sewing(&pts, 2.0, 38.0);
+        assert!((1.35..=1.45).contains(&swing), "nearly the rows' distance apart: {swing}");
+        assert!((0.2..=0.25).contains(&along), "a satin's stitches: {along}");
+
+        let (pts, _) = flash_points(&flat(0.0), &o);
+        let (swing, along) = sewing(&pts, 2.0, 38.0);
+        assert!(swing < 0.01, "straight along the row: {swing}");
+        assert!((2.3..=2.51).contains(&along), "a running stitch's length: {along}");
+    }
+
+    #[test]
+    fn between_a_satin_and_a_running_stitch_the_zigzag_opens_up() {
+        // (A satin is never narrower than half a millimetre: a lighter
+        // tone is the same zigzag with its stitches further apart.)
+        let o = FlashOptions::default();
+        let mut before = 0.0;
+        for dark in [0.25, 0.15, 0.08, 0.03] {
+            let (pts, _) = flash_points(&flat(dark), &o);
+            let (swing, along) = sewing(&pts, 2.0, 38.0);
+            assert!((0.45..=0.55).contains(&swing), "{dark}: {swing}");
+            assert!(along > before + 0.05, "{dark}: {along} after {before}");
+            before = along;
+        }
+        assert!(before < 2.5);
+    }
+
+    #[test]
+    fn thread_hides_the_cloth_as_the_photo_is_dark() {
+        // Sewn, then drawn as thread and measured: from a running
+        // stitch's worth of the row at white (a thread's width in the
+        // rows' distance) to all of it at black, evenly in between.
+        let o = FlashOptions::default();
+        let (pts, _) = flash_points(&ramp(), &o);
+        let got = hidden(&pts, o.thread_mm, 12);
+        let least = o.thread_mm / o.spacing_mm;
+        for (b, &g) in got.iter().enumerate() {
+            // (The band's middle; the ramp is dark on the left.)
+            let dark = 1.0 - (2.0 + 36.0 * (b as f64 + 0.5) / 12.0) / 40.0;
+            let want = least + (1.0 - least) * (dark / SOLID_FROM).min(1.0);
+            assert!((g - want).abs() < 0.08, "band {b}: hides {g:.2} of the cloth, for {want:.2} ({got:.2?})");
+        }
+        assert!(got.windows(2).all(|w| w[1] < w[0] + 0.01), "lighter all the way: {got:.2?}");
+    }
+
+    #[test]
+    fn the_rows_are_one_line_joined_along_the_edge() {
+        for angle in [0.0, 30.0, 45.0, 90.0, -60.0] {
+            let o = FlashOptions { angle, ..FlashOptions::default() };
+            let (pts, rows) = flash_points(&ramp(), &o);
+            assert!(rows > 5, "{angle}: {rows}");
+            for s in pts.windows(2) {
+                let far = (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
+                assert!(far <= 2.56, "{angle}: a stitch of {far} mm from {:?}", s[0]);
+            }
+            for p in &pts {
+                assert!((0.0..=40.0).contains(&p.0) && (0.0..=20.0).contains(&p.1), "{angle}: {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn on_dark_cloth_the_thread_is_the_photos_light() {
+        let o = FlashOptions { dark_fabric: true, ..FlashOptions::default() };
+        let (white, _) = flash_points(&flat(0.0), &o);
+        let (black, _) = flash_points(&flat(1.0), &o);
+        assert!(sewing(&white, 2.0, 38.0).0 > 1.35 && sewing(&black, 2.0, 38.0).0 < 0.01);
+        // A background that's nearly black is bare too: straight rows,
+        // not rippled by what little light it has.
+        let (nearly, _) = flash_points(&flat(0.93), &o);
+        let (swing, along) = sewing(&nearly, 2.0, 38.0);
+        assert!(swing < 0.01 && along > 2.3, "{swing} {along}");
+    }
+
+    /// A 40 by 20 mm picture's subject: what's within `r` mm of any of
+    /// `middles`.
+    fn discs(middles: &[(f64, f64)], r: f64) -> Mask {
+        let (w, h) = (80, 40);
+        let keep = (0..w * h)
+            .map(|i| {
+                let (x, y) = (((i % w) as f64 + 0.5) / 2.0, ((i / w) as f64 + 0.5) / 2.0);
+                middles.iter().any(|m| (x - m.0).hypot(y - m.1) <= r)
+            })
+            .collect();
+        Mask::from_values(w, h, keep, 40.0)
+    }
+
+    #[test]
+    fn with_the_background_gone_the_rows_sew_the_subject_alone() {
+        let o = FlashOptions::default();
+        for angle in [0.0, 30.0, 90.0] {
+            let o = FlashOptions { angle, ..o.clone() };
+            let (lines, rows) = flash_subject(&flat(0.6), &discs(&[(20.0, 10.0)], 8.0), &o);
+            assert_eq!(lines.len(), 1, "{angle}: one piece, one line of sewing");
+            assert!((8..=11).contains(&rows), "{angle}: 16 mm of rows 1.6 mm apart: {rows}");
+            let pts = &lines[0];
+            // On the disc (to within a cell of its edge and half a row's
+            // breadth), right across it, and no stitch over bare cloth.
+            for p in pts {
+                let from = (p.0 - 20.0).hypot(p.1 - 10.0);
+                assert!(from < 8.0 + 0.5 + 0.8, "{angle}: {p:?} is {from} mm from the middle");
+            }
+            let wide = pts.iter().map(|p| p.0).fold(0.0, f64::max) - pts.iter().map(|p| p.0).fold(40.0, f64::min);
+            assert!(wide > 14.0, "{angle}: {wide}");
+            for s in pts.windows(2) {
+                let far = (s[1].0 - s[0].0).hypot(s[1].1 - s[0].1);
+                assert!(far <= 2.56, "{angle}: a stitch of {far} mm from {:?}", s[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn each_piece_of_the_subject_is_a_line_of_its_own() {
+        let o = FlashOptions::default();
+        let (lines, _) = flash_subject(&flat(0.6), &discs(&[(9.0, 10.0), (31.0, 10.0)], 6.0), &o);
+        assert_eq!(lines.len(), 2, "the thread is cut between them, not run across");
+        assert!(lines[0].iter().all(|p| p.0 < 17.0) && lines[1].iter().all(|p| p.0 > 23.0));
+        // Two that overlap, their rows apart above and below where they
+        // meet: one line goes down through one and the join, and the rest
+        // of the other, above and below, is a line each.
+        let (lines, _) = flash_subject(&flat(0.6), &discs(&[(13.0, 10.0), (27.0, 10.0)], 8.0), &o);
+        assert_eq!(lines.len(), 3);
+        // A speck isn't sewn.
+        let (lines, _) = flash_subject(&flat(0.6), &discs(&[(20.0, 10.0)], 1.0), &o);
+        assert!(lines.is_empty());
+    }
+
+    /// A 200 by 100 image: `around` all round a disc of `middle`.
+    fn portrait(around: [u8; 4], middle: [u8; 4]) -> Image {
+        let png = vectorcraft_trace::Raster::from_fn(200, 100, |x, y| {
+            if (x as f64 - 100.0).hypot(y as f64 - 50.0) < 35.0 { middle } else { around }
+        })
+        .encode_png();
+        Image::decode(&png).unwrap()
+    }
+
+    #[test]
+    fn the_background_is_the_plain_surround_or_whats_see_through() {
+        let o = FlashOptions { width_mm: 40.0, remove_background: true, ..FlashOptions::default() };
+        // A dark surround, a light one, and none at all (a cut-out).
+        for around in [[20, 24, 30, 255], [235, 230, 222, 255], [0, 0, 0, 0]] {
+            let img = portrait(around, [120, 110, 100, 255]);
+            let (_, mask) = Tone::of_subject(&img, 40.0, 0.8, o.background_tolerance);
+            assert!(mask.at(20.0, 10.0) && !mask.at(2.0, 2.0) && !mask.at(38.0, 18.0), "{around:?}");
+            // (The disc is 0.19 of the picture.)
+            assert!((0.17..0.23).contains(&mask.share()), "{around:?}: {}", mask.share());
+            let photo = flash(&img, &o).unwrap();
+            assert_eq!(photo.trims, 0, "{around:?}");
+            let whole = flash(&img, &FlashOptions { remove_background: false, ..o.clone() }).unwrap();
+            assert!(photo.stitches < whole.stitches, "{around:?}: {} of {}", photo.stitches, whole.stitches);
+        }
+        // A bit of the surround cut off from the edges by the subject isn't
+        // sewn as if it were more of it: here, a far smaller disc beside it.
+        let png = vectorcraft_trace::Raster::from_fn(200, 100, |x, y| {
+            let from = |cx: f64, cy: f64| (x as f64 - cx).hypot(y as f64 - cy);
+            if from(100.0, 50.0) < 35.0 || from(180.0, 20.0) < 7.0 { [120, 110, 100, 255] } else { [20, 24, 30, 255] }
+        })
+        .encode_png();
+        let (_, mask) = Tone::of_subject(&Image::decode(&png).unwrap(), 40.0, 0.8, o.background_tolerance);
+        assert!(mask.at(20.0, 10.0) && !mask.at(36.0, 4.0));
+        // A photo with no surround to speak of is sewn whole.
+        let img = portrait([120, 110, 100, 255], [120, 110, 100, 255]);
+        let (_, mask) = Tone::of_subject(&img, 40.0, 0.8, 0.0);
+        assert!(mask.share() < 0.01, "all one color is all background: {}", mask.share());
+        assert!(flash(&img, &o).is_err());
+    }
+
+    #[test]
+    fn going_round_the_edge_takes_the_shorter_way() {
+        assert_eq!(edge_path((40.0, 5.0), (40.0, 7.0), 40.0, 20.0), vec![]);
+        assert_eq!(edge_path((38.0, 0.0), (40.0, 2.0), 40.0, 20.0), vec![(40.0, 0.0)]);
+        assert_eq!(edge_path((40.0, 2.0), (38.0, 0.0), 40.0, 20.0), vec![(40.0, 0.0)]);
+        assert_eq!(edge_path((0.0, 1.0), (1.0, 0.0), 40.0, 20.0), vec![(0.0, 0.0)]);
+    }
+}

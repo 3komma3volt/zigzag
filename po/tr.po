@@ -547,7 +547,7 @@ msgstr "Uzaklaştır"
 msgid "Zoom to Fit"
 msgstr "Sığacak Şekilde Yakınlaştır"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Şekiller"
 
@@ -3147,7 +3147,7 @@ msgid_plural "{n} colors"
 msgstr[0] "{n} renk"
 msgstr[1] "{n} renk"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} kesme"
@@ -3448,7 +3448,7 @@ msgstr "Dikey"
 msgid "Move"
 msgstr "Taşı"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Açı"
 
@@ -4012,7 +4012,7 @@ msgid_plural "{n} objects"
 msgstr[0] "{n} nesne"
 msgstr[1] "{n} nesne"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} dikiş"
@@ -4476,7 +4476,7 @@ msgstr "Nesnenin dikişe başlaması gereken yerde anahattını tıklayın. Esc 
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Nesnenin bitmesi gereken yerde anahattını tıklayın. Esc iptal eder."
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "Kumaş"
 
@@ -6548,11 +6548,11 @@ msgstr "Kaldığınız yerden devam edildi: {name}."
 msgid "Match System"
 msgstr "Sistemle Eşle"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "Açık"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "Koyu"
 
@@ -7093,7 +7093,7 @@ msgstr "Brother’ın videoları: iplik takma, masura, çerçeve, iplik kopması
 msgid "Nothing to sew yet"
 msgstr "Henüz dikilecek bir şey yok"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "yaklaşık {minutes} dk"
 
@@ -8859,6 +8859,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "Çizgisi oluşturulamadı: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "Sıra aralığı"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "Kontrast"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "Arka planı kaldır"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "Tolerans"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "Fotoğraf boyunca sıralar halinde tek iplik: koyu yerlerde geniş, açık yerlerde tek çizgi. Dikişler olarak açılır, bu yüzden boyutunu burada seçin."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "İzi çıkarılıyor: {file}…"
 
@@ -8869,6 +8889,10 @@ msgstr "önizleme çizilemedi"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "Görselin İzini Çıkar"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "Dikilmiş"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8893,6 +8917,10 @@ msgstr "İzi çıkarılıyor…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "Fotoğraf"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8933,6 +8961,10 @@ msgstr "Yerleştir"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file} ({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."

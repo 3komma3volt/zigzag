@@ -547,7 +547,7 @@ msgstr "縮小"
 msgid "Zoom to Fit"
 msgstr "全体を表示"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "シェイプ"
 
@@ -3133,7 +3133,7 @@ msgid "{n} color"
 msgid_plural "{n} colors"
 msgstr[0] "{n} 色"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "糸切り {n} 回"
@@ -3428,7 +3428,7 @@ msgstr "垂直方向"
 msgid "Move"
 msgstr "移動"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "角度"
 
@@ -3982,7 +3982,7 @@ msgid "{n} object"
 msgid_plural "{n} objects"
 msgstr[0] "{n} 個のオブジェクト"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} 針"
@@ -4445,7 +4445,7 @@ msgstr "オブジェクトの輪郭上で縫い始めの位置をクリックし
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "オブジェクトの輪郭上で縫い終わりの位置をクリックしてください。Esc でキャンセル。"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Fabric"
 msgstr "生地"
 
@@ -6467,11 +6467,11 @@ msgstr "前回の続きから再開しました：{name}。"
 msgid "Match System"
 msgstr "システムに合わせる"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Light"
 msgstr "ライト"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/trace_ui.rs
 msgid "Dark"
 msgstr "ダーク"
 
@@ -7012,7 +7012,7 @@ msgstr "Brother の動画：糸通し、ボビン、枠、糸切れ、糸調子�
 msgid "Nothing to sew yet"
 msgstr "まだ縫うものがありません"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "約 {minutes} 分"
 
@@ -8760,6 +8760,26 @@ msgid "Couldn't make its line: {error}"
 msgstr "線を作成できませんでした：{error}"
 
 #: src/studio/trace_ui.rs
+msgid "Row spacing"
+msgstr "列の間隔"
+
+#: src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "コントラスト"
+
+#: src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "背景を削除"
+
+#: src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "許容範囲"
+
+#: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
+msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。ステッチとして開くので、サイズはここで決めてください。"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "{file} をトレース中…"
 
@@ -8770,6 +8790,10 @@ msgstr "プレビューを描画できませんでした"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "画像トレース"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "ステッチ"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8792,6 +8816,10 @@ msgstr "トレース中…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "写真"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8832,6 +8860,10 @@ msgstr "配置"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file}（{colors}、{objects}）"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file}（{stitches}）"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
