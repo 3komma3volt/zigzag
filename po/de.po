@@ -547,7 +547,7 @@ msgstr "Verkleinern"
 msgid "Zoom to Fit"
 msgstr "Einpassen"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Formen"
 
@@ -2671,6 +2671,14 @@ msgid "Couldn't make the worksheet: {error}"
 msgstr "Das Arbeitsblatt konnte nicht erstellt werden: {error}"
 
 #: src/studio/app.rs
+msgid "Made manual stitches: no longer sewn again from the picture."
+msgstr "In manuelle Stiche umgewandelt: wird nicht mehr neu aus dem Bild gestickt."
+
+#: src/studio/app.rs
+msgid "Couldn't make the photo manual stitches: {why}."
+msgstr "Das Foto ließ sich nicht in manuelle Stiche umwandeln: {why}."
+
+#: src/studio/app.rs
 msgid "Pasted stitch settings onto {n} object."
 msgid_plural "Pasted stitch settings onto {n} objects."
 msgstr[0] "Sticheinstellungen auf {n} Objekt eingefügt."
@@ -3147,7 +3155,7 @@ msgid_plural "{n} colors"
 msgstr[0] "{n} Farbe"
 msgstr[1] "{n} Farben"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} Fadenschnitt"
@@ -3448,7 +3456,7 @@ msgstr "Vertikal"
 msgid "Move"
 msgstr "Verschieben"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Winkel"
 
@@ -4012,7 +4020,7 @@ msgid_plural "{n} objects"
 msgstr[0] "{n} Objekt"
 msgstr[1] "{n} Objekte"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} Stich"
@@ -4025,6 +4033,10 @@ msgstr "Die ausgewählten Objekte haben verschiedene Sticharten. Wähle eine fü
 #: src/studio/dock.rs
 msgid "{n} of the {count} selected can have this stitch type."
 msgstr "{n} der {count} ausgewählten können diese Stichart haben."
+
+#: src/studio/dock.rs
+msgid "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture."
+msgstr "Ein Foto wird zu seinen Einstichpunkten, einzeln bearbeitbar: Es wird nicht mehr neu aus seinem Bild gestickt."
 
 #: src/studio/dock.rs
 msgid "Off: not stitched. Pick a stitch type to stitch it."
@@ -4078,7 +4090,7 @@ msgstr "Welle"
 msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr "Reihen in einem S: die Linie als Welle von Seite zu Seite. Erneut klicken dreht sie um"
 
-#: src/studio/dock.rs src/studio/swatches.rs
+#: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Abstand"
 
@@ -4150,6 +4162,50 @@ msgstr "Abstand"
 #: src/studio/dock.rs
 msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
 msgstr "Wie weit innerhalb des Rands die Unterlage verläuft; 0 legt sie auf den Rand"
+
+#: src/studio/dock.rs
+msgid "Which way the rows run across the picture"
+msgstr "In welcher Richtung die Reihen über das Bild laufen"
+
+#: src/studio/dock.rs
+msgid "Closer rows show more of the picture, in more stitches"
+msgstr "Engere Reihen zeigen mehr vom Bild, mit mehr Stichen"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "Kontrast"
+
+#: src/studio/dock.rs
+msgid "Flatter or starker than the picture's own light and dark"
+msgstr "Flacher oder härter als Hell und Dunkel des Bildes selbst"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Fabric"
+msgstr "Stoff"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Light"
+msgstr "Hell"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Dark"
+msgstr "Dunkel"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "Hintergrund entfernen"
+
+#: src/studio/dock.rs
+msgid "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn"
+msgstr "Lässt die einfarbige Umgebung des Bildes, oder was darin durchsichtig ist, frei: Nur das Hauptmotiv wird gestickt"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "Toleranz"
+
+#: src/studio/dock.rs
+msgid "How much of the picture counts as its background: more, when it isn't quite plain"
+msgstr "Wie viel vom Bild als Hintergrund zählt: mehr, wenn er nicht ganz einfarbig ist"
 
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
@@ -4475,10 +4531,6 @@ msgstr "Klicke auf die Umrandung des Objekts, wo es mit dem Sticken beginnen sol
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Klicke auf die Umrandung des Objekts, wo es enden soll. Esc bricht ab."
-
-#: src/studio/dock.rs
-msgid "Fabric"
-msgstr "Stoff"
 
 #: src/studio/dock.rs src/studio/layout.rs
 msgid "Hoop"
@@ -6549,14 +6601,6 @@ msgid "Match System"
 msgstr "Wie System"
 
 #: src/studio/settings.rs
-msgid "Light"
-msgstr "Hell"
-
-#: src/studio/settings.rs
-msgid "Dark"
-msgstr "Dunkel"
-
-#: src/studio/settings.rs
 msgid "Machines"
 msgstr "Maschinen"
 
@@ -7093,7 +7137,7 @@ msgstr "Videos von Brother: Einfädeln, Unterfaden, Rahmen, Fadenriss, Fadenspan
 msgid "Nothing to sew yet"
 msgstr "Noch nichts zu sticken"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "etwa {minutes} Min."
 
@@ -8859,6 +8903,10 @@ msgid "Couldn't make its line: {error}"
 msgstr "Konnte seine Linie nicht erstellen: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "Ein Garn in Reihen über das Foto: breit, wo es dunkel ist, eine einzelne Linie, wo es hell ist. Ändere die Größe oder diese Einstellungen im Bereich „Stich“, und es wird neu gestickt."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "Zeichnet {file} nach …"
 
@@ -8869,6 +8917,10 @@ msgstr "Vorschau konnte nicht gezeichnet werden"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "Bild nachzeichnen"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "Gestickt"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8895,12 +8947,16 @@ msgid "+{n}"
 msgstr "+{n}"
 
 #: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "Foto"
+
+#: src/studio/trace_ui.rs
 msgid "Colors"
 msgstr "Farben"
 
 #: src/studio/trace_ui.rs
 msgid "Ignore specks"
-msgstr "Flecken ignorieren"
+msgstr "Ohne Flecken"
 
 #: src/studio/trace_ui.rs
 msgid "Remove white background"
@@ -8933,6 +8989,10 @@ msgstr "Platzieren"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file} ({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
@@ -9383,6 +9443,10 @@ msgid "Motif fill: your own small drawing repeated over the shape in rows of run
 msgstr "Motivfüllung: deine eigene kleine Zeichnung, in Geradstichreihen über die Form wiederholt. Zeichne eine Linie, wähle sie mit der Form aus und wähle „Als Motiv verwenden“."
 
 #: src/studio/widgets.rs
+msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
+msgstr "Foto: ein Bild, nach Hell und Dunkel gestickt, mit einem Garn. Ändere die Größe oder eine Einstellung, und es wird neu gestickt."
+
+#: src/studio/widgets.rs
 msgid "{name} covers an area, so it needs a filled shape. This object is a line."
 msgstr "{name} bedeckt eine Fläche und braucht daher eine gefüllte Form. Dieses Objekt ist eine Linie."
 
@@ -9437,6 +9501,10 @@ msgstr "Gewebte Streifen in mehreren Garnen."
 #: src/studio/widgets.rs
 msgid "Your own motif repeated in rows of running stitch."
 msgstr "Dein eigenes Motiv, in Geradstichreihen wiederholt."
+
+#: src/studio/widgets.rs
+msgid "A picture sewn by its light and dark."
+msgstr "Ein Bild, nach Hell und Dunkel gestickt."
 
 #: src/studio/widgets.rs
 msgid "Not stitched."

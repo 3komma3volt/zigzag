@@ -164,6 +164,54 @@ mod tests {
         d.shapes[i].stitches.as_ref().unwrap().placed(d.shapes[i].origin)
     }
 
+    /// A photo's needle points are edited one by one as any object's are:
+    /// kept with it, sewn as they are, saved with its picture, and made
+    /// again from the picture when a setting of its changes.
+    #[test]
+    fn a_photos_stitches_are_edited_by_hand_as_any_objects_are() {
+        use base64::Engine;
+        let png = vectorcraft_trace::Raster::from_fn(120, 80, |x, _| {
+            let v = if x < 60 { 20 } else { 240 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let uri: Arc<str> = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)).into();
+        let mut d = Document::empty();
+        let said = crate::photo::FlashOptions::default().params();
+        let i = d.add_photo(uri, (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        assert_eq!(d.stitches_editable(i), Ok(()));
+        let sewn = d.plan().shape_stitches(i);
+        let kept = edit(&mut d, i);
+        assert_ne!(kept, sewn);
+        // (To a hundredth of a millimetre, as edited stitches are kept.)
+        let same = |a: &Vec<Vec<P>>, b: &Vec<Vec<P>>| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(p, q)| p.dist(*q) < 0.11))
+        };
+        assert!(same(&d.plan().shape_stitches(i), &kept));
+        // Saved and read back: still a photo, with its picture, sewn as edited.
+        let svg = d.to_svg().unwrap();
+        assert_eq!(svg.matches(crate::edited::ATTR).count(), 1);
+        let mut again = Document::from_svg(&svg, "t", None).unwrap();
+        assert_eq!(again.shapes[i].params.kind, Some(Kind::Photo));
+        assert!(again.shapes[i].photo.is_some());
+        assert!(same(&again.plan().shape_stitches(i), &kept));
+        // Moved, the edits go with it. A setting of its changed, its
+        // stitches are made from the picture again.
+        let before = again.clone();
+        again.transform(&[i], crate::geom::translation(P::new(50.0, 0.0))).unwrap();
+        assert!(again.drop_stale_stitches(&before).is_empty());
+        let moved: Vec<Vec<P>> = kept.iter().map(|r| r.iter().map(|&p| p + P::new(50.0, 0.0)).collect()).collect();
+        assert!(same(&again.plan().shape_stitches(i), &moved));
+        let before = again.clone();
+        again.shapes[i].params.spacing = Some(3.2);
+        again.sync().unwrap();
+        assert_eq!(again.drop_stale_stitches(&before), vec![i]);
+        let rows = again.plan().shape_stitches(i);
+        let count = |runs: &Vec<Vec<P>>| runs.iter().map(Vec::len).sum::<usize>();
+        assert!(count(&rows) < count(&kept) * 3 / 4, "{} of {}", count(&rows), count(&kept));
+    }
+
     #[test]
     fn edited_stitches_are_kept_in_the_svg_and_sewn_as_they_are() {
         let mut d = doc();

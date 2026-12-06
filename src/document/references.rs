@@ -1,6 +1,13 @@
-//! Opaque SVG image sources. Core never decodes images; the Studio
-//! renderer decodes `source` lazily. Placement and inherited presentation
-//! remain on ordinary SVG elements in `Document::xml`.
+//! Opaque SVG image sources. Core never decodes a reference image; the
+//! Studio renderer decodes `source` lazily. Placement and inherited
+//! presentation remain on ordinary SVG elements in `Document::xml`.
+//!
+//! A photo (see [`crate::params::Kind::Photo`]) keeps its picture the
+//! same way: an `<image>` in the file, its source held here. It isn't a
+//! reference, though: it sits in `<defs>`, where nothing draws it, and
+//! the photo's frame (an ordinary filled path) names it by id in
+//! [`PHOTO`]. That one the planner does decode, to sew it (see
+//! [`crate::photo`]).
 use anyhow::{Context, Result, bail};
 use std::sync::Arc;
 
@@ -11,16 +18,23 @@ const SHOWN: &str = "data-reference-opacity";
 /// How strongly one is drawn till then, of its own opacity: a backdrop,
 /// for the stitches to stand out from.
 const DIMMED: f32 = 0.35;
+/// On a photo's frame: the id of the `<image>` that's its picture.
+pub const PHOTO: &str = "data-zigzag-photo";
+/// What the id of a photo's picture starts with. One that no frame names
+/// any more isn't written to a file (see [`restore`]).
+const PHOTO_ID: &str = "tl-photo-";
 const RECOVERY_OFFSET: &str = "data-zigzag-session-offset";
 const RECOVERY_SOURCE: &str = "zigzag-session:";
 
 #[derive(Clone, Debug)]
 pub struct ReferenceSource {
     key: String,
-    /// Original href, shared across undo snapshots; never fetched or decoded.
+    /// Original href, shared across undo snapshots; never fetched, and
+    /// not decoded here (a photo's is, once, to plan it: [`crate::photo::picture`]).
     pub source: Arc<str>,
     /// Whether the URI declares a supported embedded raster format. This is
-    /// not image validation; decoding belongs to Studio.
+    /// not image validation; decoding belongs to Studio (and, for a photo,
+    /// to the planner).
     pub embedded_raster: bool,
 }
 
@@ -138,10 +152,56 @@ pub(super) fn source_for_id<'a>(
         .and_then(|i| sources.get(i)))
 }
 
+/// Whether `n` is a photo's picture: an image nothing draws, kept for the
+/// frames that name it.
+fn photo_picture(n: roxmltree::Node<'_, '_>) -> bool {
+    n.has_tag_name("image") && n.attribute("id").is_some_and(|id| id.starts_with(PHOTO_ID))
+}
+
+/// The ids of the pictures the document's photos are of.
+fn pictures_named<'a>(doc: &'a roxmltree::Document<'_>) -> std::collections::HashSet<&'a str> {
+    doc.descendants().filter_map(|n| n.attribute(PHOTO)).collect()
+}
+
+/// Each photo's picture, by its frame's id. A frame whose picture isn't
+/// in the document (shared without its images, say) has none.
+pub(super) fn photo_links(
+    xml: &str,
+    sources: &[ReferenceSource],
+) -> Result<std::collections::HashMap<String, ReferenceSource>> {
+    let doc = crate::svg::parse_xml(xml).context("reading the photos' pictures")?;
+    let pictures: std::collections::HashMap<&str, &ReferenceSource> = doc
+        .descendants()
+        .filter(|n| n.has_tag_name("image"))
+        .filter_map(|n| {
+            let slot = n.attribute(SLOT)?.parse::<usize>().ok()?;
+            Some((n.attribute("id")?, sources.get(slot)?))
+        })
+        .collect();
+    Ok(doc
+        .descendants()
+        .filter_map(|n| {
+            let picture = pictures.get(n.attribute(PHOTO)?)?;
+            Some((n.attribute("id")?.to_string(), (*picture).clone()))
+        })
+        .collect())
+}
+
 pub(super) fn restore(xml: &str, sources: &[ReferenceSource]) -> Result<String> {
     let doc = crate::svg::parse_xml(xml).context("saving SVG image sources")?;
+    let named = pictures_named(&doc);
     let mut edits = Vec::new();
     for n in doc.descendants().filter(|n| image(*n)) {
+        // A picture whose photo is gone isn't kept in the file (it stays
+        // in the document, for an undo or a paste to find).
+        if photo_picture(n) && !n.attribute("id").is_some_and(|id| named.contains(id)) {
+            // (With the `<defs>` it came in, when it's all that's in it.)
+            let alone = n.parent_element().filter(|p| {
+                p.has_tag_name("defs") && p.children().filter(|c| c.is_element()).count() == 1
+            });
+            edits.push((alone.unwrap_or(n).range(), String::new()));
+            continue;
+        }
         let Some(slot) = n.attribute_node(SLOT) else {
             continue;
         };
@@ -449,10 +509,22 @@ impl super::Document {
         // Non-rendered image sources (for example an SVG filter's feImage)
         // have no editable placement in Studio. Do not silently discard them.
         // Leave the original file untouched if their merge is unsupported.
-        let source_nodes = crate::svg::parse_xml(&local.xml)?
+        let local_doc = crate::svg::parse_xml(&local.xml)?;
+        let source_nodes = local_doc
             .descendants()
-            .filter(|n| image(*n) && n.attribute(SLOT).is_some())
+            .filter(|n| image(*n) && n.attribute(SLOT).is_some() && !photo_picture(*n))
             .count();
+        // (The photos' pictures aren't placed: they go with their frames,
+        // below.)
+        let pictures: Vec<(String, ReferenceSource)> = local_doc
+            .descendants()
+            .filter(|n| photo_picture(*n))
+            .filter_map(|n| {
+                let slot = n.attribute(SLOT)?.parse::<usize>().ok()?;
+                Some((n.attribute("id")?.to_string(), local.references.get(slot)?.clone()))
+            })
+            .collect();
+        drop(local_doc);
         anyhow::ensure!(
             placements.len() == source_nodes,
             "cannot merge SVG image sources without a reference placement"
@@ -492,6 +564,18 @@ impl super::Document {
             .collect();
         let mut sources = self.references.to_vec();
         let mut fragment = String::new();
+        // A photo that came back without its picture gets the one it had.
+        let named = pictures_named(&doc);
+        for (id, source) in pictures {
+            if named.contains(id.as_str()) && used.insert(id.clone()) {
+                fragment.push_str(&format!(
+                    r#"<defs xmlns="http://www.w3.org/2000/svg"><image id="{}" {SLOT}="{}"/></defs>"#,
+                    super::xml_escape(&id),
+                    sources.len(),
+                ));
+                sources.push(source);
+            }
+        }
         for image in placements {
             let [w, h] = image.viewport;
             let [a, b, _, d] = image.corners;
@@ -598,6 +682,154 @@ impl super::Document {
         self.references = sources.into();
         self.rev = super::next_rev();
         Ok(id)
+    }
+
+    /// Add a photo: a frame `size_mm` wide and tall, its middle at
+    /// `center_mm` on the hoop, sewn from the picture `source` (an
+    /// embedded image, as `data:image/…;base64`) as `params` say, in
+    /// `thread`. The picture goes into the document, to be saved with it.
+    /// Returns the new object's index.
+    pub fn add_photo(
+        &mut self,
+        source: Arc<str>,
+        size_mm: (f64, f64),
+        center_mm: (f64, f64),
+        params: &crate::params::Params,
+        thread: [u8; 3],
+    ) -> Result<usize> {
+        let (w, h) = (size_mm.0 * 10.0, size_mm.1 * 10.0);
+        if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+            bail!("a photo needs a size")
+        }
+        if embedded_raster_data(&source).is_none() {
+            bail!("a photo's picture is kept in the design: a PNG, JPEG, GIF or WebP image")
+        }
+        self.sync()?;
+        let slot = self.references.len();
+        let mut sources = self.references.to_vec();
+        sources.push(ReferenceSource::new(source));
+        self.next_group += 1;
+        let picture = format!("{PHOTO_ID}{}", self.next_group);
+        self.next_group += 1;
+        let frame = format!("tl-{}", self.next_group);
+        // Hoop units → the SVG's user units.
+        let root = self.root_transform()?;
+        let inv = crate::geom::affine_inv(root).context("a photo needs an invertible root")?;
+        let units = crate::svg::PX_TO_UNITS;
+        let m = crate::geom::affine_mul(
+            inv,
+            [1. / units, 0., 0., 1. / units, self.offset.x / units, self.offset.y / units],
+        );
+        let (cx, cy) = (center_mm.0 * 10.0, center_mm.1 * 10.0);
+        // (From the picture's top left, clockwise: the planner reads the
+        // frame's corners back in this order.)
+        let d: Vec<String> = [(-w, -h), (w, -h), (w, h), (-w, h)]
+            .iter()
+            .enumerate()
+            .map(|(i, (dx, dy))| {
+                let p = crate::geom::affine_apply(m, crate::geom::P::new(cx + dx / 2.0, cy + dy / 2.0));
+                format!("{}{} {}", if i == 0 { "M" } else { "L" }, p.x, p.y)
+            })
+            .collect();
+        let tags = format!(
+            "<defs><image id=\"{picture}\" {SLOT}=\"{slot}\"/></defs>\n<path id=\"{frame}\" {PHOTO}=\"{picture}\" d=\"{} Z\" fill=\"#{:02x}{:02x}{:02x}\"/>\n",
+            d.join(" "),
+            thread[0],
+            thread[1],
+            thread[2],
+        );
+        let close = self.xml.rfind("</svg>").context("SVG closing tag")?;
+        self.xml.insert_str(close, &tags);
+        self.references = sources.into();
+        let uids = self.uid_map(&std::collections::HashMap::new());
+        self.import(&uids)?;
+        let at = |d: &Self| {
+            d.shapes
+                .iter()
+                .position(|s| s.photo.as_ref().is_some_and(|p| p.key() == d.references[slot].key()))
+                .context("the photo's frame wasn't read back")
+        };
+        let i = at(self)?;
+        // (Its settings go into its name at the next write, as any
+        // object's do.)
+        let s = &mut self.shapes[i];
+        s.params = crate::params::Params {
+            kind: Some(crate::params::Kind::Photo),
+            ..params.clone()
+        };
+        self.sync()?;
+        at(self)
+    }
+
+    /// Make the photo at `index` plain needle points: a path of manual
+    /// stitches in its place, a point wherever the needle goes in as the
+    /// photo is sewn now (a line of them for each line of its sewing), to
+    /// be edited one by one. Its picture and its settings are let go (the
+    /// picture is no longer saved once no photo keeps it); its thread, its
+    /// place in the order and what the thread does before and after it
+    /// stay. Returns the object's index.
+    pub fn photo_to_manual(&mut self, index: usize) -> Result<usize> {
+        use crate::bezier::{Anchor, SubPath};
+        use crate::params::{Kind, Params};
+        let shape = self.shapes.get(index).with_context(|| format!("no object {index}"))?;
+        let (Some(source), crate::svg::Geometry::Fill { rings, rule }) = (&shape.photo, &shape.geometry) else {
+            bail!("only a photo has stitches of its own to keep")
+        };
+        let picture = crate::photo::picture(source)?;
+        let lines = crate::photo::sew_frame(&picture, rings, *rule, &crate::photo::FlashOptions::of(&shape.params))?;
+        let (uid, color, own) = (shape.uid, shape.color, shape.params.clone());
+        self.sync()?;
+        let at = |d: &Self| d.shapes.iter().position(|s| s.uid == uid).context("the photo went away");
+        let index = at(self)?;
+        // The needle points in the frame's own coordinates, where the
+        // frame was: under whatever its groups have been moved by.
+        let tree = self.parsed()?;
+        let (_, m) = self.usvg_path(&tree, index)?;
+        let inv = crate::geom::affine_inv(m).context("the photo is squashed flat")?;
+        let path: Vec<SubPath> = lines
+            .iter()
+            .map(|l| SubPath { anchors: l.iter().map(|&p| Anchor::corner(p)).collect(), closed: false })
+            .collect();
+        let d = crate::bezier::to_svg_d(&crate::bezier::transform(&path, inv));
+        // (Drawn half a millimetre wide, as a line that's drawn is.)
+        let width = 5.0 * (inv[0] * inv[3] - inv[1] * inv[2]).abs().sqrt();
+        let was = self.shapes[index].id.clone();
+        self.next_group += 1;
+        // (What stays of how it's sewn goes in its name, as any object's
+        // settings do: its place in the order is read from there.)
+        let kept = Params {
+            kind: Some(Kind::Manual),
+            thread: own.thread,
+            order: own.order,
+            trim: own.trim,
+            trim_before: own.trim_before,
+            stop: own.stop,
+            join: own.join,
+            hide: own.hide,
+            lock: own.lock,
+            ..Params::default()
+        };
+        let id = format!("drawing_{}_{}", self.next_group, kept.tokens().join("_"));
+        let tag = {
+            let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
+            let by_id = super::elements_by_id(&doc);
+            let n = *by_id.get(was.as_str()).with_context(|| format!("element {was} not found"))?;
+            let turned = n
+                .attribute("transform")
+                .map(|t| format!(" transform=\"{}\"", super::xml_escape(t)))
+                .unwrap_or_default();
+            let tag = format!(
+                "<path id=\"{id}\"{turned} d=\"{d}\" fill=\"none\" stroke=\"#{:02x}{:02x}{:02x}\" stroke-width=\"{width:.3}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>",
+                color[0], color[1], color[2],
+            );
+            (n.range(), tag)
+        };
+        self.xml = super::apply_edits(&self.xml, vec![tag]);
+        // (The same object as the frame was, though it's a line now.)
+        let mut uids = self.uid_map(&std::collections::HashMap::new());
+        uids.insert((id, crate::svg::Part::Stroke), uid);
+        self.import(&uids)?;
+        at(self)
     }
 
     pub fn transform_images(&mut self, ids: &[String], m: crate::geom::Affine) -> Result<()> {
@@ -1233,5 +1465,208 @@ mod tests {
         let d = Document::from_svg(&spoof, "test", None).unwrap();
         assert!(d.to_svg().unwrap().contains(URI));
         assert!(!d.xml.contains("999"));
+    }
+
+    /// A photo, 60 by 40 mm in the middle of the hoop, of [`URI`].
+    fn with_a_photo() -> (Document, usize) {
+        use crate::params::Params;
+        let mut d = Document::empty();
+        let said = Params { angle: Some(30.0), spacing: Some(1.2), dark: Some(true), ..Params::default() };
+        let i = d.add_photo(Arc::from(URI), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        (d, i)
+    }
+
+    fn frame(d: &Document, i: usize) -> crate::geom::Bounds {
+        crate::svg::shapes_bounds(&d.shapes[i..=i])
+    }
+
+    #[test]
+    fn a_photo_is_a_frame_that_keeps_its_picture_in_the_file() {
+        use crate::params::Kind;
+        let (d, i) = with_a_photo();
+        let s = &d.shapes[i];
+        assert_eq!(s.params.kind, Some(Kind::Photo));
+        assert_eq!((s.params.angle, s.params.spacing, s.params.dark), (Some(30.0), Some(1.2), Some(true)));
+        assert_eq!(s.color, [0x1d, 0x22, 0x38]);
+        assert_eq!(&*s.photo.as_ref().unwrap().source, URI);
+        let b = frame(&d, i);
+        assert!((b.width() - 600.).abs() < 0.01 && (b.height() - 400.).abs() < 0.01, "{b:?}");
+        assert!(b.center().len() < 0.01, "{b:?}");
+        // Its picture isn't a reference image: nothing draws or places it.
+        assert!(d.images().unwrap().is_empty());
+
+        // Saved, the picture is in the file once, and it opens as it was.
+        let saved = d.to_svg().unwrap();
+        assert_eq!(saved.matches(URI).count(), 1, "{saved}");
+        let again = Document::from_svg(&saved, "test", None).unwrap();
+        assert_eq!(again.shapes.len(), 1);
+        let t = &again.shapes[0];
+        assert_eq!(t.params.kind, Some(Kind::Photo));
+        assert_eq!((t.params.angle, t.params.spacing, t.params.dark), (Some(30.0), Some(1.2), Some(true)));
+        assert_eq!(&*t.photo.as_ref().unwrap().source, URI);
+        let c = frame(&again, 0);
+        assert!((c.width() - 600.).abs() < 0.01 && (c.height() - 400.).abs() < 0.01, "{c:?}");
+        // And saved again it's the same file.
+        assert_eq!(again.to_svg().unwrap(), saved);
+    }
+
+    #[test]
+    fn a_photo_resized_turned_or_set_otherwise_still_has_its_picture() {
+        use crate::geom::{P, rotate_about, scale_about};
+        let (mut d, i) = with_a_photo();
+        let key = d.shapes[i].photo.as_ref().unwrap().key().to_string();
+        d.transform(&[i], scale_about(P::new(0., 0.), 1.5, 1.5)).unwrap();
+        d.transform(&[i], rotate_about(P::new(0., 0.), 90.)).unwrap();
+        d.shapes[i].params.spacing = Some(2.0);
+        d.sync().unwrap();
+        let s = &d.shapes[i];
+        // (The same picture, by its key: what a cache of it goes by.)
+        assert_eq!(s.photo.as_ref().unwrap().key(), key);
+        assert_eq!(s.params.spacing, Some(2.0));
+        let b = frame(&d, i);
+        assert!((b.width() - 600.).abs() < 0.01 && (b.height() - 900.).abs() < 0.01, "{b:?}");
+        let again = Document::from_svg(&d.to_svg().unwrap(), "test", None).unwrap();
+        assert_eq!(&*again.shapes[0].photo.as_ref().unwrap().source, URI);
+        assert_eq!(again.shapes[0].params.spacing, Some(2.0));
+    }
+
+    #[test]
+    fn a_copy_of_a_photo_shares_its_picture_and_a_deleted_photos_isnt_saved() {
+        let (mut d, i) = with_a_photo();
+        let copy = d.duplicate(&[i], crate::geom::P::new(100., 0.)).unwrap();
+        assert_eq!(copy.len(), 1);
+        assert_eq!(d.references.len(), 1);
+        let (a, b) = (d.shapes[i].photo.clone().unwrap(), d.shapes[copy[0]].photo.clone().unwrap());
+        assert_eq!(a.key(), b.key());
+        assert_eq!(d.to_svg().unwrap().matches(URI).count(), 1);
+
+        // One deleted: the other still has it.
+        d.delete(copy[0]).unwrap();
+        assert_eq!(d.to_svg().unwrap().matches(URI).count(), 1);
+        // Both deleted: the picture isn't written any more, nor the
+        // `<defs>` it was in. An undo still finds it.
+        let before = d.clone();
+        d.delete(0).unwrap();
+        let saved = d.to_svg().unwrap();
+        assert!(!saved.contains(URI) && !saved.contains("<defs"), "{saved}");
+        assert!(Document::from_svg(&saved, "test", None).unwrap().references.is_empty());
+        assert_eq!(&*before.shapes[0].photo.as_ref().unwrap().source, URI);
+    }
+
+    #[test]
+    fn a_photo_shared_without_its_picture_gets_it_back_from_the_local_copy() {
+        use crate::params::Kind;
+        let (mut local, _) = with_a_photo();
+        let id = local.add_reference(Arc::from("data:image/png;base64,OTHER"), 20., 10.).unwrap();
+        assert_eq!(local.images().unwrap().len(), 1);
+        // What's shared has no images: the frame is there, with nothing
+        // to sew from.
+        let shared = local.to_svg_without_references().unwrap();
+        assert!(!shared.contains(URI) && !shared.contains("OTHER"));
+        let mut incoming = Document::from_svg(&shared, "test", None).unwrap();
+        let photo = |d: &Document| d.shapes.iter().position(|s| s.params.kind == Some(Kind::Photo)).unwrap();
+        assert!(incoming.shapes[photo(&incoming)].photo.is_none());
+        // Merged with the local copy, it has its picture again, and the
+        // reference image is placed as it was.
+        incoming.merge_references_from(&local).unwrap();
+        incoming.sync().unwrap();
+        let again = Document::from_svg(&incoming.to_svg().unwrap(), "test", None).unwrap();
+        assert_eq!(&*again.shapes[photo(&again)].photo.as_ref().unwrap().source, URI);
+        let placed = again.images().unwrap();
+        assert_eq!(placed.len(), 1);
+        assert_eq!(&*placed[0].source.source, "data:image/png;base64,OTHER");
+        let _ = id;
+    }
+
+    #[test]
+    fn a_photo_made_manual_stitches_is_its_needle_points_where_it_was() {
+        use crate::geom::{P, rotate_about, scale_about};
+        use crate::params::Kind;
+        use base64::Engine;
+        // A picture dark at its left, as a design keeps it: sewn 60 by
+        // 40 mm, under a square and over another, grouped, turned and
+        // made bigger.
+        let png = vectorcraft_trace::Raster::from_fn(120, 80, |x, _| {
+            let v = if x < 60 { 20 } else { 240 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let uri: Arc<str> = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)).into();
+        let square = |x: f64| vec![P::new(x, 300.), P::new(x + 50., 300.), P::new(x + 50., 350.), P::new(x, 350.)];
+        let mut d = Document::empty();
+        d.add_drawing(&square(0.), true, [200, 0, 0], Kind::Fill).unwrap();
+        let said = crate::photo::FlashOptions { remove_background: false, ..Default::default() }.params();
+        let i = d.add_photo(uri.clone(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        d.add_drawing(&square(100.), true, [0, 0, 200], Kind::Fill).unwrap();
+        d.group(&[i]).unwrap();
+        d.transform(&[i], rotate_about(P::new(0., 0.), 90.)).unwrap();
+        d.transform(&[i], scale_about(P::new(0., 0.), 1.5, 1.5)).unwrap();
+        d.shapes[i].params.trim = Some(true);
+        d.sync().unwrap();
+        let uid = d.shapes[i].uid;
+        let was = d.plan();
+        let stitches = |plan: &crate::design::Design, i: usize| -> Vec<P> { plan.shape_stitches(i).into_iter().flatten().collect() };
+        let photo = stitches(&was, i);
+        assert!(photo.len() > 3000, "{}", photo.len());
+
+        let j = d.photo_to_manual(i).unwrap();
+        // The same object, in the same place between the two squares: now
+        // a line of manual stitches, its picture let go.
+        assert_eq!((j, d.shapes.len()), (i, 3));
+        let s = &d.shapes[j];
+        assert_eq!((s.uid, s.params.kind, s.color), (uid, Some(Kind::Manual), [0x1d, 0x22, 0x38]));
+        assert!(s.photo.is_none() && s.params.spacing.is_none());
+        assert_eq!(s.params.trim, Some(true), "what the thread does after it stays");
+        assert!(matches!(&s.geometry, crate::svg::Geometry::Stroke { lines, .. } if lines.len() == 1 && !lines[0].1));
+        // Sewn, they're the stitches the photo had, each where it was.
+        let now = d.plan();
+        assert!(now.notes.is_empty(), "{:?}", now.notes);
+        let manual = stitches(&now, j);
+        assert_eq!(manual.len(), photo.len());
+        let off = manual.iter().zip(&photo).map(|(a, b)| a.dist(*b)).fold(0.0, f64::max);
+        assert!(off < 0.6, "{off}");
+        // Saved, the picture isn't in the file any more; reopened, the
+        // stitches are as they were.
+        let saved = d.to_svg().unwrap();
+        assert!(!saved.contains("base64") && !saved.contains(PHOTO), "{}", &saved[..saved.len().min(600)]);
+        let again = Document::from_svg(&saved, "test", None).unwrap();
+        assert_eq!(again.shapes[j].params.kind, Some(Kind::Manual));
+        assert_eq!(stitches(&again.plan(), j).len(), photo.len());
+        // Made bigger now, its stitches are further apart, not more: it's
+        // no longer sewn anew.
+        d.transform(&[j], scale_about(P::new(0., 0.), 2.0, 2.0)).unwrap();
+        assert_eq!(stitches(&d.plan(), j).len(), photo.len());
+        // Only a photo can be made so.
+        assert!(d.photo_to_manual(0).is_err());
+
+        // A photo sewn in several lines (two subjects, its background
+        // left bare) is as many lines of manual stitches, the thread cut
+        // between them as it was.
+        let png = vectorcraft_trace::Raster::from_fn(200, 100, |x, y| {
+            let from = |cx: f64, cy: f64| (x as f64 - cx).hypot(y as f64 - cy);
+            if from(50.0, 50.0) < 30.0 || from(150.0, 50.0) < 30.0 { [40, 36, 30, 255] } else { [240, 238, 232, 255] }
+        })
+        .encode_png();
+        let uri: Arc<str> = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)).into();
+        let mut d = Document::empty();
+        let said = crate::photo::FlashOptions { remove_background: true, ..Default::default() }.params();
+        let i = d.add_photo(uri, (80., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        let was = d.plan();
+        let (photo, cuts) = (stitches(&was, i), was.trim_count());
+        assert!(cuts >= 1 && photo.len() > 500, "{cuts} {}", photo.len());
+        let j = d.photo_to_manual(i).unwrap();
+        let crate::svg::Geometry::Stroke { lines, .. } = &d.shapes[j].geometry else { panic!("not a line") };
+        assert_eq!(lines.len(), cuts + 1);
+        let now = d.plan();
+        assert_eq!((stitches(&now, j).len(), now.trim_count()), (photo.len(), cuts));
+    }
+
+    #[test]
+    fn a_photo_needs_a_picture_thats_in_the_design() {
+        let mut d = Document::empty();
+        let p = crate::params::Params::default();
+        assert!(d.add_photo(Arc::from("photos/me.jpg"), (60., 40.), (0., 0.), &p, [0; 3]).is_err());
+        assert!(d.add_photo(Arc::from(URI), (0., 40.), (0., 0.), &p, [0; 3]).is_err());
+        assert!(d.shapes.is_empty() && d.references.is_empty());
     }
 }

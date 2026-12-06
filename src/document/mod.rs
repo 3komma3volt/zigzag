@@ -579,6 +579,13 @@ impl Document {
                 }
             };
         }
+        // (A photo's picture: the one its frame names.)
+        if self.xml.contains(references::PHOTO) {
+            let mut pictures = references::photo_links(&self.xml, &self.references)?;
+            for s in shapes.iter_mut().filter(|s| s.part == Part::Fill) {
+                s.photo = pictures.remove(&s.id);
+            }
+        }
         translate(&mut shapes, -self.offset);
         self.shapes = shapes;
         Ok(())

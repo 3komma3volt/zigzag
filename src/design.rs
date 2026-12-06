@@ -3129,6 +3129,38 @@ fn shape_runs(
                 Some((rings.clone(), *rule)),
             )
         }
+        (Geometry::Fill { rings, rule }, Kind::Photo) => {
+            let Some(source) = &shape.photo else {
+                // (Filled as usual: an artwork's group called "photo" is
+                // read as asking for one, and should still sew.)
+                notes.push(
+                    "A photo with no picture is filled instead: bring one in with \
+                     Trace Image."
+                        .to_string(),
+                );
+                return ShapeRuns::new(
+                    fill_runs(rings, *rule, shape, opt, end_point(shape)),
+                    Some((rings.clone(), *rule)),
+                );
+            };
+            // Its rows, sewn anew over its frame as that is now: each
+            // line of them in its order, as manual stitches are.
+            let o = crate::photo::FlashOptions::of(p);
+            match crate::photo::picture(source).and_then(|pic| crate::photo::sew_frame(&pic, rings, *rule, &o)) {
+                Ok(lines) => {
+                    let mut sr = ShapeRuns::new(
+                        lines.into_iter().map(|l| vec![Piece::fixed(l)]).collect(),
+                        None,
+                    );
+                    sr.tops = (0..sr.groups.len()).collect();
+                    sr
+                }
+                Err(why) => {
+                    notes.push(format!("This photo isn't sewn: {why}."));
+                    ShapeRuns::new(Vec::new(), None)
+                }
+            }
+        }
         (Geometry::Fill { rings, rule }, Kind::Contour) => ShapeRuns::new(
             if p.spiral == Some(true) {
                 spiral_runs(rings, *rule, shape, opt)
@@ -3730,6 +3762,7 @@ fn joined_satin(shapes: &[Shape], order: &[usize], pos: usize) -> Option<(Vec<us
             geometry: Geometry::Stroke { lines, width },
             joined,
             stitches: None,
+            photo: None,
             params,
             ..first.clone()
         },
@@ -4475,6 +4508,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             geometry_key(shape_geometry).hash(&mut h);
             format!("{:?}{:?}", shape.params, shape.part).hash(&mut h);
             shape.stitches.as_ref().map(|s| s.key()).hash(&mut h);
+            shape.photo.as_ref().map(|p| p.key()).hash(&mut h);
             // A tartan's default sett comes from the thread color, and a
             // meander's seed from the uid.
             shape.color.hash(&mut h);
@@ -8148,6 +8182,7 @@ mod tests {
             origin: P::default(),
             joined: Vec::new(),
             stitches: None,
+            photo: None,
         }
     }
 
@@ -8242,6 +8277,7 @@ mod tests {
             origin: P::default(),
             joined: Vec::new(),
             stitches: None,
+            photo: None,
         };
         let shapes = [sq(0.0), sq(105.0), sq(210.0)];
         let whole = plan("t", &shapes, &PlanOptions::default());
@@ -12141,6 +12177,7 @@ mod concave_fill_tests {
                 origin: P::default(),
                 joined: Vec::new(),
                 stitches: None,
+                photo: None,
             };
             let d = plan("t", &[s], &PlanOptions::default());
             // (Rows widened for pull reach that far past the outline, a
@@ -12216,6 +12253,7 @@ mod concave_fill_tests {
             origin: P::default(),
             joined: Vec::new(),
             stitches: None,
+            photo: None,
         };
         let shapes = vec![sq(0.0, 0), sq(80.0, 1)];
         let mut cache = PlanCache::default();
@@ -12304,6 +12342,7 @@ mod concave_fill_tests {
                     origin: P::default(),
                     joined: Vec::new(),
                     stitches: None,
+                    photo: None,
                 }
             })
             .collect();

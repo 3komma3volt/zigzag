@@ -18,6 +18,7 @@ pub mod i18n;
 pub mod machine;
 pub mod params;
 pub mod pathtools;
+pub mod photo;
 pub mod route;
 pub mod safe_write;
 pub mod stitch;

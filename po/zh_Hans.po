@@ -547,7 +547,7 @@ msgstr "缩小"
 msgid "Zoom to Fit"
 msgstr "缩放以适合"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "形状"
 
@@ -2667,6 +2667,14 @@ msgid "Couldn't make the worksheet: {error}"
 msgstr "无法生成工单：{error}"
 
 #: src/studio/app.rs
+msgid "Made manual stitches: no longer sewn again from the picture."
+msgstr "已转为手动针迹：不再根据图片重新绣。"
+
+#: src/studio/app.rs
+msgid "Couldn't make the photo manual stitches: {why}."
+msgstr "无法将照片转为手动针迹：{why}"
+
+#: src/studio/app.rs
 msgid "Pasted stitch settings onto {n} object."
 msgid_plural "Pasted stitch settings onto {n} objects."
 msgstr[0] "已将针迹设置粘贴到 {n} 个对象。"
@@ -3133,7 +3141,7 @@ msgid "{n} color"
 msgid_plural "{n} colors"
 msgstr[0] "{n} 种颜色"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} 次剪线"
@@ -3428,7 +3436,7 @@ msgstr "垂直"
 msgid "Move"
 msgstr "移动"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "角度"
 
@@ -3982,7 +3990,7 @@ msgid "{n} object"
 msgid_plural "{n} objects"
 msgstr[0] "{n} 个对象"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} 针"
@@ -3994,6 +4002,10 @@ msgstr "所选对象的针迹类型不同。选择一种即可用于全部对象
 #: src/studio/dock.rs
 msgid "{n} of the {count} selected can have this stitch type."
 msgstr "所选 {count} 个对象中有 {n} 个可以使用此针迹类型。"
+
+#: src/studio/dock.rs
+msgid "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture."
+msgstr "照片会变成它的针点，可逐个编辑：不再根据图片重新绣。"
 
 #: src/studio/dock.rs
 msgid "Off: not stitched. Pick a stitch type to stitch it."
@@ -4047,7 +4059,7 @@ msgstr "波浪"
 msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr "S 形行：将线条作为波浪从一侧铺到另一侧。再次点击可翻转"
 
-#: src/studio/dock.rs src/studio/swatches.rs
+#: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "间距"
 
@@ -4119,6 +4131,50 @@ msgstr "内缩"
 #: src/studio/dock.rs
 msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
 msgstr "打底线距边缘向内多远；0 表示在边缘上"
+
+#: src/studio/dock.rs
+msgid "Which way the rows run across the picture"
+msgstr "各行横穿图片的方向"
+
+#: src/studio/dock.rs
+msgid "Closer rows show more of the picture, in more stitches"
+msgstr "行越密，图片呈现得越多，针数也越多"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "对比度"
+
+#: src/studio/dock.rs
+msgid "Flatter or starker than the picture's own light and dark"
+msgstr "比图片本身的明暗更平或更强烈"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Fabric"
+msgstr "面料"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Light"
+msgstr "浅色"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Dark"
+msgstr "深色"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "去除背景"
+
+#: src/studio/dock.rs
+msgid "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn"
+msgstr "图片的纯色周边或其中透明的部分留空不绣：只绣主体"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "容差"
+
+#: src/studio/dock.rs
+msgid "How much of the picture counts as its background: more, when it isn't quite plain"
+msgstr "图片中多少算作背景：背景不够纯净时调高"
 
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
@@ -4444,10 +4500,6 @@ msgstr "点按对象轮廓上开始刺绣的位置。按 Esc 取消。"
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "点按对象轮廓上结束的位置。按 Esc 取消。"
-
-#: src/studio/dock.rs
-msgid "Fabric"
-msgstr "面料"
 
 #: src/studio/dock.rs src/studio/layout.rs
 msgid "Hoop"
@@ -6468,14 +6520,6 @@ msgid "Match System"
 msgstr "跟随系统"
 
 #: src/studio/settings.rs
-msgid "Light"
-msgstr "浅色"
-
-#: src/studio/settings.rs
-msgid "Dark"
-msgstr "深色"
-
-#: src/studio/settings.rs
 msgid "Machines"
 msgstr "机器"
 
@@ -7012,7 +7056,7 @@ msgstr "Brother 的视频：穿线、梭芯、绣框、断线、张力、清洁"
 msgid "Nothing to sew yet"
 msgstr "还没有可绣的内容"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "约 {minutes} 分钟"
 
@@ -8760,6 +8804,10 @@ msgid "Couldn't make its line: {error}"
 msgstr "无法创建它的线条：{error}"
 
 #: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。调整它的大小，或在“针迹”面板中更改这些设置，它就会重新绣。"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "正在描摹 {file}…"
 
@@ -8770,6 +8818,10 @@ msgstr "无法绘制预览"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "描摹图像"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "绣制效果"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8792,6 +8844,10 @@ msgstr "正在描摹…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "照片"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8832,6 +8888,10 @@ msgstr "置入"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file}（{colors}，{objects}）"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file}（{stitches}）"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
@@ -9282,6 +9342,10 @@ msgid "Motif fill: your own small drawing repeated over the shape in rows of run
 msgstr "花纹填充：把你自己的小图案以平针成排重复铺满形状。画一条线，与形状一起选中，然后选择“用作花纹”。"
 
 #: src/studio/widgets.rs
+msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
+msgstr "照片：按图片的明暗用一根绣线绣出。调整大小或更改设置后会重新绣。"
+
+#: src/studio/widgets.rs
 msgid "{name} covers an area, so it needs a filled shape. This object is a line."
 msgstr "{name}用于覆盖区域，所以需要填充形状。此对象是一条线。"
 
@@ -9336,6 +9400,10 @@ msgstr "多种绣线交织的条纹。"
 #: src/studio/widgets.rs
 msgid "Your own motif repeated in rows of running stitch."
 msgstr "你自己的花纹，以平针成排重复。"
+
+#: src/studio/widgets.rs
+msgid "A picture sewn by its light and dark."
+msgstr "按明暗绣出的图片。"
 
 #: src/studio/widgets.rs
 msgid "Not stitched."

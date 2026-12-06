@@ -333,6 +333,16 @@ impl Images {
         }
     }
 
+    /// The texture of a picture that's been read, and how wide it is to
+    /// its height (asking for nothing: see [`Images::texture`]).
+    pub(crate) fn ready(&self, source: &Arc<str>) -> Option<(egui::TextureId, f64)> {
+        let e = self
+            .cache
+            .iter()
+            .find(|e| e.source.upgrade().is_some_and(|s| Arc::ptr_eq(&s, source)))?;
+        e.texture.as_ref().map(|t| (t.id(), e.aspect))
+    }
+
     pub(crate) fn import_busy(&self) -> bool {
         self.importing.is_some() || self.imported.is_some() || self.import_request.is_some()
     }
@@ -709,7 +719,27 @@ impl Studio {
                 visible.push(source.clone());
             }
         }
+        // (And the photos the Shapes view shows as their pictures.)
+        let photos: Vec<Arc<str>> = match self.shows_shapes() {
+            true => self
+                .doc
+                .shapes
+                .iter()
+                .filter_map(crate::shapes_view::pictured)
+                .map(|p| p.source.clone())
+                .collect(),
+            false => Vec::new(),
+        };
+        for source in &photos {
+            let source = Arc::downgrade(source);
+            if !visible.iter().any(|v| v.ptr_eq(&source)) {
+                visible.push(source);
+            }
+        }
         self.images.set_visible(visible);
+        for source in &photos {
+            let _ = self.images.texture(painter.ctx(), source);
+        }
         for (image, mut corners) in placements {
             let Some((texture, ratio)) = self.images.texture(painter.ctx(), &image.source.source)
             else {

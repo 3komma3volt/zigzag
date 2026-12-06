@@ -223,6 +223,12 @@ impl MeshEntry {
         MeshEntry { key, origin, mesh: std::sync::Arc::new(mesh) }
     }
 
+    /// What the mesh is drawn with: a picture's texture, or none of its own.
+    #[cfg(test)]
+    pub(crate) fn texture(&self) -> egui::TextureId {
+        self.mesh.texture_id
+    }
+
     /// Put the mesh where the design's origin is now (`origin`), moving it
     /// in place if the view was panned (the painter dropped its copy of
     /// the last frame's mesh, so nothing is cloned).

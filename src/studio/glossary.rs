@@ -621,6 +621,12 @@ pub fn stitch(k: Kind) -> StitchEntry {
             "A small motif repeated over the shape, in rows of running stitch.",
             "Decorative fills, from a little drawing of your own: draw it, then **Object › Use as Motif**.",
         ),
+        Kind::Photo => (
+            "Photo",
+            "",
+            "A picture sewn by its light and dark, in one thread: rows that are wide where it's dark and a single line where it's light.",
+            "Portraits and pets, from **File › Trace Image**. Resize it or change a setting and it's sewn again.",
+        ),
         Kind::Manual => (
             "Manual Stitches",
             "",

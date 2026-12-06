@@ -73,6 +73,11 @@ pub struct Shape {
     /// Its stitches as edited by hand, sewn instead of the ones its
     /// outline and settings would be given (see [`crate::edited`]).
     pub stitches: Option<std::sync::Arc<crate::edited::Stitches>>,
+    /// A photo's picture (see [`crate::params::Kind::Photo`]): the image
+    /// the document keeps for this frame, as it's written in the file.
+    /// Only a document gives a shape one (see
+    /// [`crate::document::Document::add_photo`]).
+    pub photo: Option<crate::document::references::ReferenceSource>,
 }
 
 impl Shape {
@@ -1158,6 +1163,7 @@ fn push<'a>(
         origin: P::default(),
         joined: Vec::new(),
         stitches: None,
+        photo: None,
     });
     out.last_mut()
 }

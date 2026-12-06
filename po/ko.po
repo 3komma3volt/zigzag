@@ -547,7 +547,7 @@ msgstr "축소"
 msgid "Zoom to Fit"
 msgstr "화면에 맞추기"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "도형"
 
@@ -2667,6 +2667,14 @@ msgid "Couldn't make the worksheet: {error}"
 msgstr "작업 지시서를 만들 수 없습니다: {error}"
 
 #: src/studio/app.rs
+msgid "Made manual stitches: no longer sewn again from the picture."
+msgstr "수동 스티치로 바꿨습니다. 이제 이미지에서 다시 수놓지 않습니다."
+
+#: src/studio/app.rs
+msgid "Couldn't make the photo manual stitches: {why}."
+msgstr "사진을 수동 스티치로 바꿀 수 없습니다: {why}"
+
+#: src/studio/app.rs
 msgid "Pasted stitch settings onto {n} object."
 msgid_plural "Pasted stitch settings onto {n} objects."
 msgstr[0] "오브젝트 {n}개에 스티치 설정을 붙여넣었습니다."
@@ -3133,7 +3141,7 @@ msgid "{n} color"
 msgid_plural "{n} colors"
 msgstr[0] "{n}색"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "실 자르기 {n}회"
@@ -3428,7 +3436,7 @@ msgstr "세로"
 msgid "Move"
 msgstr "이동"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "각도"
 
@@ -3982,7 +3990,7 @@ msgid "{n} object"
 msgid_plural "{n} objects"
 msgstr[0] "오브젝트 {n}개"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count}땀"
@@ -3994,6 +4002,10 @@ msgstr "선택한 오브젝트의 스티치 유형이 서로 다릅니다. 하�
 #: src/studio/dock.rs
 msgid "{n} of the {count} selected can have this stitch type."
 msgstr "선택한 {count}개 중 {n}개에 이 스티치 유형을 쓸 수 있습니다."
+
+#: src/studio/dock.rs
+msgid "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture."
+msgstr "사진이 바늘 땀으로 바뀌어 하나씩 편집할 수 있습니다. 이제 이미지에서 다시 수놓지 않습니다."
 
 #: src/studio/dock.rs
 msgid "Off: not stitched. Pick a stitch type to stitch it."
@@ -4047,7 +4059,7 @@ msgstr "물결"
 msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr "S자 줄: 선을 한쪽에서 다른 쪽까지 물결로 놓습니다. 다시 누르면 뒤집힙니다"
 
-#: src/studio/dock.rs src/studio/swatches.rs
+#: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "간격"
 
@@ -4119,6 +4131,50 @@ msgstr "안쪽 간격"
 #: src/studio/dock.rs
 msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
 msgstr "언더레이가 가장자리에서 얼마나 안쪽으로 지나가는지. 0이면 가장자리 위"
+
+#: src/studio/dock.rs
+msgid "Which way the rows run across the picture"
+msgstr "줄이 이미지를 가로지르는 방향"
+
+#: src/studio/dock.rs
+msgid "Closer rows show more of the picture, in more stitches"
+msgstr "줄이 촘촘할수록 이미지가 더 많이 드러나고 스티치가 늘어납니다"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "대비"
+
+#: src/studio/dock.rs
+msgid "Flatter or starker than the picture's own light and dark"
+msgstr "이미지 자체의 명암보다 더 밋밋하게 또는 더 뚜렷하게"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Fabric"
+msgstr "원단"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Light"
+msgstr "라이트"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Dark"
+msgstr "다크"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "배경 제거"
+
+#: src/studio/dock.rs
+msgid "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn"
+msgstr "이미지의 단색 주변이나 투명한 부분은 비워 두고 피사체만 수놓습니다"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "허용 범위"
+
+#: src/studio/dock.rs
+msgid "How much of the picture counts as its background: more, when it isn't quite plain"
+msgstr "이미지에서 배경으로 보는 범위: 배경이 완전히 단색이 아니면 더 크게"
 
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
@@ -4444,10 +4500,6 @@ msgstr "오브젝트의 윤곽선에서 수놓기를 시작할 위치를 클릭�
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "오브젝트의 윤곽선에서 끝날 위치를 클릭하십시오. Esc로 취소합니다."
-
-#: src/studio/dock.rs
-msgid "Fabric"
-msgstr "원단"
 
 #: src/studio/dock.rs src/studio/layout.rs
 msgid "Hoop"
@@ -6468,14 +6520,6 @@ msgid "Match System"
 msgstr "시스템 설정에 맞춤"
 
 #: src/studio/settings.rs
-msgid "Light"
-msgstr "라이트"
-
-#: src/studio/settings.rs
-msgid "Dark"
-msgstr "다크"
-
-#: src/studio/settings.rs
 msgid "Machines"
 msgstr "자수기"
 
@@ -7012,7 +7056,7 @@ msgstr "Brother 동영상: 실 끼우기, 밑실, 자수틀, 실 끊김, 장력,
 msgid "Nothing to sew yet"
 msgstr "아직 수놓을 것이 없음"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "약 {minutes}분"
 
@@ -8760,6 +8804,10 @@ msgid "Couldn't make its line: {error}"
 msgstr "선을 만들 수 없습니다: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "실 하나로 사진을 가로지르는 줄을 놓습니다. 어두운 곳은 넓게, 밝은 곳은 한 줄로 놓입니다. 크기를 바꾸거나 스티치 패널에서 이 설정을 바꾸면 다시 수놓습니다."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "따라 그리는 중: {file}…"
 
@@ -8770,6 +8818,10 @@ msgstr "미리보기를 그릴 수 없습니다"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "이미지 따라 그리기"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "스티치"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8792,6 +8844,10 @@ msgstr "따라 그리는 중…"
 #: src/studio/trace_ui.rs
 msgid "+{n}"
 msgstr "+{n}"
+
+#: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "사진"
 
 #: src/studio/trace_ui.rs
 msgid "Colors"
@@ -8832,6 +8888,10 @@ msgstr "가져오기"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file}({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
@@ -9282,6 +9342,10 @@ msgid "Motif fill: your own small drawing repeated over the shape in rows of run
 msgstr "모티프 채우기: 직접 그린 작은 그림을 런 스티치 줄로 모양 위에 반복합니다. 선을 그리고 모양과 함께 선택한 다음 모티프로 사용을 선택하십시오."
 
 #: src/studio/widgets.rs
+msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
+msgstr "사진: 이미지를 명암에 따라 실 하나로 수놓습니다. 크기나 설정을 바꾸면 다시 수놓습니다."
+
+#: src/studio/widgets.rs
 msgid "{name} covers an area, so it needs a filled shape. This object is a line."
 msgstr "{name}: 영역을 덮는 방식이라 채운 모양이 필요합니다. 이 오브젝트는 선입니다."
 
@@ -9336,6 +9400,10 @@ msgstr "여러 실로 짠 줄무늬."
 #: src/studio/widgets.rs
 msgid "Your own motif repeated in rows of running stitch."
 msgstr "런 스티치 줄로 반복되는 나만의 모티프."
+
+#: src/studio/widgets.rs
+msgid "A picture sewn by its light and dark."
+msgstr "이미지를 명암에 따라 수놓습니다."
 
 #: src/studio/widgets.rs
 msgid "Not stitched."

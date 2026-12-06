@@ -547,7 +547,7 @@ msgstr "Reduzir"
 msgid "Zoom to Fit"
 msgstr "Ajustar à janela"
 
-#: src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Formas"
 
@@ -2671,6 +2671,14 @@ msgid "Couldn't make the worksheet: {error}"
 msgstr "Não foi possível criar a ficha: {error}"
 
 #: src/studio/app.rs
+msgid "Made manual stitches: no longer sewn again from the picture."
+msgstr "Convertida em pontos manuais: não é mais bordada de novo a partir da imagem."
+
+#: src/studio/app.rs
+msgid "Couldn't make the photo manual stitches: {why}."
+msgstr "Não foi possível converter a foto em pontos manuais: {why}."
+
+#: src/studio/app.rs
 msgid "Pasted stitch settings onto {n} object."
 msgid_plural "Pasted stitch settings onto {n} objects."
 msgstr[0] "Ajustes de ponto colados em {n} objeto."
@@ -3147,7 +3155,7 @@ msgid_plural "{n} colors"
 msgstr[0] "{n} cor"
 msgstr[1] "{n} cores"
 
-#: src/studio/chrome.rs src/studio/dock.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "{n} trim"
 msgid_plural "{n} trims"
 msgstr[0] "{n} corte"
@@ -3448,7 +3456,7 @@ msgstr "Vertical"
 msgid "Move"
 msgstr "Mover"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Ângulo"
 
@@ -4012,7 +4020,7 @@ msgid_plural "{n} objects"
 msgstr[0] "{n} objeto"
 msgstr[1] "{n} objetos"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} ponto"
@@ -4025,6 +4033,10 @@ msgstr "Os objetos selecionados têm tipos de ponto diferentes. Escolha um para 
 #: src/studio/dock.rs
 msgid "{n} of the {count} selected can have this stitch type."
 msgstr "{n} dos {count} selecionados podem ter este tipo de ponto."
+
+#: src/studio/dock.rs
+msgid "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture."
+msgstr "Uma foto vira seus pontos da agulha, para editar um a um: ela não é mais bordada de novo a partir da imagem."
 
 #: src/studio/dock.rs
 msgid "Off: not stitched. Pick a stitch type to stitch it."
@@ -4078,7 +4090,7 @@ msgstr "Onda"
 msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr "Fileiras em S: a linha como uma onda de um lado ao outro. Clique de novo para virá-la"
 
-#: src/studio/dock.rs src/studio/swatches.rs
+#: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Espaçamento"
 
@@ -4150,6 +4162,50 @@ msgstr "Recuo"
 #: src/studio/dock.rs
 msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
 msgstr "Quanto o reforço fica para dentro da borda; 0 põe o reforço na borda"
+
+#: src/studio/dock.rs
+msgid "Which way the rows run across the picture"
+msgstr "Em que direção as fileiras atravessam a imagem"
+
+#: src/studio/dock.rs
+msgid "Closer rows show more of the picture, in more stitches"
+msgstr "Fileiras mais próximas mostram mais da imagem, com mais pontos"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "Contraste"
+
+#: src/studio/dock.rs
+msgid "Flatter or starker than the picture's own light and dark"
+msgstr "Mais suave ou mais marcado que o claro e o escuro da própria imagem"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Fabric"
+msgstr "Tecido"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Light"
+msgstr "Claro"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Dark"
+msgstr "Escuro"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "Remover fundo"
+
+#: src/studio/dock.rs
+msgid "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn"
+msgstr "Deixa sem bordar o entorno liso da imagem, ou o que nela é transparente: só o assunto é bordado"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "Tolerância"
+
+#: src/studio/dock.rs
+msgid "How much of the picture counts as its background: more, when it isn't quite plain"
+msgstr "Quanto da imagem conta como fundo: mais, quando ele não é bem liso"
 
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
@@ -4475,10 +4531,6 @@ msgstr "Clique no contorno do objeto onde ele deve começar a ser bordado. Esc c
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Clique no contorno do objeto onde ele deve terminar. Esc cancela."
-
-#: src/studio/dock.rs
-msgid "Fabric"
-msgstr "Tecido"
 
 #: src/studio/dock.rs src/studio/layout.rs
 msgid "Hoop"
@@ -6549,14 +6601,6 @@ msgid "Match System"
 msgstr "Igual ao sistema"
 
 #: src/studio/settings.rs
-msgid "Light"
-msgstr "Claro"
-
-#: src/studio/settings.rs
-msgid "Dark"
-msgstr "Escuro"
-
-#: src/studio/settings.rs
 msgid "Machines"
 msgstr "Máquinas"
 
@@ -7093,7 +7137,7 @@ msgstr "Vídeos da Brother: passar a linha, a bobina, o bastidor, linha arrebent
 msgid "Nothing to sew yet"
 msgstr "Nada para bordar ainda"
 
-#: src/studio/sew.rs
+#: src/studio/sew.rs src/studio/trace_ui.rs
 msgid "about {minutes} min"
 msgstr "cerca de {minutes} min"
 
@@ -8859,6 +8903,10 @@ msgid "Couldn't make its line: {error}"
 msgstr "Não foi possível criar o traço: {error}"
 
 #: src/studio/trace_ui.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "Uma só linha em fileiras ao longo da foto: larga onde a foto é escura, um traço único onde é clara. Redimensione-a ou altere estes ajustes no painel Ponto, e ela é bordada de novo."
+
+#: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
 msgstr "Traçando {file}…"
 
@@ -8869,6 +8917,10 @@ msgstr "não foi possível desenhar a visualização"
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
 msgstr "Traçar imagem"
+
+#: src/studio/trace_ui.rs
+msgid "Stitched"
+msgstr "Bordado"
 
 #: src/studio/trace_ui.rs
 msgid "Traced"
@@ -8895,12 +8947,16 @@ msgid "+{n}"
 msgstr "+{n}"
 
 #: src/studio/trace_ui.rs
+msgid "Photo"
+msgstr "Foto"
+
+#: src/studio/trace_ui.rs
 msgid "Colors"
 msgstr "Cores"
 
 #: src/studio/trace_ui.rs
 msgid "Ignore specks"
-msgstr "Ignorar manchinhas"
+msgstr "Ignorar ciscos"
 
 #: src/studio/trace_ui.rs
 msgid "Remove white background"
@@ -8933,6 +8989,10 @@ msgstr "Inserir"
 #: src/studio/trace_ui.rs
 msgid "{file} ({colors}, {objects})"
 msgstr "{file} ({colors}, {objects})"
+
+#: src/studio/trace_ui.rs
+msgid "{file} ({stitches})"
+msgstr "{file} ({stitches})"
 
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
@@ -9383,6 +9443,10 @@ msgid "Motif fill: your own small drawing repeated over the shape in rows of run
 msgstr "Preenchimento de motivo: um pequeno desenho seu repetido sobre a forma em fileiras de ponto corrido. Desenhe uma linha, selecione-a junto com a forma e escolha Usar como motivo."
 
 #: src/studio/widgets.rs
+msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
+msgstr "Foto: uma imagem bordada pelo seu claro e escuro, com uma só linha. Redimensione-a ou altere um ajuste e ela é bordada de novo."
+
+#: src/studio/widgets.rs
 msgid "{name} covers an area, so it needs a filled shape. This object is a line."
 msgstr "{name} cobre uma área, então precisa de uma forma preenchida. Este objeto é uma linha."
 
@@ -9437,6 +9501,10 @@ msgstr "Listras tecidas em várias linhas."
 #: src/studio/widgets.rs
 msgid "Your own motif repeated in rows of running stitch."
 msgstr "Seu próprio motivo repetido em fileiras de ponto corrido."
+
+#: src/studio/widgets.rs
+msgid "A picture sewn by its light and dark."
+msgstr "Uma imagem bordada pelo seu claro e escuro."
 
 #: src/studio/widgets.rs
 msgid "Not stitched."

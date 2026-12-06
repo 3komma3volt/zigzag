@@ -1806,6 +1806,17 @@ impl Studio {
             Kind::Motif => {
                 settings.insert("length_mm".into(), json!(p.run_len(&f)));
             }
+            Kind::Photo => {
+                let o = zigzag::photo::FlashOptions::of(p);
+                settings.insert("angle".into(), json!(o.angle));
+                settings.insert("row_spacing_mm".into(), json!(o.spacing_mm));
+                settings.insert("contrast".into(), json!(o.contrast));
+                settings.insert("dark_fabric".into(), json!(o.dark_fabric));
+                settings.insert("remove_background".into(), json!(o.remove_background));
+                if o.remove_background {
+                    settings.insert("background_tolerance".into(), json!(o.background_tolerance));
+                }
+            }
             Kind::Skip | Kind::Manual => {}
         }
         if matches!(kind, Kind::Fill | Kind::Motif) && p.motif.is_some() {

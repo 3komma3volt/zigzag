@@ -1210,6 +1210,23 @@ mod fits {
                 design(s, "badge.svg");
                 s.set_selection(&[0, 1]);
             }),
+            ("a photo selected (Stitch)", |s| {
+                use base64::Engine;
+                let png = vectorcraft_trace::Raster::from_fn(60, 40, |x, _| {
+                    let v = if x < 30 { 20 } else { 235 };
+                    [v, v, v, 255]
+                })
+                .encode_png();
+                let picture = format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(png)
+                );
+                // (Its background left out, so every row it has shows.)
+                let said = zigzag::photo::FlashOptions { remove_background: true, ..Default::default() }.params();
+                let photo = s.doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+                s.prefs.advanced = true;
+                s.select_index(Some(photo));
+            }),
             ("lettering selected", |s| {
                 design(s, "lettering.svg");
                 s.prefs.advanced = true;
