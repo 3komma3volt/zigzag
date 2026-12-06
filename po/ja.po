@@ -2667,6 +2667,14 @@ msgid "Couldn't make the worksheet: {error}"
 msgstr "作業指示書を作成できませんでした：{error}"
 
 #: src/studio/app.rs
+msgid "Made manual stitches: no longer sewn again from the picture."
+msgstr "手動ステッチにしました。今後は画像から縫い直されません。"
+
+#: src/studio/app.rs
+msgid "Couldn't make the photo manual stitches: {why}."
+msgstr "写真を手動ステッチにできませんでした：{why}"
+
+#: src/studio/app.rs
 msgid "Pasted stitch settings onto {n} object."
 msgid_plural "Pasted stitch settings onto {n} objects."
 msgstr[0] "{n} 個のオブジェクトにステッチ設定をペーストしました。"
@@ -3996,6 +4004,10 @@ msgid "{n} of the {count} selected can have this stitch type."
 msgstr "選択した {count} 個のうち {n} 個でこのステッチの種類を使えます。"
 
 #: src/studio/dock.rs
+msgid "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture."
+msgstr "写真は針落ち点になり、1点ずつ編集できます。今後は画像から縫い直されません。"
+
+#: src/studio/dock.rs
 msgid "Off: not stitched. Pick a stitch type to stitch it."
 msgstr "オフ：縫いません。縫うにはステッチの種類を選んでください。"
 
@@ -4047,7 +4059,7 @@ msgstr "波"
 msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
 msgstr "S字の列：線を端から端までの波にします。もう一度クリックすると反転します"
 
-#: src/studio/dock.rs src/studio/swatches.rs
+#: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "間隔"
 
@@ -4119,6 +4131,50 @@ msgstr "内寄せ"
 #: src/studio/dock.rs
 msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
 msgstr "下縫いが縁からどれだけ内側を通るか。0 で縁の上"
+
+#: src/studio/dock.rs
+msgid "Which way the rows run across the picture"
+msgstr "列が画像を横切る向き"
+
+#: src/studio/dock.rs
+msgid "Closer rows show more of the picture, in more stitches"
+msgstr "列を詰めるほど画像が細かく現れ、ステッチ数が増えます"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Contrast"
+msgstr "コントラスト"
+
+#: src/studio/dock.rs
+msgid "Flatter or starker than the picture's own light and dark"
+msgstr "画像本来の明暗より平坦に、またはくっきりと"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Fabric"
+msgstr "生地"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Light"
+msgstr "ライト"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui.rs
+msgid "Dark"
+msgstr "ダーク"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Remove background"
+msgstr "背景を削除"
+
+#: src/studio/dock.rs
+msgid "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn"
+msgstr "画像の無地の周囲や透明な部分は縫わずに残し、被写体だけを縫います"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "Tolerance"
+msgstr "許容範囲"
+
+#: src/studio/dock.rs
+msgid "How much of the picture counts as its background: more, when it isn't quite plain"
+msgstr "画像のどこまでを背景とみなすか。背景が完全な無地でないときは大きくします"
 
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
@@ -4444,10 +4500,6 @@ msgstr "オブジェクトの輪郭上で縫い始めの位置をクリックし
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "オブジェクトの輪郭上で縫い終わりの位置をクリックしてください。Esc でキャンセル。"
-
-#: src/studio/dock.rs src/studio/trace_ui.rs
-msgid "Fabric"
-msgstr "生地"
 
 #: src/studio/dock.rs src/studio/layout.rs
 msgid "Hoop"
@@ -6466,14 +6518,6 @@ msgstr "前回の続きから再開しました：{name}。"
 #: src/studio/settings.rs
 msgid "Match System"
 msgstr "システムに合わせる"
-
-#: src/studio/settings.rs src/studio/trace_ui.rs
-msgid "Light"
-msgstr "ライト"
-
-#: src/studio/settings.rs src/studio/trace_ui.rs
-msgid "Dark"
-msgstr "ダーク"
 
 #: src/studio/settings.rs
 msgid "Machines"
@@ -8760,24 +8804,8 @@ msgid "Couldn't make its line: {error}"
 msgstr "線を作成できませんでした：{error}"
 
 #: src/studio/trace_ui.rs
-msgid "Row spacing"
-msgstr "列の間隔"
-
-#: src/studio/trace_ui.rs
-msgid "Contrast"
-msgstr "コントラスト"
-
-#: src/studio/trace_ui.rs
-msgid "Remove background"
-msgstr "背景を削除"
-
-#: src/studio/trace_ui.rs
-msgid "Tolerance"
-msgstr "許容範囲"
-
-#: src/studio/trace_ui.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."
-msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。ステッチとして開くので、サイズはここで決めてください。"
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
@@ -8827,7 +8855,7 @@ msgstr "色数"
 
 #: src/studio/trace_ui.rs
 msgid "Ignore specks"
-msgstr "小さな点を無視"
+msgstr "小点を無視"
 
 #: src/studio/trace_ui.rs
 msgid "Remove white background"
@@ -9314,6 +9342,10 @@ msgid "Motif fill: your own small drawing repeated over the shape in rows of run
 msgstr "モチーフフィル：自分で描いた小さな絵を、ランニングステッチの列でシェイプ全体に繰り返します。線を描き、シェイプと一緒に選択して「モチーフとして使用」を選んでください。"
 
 #: src/studio/widgets.rs
+msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
+msgstr "写真：画像を明暗に合わせて1本の糸で縫います。サイズや設定を変えると縫い直されます。"
+
+#: src/studio/widgets.rs
 msgid "{name} covers an area, so it needs a filled shape. This object is a line."
 msgstr "{name} は面を覆うため、塗りつぶしたシェイプが必要です。このオブジェクトは線です。"
 
@@ -9368,6 +9400,10 @@ msgstr "複数の糸で織ったようなストライプ。"
 #: src/studio/widgets.rs
 msgid "Your own motif repeated in rows of running stitch."
 msgstr "自分のモチーフをランニングステッチの列で繰り返します。"
+
+#: src/studio/widgets.rs
+msgid "A picture sewn by its light and dark."
+msgstr "画像を明暗に合わせて縫います。"
 
 #: src/studio/widgets.rs
 msgid "Not stitched."

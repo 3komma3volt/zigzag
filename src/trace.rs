@@ -83,6 +83,14 @@ impl Image {
     pub fn rgba(&self) -> &[u8] {
         &self.raster.rgba
     }
+    /// How wide it's made when nobody says, mm: as big as fits 80% of the
+    /// hoop both ways, to the half millimeter.
+    pub fn width_for(&self, hoop_mm: (f64, f64)) -> f64 {
+        let (w, h) = self.size();
+        let aspect = h as f64 / w.max(1) as f64;
+        let width = (hoop_mm.0 * 0.8).min(hoop_mm.1 * 0.8 / aspect).max(5.0);
+        (width * 2.0).round() / 2.0
+    }
 }
 
 /// A trace, as SVG text in millimetres.
@@ -355,6 +363,15 @@ mod tests {
             }
         });
         Image { raster }
+    }
+
+    #[test]
+    fn an_image_is_made_as_wide_as_fits_most_of_the_hoop() {
+        // Wide, the hoop's width decides; tall, its height.
+        assert_eq!(logo(300, 200).width_for((100.0, 100.0)), 80.0);
+        assert_eq!(logo(200, 300).width_for((100.0, 100.0)), 53.5);
+        assert_eq!(logo(300, 200).width_for((260.0, 160.0)), 192.0);
+        assert_eq!(logo(300, 200).width_for((130.0, 180.0)), 104.0);
     }
 
     #[test]

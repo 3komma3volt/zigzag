@@ -7,7 +7,7 @@
 //! Parameters on a group apply to everything inside it; children override.
 //!
 //! Tokens (separated by spaces, underscores, commas or semicolons):
-//!   fill | satin | run | contour | blanket | applique | meander | ripple | cross | tartan | manual | skip   stitch type
+//!   fill | satin | run | contour | blanket | applique | meander | ripple | cross | tartan | manual | photo | skip   stitch type
 //!   a=DEG      fill angle
 //!   s=MM       row / zigzag spacing
 //!   l=MM       max stitch length
@@ -24,6 +24,12 @@
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
 //!   sett=LIST  tartan stripes: COLOR:MM+COLOR:MM… (mirrored to a symmetric sett)
 //!   cell=MM    cross-stitch cell size
+//!   contrast=N photo: flatter (to −100) or starker (to 100) than the picture
+//!   sews=light photo: the thread is the picture's light, for dark cloth
+//!              (sews=dark: its dark, for light cloth)
+//!   nobg       photo: the picture's background is left bare (nobg=0: sewn)
+//!   tol=N      photo: how unlike its edges the picture can be and still be
+//!              background, 0 to 1
 //!   fade=PCT   fill: the rows open up across the shape, to bare cloth at 100
 //!              (negative: from the other side)
 //!   ss=0|1     short stitches on tight satin curves
@@ -81,6 +87,11 @@ pub enum Kind {
     /// A motif repeated over the shape in rows of running stitch (see
     /// [`crate::stitch::motif`]).
     Motif,
+    /// A picture sewn by its light and dark, in one thread (see
+    /// [`crate::photo`]): the shape is the picture's frame, and `angle`
+    /// and `spacing` are its rows' (the angle from the frame's top edge:
+    /// a photo that's turned turns its rows with it).
+    Photo,
 }
 
 impl Kind {
@@ -99,6 +110,7 @@ impl Kind {
             Kind::Cross => "cross",
             Kind::Tartan => "tartan",
             Kind::Motif => "motif",
+            Kind::Photo => "photo",
         }
     }
     pub fn parse(s: &str) -> Option<Kind> {
@@ -116,6 +128,7 @@ impl Kind {
             "cross" | "crossstitch" | "cross-stitch" => Some(Kind::Cross),
             "tartan" | "plaid" => Some(Kind::Tartan),
             "motif" => Some(Kind::Motif),
+            "photo" => Some(Kind::Photo),
             _ => None,
         }
     }
@@ -340,6 +353,20 @@ pub struct Params {
     pub tile: Option<(f64, f64)>,
     /// How the motif's tiles are laid out. Unset: brick. `layout=grid`.
     pub layout: Option<crate::stitch::motif::Layout>,
+    /// A photo's contrast, −100 (flatter) to 100 (starker): 0, the
+    /// picture's own. `contrast=20`.
+    pub contrast: Option<f64>,
+    /// A photo sewn on dark cloth: the thread is the picture's light,
+    /// where on light cloth it's its dark. `sews=light` (`sews=dark`:
+    /// not).
+    pub dark: Option<bool>,
+    /// A photo's background left bare, its subject alone sewn. `nobg`
+    /// (`nobg=0`: not).
+    pub no_background: Option<bool>,
+    /// How unlike its edges a photo can be and still be background, 0 to
+    /// 1 (see [`crate::photo::FlashOptions::background_tolerance`]).
+    /// `tol=0.3`.
+    pub tolerance: Option<f64>,
     /// The way the thread comes to this object from the one sewn before
     /// it in the same thread, drawn by hand: points (mm, the design's
     /// coordinates) it's sewn through with running stitches, in place of
@@ -789,6 +816,10 @@ impl Params {
             guide: child.guide.clone(),
             tile: child.tile.or(self.tile),
             layout: child.layout.or(self.layout),
+            contrast: child.contrast.or(self.contrast),
+            dark: child.dark.or(self.dark),
+            no_background: child.no_background.or(self.no_background),
+            tolerance: child.tolerance.or(self.tolerance),
             // (An object's own: not every object of a group it's set on.)
             via: child.via.clone(),
             agent_set: child.agent_set,
@@ -873,6 +904,10 @@ impl Params {
                 self.mitred = Some(true);
                 return;
             }
+            "nobg" => {
+                self.no_background = Some(true);
+                return;
+            }
             _ => {}
         }
         let Some((k, v)) = tok.split_once('=') else {
@@ -950,6 +985,16 @@ impl Params {
                 })
             }
             "layout" => self.layout = crate::stitch::motif::Layout::parse(v),
+            "contrast" => self.contrast = num.map(|v| v.clamp(-100.0, 100.0)),
+            "sews" => {
+                self.dark = match v {
+                    "light" => Some(true),
+                    "dark" => Some(false),
+                    _ => None,
+                }
+            }
+            "nobg" => self.no_background = flag,
+            "tol" => self.tolerance = num.map(|v| v.clamp(0.0, 1.0)),
             "join" => self.join = Join::parse(v),
             "set" => self.agent_set = (v == "agent").then_some(true),
             "letters" => {
@@ -1088,6 +1133,20 @@ impl Params {
         }
         if let Some(l) = self.layout {
             t.push(format!("layout={}", l.name()));
+        }
+        if let Some(c) = self.contrast {
+            t.push(format!("contrast={}", fmt_num(c)));
+        }
+        if let Some(dark) = self.dark {
+            t.push(format!("sews={}", if dark { "light" } else { "dark" }));
+        }
+        match self.no_background {
+            Some(true) => t.push("nobg".into()),
+            Some(false) => t.push("nobg=0".into()),
+            None => {}
+        }
+        if let Some(tol) = self.tolerance {
+            t.push(format!("tol={}", fmt_num(tol)));
         }
         if let Some(via) = &self.via {
             t.push(if via.is_empty() {
@@ -1258,6 +1317,7 @@ pub fn is_param_token(tok: &str) -> bool {
                 | "overlap"
                 | "cut"
                 | "mitred"
+                | "nobg"
         )
         || lower.contains('=')
 }
@@ -1288,6 +1348,31 @@ pub fn decode_illustrator_id(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_photos_settings_are_kept_in_the_name() {
+        let p = Params::parse("photo_a=45_s=1.2_contrast=-20_sews=light_nobg_tol=0.45");
+        assert_eq!(p.kind, Some(Kind::Photo));
+        assert_eq!((p.angle, p.spacing), (Some(45.0), Some(1.2)));
+        assert_eq!((p.contrast, p.dark), (Some(-20.0), Some(true)));
+        assert_eq!((p.no_background, p.tolerance), (Some(true), Some(0.45)));
+        // Written back, they read the same.
+        let back = p.tokens().join("_");
+        assert_eq!(Params::parse(&back), p, "{back}");
+        for t in p.tokens() {
+            assert!(is_param_token(&t), "{t}");
+        }
+        // Said outright where a group says otherwise.
+        let q = Params::parse("photo_sews=dark_nobg=0");
+        assert_eq!((q.dark, q.no_background), (Some(false), Some(false)));
+        assert_eq!(Params::parse(&q.tokens().join("_")), q);
+        let group = Params::parse("sews=light_nobg_contrast=30");
+        let both = group.merged(&q);
+        assert_eq!((both.dark, both.no_background, both.contrast), (Some(false), Some(false), Some(30.0)));
+        // Out of range, or not a number: within it, or not set.
+        let r = Params::parse("contrast=250_tol=7_sews=sideways");
+        assert_eq!((r.contrast, r.tolerance, r.dark), (Some(100.0), Some(1.0), None));
+    }
+
     #[test]
     fn trim_before_is_a_distinct_id_token() {
         assert_eq!(Params::parse("trim_before_photo").trim_before, None);

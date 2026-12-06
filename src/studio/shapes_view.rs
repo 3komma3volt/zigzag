@@ -4,6 +4,9 @@
 //! however long its stitches take; and they're planned once editing
 //! pauses (see `planner::PAUSE`), not for every step of a drag.
 //!
+//! A photo is its picture, over its frame as it's sewn there (the plain
+//! shape until the picture's read: see `reference_images`).
+//!
 //! An object's area is cut into triangles once (and again only when its
 //! geometry changes), and made a mesh at the zoom it's shown at. Panning
 //! moves the mesh, and a gesture draws it through its transform, as the
@@ -16,6 +19,7 @@ use std::collections::HashMap;
 use zigzag::boolean;
 use zigzag::geom::{Affine, Bounds, P, Polyline};
 use zigzag::params::Kind;
+use zigzag::photo::Placed;
 use zigzag::svg::{Geometry, Shape};
 
 /// How wide a line of thread is drawn, mm (as the Thread view's).
@@ -45,6 +49,12 @@ fn look(s: &Shape) -> Option<Look> {
         (Geometry::Fill { .. }, Kind::Run | Kind::Blanket | Kind::Manual) => Look::Line,
         (Geometry::Fill { .. }, _) => Look::Area,
     })
+}
+
+/// The picture `s` is drawn as: a photo's, sewn as one.
+pub(crate) fn pictured(s: &Shape) -> Option<&zigzag::document::references::ReferenceSource> {
+    let sewn = s.params.kind == Some(Kind::Photo) && look(s) == Some(Look::Area);
+    s.photo.as_ref().filter(|p| sewn && p.embedded_raster)
 }
 
 /// What an object's drawing is made from, hashed: every point (a multiply
@@ -113,6 +123,21 @@ impl Outline {
         let mut bounds = Bounds::empty();
         lines.iter().flat_map(|(l, _)| l).for_each(|&p| bounds.add(p));
         Outline { triangles, lines, bounds }
+    }
+
+    /// The mesh that draws its area as a picture lying over it so.
+    fn pictured(&self, rect: Rect, view: &View, texture: egui::TextureId, at: Placed) -> egui::Mesh {
+        let mut mesh = egui::Mesh::with_texture(texture);
+        mesh.vertices.extend(self.triangles.iter().map(|&p| {
+            let (u, v) = at.within(p);
+            egui::epaint::Vertex {
+                pos: view.to_screen(rect, p),
+                uv: Pos2::new(u as f32, v as f32),
+                color: Color32::WHITE,
+            }
+        }));
+        mesh.indices.extend(0..self.triangles.len() as u32);
+        mesh
     }
 
     /// The mesh that draws it at this zoom.
@@ -251,7 +276,9 @@ pub struct ShapeMeshes {
 }
 
 impl ShapeMeshes {
-    /// Draw `s`, through each of `through`.
+    /// Draw `s`, through each of `through`: as `picture` (its texture, and
+    /// how wide it is to its height), if it's a photo whose picture is read.
+    #[allow(clippy::too_many_arguments)]
     fn draw(
         &mut self,
         old: &mut HashMap<usize, Drawn>,
@@ -260,6 +287,7 @@ impl ShapeMeshes {
         view: &View,
         s: &Shape,
         look: Look,
+        picture: Option<(egui::TextureId, f64)>,
         through: &[Option<Affine>],
     ) {
         let ctx = painter.ctx();
@@ -287,13 +315,30 @@ impl ShapeMeshes {
             let style = (u64::from(view.scale.to_bits()) << 32
                 | u64::from(ctx.pixels_per_point().to_bits()))
                 ^ (r << 16 | g << 8 | bl).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            // (Its picture, once it's read, in place of the plain shape.)
+            let style = match picture {
+                Some((texture, _)) => {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    (style, texture).hash(&mut h);
+                    h.finish()
+                }
+                None => style,
+            };
             let origin = view.to_screen(rect, P::default());
             if d.mesh.as_ref().is_none_or(|(k, _)| *k != style) {
                 #[cfg(test)]
                 {
                     self.made.1 += 1;
                 }
-                let mesh = d.outline.mesh(ctx, rect, view, color);
+                let placed = picture.and_then(|(texture, wide)| match &s.geometry {
+                    Geometry::Fill { rings, .. } => Some((texture, Placed::over(rings, 1.0 / wide)?)),
+                    Geometry::Stroke { .. } => None,
+                });
+                let mesh = match placed {
+                    Some((texture, at)) => d.outline.pictured(rect, view, texture, at),
+                    None => d.outline.mesh(ctx, rect, view, color),
+                };
                 d.mesh = Some((style, MeshEntry::new(style, origin, mesh)));
             }
             if let Some((_, entry)) = &mut d.mesh {
@@ -373,13 +418,14 @@ impl Studio {
             // of thread stays as wide as it is, whatever size it's made:
             // resized or turned, it's drawn as it is now.
             let m = drag.filter(|_| carried[i]).map(|d| (d, d.m));
+            let picture = pictured(s).and_then(|p| self.images.ready(&p.source));
             match m {
                 Some((d, m)) if look != Look::Line || m[..4] == [1.0, 0.0, 0.0, 1.0] => {
                     let all = [None, Some(m)];
                     let through = if d.copy { &all[..] } else { &all[1..] };
-                    meshes.draw(&mut old, painter, rect, &self.view, &d.base.shapes[i], look, through);
+                    meshes.draw(&mut old, painter, rect, &self.view, &d.base.shapes[i], look, picture, through);
                 }
-                _ => meshes.draw(&mut old, painter, rect, &self.view, s, look, &[None]),
+                _ => meshes.draw(&mut old, painter, rect, &self.view, s, look, picture, &[None]),
             }
         }
     }
@@ -532,6 +578,90 @@ mod tests {
         assert_eq!(look(&d[frame]), None, "not stitched");
         d[line].params.hide = Some(true);
         assert_eq!(look(&d[line]), None, "hidden");
+    }
+
+    /// A photo is shown as its picture, lying over its frame as it's sewn
+    /// there: the plain shape only until the picture's read.
+    #[test]
+    fn a_photo_is_shown_as_its_picture_over_its_frame() {
+        use base64::Engine;
+        let mut h = studio();
+        let png = vectorcraft_trace::Raster::from_fn(60, 40, |x, _| {
+            let v = if x < 30 { 20 } else { 235 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+        let said = zigzag::photo::FlashOptions::default().params();
+        let photo = h.state_mut().doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        let uid = h.state().doc.shapes[photo].uid;
+        let texture = |h: &Harness<'static, Studio>| {
+            h.state().shape_meshes.borrow().kept[&uid].mesh.as_ref().map(|(_, m)| m.texture())
+        };
+        shapes(&mut h);
+        let source = h.state().doc.shapes[photo].photo.clone().unwrap().source;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while h.state().images.ready(&source).is_none() {
+            assert!(std::time::Instant::now() < until, "the picture wasn't read");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            h.run_steps(1);
+        }
+        h.run_steps(2);
+        let (read, wide) = h.state().images.ready(&source).unwrap();
+        assert_eq!(wide, 1.5);
+        assert_eq!(texture(&h), Some(read));
+        // Each corner of its frame is that corner of the picture, however
+        // it's been turned or flipped since.
+        let corners = |h: &Harness<'static, Studio>| {
+            let s = &h.state().doc.shapes[photo];
+            let Geometry::Fill { rings, .. } = &s.geometry else { panic!() };
+            let ring = rings[0].clone();
+            let at = Placed::over(rings, 1.0 / wide).unwrap();
+            let view = h.state().view;
+            let rect = h.state().canvas_rect;
+            let mesh = Outline::of(s, Look::Area).pictured(rect, &view, read, at);
+            assert_eq!(mesh.texture_id, read);
+            assert_eq!(mesh.vertices.len(), 6, "its two triangles");
+            let found: Vec<(f32, f32)> = ring
+                .iter()
+                .map(|&c| {
+                    let q = view.to_screen(rect, c);
+                    let v = mesh.vertices.iter().find(|v| v.pos.distance(q) < 0.01).expect("a corner");
+                    // (To a thousandth of the picture.)
+                    ((v.uv.x * 1e3).round() / 1e3 + 0.0, (v.uv.y * 1e3).round() / 1e3 + 0.0)
+                })
+                .collect();
+            (ring, found)
+        };
+        let (was, uv) = corners(&h);
+        assert_eq!(uv, vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+        let c = crate::app::shape_bounds(&h.state().doc.shapes[photo]).center();
+        h.state_mut().set_selection(&[photo]);
+        h.state_mut().transform_selected(zigzag::geom::rotate_about(c, 90.0), "Rotated");
+        h.run_steps(2);
+        let (now, uv) = corners(&h);
+        assert!(now[0].dist(was[0]) > 100.0, "turned");
+        assert_eq!(uv, vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+        assert_eq!(texture(&h), Some(read), "the same picture, not read again");
+        // Sewn as something else, it's that: a plain shape in its thread.
+        h.state_mut().doc.shapes[photo].params.kind = Some(Kind::Fill);
+        h.run_steps(2);
+        assert_eq!(texture(&h), Some(egui::TextureId::default()));
+        h.state_mut().doc.shapes[photo].params.kind = Some(Kind::Photo);
+        h.run_steps(2);
+        assert_eq!(texture(&h), Some(read));
+        // An outline that's another shape: the picture upright over all of
+        // it, at its own proportions, and only what's inside it shown.
+        let at = |pts: &[(f64, f64)]| -> Polyline { pts.iter().map(|&(x, y)| P::new(x, y)).collect() };
+        let odd = [at(&[(0.0, 0.0), (300.0, 0.0), (150.0, 400.0)])];
+        let over = Placed::over(&odd, 1.0 / wide).unwrap();
+        assert!(!over.whole);
+        assert_eq!((over.top, over.left), (P::new(600.0, 0.0), P::new(0.0, 400.0)));
+        assert_eq!(over.within(P::new(150.0, 200.0)), (0.5, 0.5));
+        for p in &odd[0] {
+            let (u, v) = over.within(*p);
+            assert!((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v), "{u} {v}");
+        }
     }
 
     #[test]

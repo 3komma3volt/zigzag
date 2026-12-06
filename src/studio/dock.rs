@@ -5912,6 +5912,7 @@ impl Studio {
         let can: Vec<Vec<Kind>> = shapes().map(allowed_kinds).collect();
         let kinds: Vec<Kind> = in_order(&ALL_KINDS, &self.dock.stitch_order)
             .into_iter()
+            .chain([Kind::Photo])
             .filter(|k| *k != Kind::Skip && can.iter().any(|c| c.contains(k)))
             .collect();
         let all = ui.data(|d| d.get_temp::<bool>(more)).unwrap_or(false);
@@ -6294,8 +6295,15 @@ impl Studio {
             .iter()
             .filter(|&&j| matches!(self.doc.shapes[j].geometry, Geometry::Fill { .. }))
             .count();
+        // (Only what was brought in as a photo can be one: it has the picture.)
+        let n_photos = subjects.iter().filter(|&&j| self.doc.shapes[j].photo.is_some()).count();
+        let photo_sewn = subjects.iter().any(|&j| {
+            let s = &self.doc.shapes[j];
+            s.photo.is_some() && s.params.kind == Some(Kind::Photo)
+        });
         let takes = |k: Kind| match k {
             Kind::Satin | Kind::Run | Kind::Blanket | Kind::Manual | Kind::Skip => count,
+            Kind::Photo => n_photos,
             _ => n_fills,
         };
         let filled = matches!(self.doc.shapes[i].geometry, Geometry::Fill { .. });
@@ -6313,10 +6321,12 @@ impl Studio {
             // can't take are dimmed, and say why.)
             // (In the order the row has them, as dragged there. No tile for
             // Off: the stitch type in use, clicked again, turns it off.)
+            // (And, last, a photo's own: only where there's one selected.)
             let kinds: Vec<Kind> =
                 crate::widgets::in_order(&crate::widgets::ALL_KINDS, &self.dock.stitch_order)
                     .into_iter()
                     .filter(|&k| k != Kind::Skip)
+                    .chain((n_photos > 0).then_some(Kind::Photo))
                     .collect();
             // (In the Compact layout, the first two rows of them until More's
             // clicked, the one in use in the last place if it's past it.)
@@ -6366,6 +6376,14 @@ impl Studio {
                                 ))
                             } else {
                                 r.on_hover_text(kind_help(k, filled))
+                            };
+                            // (What picking it does to a photo, before it's picked.)
+                            let r = if k == Kind::Manual && photo_sewn {
+                                r.on_hover_text(tr(
+                                    "A photo becomes its needle points, to edit one by one: it's no longer sewn again from its picture.",
+                                ))
+                            } else {
+                                r
                             };
                             if r.clicked() {
                                 kind_clicked = Some(if on { Kind::Skip } else { k });
@@ -6489,6 +6507,12 @@ impl Studio {
         let color_now = self.doc.shapes[i].color;
         // (As it was, to tell what's changed for the rest of the selection.)
         let was = (count > 1).then(|| self.doc.shapes[i].params.clone());
+        // (The cloth each photo is for, as it was: its thread goes with it.)
+        let cloths_were: Vec<(usize, bool)> = subjects
+            .iter()
+            .filter(|&&j| current == Kind::Photo && self.doc.shapes[j].params.kind == Some(Kind::Photo))
+            .map(|&j| (j, self.doc.shapes[j].params.dark == Some(true)))
+            .collect();
         let mixed = {
             let shapes = &self.doc.shapes;
             let rest: Vec<_> = subjects[1..].iter().map(|&j| &shapes[j]).collect();
@@ -6742,6 +6766,85 @@ impl Studio {
                 }
                 if fm.basic() {
                     motif_rows(fm, pr, true, &mixed);
+                }
+            }
+            // The rows the Trace Image window brings a photo in with.
+            Kind::Photo => {
+                if fm.basic() {
+                    let d = zigzag::photo::FlashOptions::default();
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Angle,
+                        tr("Angle"),
+                        &mut pr.angle,
+                        d.angle,
+                        -90.0..=90.0,
+                        "°",
+                        1.0,
+                        tr("Which way the rows run across the picture"),
+                    );
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Spacing,
+                        tr("Spacing"),
+                        &mut pr.spacing,
+                        d.spacing_mm,
+                        zigzag::photo::SPACING_MM,
+                        " mm",
+                        0.05,
+                        tr("Closer rows show more of the picture, in more stitches"),
+                    );
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Contrast,
+                        tr("Contrast"),
+                        &mut pr.contrast,
+                        d.contrast,
+                        -100.0..=100.0,
+                        "",
+                        1.0,
+                        tr("Flatter or starker than the picture's own light and dark"),
+                    );
+                    fm.row(tr("Fabric"), |ui, _| {
+                        let mut dark = pr.dark.unwrap_or(d.dark_fabric);
+                        if mixed_choice(&mixed, Setting::Sews, |many| theme::segmented_of(
+                            ui,
+                            "photo-fabric",
+                            &mut dark,
+                            &[(false, tr("Light")), (true, tr("Dark"))], many)) {
+                            pr.dark = Some(dark);
+                        }
+                    });
+                    fm.wide(|ui| {
+                        let mut gone = pr.no_background.unwrap_or(d.remove_background);
+                        let many = mixed.has(Setting::Background);
+                        if theme::check_of(ui, &mut gone, tr("Remove background"), many)
+                            .on_hover_text(tr(
+                                "Leaves the picture's plain surround, or what's see-through in it, bare: only its subject is sewn",
+                            ))
+                            .changed()
+                        {
+                            mixed.set(Setting::Background, true);
+                            pr.no_background = Some(gone);
+                        }
+                    });
+                    if pr.no_background == Some(true) && !mixed.has(Setting::Background) {
+                        set_row(
+                            fm,
+                            &mixed,
+                            Setting::Tolerance,
+                            tr("Tolerance"),
+                            &mut pr.tolerance,
+                            d.background_tolerance,
+                            0.0..=1.0,
+                            "",
+                            0.05,
+                            tr("How much of the picture counts as its background: more, when it isn't quite plain"),
+                        );
+                    }
                 }
             }
             Kind::Motif => {
@@ -7500,6 +7603,19 @@ impl Studio {
                 if let Some(j) = self.route_to_take_off(i) {
                     self.doc.shapes[j].params.via = None;
                 }
+            }
+        }
+        // A photo set for the other cloth (here, or by being reset) takes
+        // the thread that shows on it, as the Trace Image window gives it:
+        // unless it's been given one of its own.
+        for (j, was) in cloths_were {
+            let shape = &mut self.doc.shapes[j];
+            let now = shape.params.dark == Some(true);
+            let thread = |dark: bool| {
+                if dark { zigzag::photo::LIGHT_THREAD } else { zigzag::photo::FlashOptions::default().thread }
+            };
+            if now != was && shape.color == thread(was) {
+                shape.color = thread(now);
             }
         }
     }

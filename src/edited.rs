@@ -421,6 +421,7 @@ mod tests {
             origin,
             joined: Vec::new(),
             stitches: None,
+            photo: None,
         }
     }
 

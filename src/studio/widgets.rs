@@ -22,6 +22,7 @@ pub fn kind_name(k: Kind) -> &'static str {
         Kind::Cross => "Cross-stitch",
         Kind::Tartan => "Tartan",
         Kind::Motif => "Motif",
+        Kind::Photo => "Photo",
     }
 }
 
@@ -70,6 +71,9 @@ pub fn kind_help(k: Kind, on_filled_shape: bool) -> &'static str {
         (Kind::Motif, _) => {
             tr("Motif fill: your own small drawing repeated over the shape in rows of running stitch. Draw a line, select it with the shape, and choose Use as Motif.")
         }
+        (Kind::Photo, _) => {
+            tr("Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again.")
+        }
     }
 }
 
@@ -105,6 +109,10 @@ pub fn kind_unavailable(k: Kind) -> String {
 
 pub fn allowed_kinds(s: &Shape) -> Vec<Kind> {
     match s.geometry {
+        // (A photo's frame can be sewn as its photo: it has the picture.)
+        Geometry::Fill { .. } if s.photo.is_some() => {
+            ALL_KINDS.into_iter().chain([Kind::Photo]).collect()
+        }
         Geometry::Fill { .. } => ALL_KINDS.to_vec(),
         Geometry::Stroke { .. } => vec![
             Kind::Satin,
@@ -529,6 +537,19 @@ pub fn draw_kind_icon(p: &egui::Painter, r: Rect, k: Kind, c: Color32) {
                 p.add(egui::Shape::line(pts, s));
             }
         }
+        Kind::Photo => {
+            // Rows that swell where the picture is dark.
+            for (row, wide) in [(0.2f32, 0.0f32), (0.5, 0.16), (0.8, 0.08)] {
+                let pts: Vec<Pos2> = (0..=8)
+                    .map(|i| {
+                        let x = i as f32 / 8.0;
+                        let swell = wide * (1.0 - (2.0 * x - 1.0).abs());
+                        at(x, row + if i % 2 == 0 { -swell } else { swell })
+                    })
+                    .collect();
+                p.add(egui::Shape::line(pts, s));
+            }
+        }
         Kind::Manual => {
             let pts = [
                 at(0.05, 0.75),
@@ -563,6 +584,7 @@ pub fn kind_blurb(k: Kind) -> &'static str {
         Kind::Cross => tr("A grid of X's, like hand cross-stitch."),
         Kind::Tartan => tr("Woven stripes in several threads."),
         Kind::Motif => tr("Your own motif repeated in rows of running stitch."),
+        Kind::Photo => tr("A picture sewn by its light and dark."),
         Kind::Skip => tr("Not stitched."),
     }
 }

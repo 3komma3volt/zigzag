@@ -2,7 +2,8 @@
 //! traced into stitchable shapes (VectorCraft's Image Trace), with a live
 //! preview while you choose colours, size and how lines are sewn. A photo
 //! can be sewn as a photo instead ([`zigzag::photo`]): its light and dark
-//! in rows of one thread.
+//! in rows of one thread. It comes into the design as a photo object,
+//! its picture with it, to be resized and set otherwise there.
 
 use crate::app::Studio;
 use crate::theme::{self, space};
@@ -10,7 +11,7 @@ use eframe::egui::{self, Color32, Key, Vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
-use zigzag::photo::{FlashOptions, Photo};
+use zigzag::photo::{FlashOptions, LIGHT_THREAD, Photo};
 use zigzag::trace::{Image, TraceOptions, Traced};
 use zigzag::{i18n::tr, tr, trn};
 
@@ -55,9 +56,6 @@ struct Want {
 
 type Done = (u64, Result<(Made, egui::ColorImage), String>);
 
-/// The thread a photo is sewn in on dark cloth (on light cloth, the
-/// engine's own dark one), until it's given another in the design.
-const LIGHT_THREAD: [u8; 3] = [0xf0, 0xf0, 0xf0];
 /// What the preview shows a photo on when the document's cloth isn't the
 /// kind chosen for it (light thread on light cloth wouldn't show).
 const DARK_CLOTH: [u8; 3] = [0x2b, 0x2d, 0x33];
@@ -71,6 +69,8 @@ pub struct TraceUi {
     pub path: PathBuf,
     pub name: String,
     pub target: Target,
+    /// The file as it was read: what a photo keeps in its design.
+    bytes: Vec<u8>,
     image: Arc<Image>,
     pub mode: Mode,
     /// For shapes; its width is the photo's too.
@@ -188,6 +188,34 @@ pub(crate) fn thumbnail(img: &Image, max: Vec2) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([tw, th], &out)
 }
 
+/// An image file's bytes as a design keeps them (`data:image/…;base64`):
+/// the file itself where an SVG can hold its kind, else `image`, what was
+/// decoded from it, as a PNG (a BMP or TIFF).
+fn embedded(bytes: &[u8], image: &Image) -> Arc<str> {
+    use base64::Engine;
+    let kind = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some("png")
+    } else if bytes.starts_with(b"\xff\xd8\xff") {
+        Some("jpeg")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        Some("gif")
+    } else {
+        None
+    };
+    let png;
+    let (kind, data) = match kind {
+        Some(kind) => (kind, bytes),
+        None => {
+            let (width, height) = image.size();
+            png = vectorcraft_trace::Raster { width, height, rgba: image.rgba().to_vec() }.encode_png();
+            ("png", png.as_slice())
+        }
+    };
+    format!("data:image/{kind};base64,{}", base64::engine::general_purpose::STANDARD.encode(data)).into()
+}
+
 /// The Photo side's options: `width_mm` wide (the shapes' width too),
 /// `aspect` times as tall.
 fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, aspect: f64) {
@@ -203,7 +231,9 @@ fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, a
                 .labelled_by(l);
             ui.add(egui::DragValue::new(&mut fl.angle).range(-90.0..=90.0).speed(1.0).fixed_decimals(0).suffix("°"));
         });
-        f.row(tr("Row spacing"), |ui, l| {
+        // (As the Stitch panel has it: "Row spacing" was wider than the
+        // labels' column in four languages.)
+        f.row(tr("Spacing"), |ui, l| {
             ui.add(crate::units::drag_mm(&mut fl.spacing_mm, zigzag::photo::SPACING_MM, 0.05))
                 .labelled_by(l);
         });
@@ -234,7 +264,7 @@ fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, a
     ui.add_space(space::S);
     theme::caption(
         ui,
-        tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. It opens as stitches, so choose its size here."),
+        tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."),
     );
 }
 
@@ -258,10 +288,8 @@ impl Studio {
         let (w, h) = image.size();
         let aspect = h as f64 / w.max(1) as f64;
         // As big as fits 80% of the hoop.
-        let (hw, hh) = self.hoop_dims();
-        let width_mm = (hw * 0.8).min(hh * 0.8 / aspect).max(5.0);
         let opts = TraceOptions {
-            width_mm: (width_mm * 2.0).round() / 2.0,
+            width_mm: image.width_for(self.hoop_dims()),
             ..TraceOptions::default()
         };
         self.trace = Some(TraceUi {
@@ -271,6 +299,7 @@ impl Studio {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             target,
+            bytes,
             image: Arc::new(image),
             mode: Mode::Shapes,
             opts,
@@ -597,16 +626,10 @@ impl Studio {
                 );
             });
         if ok {
-            let t = self.trace.take();
-            if let Some(TraceUi {
-                result: Some(Ok(made)),
-                path,
-                name,
-                target,
-                ..
-            }) = t
+            if let Some(t) = self.trace.take()
+                && let Some(Ok(made)) = &t.result
             {
-                self.finish_trace(&made, &path, &name, target);
+                self.finish_trace(made, &t);
             }
         } else if cancel || !open {
             self.trace = None;
@@ -614,7 +637,8 @@ impl Studio {
         }
     }
 
-    fn finish_trace(&mut self, made: &Made, path: &Path, name: &str, target: Target) {
+    fn finish_trace(&mut self, made: &Made, t: &TraceUi) {
+        let (path, name, target) = (t.path.as_path(), t.name.as_str(), t.target);
         let what = match made {
             Made::Shapes(r) => tr!(
                 "{file} ({colors}, {objects})",
@@ -628,6 +652,46 @@ impl Studio {
                 stitches = trn!("{count} stitch", "{count} stitches", n = p.stitches, count = crate::sew::n(p.stitches))
             ),
         };
+        // A photo comes in as an object that keeps its picture: the frame
+        // it was sized to here, sewn as it was set here.
+        if let Made::Photo(_) = made {
+            let flash = t.want().flash;
+            let size = (flash.width_mm, flash.width_mm * t.aspect);
+            let picture = embedded(&t.bytes, &t.image);
+            let add = |d: &mut zigzag::document::Document| {
+                d.add_photo(picture, size, (0.0, 0.0), &flash.params(), flash.thread)
+            };
+            match target {
+                Target::Open => {
+                    let mut doc = zigzag::document::Document::empty();
+                    doc.name = name.to_string();
+                    // In the hoop it was sized for (`open_image`), which
+                    // needn't be the usual one.
+                    doc.settings.hoop = self.hoop_dims();
+                    match add(&mut doc) {
+                        Ok(_) => {
+                            self.open_document(doc);
+                            self.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
+                        }
+                        Err(e) => self.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
+                    }
+                }
+                Target::Place => {
+                    let mut added = Vec::new();
+                    match self.structural(|d| {
+                        added.push(add(d)?);
+                        Ok(())
+                    }) {
+                        Ok(()) => {
+                            self.set_selection(&added);
+                            self.status = tr!("Placed traced {what}.", what = what);
+                        }
+                        Err(e) => self.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
+                    }
+                }
+            }
+            return;
+        }
         let svg = made.svg();
         match target {
             Target::Open => match zigzag::document::Document::from_svg(svg, name, None) {
@@ -714,6 +778,71 @@ mod tests {
         path
     }
 
+    /// A label too long for its column (in Portuguese, "Ignorar
+    /// manchinhas") pushed itself and every row after it left, over the
+    /// picture. In each language the rows start where they do in English.
+    #[test]
+    fn the_options_keep_clear_of_the_picture_in_every_language() {
+        use zigzag::i18n;
+        let dir = std::env::temp_dir().join(format!("tl-trace-fits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = photo_png(&dir);
+        static FONTS: std::sync::OnceLock<std::sync::Arc<egui_system_font_provider::SystemFontProvider>> =
+            std::sync::OnceLock::new();
+        // How far right of the window's Shapes | Photo choice its last
+        // line starts, with every row there is above it.
+        let starts = |code: Option<&str>, mode: Mode| -> f32 {
+            i18n::set_thread_language(None);
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400.0, 1000.0))
+                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+            i18n::set_thread_language(code);
+            crate::theme::install_look(&h.ctx);
+            h.ctx.add_font_provider(
+                FONTS
+                    .get_or_init(|| std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new()))
+                    .clone(),
+            );
+            h.ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
+            h.state_mut().open_image(&png, Target::Open);
+            h.run_steps(2);
+            let t = h.state_mut().trace.as_mut().unwrap();
+            t.mode = mode;
+            t.opts.lines = true;
+            t.flash.remove_background = true;
+            h.run_steps(4);
+            let last = match mode {
+                Mode::Shapes => tr("Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."),
+                Mode::Photo => tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."),
+            };
+            // (The choice's first: the status bar has a Shapes of its own,
+            // lower down.)
+            let choice = h
+                .query_all_by_label(tr("Shapes"))
+                .map(|n| n.rect())
+                .min_by(|a, b| a.top().total_cmp(&b.top()))
+                .expect("the window's Shapes");
+            let at = h.get_by_label(last).rect().left() - choice.left();
+            i18n::set_thread_language(None);
+            at
+        };
+        for mode in [Mode::Shapes, Mode::Photo] {
+            let english = starts(None, mode);
+            for l in i18n::LANGUAGES {
+                let at = starts(Some(l.code), mode);
+                // (A point or two isn't seen.)
+                assert!(
+                    (at - english).abs() < 2.5,
+                    "{} ({}), {mode:?}: its rows start {:.0} points left of where they should",
+                    l.name,
+                    l.code,
+                    english - at
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn the_window_keeps_its_size_while_its_restitched() {
         // (The spinner over the picture took the rows under it up with it:
@@ -765,7 +894,7 @@ mod tests {
     }
 
     #[test]
-    fn a_photo_opens_as_one_thread_of_stitches_with_no_trims() {
+    fn a_photo_opens_as_an_object_thats_sewn_anew_from_its_settings() {
         let dir = std::env::temp_dir().join(format!("tl-trace-photo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let png = photo_png(&dir);
@@ -820,19 +949,76 @@ mod tests {
         assert!(h.state().trace.is_none());
         assert_eq!(h.state().doc.name, "portrait");
         assert_eq!(h.state().doc.settings.hoop, (130.0, 180.0), "in the hoop it was sized for");
-        let d = h.state().doc.plan();
+        // One object: the photo's frame, as big as the window said, with
+        // its picture and the settings it was given there.
+        {
+            use zigzag::params::Kind;
+            let doc = &h.state().doc;
+            assert_eq!(doc.shapes.len(), 1);
+            let s = &doc.shapes[0];
+            assert_eq!(s.params.kind, Some(Kind::Photo));
+            assert_eq!((s.params.spacing, s.params.no_background), (Some(3.2), Some(false)));
+            let b = zigzag::svg::shapes_bounds(&doc.shapes);
+            assert!((b.width() - 1040.0).abs() < 0.5 && (b.height() - 780.0).abs() < 0.5, "{b:?}");
+            assert!(b.center().len() < 0.5, "in the middle of the hoop: {b:?}");
+            // The picture is the file, kept in the design: saved with it.
+            let file = std::fs::read(&png).unwrap();
+            assert_eq!(&*s.photo.as_ref().unwrap().source, &*embedded(&file, &Image::decode(&file).unwrap()));
+            assert!(doc.to_svg().unwrap().contains("data:image/png;base64,"));
+        }
+        // Sewn as the window showed it: one thread, no trims.
+        h.state_mut().plan_now();
+        let d = h.state().design.clone();
         assert_eq!((d.blocks.len(), d.trim_count()), (1, 0));
         assert!(d.stitch_count().abs_diff(fewer) < 20, "{} for {fewer}", d.stitch_count());
-        // Placed in that design, it's a second thread's worth, selected.
+        // Selected, its settings are the Stitch panel's: the window's rows.
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(3);
+        // (A row's label, and what it names.)
+        let shown = |h: &Harness<'_, Studio>, row: &str| h.query_all_by_label(row).next().is_some();
+        for row in ["Angle", "Spacing", "Contrast", "Fabric", "Remove background"] {
+            assert!(shown(&h, row), "{row}");
+        }
+        assert!(!shown(&h, "Tolerance"));
+        // Set there, it's sewn anew: without its background, in fewer
+        // stitches; for dark cloth, in the light thread.
+        h.get_by_label("Remove background").click();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes[0].params.no_background, Some(true));
+        assert!(shown(&h, "Tolerance"));
+        h.state_mut().plan_now();
+        let bare = h.state().design.stitch_count();
+        assert!(bare < fewer * 3 / 4, "{bare} of {fewer}");
+        let dark = h.state().doc.shapes[0].color;
+        h.get_by_label("Dark").click();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes[0].params.dark, Some(true));
+        assert_eq!(h.state().doc.shapes[0].color, LIGHT_THREAD);
+        h.get_by_label("Light").click();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes[0].color, dark);
+        // Made bigger, more rows: not the same stitches further apart.
+        h.state_mut().doc.transform(&[0], zigzag::geom::scale_about(zigzag::geom::P::new(0., 0.), 1.5, 1.5)).unwrap();
+        h.state_mut().dirty = true;
+        h.state_mut().plan_now();
+        let bigger = h.state().design.stitch_count();
+        assert!(bigger > bare * 2, "{bigger} from {bare}");
+        // Placed in that design, it's a second photo, selected.
+        // (The first, selected, has a Photo tile in the Stitch panel too.)
         h.state_mut().open_image(&png, Target::Place);
         wait_for_trace(&mut h);
-        h.get_by_label("Photo").click();
+        h.state_mut().trace.as_mut().unwrap().mode = Mode::Photo;
         h.run_steps(2);
         wait_for_trace(&mut h);
         h.get_by_label("Place").click();
         h.run_steps(3);
         assert_eq!(h.state().doc.shapes.len(), 2);
         assert_eq!(h.state().sel_indices().len(), 1);
+        assert!(h.state().doc.shapes.iter().all(|s| s.photo.is_some()));
+        // (Undone, it's gone, and the first is as it was.)
+        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        h.run_steps(2);
+        assert_eq!(h.state().doc.shapes.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

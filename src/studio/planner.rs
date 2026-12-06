@@ -165,6 +165,11 @@ impl Studio {
     /// as if it were with the worker, so whatever needs the stitches (an
     /// export, an agent) waits for them or plans them as it would then.
     pub fn plan_changes(&mut self, ctx: &egui::Context) {
+        // (A photo's rows are sewn anew on the worker, whatever the last
+        // plan took: one brought in, undone or pasted since isn't sewn here.)
+        if self.has_photo() {
+            self.planner.expect_slow();
+        }
         if self.stitches_can_wait() {
             // (A plan that's out is of the document before this edit.)
             self.planner.generation += 1;
@@ -297,6 +302,9 @@ impl Studio {
         self.follow_plan(was);
         self.plan_ms = d.ms;
         self.planner.took(d.ms);
+        if self.has_photo() {
+            self.planner.expect_slow();
+        }
         self.replans += 1;
         self.plan_cut = false;
         self.hide_planned_text();
@@ -431,6 +439,114 @@ mod tests {
         h.run_steps(1);
         assert!(!h.state().planner.pending);
         assert!(h.state().design.stitch_count() > 0);
+    }
+
+    /// A photo's rows are sewn on the worker: when it's brought in, and
+    /// when it's set otherwise after a plan that was quick (nothing of it
+    /// had changed).
+    /// Choosing Manual Stitches for a photo (the panel's tile, the menu,
+    /// M) makes it its needle points, not its frame's four corners.
+    #[test]
+    fn a_photo_made_manual_stitches_keeps_the_stitches_it_had() {
+        use base64::Engine;
+        use zigzag::params::Kind;
+        use zigzag::svg::Geometry;
+        let mut h = studio();
+        let small = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="60mm" viewBox="0 0 80 60"><rect x="62" y="5" width="10" height="10" fill="#c0392b"/></svg>"##;
+        h.state_mut().set_document(zigzag::document::Document::from_svg(small, "small", None).unwrap());
+        h.run_steps(1);
+        wait(&mut h);
+        let square = h.state().design.stitch_count();
+        let png = vectorcraft_trace::Raster::from_fn(60, 40, |x, _| {
+            let v = if x < 30 { 20 } else { 235 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+        let said = zigzag::photo::FlashOptions::default().params();
+        let photo = h.state_mut().doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        h.state_mut().dirty = true;
+        h.run_steps(1);
+        wait(&mut h);
+        let sewn = h.state().design.stitch_count() - square;
+        assert!(sewn > 1000, "{sewn}");
+        let uid = h.state().doc.shapes[photo].uid;
+        // With the square selected too: it's made manual stitches as ever.
+        h.state_mut().set_selection(&[0, photo]);
+        h.state_mut().set_kind_selected(Kind::Manual);
+        h.run_steps(1);
+        wait(&mut h);
+        {
+            let s = h.state();
+            assert!(s.status.starts_with("Made manual stitches"), "{}", s.status);
+            let at = s.doc.shapes.iter().position(|x| x.uid == uid).expect("the same object");
+            assert_eq!(at, photo);
+            let made = &s.doc.shapes[at];
+            assert_eq!(made.params.kind, Some(Kind::Manual));
+            assert!(made.photo.is_none(), "its picture is let go");
+            assert!(matches!(made.geometry, Geometry::Stroke { .. }));
+            assert_eq!(made.color, [0x1d, 0x22, 0x38]);
+            assert_eq!(s.doc.shapes[0].params.kind, Some(Kind::Manual));
+            assert!(matches!(s.doc.shapes[0].geometry, Geometry::Fill { .. }));
+            assert_eq!(s.sel_indices(), vec![0, photo], "still selected");
+            // The stitches it had (the square's fill gone: its outline's
+            // corners now).
+            let now = s.design.stitch_count();
+            assert!(now >= sewn && now < sewn + 12, "{now} of {sewn}");
+            assert!(!s.has_photo());
+        }
+        // One step back, it's the photo again.
+        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        h.run_steps(2);
+        wait(&mut h);
+        let s = h.state();
+        assert_eq!(s.doc.shapes[photo].params.kind, Some(Kind::Photo));
+        assert!(s.doc.shapes[photo].photo.is_some());
+        assert_eq!(s.design.stitch_count(), sewn + square);
+    }
+
+    #[test]
+    fn a_photo_is_planned_on_the_worker() {
+        use base64::Engine;
+        let mut h = studio();
+        h.state_mut().planner.timed = true;
+        let small = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect x="5" y="5" width="20" height="20" fill="#c0392b"/></svg>"##;
+        h.state_mut().planner.slow = false;
+        h.state_mut().set_document(zigzag::document::Document::from_svg(small, "small", None).unwrap());
+        h.run_steps(1);
+        assert!(!h.state().planner.pending && !h.state().planner.slow);
+        let square = h.state().design.stitch_count();
+        let png = vectorcraft_trace::Raster::from_fn(60, 40, |x, _| {
+            let v = (x * 4) as u8;
+            [v, v, v, 255]
+        })
+        .encode_png();
+        let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
+        let said = zigzag::photo::FlashOptions::default().params();
+        let photo = h.state_mut().doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        h.state_mut().dirty = true;
+        h.run_steps(1);
+        assert!(h.state().planner.pending, "with the worker");
+        assert_eq!(h.state().design.stitch_count(), square, "the last plan shows meanwhile");
+        wait(&mut h);
+        let sewn = h.state().design.stitch_count();
+        assert!(sewn > square + 1000, "{sewn}");
+        // Something else changed: a quick plan, the photo's rows kept.
+        // Then its rows further apart: the worker's again.
+        for change in 0..2 {
+            let s = h.state_mut();
+            if change == 0 {
+                s.doc.shapes[0].color = [0, 0, 200];
+            } else {
+                s.doc.shapes[photo].params.spacing = Some(3.2);
+            }
+            s.doc.sync().unwrap();
+            s.dirty = true;
+            h.run_steps(1);
+            assert!(h.state().planner.pending, "change {change}");
+            wait(&mut h);
+        }
+        assert!(h.state().design.stitch_count() < sewn);
     }
 
     /// A plan that comes back in the frame of an edit is of the document

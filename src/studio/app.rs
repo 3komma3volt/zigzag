@@ -1193,15 +1193,22 @@ impl Studio {
         self.check_document_fonts();
     }
 
+    /// Whether the document has a photo in it: its rows take longer than
+    /// a frame to sew anew, however quick the last plan was with them
+    /// kept from the one before, so its plans are the worker's.
+    pub(crate) fn has_photo(&self) -> bool {
+        self.doc.shapes.iter().any(|s| s.photo.is_some() && s.params.kind == Some(zigzag::params::Kind::Photo))
+    }
+
     /// Whether the document is one whose plan may well take longer than a
     /// frame, going by what's in it (it hasn't been planned yet to know):
     /// any lettering (its letters are split the first time, which can
-    /// take seconds), or more artwork than a few plain shapes.
+    /// take seconds), a photo, or more artwork than a few plain shapes.
     pub(crate) fn heavy_to_plan(&self) -> bool {
         const SHAPES: usize = 20;
         const POINTS: usize = 400;
         let shapes = &self.doc.shapes;
-        if shapes.len() >= SHAPES || (0..shapes.len()).any(|i| self.doc.is_lettering(i)) {
+        if shapes.len() >= SHAPES || self.has_photo() || (0..shapes.len()).any(|i| self.doc.is_lettering(i)) {
             return true;
         }
         let mut points = 0;
@@ -1267,6 +1274,9 @@ impl Studio {
         // A slow plan sends the next ones to the worker; one made here
         // supersedes any still out.
         self.planner.took(self.plan_ms);
+        if self.has_photo() {
+            self.planner.expect_slow();
+        }
         self.planner.superseded();
         self.names = self.doc.object_names();
         self.dirty = false;
@@ -1759,12 +1769,39 @@ impl Studio {
         // An edit of its own (undo step, unsaved, re-planned) wherever it's
         // called from: a key or the menu bar runs outside the frame's own
         // tracking of edits made in the panels.
-        let _ = self.structural(|d| {
+        // (A photo made manual stitches is its needle points, to be edited
+        // one by one, not its frame's four corners: from then on it's no
+        // longer sewn again from its picture.)
+        let is_photo = |s: &zigzag::svg::Shape| s.params.kind == Some(Kind::Photo) && s.photo.is_some();
+        let photos: Vec<usize> = idx
+            .iter()
+            .map(|&i| &self.doc.shapes[i])
+            .filter(|s| kind == Kind::Manual && is_photo(s))
+            .map(|s| s.uid)
+            .collect();
+        let done = self.structural(|d| {
             for i in idx {
-                d.shapes[i].params.kind = Some(kind);
+                if !photos.contains(&d.shapes[i].uid) {
+                    d.shapes[i].params.kind = Some(kind);
+                }
+            }
+            for uid in &photos {
+                if let Some(i) = d.shapes.iter().position(|s| s.uid == *uid) {
+                    d.photo_to_manual(i)?;
+                }
             }
             Ok(())
         });
+        match done {
+            Ok(()) if !photos.is_empty() => {
+                self.status =
+                    tr("Made manual stitches: no longer sewn again from the picture.").to_string();
+            }
+            Ok(()) => {}
+            Err(why) => {
+                self.status = tr!("Couldn't make the photo manual stitches: {why}.", why = why)
+            }
+        }
     }
 
     /// The other selected objects with object `i`'s stitch type: what's
@@ -4703,10 +4740,14 @@ pub(crate) enum Setting {
     Motif,
     Tile,
     Layout,
+    Contrast,
+    Sews,
+    Background,
+    Tolerance,
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 24] = [
+    pub(crate) const ALL: [Setting; 28] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -4731,6 +4772,10 @@ impl Setting {
         Setting::Motif,
         Setting::Tile,
         Setting::Layout,
+        Setting::Contrast,
+        Setting::Sews,
+        Setting::Background,
+        Setting::Tolerance,
     ];
 
     /// Whether `a` and `b`, of one stitch type, are sewn with different
@@ -4749,8 +4794,11 @@ impl Setting {
             Kind::Blanket => Some(defaults::BLANKET_SPACING),
             Kind::Meander => Some(defaults::MEANDER_SPACING),
             Kind::Ripple => Some(defaults::RIPPLE_SPACING),
+            Kind::Photo => Some(zigzag::photo::FlashOptions::default().spacing_mm),
             _ => None,
         };
+        // (A photo's, as it's sewn: what isn't said is as it comes in.)
+        let (flash, other) = (zigzag::photo::FlashOptions::of(p), zigzag::photo::FlashOptions::of(q));
         let width = |s: &Shape| {
             s.params.width.unwrap_or(match kind {
                 Kind::Blanket => defaults::BLANKET_WIDTH,
@@ -4810,6 +4858,14 @@ impl Setting {
             Setting::Layout => {
                 both(&|s| s.params.motif.is_some())
                     && p.layout.unwrap_or_default() != q.layout.unwrap_or_default()
+            }
+            Setting::Contrast => flash.contrast != other.contrast,
+            Setting::Sews => flash.dark_fabric != other.dark_fabric,
+            Setting::Background => flash.remove_background != other.remove_background,
+            Setting::Tolerance => {
+                flash.remove_background
+                    && other.remove_background
+                    && flash.background_tolerance != other.background_tolerance
             }
         }
     }
@@ -4924,7 +4980,8 @@ pub(crate) fn share_changes_with(
     share!(
         angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset, repeats: Repeats,
         short_stitches: ShortStitches, split: Split, lean: Lean, even: Even, spiral: Spiral,
-        style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade
+        style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade,
+        contrast: Contrast, dark: Sews, no_background: Background, tolerance: Tolerance
     );
     // (A line drawn across it for its rows to follow is each one's own;
     // an angle set in its place is all of theirs.)

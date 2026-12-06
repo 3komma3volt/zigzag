@@ -54,9 +54,10 @@ enum Cmd {
         input: PathBuf,
         #[arg(short, long = "out", required = true)]
         out: Vec<PathBuf>,
-        /// Width of the sewn picture, mm.
-        #[arg(long, value_name = "MM", default_value_t = 100.0)]
-        width: f64,
+        /// Width of the sewn picture, mm. Default: as big as fits 80% of
+        /// the hoop both ways.
+        #[arg(long, value_name = "MM")]
+        width: Option<f64>,
         /// Which way the rows run, degrees (0 = across, 90 = up and down).
         #[arg(long, value_name = "DEG", default_value_t = 0.0, allow_hyphen_values = true)]
         angle: f64,
@@ -386,7 +387,6 @@ fn main() -> Result<()> {
             settings,
         } => {
             let mut o = zigzag::photo::FlashOptions {
-                width_mm: width,
                 angle,
                 spacing_mm: spacing,
                 contrast,
@@ -398,7 +398,7 @@ fn main() -> Result<()> {
                 ..Default::default()
             };
             if dark_fabric {
-                o.thread = [0xf0, 0xf0, 0xf0];
+                o.thread = zigzag::photo::LIGHT_THREAD;
             }
             if let Some(t) = &thread {
                 let hex = t.trim_start_matches('#');
@@ -413,6 +413,15 @@ fn main() -> Result<()> {
             let bytes = std::fs::read(&input).with_context(|| format!("reading {}", input.display()))?;
             let img = zigzag::trace::Image::decode(&bytes)
                 .with_context(|| format!("reading {}", input.display()))?;
+            // (In the hoop it's checked against: the one asked for, or the
+            // machine's, or the usual one.)
+            o.width_mm = match width {
+                Some(w) => w,
+                None => img.width_for(match hoop {
+                    Some(h) => h,
+                    None => settings.apply(Document::empty())?.settings.hoop,
+                }),
+            };
             let photo = zigzag::photo::flash(&img, &o)?;
             let name = input.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let doc = settings.apply(Document::from_svg(&photo.svg, &name, None)?)?;

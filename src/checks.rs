@@ -1510,6 +1510,7 @@ mod tests {
             origin: P::default(),
             joined: Vec::new(),
             stitches: None,
+            photo: None,
         }
     }
 

@@ -10,13 +10,22 @@
 //! no trims. Seen from a little way off it reads as an engraving of the
 //! photo.
 //!
-//! What comes out is needle points (a machine file's worth, as
-//! [`crate::formats::read`] reads one): a design of manual stitches.
+//! A photo in a design is an object ([`crate::params::Kind::Photo`]): its
+//! shape is the picture's frame, its picture is kept in the design, and
+//! its rows are sewn anew ([`sew_frame`]) at whatever size the frame is
+//! each time the design is planned. The picture is decoded once
+//! ([`picture`]), not at each plan.
+//!
+//! [`flash`] sews an image file straight to needle points (a machine
+//! file's worth, as [`crate::formats::read`] reads one): a design of
+//! manual stitches.
 
+use crate::document::references::ReferenceSource;
 use crate::formats::read::{StitchBlock, StitchFile};
-use crate::geom::P;
+use crate::geom::{Banded, FillRule, P, Polyline};
 use crate::trace::Image;
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
+use std::sync::{Arc, Mutex};
 
 /// How a photo is sewn as Flash rows. Lengths are millimetres.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +87,39 @@ impl Default for FlashOptions {
     }
 }
 
+impl FlashOptions {
+    /// How a photo object is sewn, by its settings (see
+    /// [`crate::params::Kind::Photo`]): what isn't said is as a photo
+    /// first comes in. Its size is its frame's, and its thread its own.
+    pub fn of(p: &crate::params::Params) -> FlashOptions {
+        let d = FlashOptions::default();
+        FlashOptions {
+            angle: p.angle.unwrap_or(d.angle),
+            spacing_mm: p.spacing.unwrap_or(d.spacing_mm).clamp(*SPACING_MM.start(), *SPACING_MM.end()),
+            contrast: p.contrast.unwrap_or(d.contrast),
+            dark_fabric: p.dark.unwrap_or(d.dark_fabric),
+            remove_background: p.no_background.unwrap_or(d.remove_background),
+            background_tolerance: p.tolerance.unwrap_or(d.background_tolerance),
+            ..d
+        }
+    }
+
+    /// The settings that say this of a photo object: the other way of
+    /// [`FlashOptions::of`].
+    pub fn params(&self) -> crate::params::Params {
+        crate::params::Params {
+            kind: Some(crate::params::Kind::Photo),
+            angle: Some(self.angle),
+            spacing: Some(self.spacing_mm),
+            contrast: Some(self.contrast),
+            dark: Some(self.dark_fabric),
+            no_background: Some(self.remove_background),
+            tolerance: self.remove_background.then_some(self.background_tolerance),
+            ..Default::default()
+        }
+    }
+}
+
 /// A photo as stitches: an SVG of manual stitches, in millimetres.
 #[derive(Clone, Debug)]
 pub struct Photo {
@@ -92,11 +134,21 @@ pub struct Photo {
     pub height_mm: f64,
 }
 
+/// The thread a photo is sewn in on dark cloth, until it's given another
+/// (on light cloth, [`FlashOptions::default`]'s dark one).
+pub const LIGHT_THREAD: [u8; 3] = [0xf0, 0xf0, 0xf0];
 /// The most stitches a photo may come to before it's refused.
 const MAX_STITCHES: usize = 400_000;
 /// Rows closer than this can't be sewn as rows; further apart than this
 /// they stop reading as a picture.
 pub const SPACING_MM: std::ops::RangeInclusive<f64> = 0.8..=4.0;
+/// The most cells a picture is kept as (see [`Picture`]): more than rows
+/// 0.8 mm apart can show of it across a 400 mm hoop.
+const PICTURE_CELLS: usize = 1 << 20;
+/// How many pictures stay decoded (see [`picture`]), and how many sizes
+/// of each one's tones.
+const PICTURES: usize = 6;
+const TONES: usize = 4;
 /// How finely a row is walked, mm.
 const FINE: f64 = 0.1;
 /// With the background left bare: a row runs on over a gap in the subject
@@ -115,37 +167,49 @@ const PULL_MM: f64 = 0.15;
 /// should run straight).
 const SOLID_FROM: f64 = 0.9;
 
-/// The image as cells about `cell_mm` across when it's sewn `width_mm`
-/// wide (never finer than its pixels): each cell's color over white, and
-/// how solid it is.
+/// A picture as cells: each cell's color over white, and how solid it is.
 struct Grid {
     w: usize,
     h: usize,
     rgb: Vec<[f32; 3]>,
     alpha: Vec<f32>,
-    width_mm: f64,
-    height_mm: f64,
 }
 
 impl Grid {
-    fn of(img: &Image, width_mm: f64, cell_mm: f64) -> Grid {
+    /// The image, a cell to a pixel: or, of an image with more pixels
+    /// than [`PICTURE_CELLS`], about that many cells.
+    fn of(img: &Image) -> Grid {
         let (iw, ih) = img.size();
         let (iw, ih) = (iw.max(1) as usize, ih.max(1) as usize);
-        let height_mm = width_mm * ih as f64 / iw as f64;
-        let w = ((width_mm / cell_mm).ceil() as usize).clamp(2, iw.max(2));
-        let h = ((height_mm / cell_mm).ceil() as usize).clamp(2, ih.max(2));
+        let fit = (PICTURE_CELLS as f64 / (iw * ih) as f64).sqrt().min(1.0);
+        let (w, h) = (((iw as f64 * fit) as usize).max(1), ((ih as f64 * fit) as usize).max(1));
+        let rgba = img.rgba();
+        Grid::averaged((iw, ih), (w, h), |i| {
+            let p = &rgba[i * 4..][..4];
+            let a = f64::from(p[3]) / 255.0;
+            ([0, 1, 2].map(|c| f64::from(p[c]) / 255.0 * a + (1.0 - a)), a)
+        })
+    }
+
+    /// Its cells averaged into `w` by `h` of them.
+    fn reduced(&self, w: usize, h: usize) -> Grid {
+        Grid::averaged((self.w, self.h), (w, h), |i| (self.rgb[i].map(f64::from), f64::from(self.alpha[i])))
+    }
+
+    /// `from` cells (each its color and how solid it is, as `at` gives
+    /// them, row by row) averaged into `to` cells.
+    fn averaged(from: (usize, usize), to: (usize, usize), at: impl Fn(usize) -> ([f64; 3], f64)) -> Grid {
+        let ((iw, ih), (w, h)) = (from, to);
         let mut sum = vec![[0f64; 4]; w * h];
         let mut n = vec![0u32; w * h];
-        let rgba = img.rgba();
         for y in 0..ih {
             let gy = (y * h / ih).min(h - 1);
             for x in 0..iw {
                 let gx = (x * w / iw).min(w - 1);
-                let p = &rgba[(y * iw + x) * 4..][..4];
-                let a = f64::from(p[3]) / 255.0;
+                let (rgb, a) = at(y * iw + x);
                 let cell = &mut sum[gy * w + gx];
                 for c in 0..3 {
-                    cell[c] += f64::from(p[c]) / 255.0 * a + (1.0 - a);
+                    cell[c] += rgb[c];
                 }
                 cell[3] += a;
                 n[gy * w + gx] += 1;
@@ -157,14 +221,12 @@ impl Grid {
             h,
             rgb: (0..w * h).map(|i| [mean(i, 0), mean(i, 1), mean(i, 2)]).collect(),
             alpha: (0..w * h).map(|i| mean(i, 3)).collect(),
-            width_mm,
-            height_mm,
         }
     }
 
     /// How dark each cell is, stretched so the lightest of those `kept`
-    /// is 0 and the darkest 1.
-    fn tone(&self, kept: Option<&[bool]>) -> Tone {
+    /// is 0 and the darkest 1: the picture sewn `size_mm` (across, down).
+    fn tone(&self, kept: Option<&[bool]>, size_mm: (f64, f64)) -> Tone {
         let mut v: Vec<f32> = self
             .rgb
             .iter()
@@ -186,7 +248,7 @@ impl Grid {
                 }
             }
         }
-        Tone { w: self.w, h: self.h, v, width_mm: self.width_mm, height_mm: self.height_mm }
+        Tone { w: self.w, h: self.h, v, width_mm: size_mm.0, height_mm: size_mm.1 }
     }
 
     /// Which cells are the photo's subject. What's see-through isn't; in
@@ -320,21 +382,89 @@ pub struct Tone {
 }
 
 impl Tone {
-    /// The image's darkness, averaged over cells about `cell_mm` across
-    /// when it's sewn `width_mm` wide (never finer than its pixels), and
-    /// stretched so its lightest is 0 and its darkest 1. See-through
-    /// pixels are white.
-    pub fn of(img: &Image, width_mm: f64, cell_mm: f64) -> Tone {
-        Grid::of(img, width_mm, cell_mm).tone(None)
+    /// A tone of its own values, row by row (for tests and drawings).
+    pub fn from_values(w: usize, h: usize, v: Vec<f32>, width_mm: f64) -> Tone {
+        assert_eq!(v.len(), w * h);
+        Tone { w, h, v, width_mm, height_mm: width_mm * h as f64 / w as f64 }
     }
 
-    /// [`Tone::of`] the image's subject alone, and which of the picture
-    /// that is (see [`FlashOptions::remove_background`]): its lightest is
-    /// 0 and its darkest 1, whatever the background was.
-    pub fn of_subject(img: &Image, width_mm: f64, cell_mm: f64, tolerance: f64) -> (Tone, Mask) {
-        let g = Grid::of(img, width_mm, cell_mm);
+    /// The darkness at a point of the sewn picture (mm from its top left).
+    pub fn at(&self, x: f64, y: f64) -> f64 {
+        // (A cell's value is its middle's.)
+        let fx = (x / self.width_mm * self.w as f64 - 0.5).clamp(0.0, (self.w - 1) as f64);
+        let fy = (y / self.height_mm * self.h as f64 - 0.5).clamp(0.0, (self.h - 1) as f64);
+        let (x0, y0) = (fx as usize, fy as usize);
+        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
+        let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
+        let g = |x: usize, y: usize| f64::from(self.v[y * self.w + x]);
+        let top = g(x0, y0) * (1.0 - tx) + g(x1, y0) * tx;
+        let bottom = g(x0, y1) * (1.0 - tx) + g(x1, y1) * tx;
+        top * (1.0 - ty) + bottom * ty
+    }
+}
+
+/// Lines of sewing: each one's needle points, mm from the picture's top
+/// left.
+type Lines = Vec<Vec<(f64, f64)>>;
+
+/// A picture's tones at the size it's sewn and, with its background
+/// gone, which of it is its subject.
+struct Toned {
+    tone: Tone,
+    mask: Option<Mask>,
+}
+
+/// A picture decoded, as its rows read it: what a photo is sewn from, at
+/// whatever size and with whatever settings, without decoding it again.
+pub struct Picture {
+    /// The image's width and height, pixels.
+    size: (u32, u32),
+    grid: Grid,
+    /// Its tones at the sizes it was last sewn, the latest last: what a
+    /// change of angle or contrast is sewn from.
+    toned: Mutex<Vec<([u64; 4], Arc<Toned>)>>,
+}
+
+impl Picture {
+    /// A decoded image as rows read it.
+    pub fn of(img: &Image) -> Picture {
+        Picture { size: img.size(), grid: Grid::of(img), toned: Mutex::new(Vec::new()) }
+    }
+
+    /// The picture at an embedded image's address (`data:image/…;base64,`).
+    fn decode(source: &str) -> Result<Picture> {
+        use base64::Engine;
+        let data = crate::document::references::embedded_raster_data(source)
+            .ok_or_else(|| anyhow!("its picture isn't one kept in the design"))?;
+        // (Broken into lines, as Inkscape writes it.)
+        let packed: Vec<u8> = data.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(packed)
+            .map_err(|e| anyhow!("its picture can't be read ({e})"))?;
+        #[cfg(test)]
+        DECODED.with(|d| d.set(d.get() + 1));
+        Ok(Picture::of(&Image::decode(&bytes).map_err(|e| anyhow!("its picture can't be read ({e})"))?))
+    }
+
+    /// How tall it is for its width.
+    pub fn aspect(&self) -> f64 {
+        f64::from(self.size.1.max(1)) / f64::from(self.size.0.max(1))
+    }
+
+    /// Its darkness sewn `size_mm` (across, down), averaged over cells
+    /// about `cell_mm` across (never finer than it's kept) and stretched
+    /// so its lightest is 0 and its darkest 1; see-through is white. With
+    /// a `tolerance` its background is left out (see
+    /// [`FlashOptions::remove_background`]): its subject's lightest is 0
+    /// and darkest 1, whatever the background was.
+    fn tones(&self, size_mm: (f64, f64), cell_mm: f64, tolerance: Option<f64>) -> Toned {
+        let cells = |mm: f64, most: usize| ((mm / cell_mm).ceil() as usize).clamp(2, most.max(2));
+        let g = self.grid.reduced(cells(size_mm.0, self.grid.w), cells(size_mm.1, self.grid.h));
+        let Some(tolerance) = tolerance else {
+            return Toned { tone: g.tone(None, size_mm), mask: None };
+        };
         let keep = g.subject(tolerance);
-        let mut tone = g.tone(Some(&keep));
+        let mut tone = g.tone(Some(&keep), size_mm);
         // The subject's tones go on a little way into the background, so
         // a row's end is the subject's tone and not half the background's.
         let (w, h) = (g.w, g.h);
@@ -362,29 +492,173 @@ impl Tone {
                 }
             }
         }
-        let mask = Mask { w, h, keep, width_mm: g.width_mm, height_mm: g.height_mm };
-        (tone, mask)
+        let mask = Mask { w, h, keep, width_mm: size_mm.0, height_mm: size_mm.1 };
+        Toned { tone, mask: Some(mask) }
     }
 
-    /// A tone of its own values, row by row (for tests and drawings).
-    pub fn from_values(w: usize, h: usize, v: Vec<f32>, width_mm: f64) -> Tone {
-        assert_eq!(v.len(), w * h);
-        Tone { w, h, v, width_mm, height_mm: width_mm * h as f64 / w as f64 }
+    /// [`Picture::tones`], kept from the last time they were asked for.
+    fn toned(&self, size_mm: (f64, f64), cell_mm: f64, tolerance: Option<f64>) -> Arc<Toned> {
+        let key = [size_mm.0, size_mm.1, cell_mm, tolerance.unwrap_or(f64::NAN)].map(f64::to_bits);
+        let mut kept = self.toned.lock().unwrap_or_else(|e| e.into_inner());
+        let toned = match kept.iter().position(|(k, _)| *k == key) {
+            Some(i) => kept.remove(i).1,
+            None => Arc::new(self.tones(size_mm, cell_mm, tolerance)),
+        };
+        if kept.len() >= TONES {
+            kept.remove(0);
+        }
+        kept.push((key, toned.clone()));
+        toned
     }
 
-    /// The darkness at a point of the sewn picture (mm from its top left).
-    pub fn at(&self, x: f64, y: f64) -> f64 {
-        // (A cell's value is its middle's.)
-        let fx = (x / self.width_mm * self.w as f64 - 0.5).clamp(0.0, (self.w - 1) as f64);
-        let fy = (y / self.height_mm * self.h as f64 - 0.5).clamp(0.0, (self.h - 1) as f64);
-        let (x0, y0) = (fx as usize, fy as usize);
-        let (x1, y1) = ((x0 + 1).min(self.w - 1), (y0 + 1).min(self.h - 1));
-        let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
-        let g = |x: usize, y: usize| f64::from(self.v[y * self.w + x]);
-        let top = g(x0, y0) * (1.0 - tx) + g(x1, y0) * tx;
-        let bottom = g(x0, y1) * (1.0 - tx) + g(x1, y1) * tx;
-        top * (1.0 - ty) + bottom * ty
+    /// The picture sewn `size_mm` (across, down) as Flash rows: each line
+    /// of sewing's needle points (mm from its top left), and how many
+    /// rows they make. Only what's `inside` is sewn, where that's said.
+    fn lines(
+        &self,
+        size_mm: (f64, f64),
+        o: &FlashOptions,
+        inside: Option<&dyn Fn(f64, f64) -> bool>,
+    ) -> Result<(Lines, usize)> {
+        let spacing = o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end());
+        let toned = self.toned(size_mm, spacing / 2.0, o.remove_background.then_some(o.background_tolerance));
+        let (lines, rows) = match (&toned.mask, inside) {
+            (None, None) => {
+                let (points, rows) = flash_points(&toned.tone, o);
+                (vec![points], rows)
+            }
+            (mask, inside) => {
+                let keep = |x: f64, y: f64| mask.as_ref().is_none_or(|m| m.at(x, y)) && inside.is_none_or(|f| f(x, y));
+                let (lines, rows) = flash_where(&toned.tone, &keep, o);
+                if lines.is_empty() {
+                    if toned.mask.is_some() {
+                        bail!("with its background gone there's nothing of the photo left to sew");
+                    }
+                    bail!("there's too little inside its frame to sew");
+                }
+                (lines, rows)
+            }
+        };
+        let count: usize = lines.iter().map(Vec::len).sum();
+        if count > MAX_STITCHES {
+            bail!("that's {count} stitches: sew it smaller, or with its rows further apart");
+        }
+        Ok((lines, rows))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many pictures this thread has decoded.
+    static DECODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The picture a photo keeps in its design (see
+/// [`crate::document::references`]), decoded: once for each image, however
+/// often its photo is planned. (The last few asked for are kept, and one
+/// that couldn't be read is known not to read.)
+pub fn picture(source: &ReferenceSource) -> Result<Arc<Picture>> {
+    /// Each by its image's key, the latest asked for last.
+    type Kept = Vec<(String, Result<Arc<Picture>, String>)>;
+    static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let made = match kept.iter().position(|(k, _)| k == source.key()) {
+        Some(i) => kept.remove(i).1,
+        None => Picture::decode(&source.source).map(Arc::new).map_err(|e| e.to_string()),
+    };
+    if kept.len() >= PICTURES {
+        drop(kept.remove(0));
+    }
+    kept.push((source.key().to_string(), made.clone()));
+    made.map_err(|e| anyhow!(e))
+}
+
+/// Where a photo's picture lies over its frame (hoop units): for sewing it,
+/// and for showing it as it will be sewn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    /// The picture's top left corner.
+    pub corner: P,
+    /// Its top edge, and its left one, from that corner.
+    pub top: P,
+    pub left: P,
+    /// The frame is the picture's four corners: all of it is the photo.
+    /// Otherwise only what of it is inside the outline is.
+    pub whole: bool,
+}
+
+impl Placed {
+    /// A picture `aspect` times as tall as it's wide, over the outline
+    /// `rings` (see [`sew_frame`]). None for an outline with no points.
+    pub fn over(rings: &[Polyline], aspect: f64) -> Option<Placed> {
+        if let [r] = rings
+            && r.len() == 4
+            && (r[0] + r[2]).dist(r[1] + r[3]) < 0.5
+        {
+            return Some(Placed { corner: r[0], top: r[1] - r[0], left: r[3] - r[0], whole: true });
+        }
+        let mut b = crate::geom::Bounds::empty();
+        rings.iter().flatten().for_each(|&p| b.add(p));
+        if b.is_empty() {
+            return None;
+        }
+        let (bw, bh) = (b.max.x - b.min.x, b.max.y - b.min.y);
+        let w = bw.max(bh / aspect);
+        let h = w * aspect;
+        let corner = P::new((b.min.x + b.max.x - w) / 2.0, (b.min.y + b.max.y - h) / 2.0);
+        Some(Placed { corner, top: P::new(w, 0.0), left: P::new(0.0, h), whole: false })
+    }
+
+    /// Where in the picture a point is: across it and down it, 0 to 1
+    /// within it.
+    pub fn within(&self, p: P) -> (f64, f64) {
+        let cross = |a: P, b: P| a.x * b.y - a.y * b.x;
+        let (d, area) = (p - self.corner, cross(self.top, self.left));
+        if area == 0.0 {
+            return (0.0, 0.0);
+        }
+        (cross(d, self.left) / area, cross(self.top, d) / area)
+    }
+}
+
+/// A photo object's stitches: `picture` sewn as Flash rows over its frame,
+/// each line of sewing's needle points (hoop units).
+///
+/// The frame is the object's outline, `rings`: four corners from the
+/// picture's top left, clockwise, as a photo is brought in, and however
+/// it's been moved, turned, stretched or flipped since. The rows are sewn
+/// anew at the size it is now (`o`'s width is the frame's), their angle
+/// from the frame's top edge. An outline that's been made some other
+/// shape has the picture upright over the whole of it, at the picture's
+/// own proportions, and sews what's inside it.
+pub fn sew_frame(picture: &Picture, rings: &[Polyline], rule: FillRule, o: &FlashOptions) -> Result<Vec<Polyline>> {
+    let Some(Placed { corner, top, left, whole }) = Placed::over(rings, picture.aspect()) else {
+        bail!("it has no frame");
+    };
+    let size_mm = (top.len() / 10.0, left.len() / 10.0);
+    if !(size_mm.0.is_finite() && size_mm.1.is_finite() && size_mm.0.min(size_mm.1) >= 5.0 && size_mm.0.max(size_mm.1) <= 1000.0) {
+        bail!("a photo is sewn 5 to 1000 mm across");
+    }
+    let place = |x: f64, y: f64| corner + top * (x / size_mm.0) + left * (y / size_mm.1);
+    let outline = (!whole).then(|| Banded::new(rings, rule));
+    let inside = |x: f64, y: f64| outline.as_ref().is_some_and(|b| b.inside(place(x, y)));
+    let (lines, _) = picture.lines(size_mm, o, outline.is_some().then_some(&inside as &dyn Fn(f64, f64) -> bool))?;
+    // Needle points sit on whole 0.1 mm units.
+    let mut runs: Vec<Polyline> = Vec::with_capacity(lines.len());
+    for line in lines {
+        let mut run: Polyline = Vec::with_capacity(line.len());
+        for (x, y) in line {
+            let q = place(x, y);
+            let p = P::new(q.x.round(), q.y.round());
+            if run.last() != Some(&p) {
+                run.push(p);
+            }
+        }
+        if run.len() > 1 {
+            runs.push(run);
+        }
+    }
+    Ok(runs)
 }
 
 /// Which of the picture is its subject, to sew, and which its background,
@@ -612,6 +886,12 @@ pub fn flash_points(tone: &Tone, o: &FlashOptions) -> (Vec<(f64, f64)>, usize) {
 /// thread runs along a row's own line (under the stitches about to be
 /// sewn, or over those just sewn), never over bare cloth.
 pub fn flash_subject(tone: &Tone, mask: &Mask, o: &FlashOptions) -> (Vec<Vec<(f64, f64)>>, usize) {
+    flash_where(tone, &|x, y| mask.at(x, y), o)
+}
+
+/// [`flash_subject`], its subject wherever `keep` says (of a point of the
+/// sewn picture, mm from its top left).
+fn flash_where(tone: &Tone, keep: &dyn Fn(f64, f64) -> bool, o: &FlashOptions) -> (Lines, usize) {
     let r = Rows::new(tone, o);
     let lines = r.lines();
     // Each piece: the stretches of rows that follow one another, one a row.
@@ -625,7 +905,7 @@ pub fn flash_subject(tone: &Tone, mask: &Mask, o: &FlashOptions) -> (Vec<Vec<(f6
         let mut u = u0;
         while u < u1 {
             let p = r.at(v, (u + FINE / 2.0).min(u1));
-            if mask.at(p.0, p.1) {
+            if keep(p.0, p.1) {
                 match on.last_mut() {
                     Some(last) if u - last.1 < GAP_MM => last.1 = (u + FINE).min(u1),
                     _ => on.push((u, (u + FINE).min(u1))),
@@ -738,23 +1018,9 @@ pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
     if !(o.width_mm.is_finite() && (5.0..=1000.0).contains(&o.width_mm)) {
         bail!("a photo is sewn 5 to 1000 mm wide");
     }
-    let spacing = o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end());
-    let (tone, lines, rows) = if o.remove_background {
-        let (tone, mask) = Tone::of_subject(img, o.width_mm, spacing / 2.0, o.background_tolerance);
-        let (lines, rows) = flash_subject(&tone, &mask, o);
-        if lines.is_empty() {
-            bail!("with its background gone there's nothing of the photo left to sew");
-        }
-        (tone, lines, rows)
-    } else {
-        let tone = Tone::of(img, o.width_mm, spacing / 2.0);
-        let (points, rows) = flash_points(&tone, o);
-        (tone, vec![points], rows)
-    };
-    let count: usize = lines.iter().map(Vec::len).sum();
-    if count > MAX_STITCHES {
-        bail!("that's {count} stitches: sew it smaller, or with its rows further apart");
-    }
+    let picture = Picture::of(img);
+    let size_mm = (o.width_mm, o.width_mm * picture.aspect());
+    let (lines, rows) = picture.lines(size_mm, o, None)?;
     // Needle points sit on whole 0.1 mm units.
     let mut runs: Vec<Vec<P>> = Vec::with_capacity(lines.len());
     for line in lines {
@@ -783,8 +1049,8 @@ pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
         stitches,
         rows,
         trims,
-        width_mm: tone.width_mm,
-        height_mm: tone.height_mm,
+        width_mm: size_mm.0,
+        height_mm: size_mm.1,
     })
 }
 
@@ -997,7 +1263,7 @@ mod tests {
         // A dark surround, a light one, and none at all (a cut-out).
         for around in [[20, 24, 30, 255], [235, 230, 222, 255], [0, 0, 0, 0]] {
             let img = portrait(around, [120, 110, 100, 255]);
-            let (_, mask) = Tone::of_subject(&img, 40.0, 0.8, o.background_tolerance);
+            let mask = Picture::of(&img).tones((40.0, 20.0), 0.8, Some(o.background_tolerance)).mask.unwrap();
             assert!(mask.at(20.0, 10.0) && !mask.at(2.0, 2.0) && !mask.at(38.0, 18.0), "{around:?}");
             // (The disc is 0.19 of the picture.)
             assert!((0.17..0.23).contains(&mask.share()), "{around:?}: {}", mask.share());
@@ -1013,13 +1279,217 @@ mod tests {
             if from(100.0, 50.0) < 35.0 || from(180.0, 20.0) < 7.0 { [120, 110, 100, 255] } else { [20, 24, 30, 255] }
         })
         .encode_png();
-        let (_, mask) = Tone::of_subject(&Image::decode(&png).unwrap(), 40.0, 0.8, o.background_tolerance);
+        let img = Image::decode(&png).unwrap();
+        let mask = Picture::of(&img).tones((40.0, 20.0), 0.8, Some(o.background_tolerance)).mask.unwrap();
         assert!(mask.at(20.0, 10.0) && !mask.at(36.0, 4.0));
         // A photo with no surround to speak of is sewn whole.
         let img = portrait([120, 110, 100, 255], [120, 110, 100, 255]);
-        let (_, mask) = Tone::of_subject(&img, 40.0, 0.8, 0.0);
+        let mask = Picture::of(&img).tones((40.0, 20.0), 0.8, Some(0.0)).mask.unwrap();
         assert!(mask.share() < 0.01, "all one color is all background: {}", mask.share());
         assert!(flash(&img, &o).is_err());
+    }
+
+    /// A 120 by 80 image, its left half dark and its right half light,
+    /// as a design keeps it.
+    fn kept() -> std::sync::Arc<str> {
+        use base64::Engine;
+        let png = vectorcraft_trace::Raster::from_fn(120, 80, |x, _| {
+            let v = if x < 60 { 20 } else { 240 };
+            [v, v, v, 255]
+        })
+        .encode_png();
+        format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)).into()
+    }
+
+    /// A design with that picture as a photo, 60 by 40 mm in the middle
+    /// of the hoop, its rows 1.6 mm apart.
+    fn design() -> crate::document::Document {
+        let mut d = crate::document::Document::empty();
+        d.add_photo(kept(), (60., 40.), (0., 0.), &FlashOptions::default().params(), [0x1d, 0x22, 0x38]).unwrap();
+        d
+    }
+
+    /// A design's needle points, and how many of them are left of the
+    /// hoop's middle.
+    fn sewn(d: &crate::document::Document) -> (Vec<P>, usize) {
+        let plan = d.plan();
+        assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+        let pts: Vec<P> = plan.shape_stitches(0).into_iter().flatten().collect();
+        let left = pts.iter().filter(|p| p.x < 0.0).count();
+        (pts, left)
+    }
+
+    fn bounds(pts: &[P]) -> crate::geom::Bounds {
+        let mut b = crate::geom::Bounds::empty();
+        pts.iter().for_each(|&p| b.add(p));
+        b
+    }
+
+    #[test]
+    fn a_photo_object_is_sewn_as_flash_sews_its_picture_at_its_frames_size() {
+        let d = design();
+        let source = d.shapes[0].photo.clone().unwrap();
+        let o = FlashOptions::default();
+        // Its frame as it is in the design: the lines Flash makes of the
+        // picture 60 mm wide, put where the frame is.
+        let crate::svg::Geometry::Fill { rings, rule } = &d.shapes[0].geometry else { panic!() };
+        let lines = sew_frame(&picture(&source).unwrap(), rings, *rule, &o).unwrap();
+        let (flash, _) = picture(&source).unwrap().lines((60., 40.), &o, None).unwrap();
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].len() > 2000 && lines[0].len() <= flash[0].len(), "{} of {}", lines[0].len(), flash[0].len());
+        let at = |(x, y): (f64, f64)| P::new((x * 10.0 - 300.0).round(), (y * 10.0 - 200.0).round());
+        assert_eq!((lines[0][0], *lines[0].last().unwrap()), (at(flash[0][0]), at(*flash[0].last().unwrap())));
+        // Planned, that's what the design sews: in its frame, and thread
+        // where the picture is dark.
+        let (pts, left) = sewn(&d);
+        assert!(pts.len() * 10 > lines[0].len() * 9, "{} of {}", pts.len(), lines[0].len());
+        let b = bounds(&pts);
+        assert!(b.min.x >= -300.0 && b.max.x <= 300.0 && b.min.y >= -200.0 && b.max.y <= 200.0, "{b:?}");
+        assert!(b.width() > 590.0 && b.height() > 380.0, "{b:?}");
+        assert!(left * 10 > pts.len() * 7, "{left} of {}", pts.len());
+    }
+
+    #[test]
+    fn a_photo_made_bigger_turned_or_flipped_is_sewn_anew() {
+        use crate::geom::{rotate_about, scale_about};
+        let middle = P::new(0., 0.);
+        let (was, _) = sewn(&design());
+        let rows = |pts: &[P]| {
+            let mut ys: Vec<i64> = pts.iter().map(|p| (p.y / 4.0).round() as i64).collect();
+            ys.sort();
+            ys.dedup();
+            ys.len()
+        };
+        // Twice the size: twice the rows, as far apart as they were, each
+        // twice as long. (Scaled, they'd be as many stitches, twice as far
+        // apart.)
+        let mut d = design();
+        d.transform(&[0], scale_about(middle, 2.0, 2.0)).unwrap();
+        let (big, _) = sewn(&d);
+        assert!((3.6..4.4).contains(&(big.len() as f64 / was.len() as f64)), "{} from {}", big.len(), was.len());
+        assert!(bounds(&big).width() > 1190.0);
+        // Stretched: the rows as far apart, the picture stretched under them.
+        let mut d = design();
+        d.transform(&[0], scale_about(middle, 1.0, 2.0)).unwrap();
+        let (tall, _) = sewn(&d);
+        assert!((1.8..2.2).contains(&(tall.len() as f64 / was.len() as f64)), "{} from {}", tall.len(), was.len());
+        assert!((1.8..2.2).contains(&(rows(&tall) as f64 / rows(&was) as f64)), "{} from {}", rows(&tall), rows(&was));
+        // Turned a quarter: the picture and its rows turn with the frame
+        // (its dark left is at the top now), the same stitches.
+        let mut d = design();
+        d.transform(&[0], rotate_about(middle, 90.)).unwrap();
+        let (turned, _) = sewn(&d);
+        let b = bounds(&turned);
+        assert!(b.width() > 380.0 && b.width() <= 400.0 && b.height() > 590.0 && b.height() <= 600.0, "{b:?}");
+        assert!(turned.len().abs_diff(was.len()) * 50 < was.len(), "{} from {}", turned.len(), was.len());
+        let above = turned.iter().filter(|p| p.y < 0.0).count();
+        assert!(above * 10 > turned.len() * 7, "{above} of {}", turned.len());
+        // Flipped: so is the picture.
+        let mut d = design();
+        d.transform(&[0], scale_about(middle, -1.0, 1.0)).unwrap();
+        let (flipped, left) = sewn(&d);
+        assert!(left * 10 < flipped.len() * 3, "{left} of {}", flipped.len());
+    }
+
+    #[test]
+    fn a_photos_settings_say_how_its_sewn() {
+        let (was, left) = sewn(&design());
+        let set = |change: &dyn Fn(&mut crate::params::Params)| {
+            let mut d = design();
+            change(&mut d.shapes[0].params);
+            d.sync().unwrap();
+            sewn(&d)
+        };
+        // Rows twice as far apart: half of them.
+        let (wide, _) = set(&|p| p.spacing = Some(3.2));
+        assert!(wide.len() * 10 < was.len() * 7, "{} from {}", wide.len(), was.len());
+        // On dark cloth the thread is the picture's light, on its right.
+        let (light, light_left) = set(&|p| p.dark = Some(true));
+        assert!(left * 10 > was.len() * 7 && light_left * 10 < light.len() * 3, "{light_left} of {}", light.len());
+        // Rows up and down: so run the running stitches of its light half
+        // (the longest stitches there are), which ran across.
+        let (upright, _) = set(&|p| p.angle = Some(90.0));
+        let across = |pts: &[P]| {
+            let long: Vec<P> = pts.windows(2).map(|w| w[1] - w[0]).filter(|d| d.len() > 20.0).collect();
+            assert!(long.len() > 100, "{}", long.len());
+            long.iter().filter(|d| d.x.abs() > d.y.abs()).count() as f64 / long.len() as f64
+        };
+        assert!(across(&was) > 0.9 && across(&upright) < 0.1, "{} {}", across(&was), across(&upright));
+    }
+
+    #[test]
+    fn a_frame_thats_another_shape_sews_what_of_the_picture_is_inside_it() {
+        let d = design();
+        let pic = picture(&d.shapes[0].photo.clone().unwrap()).unwrap();
+        // A disc 40 mm across.
+        let disc: Polyline = (0..60)
+            .map(|k| {
+                let a = f64::from(k) * std::f64::consts::TAU / 60.0;
+                P::new(200.0 * a.cos(), 200.0 * a.sin())
+            })
+            .collect();
+        let lines = sew_frame(&pic, &[disc], FillRule::NonZero, &FlashOptions::default()).unwrap();
+        let pts: Vec<P> = lines.into_iter().flatten().collect();
+        assert!(pts.len() > 500);
+        // (A row's stitches swing half a row to either side of it.)
+        assert!(pts.iter().all(|p| p.len() < 200.0 + 10.0), "{:?}", pts.iter().map(|p| p.len()).fold(0.0, f64::max));
+        assert!(pts.iter().any(|p| p.len() > 185.0));
+        // The picture is upright over it and no wider than it has to be:
+        // its dark left is the disc's left.
+        let left = pts.iter().filter(|p| p.x < 0.0).count();
+        assert!(left * 10 > pts.len() * 6, "{left} of {}", pts.len());
+        // Too small a frame says so, rather than sewing a speck.
+        let speck = vec![vec![P::new(0., 0.), P::new(30., 0.), P::new(30., 20.), P::new(0., 20.)]];
+        assert!(sew_frame(&pic, &speck, FillRule::NonZero, &FlashOptions::default()).is_err());
+    }
+
+    #[test]
+    fn a_photos_picture_is_decoded_once_however_often_its_planned() {
+        let decoded = || DECODED.with(|d| d.get());
+        let mut d = design();
+        let before = decoded();
+        let source = d.shapes[0].photo.clone().unwrap();
+        let first = picture(&source).unwrap();
+        assert_eq!(decoded(), before + 1);
+        // Asked for again, it's the one already decoded: resized, set
+        // otherwise and copied, its photo is planned from that.
+        assert!(Arc::ptr_eq(&first, &picture(&source).unwrap()));
+        d.transform(&[0], crate::geom::scale_about(P::new(0., 0.), 1.5, 1.5)).unwrap();
+        d.shapes[0].params.contrast = Some(40.0);
+        d.sync().unwrap();
+        let copy = d.duplicate(&[0], P::new(100., 0.)).unwrap();
+        assert!(Arc::ptr_eq(&first, &picture(&d.shapes[copy[0]].photo.clone().unwrap()).unwrap()));
+        assert_eq!(decoded(), before + 1);
+        // Its tones at a size are kept too: another angle is sewn from them.
+        let tones = |angle: f64| {
+            first.lines((60., 40.), &FlashOptions { angle, ..FlashOptions::default() }, None).unwrap();
+            first.toned.lock().unwrap().last().unwrap().1.clone()
+        };
+        assert!(Arc::ptr_eq(&tones(0.0), &tones(45.0)));
+    }
+
+    #[test]
+    fn a_photo_whose_picture_cant_be_read_or_isnt_there_says_so() {
+        use base64::Engine;
+        // Not an image: no stitches, and why. (Asked for twice, read once.)
+        let broken = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b"not a picture"));
+        let mut d = crate::document::Document::empty();
+        d.add_photo(broken.into(), (60., 40.), (0., 0.), &FlashOptions::default().params(), [0, 0, 0]).unwrap();
+        let before = DECODED.with(|c| c.get());
+        let source = d.shapes[0].photo.clone().unwrap();
+        assert!(picture(&source).is_err() && picture(&source).is_err());
+        assert_eq!(DECODED.with(|c| c.get()), before + 1);
+        let plan = d.plan();
+        assert_eq!(plan.stitch_count(), 0);
+        assert!(plan.notes.iter().any(|(i, n)| *i == 0 && n.starts_with("This photo isn't sewn")), "{:?}", plan.notes);
+        // An object only called a photo, with no picture: filled, as it
+        // would be by any other name.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect id="photo" x="5" y="5" width="30" height="30" fill="#222"/></svg>"##;
+        let d = crate::document::Document::from_svg(svg, "test", None).unwrap();
+        assert_eq!(d.shapes[0].params.kind, Some(crate::params::Kind::Photo));
+        let plan = d.plan();
+        assert!(plan.stitch_count() > 500, "{}", plan.stitch_count());
+        assert!(plan.notes.iter().any(|(_, n)| n.starts_with("A photo with no picture")), "{:?}", plan.notes);
     }
 
     #[test]
