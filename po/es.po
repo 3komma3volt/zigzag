@@ -35,7 +35,7 @@ msgstr "Colocar…"
 msgid "Import Reference Image…"
 msgstr "Importar imagen de referencia…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
 msgid "Close"
 msgstr "Cerrar"
 
@@ -59,7 +59,7 @@ msgstr "Guardar en la nube"
 msgid "Share…"
 msgstr "Compartir…"
 
-#: src/studio/commands.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "Exportar"
 
@@ -94,6 +94,14 @@ msgstr "PEN (Brother Skitch por Bluetooth)"
 #: src/studio/commands.rs
 msgid "Production Worksheet (HTML)…"
 msgstr "Hoja de producción (HTML)…"
+
+#: src/studio/commands.rs
+msgid "Export All Formats…"
+msgstr "Exportar todos los formatos…"
+
+#: src/studio/commands.rs
+msgid "Export Names…"
+msgstr "Exportar nombres…"
 
 #: src/studio/commands.rs
 msgid "Print Worksheet…"
@@ -286,6 +294,14 @@ msgstr "Descartar cambios de puntadas"
 #: src/studio/commands.rs
 msgid "Break into Columns"
 msgstr "Dividir en columnas"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "Separar aplique"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "Bordar juntos los pasos del aplique"
 
 #: src/studio/commands.rs
 msgid "Use as Motif"
@@ -543,9 +559,13 @@ msgstr "Ampliar"
 msgid "Zoom Out"
 msgstr "Reducir"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Ajustar a la ventana"
+
+#: src/studio/commands.rs
+msgid "Actual Size"
+msgstr "Tamaño real"
 
 #: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
@@ -1873,6 +1893,30 @@ msgstr "Todos los derechos reservados"
 msgid "Others may look and sew it for themselves, nothing more."
 msgstr "Otros pueden verlo y bordarlo para sí mismos, nada más."
 
+#: src/studio/share.rs
+msgid "Work in progress"
+msgstr "En curso"
+
+#: src/studio/share.rs
+msgid "Proof ready"
+msgstr "Prueba lista"
+
+#: src/studio/share.rs
+msgid "Approved"
+msgstr "Aprobado"
+
+#: src/studio/share.rs
+msgid "Stitching"
+msgstr "Bordando"
+
+#: src/studio/share.rs
+msgid "Shipped"
+msgstr "Enviado"
+
+#: src/studio/share.rs
+msgid "Completed"
+msgstr "Terminado"
+
 #: src/studio/support.rs
 msgid "Bug"
 msgstr "Error"
@@ -1920,6 +1964,14 @@ msgstr "Escala de pantalla"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Puntadas dibujadas por"
+
+#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Machine"
+msgstr "Máquina"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Idioma"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -2036,6 +2088,40 @@ msgstr "Hazlo"
 #: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "Ofrecido antes."
+
+#: src/studio/agent.rs
+msgid "Open the lesson"
+msgstr "Abrir la lección"
+
+#: src/studio/agent.rs
+msgid "Tutorial: {title}"
+msgstr "Tutorial: {title}"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "“{prompt}”"
+msgstr "«{prompt}»"
+
+#: src/studio/agent.rs
+msgid "Showing now"
+msgstr "Mostrándose"
+
+#: src/studio/agent.rs
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} paso"
+msgstr[1] "{n} pasos"
+
+#: src/studio/agent.rs
+msgid "No longer kept"
+msgstr "Ya no se guarda"
+
+#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+msgid "Open"
+msgstr "Abrir"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "Video…"
+msgstr "Vídeo…"
 
 #: src/studio/agent.rs
 msgid "Kept it as it is."
@@ -2411,12 +2497,6 @@ msgid "{n} failed"
 msgstr "{n} fallidos"
 
 #: src/studio/agent.rs
-msgid "{n} step"
-msgid_plural "{n} steps"
-msgstr[0] "{n} paso"
-msgstr[1] "{n} pasos"
-
-#: src/studio/agent.rs
 msgid "Hide {steps}: {what}"
 msgstr "Ocultar {steps}: {what}"
 
@@ -2540,7 +2620,7 @@ msgstr "{agent} está instalado. Inicia sesión con tu cuenta de {account} en el
 msgid "Installing"
 msgstr "Instalando"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "Enviar"
 
@@ -2748,7 +2828,7 @@ msgstr "No se pudo desagrupar: {error}"
 msgid "Moved {what} in the sewing order."
 msgstr "{what} movido en el orden de bordado."
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
 msgstr "No se pudo leer {file}: {error}"
 
@@ -2854,6 +2934,22 @@ msgstr "Doble clic para editar la dirección de las puntadas"
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} está trabajando aquí, desde el chat de “{document}”."
 
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgstr[0] "Bordando {n} paso junto: todas las líneas de colocación, una parada, todos los hilvanados, una parada y luego todas las cubiertas. El hilo y los ajustes de cada paso son propios."
+msgstr[1] "Bordando {n} pasos juntos: todas las líneas de colocación, una parada, todos los hilvanados, una parada y luego todas las cubiertas. El hilo y los ajustes de cada paso son propios."
+
+#: src/studio/applique_steps.rs
+msgid "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own."
+msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
+msgstr[0] "Separado en línea de colocación, hilvanado y cubierta, bordado como antes con una parada tras los dos primeros. El hilo y los ajustes de cada paso son propios."
+msgstr[1] "{n} apliques separados en líneas de colocación, hilvanados y cubiertas, bordados como antes. El hilo y los ajustes de cada paso son propios."
+
+#: src/studio/applique_steps.rs
+msgid "Couldn't break the appliqué apart: {error}"
+msgstr "No se pudo separar el aplique: {error}"
+
 #: src/studio/attach.rs
 msgid "(image)"
 msgstr "(imagen)"
@@ -2875,8 +2971,8 @@ msgid "Couldn't attach that: {error}"
 msgstr "No se pudo adjuntar: {error}"
 
 #: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Smoothness and width in the bar above"
-msgstr "Pinta una línea: se suaviza y se borda en satén (o puntada recta) · termina donde empezaste para cerrarla · Suavizado y anchura en la barra de arriba"
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "Pinta una línea: se suaviza y se borda en satén (o puntada recta) · termina donde empezaste para cerrarla · Alt para una línea recta (Mayúsculas: pasos de 45°)"
 
 #: src/studio/brush.rs
 msgid "Painted a satin line {width} mm wide ({n} points)."
@@ -3076,6 +3172,14 @@ msgstr "Archivos de máquina"
 msgid "Production worksheet"
 msgstr "Hoja de producción"
 
+#: src/studio/chrome.rs
+msgid "ALL"
+msgstr "TODO"
+
+#: src/studio/chrome.rs
+msgid "Every machine file, in a folder or .zip"
+msgstr "Todos los archivos de máquina, en una carpeta o .zip"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "Enviar a la máquina"
@@ -3228,16 +3332,16 @@ msgid "Click one edge of the column, then the other: each pair is a stitch acros
 msgstr "Haz clic en un borde de la columna y luego en el otro: cada par es una puntada que la cruza"
 
 #: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point"
-msgstr "Haz clic en el otro borde: aquí la puntada va de punto a punto"
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "Haz clic en el otro borde: aquí la puntada va de punto a punto · Mayúsculas: justo enfrente o en pasos de 45°"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "Haz clic en el par siguiente, más adelante (clic: una esquina, clic derecho: una curva) · arrastra un punto para moverlo · Retroceso quita el último · Intro termina la columna"
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "Haz clic en el par siguiente, más adelante (clic: una esquina, clic derecho: una curva, Mayúsculas: pasos de 45°) · arrastra un punto para moverlo · Retroceso quita el último · Intro termina la columna"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "Haz clic en el par siguiente, más adelante (Alt-clic: una esquina) · arrastra un punto para moverlo · Retroceso quita el último · Intro termina la columna"
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "Haz clic en el par siguiente, más adelante (Alt-clic: una esquina, Mayúsculas: pasos de 45°) · arrastra un punto para moverlo · Retroceso quita el último · Intro termina la columna"
 
 #: src/studio/column.rs
 msgid "A column needs two pairs of points: nothing drawn."
@@ -3348,8 +3452,8 @@ msgstr[0] "Trazado alargado ({n} punto)."
 msgstr[1] "Trazado alargado ({n} puntos)."
 
 #: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner) · click the other end to close · Enter lets go of it"
-msgstr "Haz clic para seguir desde este extremo (Alt-clic: una esquina) · haz clic en el otro extremo para cerrar · Intro lo suelta"
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "Haz clic para seguir desde este extremo (Alt-clic: una esquina, Mayúsculas: pasos de 45°) · haz clic en el otro extremo para cerrar · Intro lo suelta"
 
 #: src/studio/curvature.rs
 msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
@@ -3972,7 +4076,7 @@ msgstr "Renombrado como {name}."
 msgid "Couldn't rename it: {error}."
 msgstr "No se pudo renombrar: {error}."
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
 msgid "Stop"
 msgstr "Parada"
 
@@ -4388,6 +4492,18 @@ msgid "Prong length"
 msgstr "Longitud de púa"
 
 #: src/studio/dock.rs
+msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
+msgstr "Borda solo la línea de colocación y luego la máquina se detiene (Separar aplique)."
+
+#: src/studio/dock.rs
+msgid "Sews the tack-down alone, then the machine stops (Break Apart Appliqué)."
+msgstr "Borda solo el hilvanado y luego la máquina se detiene (Separar aplique)."
+
+#: src/studio/dock.rs
+msgid "Sews the satin cover alone (Break Apart Appliqué)."
+msgstr "Borda solo la cubierta de satén (Separar aplique)."
+
+#: src/studio/dock.rs
 msgid "Cover"
 msgstr "Cubierta"
 
@@ -4627,7 +4743,7 @@ msgstr "Opciones de capa"
 msgid "The last object in this thread: the thread ends here anyway"
 msgstr "El último objeto de este hilo: el hilo termina aquí de todos modos"
 
-#: src/studio/dock.rs src/studio/settings.rs
+#: src/studio/dock.rs src/studio/settings.rs src/studio/share.rs
 msgid "None"
 msgstr "Ninguno"
 
@@ -4683,6 +4799,24 @@ msgstr "Copias que se tocan: el mosaico del tamaño del propio motivo"
 msgid "Layout"
 msgstr "Disposición"
 
+#: src/studio/export_all.rs src/studio/file_dialog.rs
+msgid "Couldn't export {file}: {error}"
+msgstr "No se pudo exportar {file}: {error}"
+
+#: src/studio/export_all.rs
+msgid "Exporting every format to {file}…"
+msgstr "Exportando todos los formatos a {file}…"
+
+#: src/studio/export_all.rs
+msgid "it stopped before it was done"
+msgstr "se detuvo antes de terminar"
+
+#: src/studio/export_all.rs
+msgid "Exported {n} file to {file}"
+msgid_plural "Exported {n} files to {file}"
+msgstr[0] "Exportado {n} archivo a {file}"
+msgstr[1] "Exportados {n} archivos a {file}"
+
 #: src/studio/eyedropper.rs
 msgid "Click an object first, to read its thread and settings."
 msgstr "Primero haz clic en un objeto para leer su hilo y sus ajustes."
@@ -4715,10 +4849,6 @@ msgstr "Hay un cuadro de diálogo de archivos abierto. Pulsa Esc aquí para canc
 msgid "Exported {file}"
 msgstr "Exportado {file}"
 
-#: src/studio/file_dialog.rs
-msgid "Couldn't export {file}: {error}"
-msgstr "No se pudo exportar {file}: {error}"
-
 #: src/studio/flyout.rs
 msgid "Direct Selection Tools"
 msgstr "Herramientas de selección directa"
@@ -4747,7 +4877,7 @@ msgstr "Herramientas de cuentagotas"
 msgid "Type Tools"
 msgstr "Herramientas de texto"
 
-#: src/studio/flyout.rs
+#: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
 msgstr "Herramienta {tool}"
 
@@ -4845,11 +4975,11 @@ msgstr "hace {min} min"
 msgid "{h} h ago"
 msgstr "hace {h} h"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "yesterday"
 msgstr "ayer"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
 msgstr[0] "hace {n} día"
@@ -5219,7 +5349,7 @@ msgstr "Para bordado. Se descarga de zigzag.diy al elegirla"
 msgid "Downloads from zigzag.diy when picked"
 msgstr "Se descarga de zigzag.diy al elegirla"
 
-#: src/studio/lettering.rs
+#: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "Texto"
 
@@ -5552,10 +5682,6 @@ msgstr "Aún no hay nada. Guardar en la nube pone aquí el diseño, para abrirlo
 msgid "Modified"
 msgstr "Modificado"
 
-#: src/studio/library.rs src/studio/trace_ui.rs
-msgid "Open"
-msgstr "Abrir"
-
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
 msgstr "Eliminar de la nube…"
@@ -5769,10 +5895,6 @@ msgstr "remates de {count} × {length} mm"
 #: src/studio/machines.rs
 msgid "triangle locks"
 msgstr "remates en triángulo"
-
-#: src/studio/machines.rs src/studio/settings.rs src/studio/wlan.rs
-msgid "Machine"
-msgstr "Máquina"
 
 #: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
@@ -6350,6 +6472,144 @@ msgstr[1] "Trazados unidos ({n} puntos)."
 msgid "Couldn't join the paths: {error}"
 msgstr "No se pudieron unir los trazados: {error}"
 
+#: src/studio/personalise.rs
+msgid "Wrote {n} file"
+msgid_plural "Wrote {n} files"
+msgstr[0] "{n} archivo escrito"
+msgstr[1] "{n} archivos escritos"
+
+#: src/studio/personalise.rs
+msgid "{done} (stopped)"
+msgstr "{done} (detenido)"
+
+#: src/studio/personalise.rs
+msgid "{n} couldn't be written"
+msgid_plural "{n} couldn't be written"
+msgstr[0] "{n} no se pudo escribir"
+msgstr[1] "{n} no se pudieron escribir"
+
+#: src/studio/personalise.rs
+msgid "{n} to look at"
+msgid_plural "{n} to look at"
+msgstr[0] "{n} para revisar"
+msgstr[1] "{n} para revisar"
+
+#: src/studio/personalise.rs
+msgid "{size} wide: wider than the hoop ({hoop})"
+msgstr "{size} de ancho: más ancho que el bastidor ({hoop})"
+
+#: src/studio/personalise.rs
+msgid "{size} tall: taller than the hoop ({hoop})"
+msgstr "{size} de alto: más alto que el bastidor ({hoop})"
+
+#: src/studio/personalise.rs
+msgid "Letters {size} tall: under {least}, hard to read"
+msgstr "Letras de {size}: menos de {least}, difíciles de leer"
+
+#: src/studio/personalise.rs
+msgid "{n} letter left out: the path is too short for the name"
+msgid_plural "{n} letters left out: the path is too short for the name"
+msgstr[0] "Falta {n} letra: el trazado es corto para el nombre"
+msgstr[1] "Faltan {n} letras: el trazado es corto para el nombre"
+
+#: src/studio/personalise.rs
+msgid "The font has no {letters}"
+msgstr "La fuente no tiene {letters}"
+
+#: src/studio/personalise.rs
+msgid "Export Names needs a text in the design to put the names in."
+msgstr "Exportar nombres necesita un texto en el diseño donde poner los nombres."
+
+#: src/studio/personalise.rs
+msgid "Export Names"
+msgstr "Exportar nombres"
+
+#: src/studio/personalise.rs
+msgid "One machine file for each name, set in the design's text in its font, size and stitches. Paste the names, one a line, or open a CSV (an Etsy orders export works: its personalisation column is used)."
+msgstr "Un archivo de máquina por cada nombre, puesto en el texto del diseño con su fuente, tamaño y puntadas. Pega los nombres, uno por línea, o abre un CSV (sirve una exportación de pedidos de Etsy: se usa su columna de personalización)."
+
+#: src/studio/personalise.rs
+msgid "Names"
+msgstr "Nombres"
+
+#: src/studio/personalise.rs
+msgid "Open CSV…"
+msgstr "Abrir CSV…"
+
+#: src/studio/personalise.rs
+msgid "{n} name"
+msgid_plural "{n} names"
+msgstr[0] "{n} nombre"
+msgstr[1] "{n} nombres"
+
+#: src/studio/personalise.rs
+msgid "Format"
+msgstr "Formato"
+
+#: src/studio/personalise.rs
+msgid "Worksheet for each"
+msgstr "Hoja para cada uno"
+
+#: src/studio/personalise.rs
+msgid "A production worksheet (HTML) beside each file, with the name as its title"
+msgstr "Una hoja de producción (HTML) junto a cada archivo, con el nombre como título"
+
+#: src/studio/personalise.rs
+msgid "Folder"
+msgstr "Carpeta"
+
+#: src/studio/personalise.rs
+msgid "Choose…"
+msgstr "Elegir…"
+
+#: src/studio/personalise.rs
+msgid "None chosen"
+msgstr "Ninguna elegida"
+
+#: src/studio/personalise.rs
+msgid "The files go here, each named after its name"
+msgstr "Los archivos van aquí, cada uno con su nombre"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} of {total}"
+msgstr "Exportados {n} de {total}"
+
+#: src/studio/personalise.rs
+msgid "Names (CSV or text)"
+msgstr "Nombres (CSV o texto)"
+
+#: src/studio/personalise.rs
+msgid "Stitching the preview…"
+msgstr "Bordando la vista previa…"
+
+#: src/studio/personalise.rs
+msgid "The widest name shows here"
+msgstr "Aquí se ve el nombre más ancho"
+
+#: src/studio/personalise.rs
+msgid "Couldn't stitch “{name}”: {error}"
+msgstr "No se pudo bordar «{name}»: {error}"
+
+#: src/studio/personalise.rs
+msgid "Widest: {name}"
+msgstr "Más ancho: {name}"
+
+#: src/studio/personalise.rs
+msgid "Not written: {error}"
+msgstr "No escrito: {error}"
+
+#: src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n} puntada"
+msgstr[1] "{n} puntadas"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} name to {folder}"
+msgid_plural "Exported {n} names to {folder}"
+msgstr[0] "{n} nombre exportado a {folder}"
+msgstr[1] "{n} nombres exportados a {folder}"
+
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
 msgstr "No se pudo leer la imagen de referencia. Comprueba que el archivo esté disponible."
@@ -6793,10 +7053,6 @@ msgid "Connections"
 msgstr "Conexiones"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Idioma"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Como el sistema ({language})"
 
@@ -6867,6 +7123,22 @@ msgstr "Estándar"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "Compacto"
+
+#: src/studio/settings.rs
+msgid "Zoom Keys"
+msgstr "Teclas de zoom"
+
+#: src/studio/settings.rs
+msgid "Key {key}"
+msgstr "Tecla {key}"
+
+#: src/studio/settings.rs
+msgid "The zoom this key goes to, in percent of your design's real size"
+msgstr "El zoom de esta tecla, en porcentaje del tamaño real del diseño"
+
+#: src/studio/settings.rs
+msgid "1 shows your design at its real size on this screen (View › Actual Size). 2 and 3 go to these zooms, about the pointer. The same key again goes back to where you were."
+msgstr "1 muestra el diseño a su tamaño real en esta pantalla (Visualización › Tamaño real). 2 y 3 van a estos zooms, alrededor del puntero. La misma tecla otra vez vuelve a donde estabas."
 
 #: src/studio/settings.rs
 msgid "AI"
@@ -7020,7 +7292,7 @@ msgstr "Para Claude Code, Claude Desktop, Codex y otros agentes de este ordenado
 msgid "Port"
 msgstr "Puerto"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/share.rs
 msgid "Status"
 msgstr "Estado"
 
@@ -7632,6 +7904,26 @@ msgstr[1] "Caduca en {n} horas"
 msgid "Expires within the hour"
 msgstr "Caduca antes de una hora"
 
+#: src/studio/share.rs
+msgid "today"
+msgstr "hoy"
+
+#: src/studio/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "Prueba · Esperando a tu cliente"
+
+#: src/studio/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "Prueba · Cambiada desde su respuesta: esperando de nuevo"
+
+#: src/studio/share.rs
+msgid "Proof · Approved {when}"
+msgstr "Prueba · Aprobada {when}"
+
+#: src/studio/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "Prueba · Cambios pedidos {when}"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "No se pudo escribir el diseño: {error}"
@@ -7655,6 +7947,18 @@ msgstr "{name} ya no está compartido."
 #: src/studio/share.rs
 msgid "Deleted from zigzag.diy."
 msgstr "Eliminado de zigzag.diy."
+
+#: src/studio/share.rs
+msgid "Status updated on its page."
+msgstr "Estado actualizado en su página."
+
+#: src/studio/share.rs
+msgid "Your customer approved {name}."
+msgstr "Tu cliente aprobó {name}."
+
+#: src/studio/share.rs
+msgid "Your customer asked for changes to {name}: {message}"
+msgstr "Tu cliente pidió cambios en {name}: {message}"
 
 #: src/studio/share.rs
 msgid "The design's page"
@@ -7720,7 +8024,7 @@ msgstr "Privado: su página y sus enlaces están desactivados"
 msgid "Saving…"
 msgstr "Guardando…"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
 msgstr "Actualizar"
 
@@ -7773,6 +8077,10 @@ msgid "Link works"
 msgstr "El enlace funciona"
 
 #: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "No para una prueba: es solo para el cliente al que la envías."
+
+#: src/studio/share.rs
 msgid "Anyone can find it, and search engines list it."
 msgstr "Cualquiera puede encontrarlo, y los buscadores lo muestran."
 
@@ -7801,6 +8109,10 @@ msgid "Downloads"
 msgstr "Descargas"
 
 #: src/studio/share.rs
+msgid "Nothing: a proof to approve"
+msgstr "Nada: una prueba para aprobar"
+
+#: src/studio/share.rs
 msgid "Editable design and machine files"
 msgstr "Diseño editable y archivos de máquina"
 
@@ -7819,6 +8131,30 @@ msgstr "Recomendado. Otros pueden abrirlo en ZigZag y cambiarlo, además de bord
 #: src/studio/share.rs
 msgid "Others can sew it, not change it."
 msgstr "Otros pueden bordarlo, no cambiarlo."
+
+#: src/studio/share.rs
+msgid "For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."
+msgstr "Para un cliente. Ve el diseño, su tamaño y sus hilos, y lo aprueba o pide cambios. Solo con el enlace."
+
+#: src/studio/share.rs
+msgid "What its page says about the order. The link stays the same."
+msgstr "Lo que su página dice del pedido. El enlace no cambia."
+
+#: src/studio/share.rs
+msgid "Not on its page"
+msgstr "No aparece en su página"
+
+#: src/studio/share.rs
+msgid "Note"
+msgstr "Nota"
+
+#: src/studio/share.rs
+msgid "A line for your customer"
+msgstr "Una línea para tu cliente"
+
+#: src/studio/share.rs
+msgid "Add a line for your customer"
+msgstr "Añadir una línea para tu cliente"
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8141,16 +8477,66 @@ msgstr[0] "Los cambios de puntadas de {n} objeto se han perdido: sus puntadas se
 msgstr[1] "Los cambios de puntadas de {n} objetos se han perdido: sus puntadas se generaron de nuevo. Deshacer los recupera."
 
 #: src/studio/stitch_edit.rs
-msgid "Leave this object's stitches (Esc)"
-msgstr "Salir de las puntadas de este objeto (Esc)"
+msgid "Pick a needle point first."
+msgstr "Elige primero un punto de aguja."
 
 #: src/studio/stitch_edit.rs
-msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
-msgstr "Editar también el refuerzo y el hilo llevado por debajo del objeto, además de las puntadas de encima"
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "Es el último punto de aguja de su línea: añade uno antes y luego arrástralo."
+
+#: src/studio/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "Es el primer punto de aguja de su línea: añade uno después y luego arrástralo."
+
+#: src/studio/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "{n} punto de aguja añadido."
+msgstr[1] "{n} puntos de aguja añadidos."
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point Before"
+msgstr "Añadir punto antes"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch before the one picked"
+msgstr "Un punto de aguja a mitad de la puntada anterior al elegido"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point After"
+msgstr "Añadir punto después"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch after the one picked"
+msgstr "Un punto de aguja a mitad de la puntada siguiente al elegido"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Points"
+msgstr "Eliminar puntos"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Point"
+msgstr "Eliminar punto"
 
 #: src/studio/stitch_edit.rs
 msgid "Discard Edits"
 msgstr "Descartar cambios"
+
+#: src/studio/stitch_edit.rs
+msgid "Leave this object's stitches (Esc)"
+msgstr "Salir de las puntadas de este objeto (Esc)"
+
+#: src/studio/stitch_edit.rs
+msgid "+ add · − remove · right-click for more"
+msgstr "+ añadir · − quitar · clic derecho para más"
+
+#: src/studio/stitch_edit.rs
+msgid "+ (Add Anchor Point): click on a stitch to put a needle point in. − or Delete: take the picked ones out. Right-click a point to add one before or after it."
+msgstr "+ (Añadir punto de ancla): haz clic en una puntada para añadir un punto de aguja. − o Suprimir: quita los elegidos. Clic derecho en un punto para añadir uno antes o después."
+
+#: src/studio/stitch_edit.rs
+msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
+msgstr "Editar también el refuerzo y el hilo llevado por debajo del objeto, además de las puntadas de encima"
 
 #: src/studio/stitch_edit.rs
 msgid "Make this object's stitches from its shape and settings again"
@@ -8499,6 +8885,10 @@ msgstr "Contorno: activado (haz clic para abrir su fila)"
 msgid "Move Task Bar"
 msgstr "Mover barra de tareas"
 
+#: src/studio/teach.rs src/studio/teach/kept.rs
+msgid "Lesson"
+msgstr "Lección"
+
 #: src/studio/teach/rehearse.rs
 msgid "Preparing the lesson…"
 msgstr "Preparando la lección…"
@@ -8616,10 +9006,6 @@ msgid "Portrait"
 msgstr "Retrato"
 
 #: src/studio/teach.rs
-msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
-msgstr "Aquí se abre el diálogo de archivos del sistema y eliges el archivo en él. La lección toma «{file}»."
-
-#: src/studio/teach.rs
 msgid "Held for the click"
 msgstr "Mantenida al hacer clic"
 
@@ -8639,14 +9025,14 @@ msgstr "Profesor"
 msgid "Your design"
 msgstr "Tu diseño"
 
+#: src/studio/teach.rs
+msgid "Make your design the teacher's, as it is now (Undo takes it back)"
+msgstr "Haz que tu diseño sea el del profesor, tal como está ahora (Deshacer lo revierte)"
+
 #: src/studio/teach.rs src/studio/theme.rs
 msgctxt "panel"
 msgid "More"
 msgstr "Más"
-
-#: src/studio/teach.rs
-msgid "Lesson"
-msgstr "Lección"
 
 #: src/studio/teach.rs
 msgid "Saving the lesson's video…"
@@ -8655,6 +9041,19 @@ msgstr "Guardando el vídeo de la lección…"
 #: src/studio/teach.rs
 msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
 msgstr "{kind} ya es su tipo de puntada. Otro clic desactivaría su bordado."
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "Terminar"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "Terminar la lección"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "Terminar la lección y volver a lo que estabas haciendo"
 
 #: src/studio/teach.rs
 msgid "Recording the lesson as a video"
@@ -8689,25 +9088,32 @@ msgid "Step {n} of {count}"
 msgstr "Paso {n} de {count}"
 
 #: src/studio/teach.rs
-msgctxt "lesson"
-msgid "End"
-msgstr "Terminar"
-
-#: src/studio/teach.rs
-msgid "End the lesson and go back to what you were doing"
-msgstr "Terminar la lección y volver a lo que estabas haciendo"
-
-#: src/studio/teach.rs
-msgid "End the lesson"
-msgstr "Terminar la lección"
+msgid "Expand the Lesson Bar"
+msgstr "Expandir la barra de la lección"
 
 #: src/studio/teach.rs
 msgid "Play it again"
 msgstr "Reproducir otra vez"
 
 #: src/studio/teach.rs
+msgid "Save as video"
+msgstr "Guardar como vídeo"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "Guardar la lección como vídeo: se crea en segundo plano y puedes seguir mientras tanto"
+
+#: src/studio/teach.rs
+msgid "Collapse the Lesson Bar"
+msgstr "Contraer la barra de la lección"
+
+#: src/studio/teach.rs
 msgid "Your turn: try it on your design, then go on to the next step."
 msgstr "Tu turno: pruébalo en tu diseño y luego pasa al siguiente paso."
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "Velocidad a la que se reproduce la lección (pulsa para cambiarla)"
 
 #: src/studio/teach.rs
 msgid "Replay"
@@ -8730,24 +9136,12 @@ msgid "Next Step"
 msgstr "Paso siguiente"
 
 #: src/studio/teach.rs
-msgid "How fast the lesson plays (press to change)"
-msgstr "Velocidad a la que se reproduce la lección (pulsa para cambiarla)"
+msgid "Ask the Teacher"
+msgstr "Preguntar al profesor"
 
 #: src/studio/teach.rs
-msgid "Autoplay"
-msgstr "Reproducción automática"
-
-#: src/studio/teach.rs
-msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
-msgstr "Reproducción automática: la lección se reproduce sola. Desactivada, el profesor espera tras cada paso a que pulses Paso siguiente"
-
-#: src/studio/teach.rs
-msgid "Video…"
-msgstr "Vídeo…"
-
-#: src/studio/teach.rs
-msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
-msgstr "Guardar la lección como vídeo: se crea en segundo plano y puedes seguir mientras tanto"
+msgid "Ask the teacher about this step, or to show it another way"
+msgstr "Pregunta al profesor sobre este paso o pídele que lo muestre de otra forma"
 
 #: src/studio/teach.rs
 msgid "Quick Cuts"
@@ -8764,6 +9158,34 @@ msgstr "Dividir"
 #: src/studio/teach.rs
 msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
 msgstr "Dividir la vista: el profesor muestra cada paso en una copia de tu diseño, y el tuyo sigue siendo tuyo para probarlo"
+
+#: src/studio/teach.rs
+msgid "Sent: the teacher reads it when it's done with what it's doing."
+msgstr "Enviado: el profesor lo leerá cuando termine lo que está haciendo."
+
+#: src/studio/teach.rs
+msgid "Thinking…"
+msgstr "Pensando…"
+
+#: src/studio/teach.rs
+msgid "Go on"
+msgstr "Seguir"
+
+#: src/studio/teach.rs
+msgid "Next Answer"
+msgstr "Respuesta siguiente"
+
+#: src/studio/teach.rs
+msgid "Previous Answer"
+msgstr "Respuesta anterior"
+
+#: src/studio/teach.rs
+msgid "Ask the teacher about this step…"
+msgstr "Pregunta al profesor sobre este paso…"
+
+#: src/studio/teach.rs
+msgid "Waiting for the teacher"
+msgstr "Esperando al profesor"
 
 #: src/studio/teach.rs
 msgid "Making the video"
@@ -8905,6 +9327,10 @@ msgstr "No se pudo crear su línea: {error}"
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Un solo hilo en filas a lo ancho de la foto: ancho donde es oscura, una sola línea donde es clara. Cambia su tamaño o estos ajustes en el panel Puntada y se vuelve a bordar."
+
+#: src/studio/trace_ui.rs
+msgid "Pasted image"
+msgstr "Imagen pegada"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
@@ -9883,4 +10309,20 @@ msgstr "Volver a consultar a {host}"
 #: src/studio/wlan.rs
 msgid "Connect {name}"
 msgstr "Conectar {name}"
+
+#: src/studio/zoom.rs
+msgid "Zoom: 100% is your design's real size on this screen"
+msgstr "Zoom: 100 % es el tamaño real del diseño en esta pantalla"
+
+#: src/studio/zoom.rs
+msgid "Zoom: this display doesn't say how large it is, so 100% is about the real size"
+msgstr "Zoom: esta pantalla no indica su tamaño, así que 100 % es aproximadamente el tamaño real"
+
+#: src/studio/zoom.rs
+msgid "Zoom %"
+msgstr "Zoom %"
+
+#: src/studio/zoom.rs
+msgid "Zoom level"
+msgstr "Nivel de zoom"
 

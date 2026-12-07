@@ -621,7 +621,7 @@ impl Studio {
     /// Add a point to the path being edited, on its segment from anchor
     /// `a` of subpath `s`, at `t` along it (as `bezier::split`). On a
     /// straight stretch of a connection, a corner: the thread turns there.
-    fn add_point(&self, path: &mut BezPath, s: usize, a: usize, t: f64) -> AnchorRef {
+    pub(crate) fn add_point(&self, path: &mut BezPath, s: usize, a: usize, t: f64) -> AnchorRef {
         let b = (a + 1) % path[s].anchors.len();
         let c = path[s].cubic(a, b);
         let straight = c[1] == c[0] && c[2] == c[3];
@@ -2459,6 +2459,29 @@ impl Studio {
         }
     }
 
+    /// Take the selected points out of the path being edited (the Delete
+    /// key, and the needle points' menu). False when there's no path.
+    pub(crate) fn delete_selected_points(&mut self) -> bool {
+        let Some(path) = self.editable_path() else {
+            return false;
+        };
+        let mut path = (*path).clone();
+        self.path_edit.selected.retain(|&r| {
+            !self.path_edit.route.as_ref().is_some_and(|x| {
+                x.at == r.0 && (r.1 == 0 || r.1 + 1 == path[r.0].anchors.len())
+            })
+        });
+        let n = self.path_edit.selected.len();
+        if n == 0 {
+            self.status = locked_end();
+            return true;
+        }
+        let gone = std::mem::take(&mut self.path_edit.selected);
+        self.delete_points(&mut path, &gone);
+        self.commit_path(path, &trn!("Deleted {n} point.", "Deleted {n} points.", n = n));
+        true
+    }
+
     /// Keys for the Direct Selection tool: Delete removes the selected
     /// points, arrows nudge them, Esc deselects them. True when used.
     pub fn direct_keys(&mut self, ctx: &egui::Context) -> bool {
@@ -2494,26 +2517,12 @@ impl Studio {
             self.path_edit.selected.clear();
             return true;
         }
+        if del {
+            return self.delete_selected_points();
+        }
         let Some(path) = self.editable_path() else {
             return false;
         };
-        if del {
-            let mut path = (*path).clone();
-            self.path_edit.selected.retain(|&r| {
-                !self.path_edit.route.as_ref().is_some_and(|x| {
-                    x.at == r.0 && (r.1 == 0 || r.1 + 1 == path[r.0].anchors.len())
-                })
-            });
-            let n = self.path_edit.selected.len();
-            if n == 0 {
-                self.status = locked_end();
-                return true;
-            }
-            let gone = std::mem::take(&mut self.path_edit.selected);
-            self.delete_points(&mut path, &gone);
-            self.commit_path(path, &trn!("Deleted {n} point.", "Deleted {n} points.", n = n));
-            return true;
-        }
         if nudge.len() > 0.0 {
             let mut path = (*path).clone();
             for &(s, k) in &self.path_edit.selected {

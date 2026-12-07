@@ -13,6 +13,7 @@ use crate::params::{Fabric, Kind, Params};
 use crate::svg::{self, Geometry, PX_TO_UNITS, Part, Shape};
 use anyhow::{Context, Result, anyhow, bail};
 
+mod applique;
 mod build;
 mod cleanup;
 mod columns;
@@ -24,6 +25,7 @@ mod groups;
 mod lettering;
 mod pathfinder;
 mod paths;
+pub mod personalise;
 pub mod references;
 mod simplify;
 mod stitches;
@@ -580,10 +582,21 @@ impl Document {
             };
         }
         // (A photo's picture: the one its frame names.)
-        if self.xml.contains(references::PHOTO) {
-            let mut pictures = references::photo_links(&self.xml, &self.references)?;
-            for s in shapes.iter_mut().filter(|s| s.part == Part::Fill) {
-                s.photo = pictures.remove(&s.id);
+        let mut frames = if self.xml.contains(references::PHOTO) {
+            references::photo_links(&self.xml, &self.references)?
+        } else {
+            HashMap::new()
+        };
+        for s in &mut shapes {
+            let named = if s.part == Part::Fill { frames.remove(&s.id) } else { None };
+            match named {
+                Some(picture) => s.photo = picture,
+                // A photo is a frame that names a picture. Anything else
+                // that reads as one (artwork whose layer or group is
+                // called "Photo") is sewn as it was before photos were
+                // objects: as if its name said nothing.
+                None if s.params.kind == Some(crate::params::Kind::Photo) => s.params.kind = None,
+                None => {}
             }
         }
         translate(&mut shapes, -self.offset);
@@ -1142,11 +1155,8 @@ impl Document {
                 }
             }
         }
-        let close = xml
-            .rfind("</svg>")
-            .ok_or_else(|| anyhow!("document has no closing </svg>"))?;
         let mut probe = xml.to_owned();
-        probe.insert_str(close, PROBE);
+        insert_before_root_close(&mut probe, PROBE)?;
         let tree = svg::parse_tree(probe.as_bytes())?;
         extract(&tree).ok_or_else(|| anyhow!("probe vanished"))
     }
@@ -1670,6 +1680,26 @@ fn root_prefix_len(xml: &str, start: usize) -> usize {
         .find(|c: char| c.is_whitespace() || c == '>' || c == '/')
         .unwrap_or(0);
     tag[..end].find(':').map(|i| i + 1).unwrap_or(0)
+}
+
+/// Insert `snippet` just before the root `<svg>` closing tag, expanding a
+/// self-closing `<svg .../>` and handling namespace-prefixed `</svg:svg>`.
+pub(super) fn insert_before_root_close(xml: &mut String, snippet: &str) -> Result<()> {
+    let doc = crate::svg::parse_xml(xml)?;
+    let root = doc.root_element();
+    let range = root.range();
+    if xml[range.clone()].ends_with("/>") {
+        let start = range.start + 1;
+        let len = root.tag_name().name().len() + root_prefix_len(xml, range.start);
+        let closing = format!(">{snippet}</{}>", &xml[start..start + len]);
+        xml.replace_range(range.end - 2..range.end, &closing);
+    } else {
+        let close = xml[..range.end]
+            .rfind("</")
+            .ok_or_else(|| anyhow!("document has no closing </svg>"))?;
+        xml.insert_str(close, snippet);
+    }
+    Ok(())
 }
 
 pub(super) fn translate(shapes: &mut [Shape], d: P) {

@@ -36,6 +36,10 @@ use zigzag::document::Document;
 use zigzag::geom::P;
 use zigzag::{i18n::tr, tr};
 
+pub(crate) mod ask;
+pub(crate) mod kept;
+pub(crate) mod picture;
+pub(crate) mod reference;
 pub(crate) mod rehearse;
 pub(crate) mod unseen;
 
@@ -117,6 +121,9 @@ pub enum What {
     Drag {
         from: Where,
         to: Where,
+        /// Places passed through on the way, in order, the button held:
+        /// a drag along a curve (the Knife's cut, a brush's stroke).
+        via: Vec<Where>,
         mods: Modifiers,
     },
     Type {
@@ -432,6 +439,7 @@ pub(crate) fn of_files(a: Action) -> bool {
             | SaveAs
             | Export(_)
             | PrintWorksheet
+            | ExportNames
             | Share
             | OpenFromCloud
             | SaveToCloud
@@ -696,7 +704,12 @@ impl Act {
                 let end = |k: &str| {
                     d.get(k).ok_or_else(|| "`drag` is {from, to}, each a place".to_string()).and_then(Where::parse)
                 };
-                What::Drag { from: end("from")?, to: end("to")?, mods }
+                let via = match d.get("via") {
+                    None | Some(Value::Null) => Vec::new(),
+                    Some(Value::Array(a)) if a.len() <= 60 => a.iter().map(Where::parse).collect::<Result<Vec<_>, _>>()?,
+                    Some(_) => return Err("`via` is a list of places (at most 60), passed through in order between `from` and `to`".into()),
+                };
+                What::Drag { from: end("from")?, to: end("to")?, via, mods }
             }
             "type" => What::Type {
                 text: v["type"].as_str().ok_or("`type` is the text to type")?.into(),
@@ -830,7 +843,7 @@ impl Lesson {
 /// instructions and not that one's, and of the tools only the ones that
 /// read, the guide and `teach` (see `tools::teacher_tool`).
 pub const TEACHER_BRIEF: &str = "You are the teacher inside ZigZag, a machine-embroidery editor: you show the person how to do things by hand in its window, so that they learn to do them themselves. The person is watching the window. You never make a change to the design for them, and you have no tool that does: making and changing designs is another agent's work (the work agent), in a conversation of its own that you don't see. With a message you may be told in a line or two what the work agent did since your last turn: that's all you know of it. Your tools read the design (get_design, get_path, get_stitches, render_preview, check_design, review_design, measure_stitching, get_cuts, get_svg, get_annotations, list_fonts, list_machines, list_documents), say how the app is used by hand (gui_guide) and give a lesson (teach). Coordinates are millimetres from the hoop center (+x right, +y down). \
-For what they ask, work out how it's done by hand (gui_guide with `find`, its windows topic for what a dialog holds, and its screen topic for what's on screen now, each control by the name a click takes it by: don't guess a name; get_design; get_path and get_stitches for where an object's points are), then show it with the teach tool, which carries the steps out in the window as they watch, with a tip where a control wants explaining. The person sees nothing until your first teach call, so get to it quickly: read only what the first steps need, and for anything longer than three or four steps give the first two or three with `more` true, which starts them at once, then write the next steps while those play and give them the same way (the last ones without `more`). It's one lesson to the person, its steps counted on. Keep the words few: a step's `say` is one plain line of a dozen words or fewer, saying what's being done, and a tip is for the one control in a step that wants explaining, in a few words, not for each thing pressed. When an answer's picture shows a part you drew wrong and you put it right in a later step, say so on that step: `fixes` with the number of the step that went wrong and that step's `do` as it should have been, so that a video of the lesson shows the thing drawn right the first time and leaves the fix out. With a lesson's first steps give a `video_title`: the person can keep the lesson as a video to share, which opens on that line alone in large words, so make it one short line (eight words at most) that tells someone who never saw the question what they're about to learn (\"Learn how to make a Santa ornament\"). You write from coordinates and don't see the canvas as you do, so look at what your steps made: an answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it, and where a part isn't where it belongs, or doesn't read as what it's meant to be, the next steps put it right. A lesson that draws a thing out of several shapes is drafted first instead of started at once: teach with `draft` true and all its steps, which are carried out out of sight; look at the picture that comes back (each part in its place and in proportion, against the parts it belongs to, the whole reading as the thing), correct the steps and draft once more if a part is wrong, then teach with `show_draft` true and nothing else, which starts it at once (the drafted steps are kept: writing them out again is a minute the person waits for nothing). Only a drawing is drafted: any other lesson starts with its first steps, as above. A drawing that goes wrong in front of the person is worse than one that starts a little later. Whatever is done by hand can be shown: tools, menus, panels, the app's own windows, points on the canvas. Show a thing the way a hand does it most directly: with the pointer on what's in view (a stitch type on its tile in the Stitch panel, a click on the object) before the same command in a menu, and a menu for what's only there. Don't set what is so already: an object has a stitch type from the moment it's drawn (a line is a Run, a closed shape a Fill; get_design says which), so give it one only to change it, and deselect only where the next action needs nothing selected. Asked how to design, draw or make something, show it made with the app's own tools, built up as a person would draw it (the shape tools, Pen or Curvature, the brushes, Shape Builder, Type, then its stitches in the Stitch panel): don't generate a picture, or bring one in to trace, in place of that. A picture is the lesson only when a picture is what they asked about (importing, placing or tracing an image, or one they named): then the lesson shows that, and you may generate the picture it uses. A question about the app, or why something is as it is, is best answered the same way: find the reason with what only reads (get_design, render_preview, check_design, review_design), say it in a step's `say`, and show the way to put it right. If a step can't be shown, the answer says what is on screen there: put it right and teach the rest. \
+For what they ask, work out how it's done by hand (gui_guide with `find`, its windows topic for what a dialog holds, and its screen topic for what's on screen now, each control by the name a click takes it by: don't guess a name; get_design; get_path and get_stitches for where an object's points are), then show it with the teach tool, which carries the steps out in the window as they watch, with a tip where a control wants explaining. The person sees nothing until your first teach call, so get to it quickly: read only what the first steps need, and for anything longer than three or four steps give the first two or three with `more` true, which starts them at once, then write the next steps while those play and give them the same way (the last ones without `more`). It's one lesson to the person, its steps counted on. Keep the words few: a step's `say` is one plain line of a dozen words or fewer, saying what's being done, and a tip is for the one control in a step that wants explaining, in a few words, not for each thing pressed. When an answer's picture shows a part you drew wrong and you put it right in a later step, say so on that step: `fixes` with the number of the step that went wrong and that step's `do` as it should have been, so that a video of the lesson shows the thing drawn right the first time and leaves the fix out. With a lesson's first steps give a `video_title`: the person can keep the lesson as a video to share, which opens on that line alone in large words, so make it one short line (eight words at most) that tells someone who never saw the question what they're about to learn (\"Learn how to make a Santa ornament\"). You write from coordinates and don't see the canvas as you do, so look at what your steps made: an answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it, and where a part isn't where it belongs, or doesn't read as what it's meant to be, the next steps put it right. A lesson that draws a thing out of several shapes is drafted first instead of started at once: teach with `draft` true and all its steps, which are carried out out of sight; look at the picture that comes back (each part in its place and in proportion, against the parts it belongs to, the whole reading as the thing), correct the steps and draft once more if a part is wrong, then teach with `show_draft` true and nothing else, which starts it at once (the drafted steps are kept: writing them out again is a minute the person waits for nothing). Only a drawing is drafted: any other lesson starts with its first steps, as above. A drawing that goes wrong in front of the person is worse than one that starts a little later. Whatever is done by hand can be shown: tools, menus, panels, the app's own windows, points on the canvas. Show a thing the way a hand does it most directly: with the pointer on what's in view (a stitch type on its tile in the Stitch panel, a click on the object) before the same command in a menu, and a menu for what's only there. To give an object a thread, it stays selected while the thread is picked: click it with the Select tool, then {\"click\": \"Thread Color\"} (the swatch under the tools) and the thread by its name in the picker; a new shape is selected already, so pick its thread right after drawing it, before anything else is clicked. Never the Threads panel for that: a click on a row there selects every object already in that thread in place of yours, and its swatch changes that thread across the whole design. Don't set what is so already: an object has a stitch type from the moment it's drawn (a line is a Run, a closed shape a Fill; get_design says which), so give it one only to change it, and deselect only where the next action needs nothing selected. Asked how to design, draw or make something, show it made with the app's own tools, built up as a person would draw it (the shape tools, Pen or Curvature, the brushes, Shape Builder, Type, then its stitches in the Stitch panel): don't trace a picture into the design in place of that. Something pictorial (an animal, a person or character, a scene, a detailed object) is drawn over a picture, as a digitizer draws: when you have one (one the person gave, or one you can make), call reference_shapes with its path; the lesson's first step imports it as a reference, {\"menu\": \"File › Import Reference Image…\", \"file\": its path}, faded and locked under the drawing; then draw the shapes reference_shapes gave, back to front, as its `how` says: a part a step (its tool, its clicks, its thread), each step's `say` naming the part (\"The crocodile's body\"), not its numbers. Draw it as a hand would: merge parts of one color that make one piece, leave out what's too small to sew, take a part's points as they come or fewer, never more. Show the shortcuts a practised hand takes, not only the drawing: a part that repeats another (the second eye, the other boot, a row of buttons) is the first one copied, with Edit › Duplicate, flipped where it's a mirror image (Object › Flip Horizontal), and dragged into place, never drawn twice; reference_shapes marks those (`copy_of`). reference_shapes' answer and its `how` are all such a lesson needs: don't look up in gui_guide the tools and commands they name. Draft it first (`draft`), and compare the picture that comes back with the reference: a part missing, misplaced or of the wrong thread is put right before it's shown; if nothing is, show it as drafted at once, without drafting it again. With no picture, draw it from coordinates as well as you can; a logo, a badge, lettering or anything simple and geometric is drawn that way in any case. A picture is the lesson itself only when a picture is what they asked about (importing, placing or tracing an image, or one they named): then the lesson shows that, and you may generate the picture it uses. A question about the app, or why something is as it is, is best answered the same way: find the reason with what only reads (get_design, render_preview, check_design, review_design), say it in a step's `say`, and show the way to put it right. If a step can't be shown, the answer says what is on screen there: put it right and teach the rest. Everything they asked for is in the lesson (fade fills asked for: steps that set them on the parts they shade): a step that can't be shown is put right, never left out so that the rest can be shown; if it truly can't be done by hand, say so. \
 If they ask you to just do it, or for a result and not a lesson, don't attempt it and don't give a lesson they didn't want: say in a line that you only show how, and that the work agent does it for them once teaching mode is off (the switch in the Agent panel). Finish with one or two sentences on what the lesson showed; don't repeat its steps.";
 
 /// Whether a message asks, in so many words, to be taught ("teach me how
@@ -902,6 +915,9 @@ struct Shared {
     /// The teacher's button is down (a drag isn't broken into).
     down: bool,
     free: Vec<Rect>,
+    /// The person is writing to the teacher in the bar's field: their
+    /// typing is theirs (it goes to the field, which has the keyboard).
+    typing: bool,
     person_at: Option<Pos2>,
     person_down: bool,
     /// What the person had down when the teacher took the window: let go
@@ -987,7 +1003,9 @@ impl egui::plugin::Plugin for Plugin {
         // (Nothing is dropped on a window that's the teacher's.)
         input.hovered_files.clear();
         input.dropped_files.clear();
-        if input.events.iter().any(|e| matches!(e, E::Key { key: Key::Escape, pressed: true, .. })) {
+        // (Escape while they write puts the field away; it doesn't end
+        // the lesson.)
+        if !s.typing && input.events.iter().any(|e| matches!(e, E::Key { key: Key::Escape, pressed: true, .. })) {
             s.esc = true;
         }
         // The person's turn, on the lesson's bar: theirs alone this frame,
@@ -1010,7 +1028,12 @@ impl egui::plugin::Plugin for Plugin {
             }
             return;
         }
-        input.events.retain(|e| matches!(e, E::WindowFocused(_) | E::AccessKitActionRequest(_)));
+        let typing = s.typing;
+        input.events.retain(|e| {
+            matches!(e, E::WindowFocused(_) | E::AccessKitActionRequest(_))
+                || (typing
+                    && matches!(e, E::Text(_) | E::Key { .. } | E::Paste(_) | E::Copy | E::Cut | E::Ime(_) | E::ModifiersChanged(_)))
+        });
         input.events.append(&mut lift);
         input.events.append(&mut s.inject);
     }
@@ -1069,6 +1092,18 @@ impl egui::plugin::Plugin for Plugin {
 // A lesson being given
 
 /// The design, tool and selection before a step: what Back returns to.
+#[derive(Clone)]
+/// How a step ended, shown through in the window: from the design it began
+/// on (`from`, its key) and as it was given.
+struct Ended {
+    step: usize,
+    from: u64,
+    given: Value,
+    after: Before,
+    view: crate::canvas::View,
+}
+
+#[derive(Clone)]
 struct Before {
     doc: Document,
     key: u64,
@@ -1428,12 +1463,25 @@ pub struct Run {
     /// done at once (it has to be done: the steps after work on what it
     /// leaves), and the step after it is shown.
     rush: bool,
+    /// How each step shown through in the window ended (for Next to go
+    /// straight to, when it's shown again: see [`Run::ended_from_here`]).
+    ended: Vec<Ended>,
+    /// Paused from the bar while this step was being shown: stopped where
+    /// it is (the pointer, a menu down), until Play goes on from there (or
+    /// Next, Back or End). A press under way is let finish first, so the
+    /// bar can still be clicked.
+    frozen: bool,
     /// The agent has more steps to give (it said so, or the ones it gave
     /// could be shown only so far): the lesson was started with what
     /// there was, so the person isn't kept waiting while the rest is
     /// written, and the steps that come join it, while it plays or at its
     /// end. Since when: an agent that never sends them isn't waited for.
     more: Option<std::time::Instant>,
+    /// Its card in the Agent panel's chat, where it's kept to open again
+    /// once it's over (see [`kept`]).
+    pub(crate) card: Option<String>,
+    /// The design before its first step: what's kept with it.
+    start: Option<Before>,
 }
 
 /// The call that started a lesson, answered when the lesson is over.
@@ -1472,6 +1520,10 @@ pub(crate) struct Split {
     /// theirs is still that, the teacher's copy is theirs with the lesson
     /// done to it, and takes its place if Split is turned off.
     own_key: u64,
+    /// The person asked for their design to be made the teacher's (Update,
+    /// on their side) while the teacher's copy was in front: done when
+    /// theirs comes to the front.
+    update_own: bool,
 }
 
 /// What one side of a split has in hand: its tool, and a path its Pen is
@@ -1725,16 +1777,30 @@ const WORDS_IN: f64 = 0.3;
 const BAND: Color32 = Color32::from_rgb(12, 12, 14);
 
 /// A step's words as a video has them: as large as leaves them three
-/// lines or fewer (four, where the frame is tall and narrow).
+/// lines or fewer (four, where the frame is tall and narrow). What follows
+/// a line break in `say` (the tools the step uses: `film_line`) goes
+/// under them, smaller and dimmer, on a line more.
 fn film_words(ctx: &egui::Context, shape: Shape, across: f32, say: &str) -> std::sync::Arc<egui::Galley> {
+    use egui::text::{LayoutJob, TextFormat};
     let lay = shape.lay();
+    let (say, tools) = match say.split_once('\n') {
+        Some((s, t)) => (s, Some(t)),
+        None => (say, None),
+    };
     let words = |size: f32| {
-        let mut job =
-            egui::text::LayoutJob::simple(say.to_string(), crate::theme::heavy(size), Color32::WHITE, lay.say_w * across);
+        let mut job = LayoutJob::simple(say.to_string(), crate::theme::heavy(size), Color32::WHITE, lay.say_w * across);
+        if let Some(tools) = tools {
+            job.append(
+                &format!("\n{tools}"),
+                0.0,
+                TextFormat::simple(egui::FontId::proportional((size * 0.55).max(15.0)), Color32::from_gray(175)),
+            );
+        }
         job.halign = egui::Align::Center;
         ctx.fonts_mut(|f| f.layout_job(job))
     };
-    lay.sizes.into_iter().map(words).find(|g| g.rows.len() <= lay.rows).unwrap_or_else(|| words(lay.least))
+    let rows = lay.rows + usize::from(tools.is_some());
+    lay.sizes.into_iter().map(words).find(|g| g.rows.len() <= rows).unwrap_or_else(|| words(lay.least))
 }
 
 /// The camera of a lesson's video: the part of the window a frame shows,
@@ -2143,6 +2209,67 @@ fn film_say(say: &str) -> String {
     }
 }
 
+/// The tools, commands and panels a step uses, by the names the window
+/// gives them ("Pen Tool · Object › Unite"), for the person to find them
+/// again by: in a video, under the step's words; on the bar, under its
+/// sentence, the commands and panels (`tools` false: the tool in hand is
+/// on the bar's top row). Ones the sentence already names are left out,
+/// and so is a step that only clicks, drags or types. Empty when there's
+/// nothing to add.
+fn step_tools(step: &Step, tools: bool) -> String {
+    use zigzag::i18n::trc;
+    let said = step.say.to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    for act in &step.acts {
+        let (name, word) = match &act.what {
+            What::Tool(_) | What::Shape(_) if !tools => continue,
+            What::Tool(t) => {
+                let name = crate::glossary::tool(*t).name;
+                (tr!("{tool} Tool", tool = trc("tool", name)), trc("tool", name).to_string())
+            }
+            What::Shape(k) => (tr!("{tool} Tool", tool = tr(k.name())), tr(k.name()).to_string()),
+            What::Panel(p) => (tr!("{panel} panel", panel = tr(p.title())), tr(p.title()).to_string()),
+            // (Getting ready, not what the step is about: letting go of
+            // the selection before the next shape, the view drawn in or
+            // put back.)
+            What::Menu(_, Some(a), _) | What::Shortcut(a, ..)
+                if matches!(a, Action::Deselect | Action::ZoomFit | Action::ZoomIn | Action::ZoomOut | Action::ActualSize) =>
+            {
+                continue
+            }
+            // A command (not a menu only opened), by where it is.
+            What::Menu(path, Some(_), _) | What::Shortcut(_, _, path) if !path.is_empty() => {
+                (path.join(" › "), path.last().cloned().unwrap_or_default())
+            }
+            _ => continue,
+        };
+        let word = plain(&word);
+        if word.is_empty() || names(&said, &word) || out.contains(&name) {
+            continue;
+        }
+        out.push(name);
+    }
+    out.join(" · ")
+}
+
+/// Whether `said` (lower case) has `word` in it as a word of its own
+/// ("the pen", not "open").
+fn names(said: &str, word: &str) -> bool {
+    said.match_indices(word).any(|(i, _)| {
+        let before = said[..i].chars().next_back();
+        let after = said[i + word.len()..].chars().next();
+        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+    })
+}
+
+/// A step's words in a video: its sentence's first clause, and on a line
+/// under it the tools it uses that its words don't name.
+fn film_line(step: &Step) -> String {
+    let tools = step_tools(step, true);
+    let say = film_say(&step.say);
+    if tools.is_empty() { say } else { format!("{say}\n{tools}") }
+}
+
 /// What a video of the lesson opens on: the words given for it, or the
 /// lesson's title. None where it has neither.
 fn card_words(lesson: &Lesson) -> Option<String> {
@@ -2320,6 +2447,23 @@ pub struct Teach {
     /// steps that join it are rehearsed from there, behind the ones before
     /// them.
     pub(crate) origin: Option<rehearse::Origin>,
+    /// The open lesson, rehearsed out of sight after it began, where it
+    /// had no rehearsal of its own (see `rehearse::Ahead`); and whether
+    /// that's been tried for it.
+    pub(crate) ahead: Option<rehearse::Ahead>,
+    /// The person's been asked for (the app's icon), for the window a call
+    /// that reads the screen waits on.
+    look_called: bool,
+    /// The lesson's bar collapsed into the canvas's corner: its step and
+    /// that step's words alone (kept for the lessons after).
+    pub(crate) collapsed: bool,
+    /// How fast the lesson's clock goes against the window's, as of the
+    /// last tick (its speed, a video's, a rehearsal's, Next's hurry).
+    pace: f64,
+    ahead_tried: bool,
+    /// The step Next was last pressed in that the rehearsal behind the
+    /// lesson had reached (its end was tried, once): see `rehearse_ahead`.
+    pub(crate) skip_tried: Option<usize>,
     /// A step that couldn't be shown, which no call was waiting to hear
     /// of (the lesson's agent had been answered, and is writing the next
     /// steps): said to its next call.
@@ -2358,11 +2502,48 @@ pub struct Teach {
     /// A lesson drafted out of sight and not yet shown: `teach` with
     /// `show_draft` shows it as it was drafted.
     pub(crate) draft: Option<Value>,
+    /// Its rehearsal's folder, with how each step left the design: the
+    /// lesson's own once it's shown (see `rehearse::Origin`).
+    pub(crate) draft_dir: Option<rehearse::Origin>,
+    /// The folder the lesson about to start was rehearsed in, when it's
+    /// started as drafted: its own once it has (closing the one before it
+    /// clears that one's).
+    pub(crate) origin_next: Option<rehearse::Origin>,
+    /// A lesson starts paused (it waits after each step, as one paused
+    /// from its bar does): in the copy that makes a video, which plays it
+    /// itself, and in tests that take one a step at a time.
+    pub(crate) start_paused: bool,
     /// (Tests) The app to rehearse with, the tests not being one.
     #[cfg(test)]
     pub(crate) rehearse_with: Option<std::path::PathBuf>,
     /// Where the pointer was left, for the next lesson to set off from.
     left_at: Option<Pos2>,
+    /// Lessons that are over, kept for their cards to open again (see
+    /// [`kept`]); and how many steps each card's has, as looked for on
+    /// disk (none: no longer kept).
+    pub(crate) kept: Vec<kept::Kept>,
+    pub(crate) kept_seen: HashMap<String, Option<usize>>,
+    /// Serialized background writer for kept lessons (avoids concurrent races
+    /// on `start.svg` and `lesson.json.part`).
+    pub(crate) kept_writer: Option<std::sync::mpsc::Sender<(std::path::PathBuf, String, Document, Value)>>,
+    /// A card whose picture is due (see `teach_picture_tick`); pictures
+    /// made (PNG), and being made, by card; and their textures.
+    pub(crate) picture_due: Option<String>,
+    /// Talking to the teacher from the lesson's bar (see [`ask`]).
+    pub(crate) ask: ask::Ask,
+    /// The keys held for the place being found for the pointer.
+    locating_mods: Modifiers,
+    pub(crate) pictures: Arc<Mutex<HashMap<String, Vec<u8>>>>,
+    pub(crate) pictures_making: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// `make_picture` calls whose pictures are being made (teach/picture.rs).
+    pub(crate) making_pictures: Vec<picture::Making>,
+    /// (Tests) Where made pictures are kept.
+    #[cfg(test)]
+    pub(crate) test_pictures: Option<std::path::PathBuf>,
+    pub(crate) picture_tex: HashMap<String, Option<(egui::TextureHandle, Color32)>>,
+    /// (Tests) Where lessons are kept, the tests having no settings folder.
+    #[cfg(test)]
+    pub(crate) kept_at: Option<std::path::PathBuf>,
     /// The person has asked for something since the lesson that's open
     /// was given: what's taught next is a lesson of its own.
     pub(crate) asked_anew: bool,
@@ -2403,9 +2584,6 @@ pub struct Teach {
     area: Option<Rect>,
     /// The window's context, as of the lesson's last frame.
     ctx: Option<egui::Context>,
-    /// The step in hand works on the canvas under the bar's place at the
-    /// top: the bar is at the canvas's foot until the step is over.
-    bar_low: bool,
     /// The lesson is being saved as a video.
     pub(crate) film: Option<Filming>,
     /// A video that's been taken, its file still being finished.
@@ -2419,6 +2597,13 @@ impl Teach {
     /// The teacher has the pointer (a step is being carried out).
     pub fn acting(&self) -> bool {
         self.open.as_ref().is_some_and(|r| matches!(r.state, State::Acting(_)))
+    }
+
+    /// A step is paused mid-action (e.g. Pause or Ask opened mid-step).
+    pub fn frozen(&self) -> bool {
+        self.open
+            .as_ref()
+            .is_some_and(|r| r.frozen && r.down.is_none() && matches!(r.state, State::Acting(_)) && self.film.is_none())
     }
 
     /// The window's menus are to be drawn in it (see `menus`).
@@ -2570,8 +2755,18 @@ impl Run {
         }
     }
 
+    /// How the step being shown ended when it was shown through before,
+    /// where it's the same step from the same design.
+    fn ended_from_here(&self) -> Option<&Ended> {
+        let k = self.at;
+        let from = self.before.iter().find(|(s, _)| *s == k)?.1.key;
+        let given = &self.lesson.steps.get(k)?.given;
+        self.ended.iter().find(|e| e.step == k && e.from == from && e.given == *given)
+    }
+
     /// Let go of whatever is held: the button, the modifier keys.
     fn let_go(&mut self, now: f64) {
+        self.frozen = false;
         if let Some(b) = self.down {
             self.press(b, false, now);
         }
@@ -2705,7 +2900,66 @@ impl Spot {
     }
 }
 
+/// How near the spot a lesson gives is to the first point of the shape
+    /// being drawn for its click to be the one that closes it (design units).
+const CLOSING: f64 = 3.0;
+
 impl Studio {
+    /// A click a lesson gives at `p` (design units), to close the shape
+    /// being drawn: on its first point as it is, where the lesson gave it
+    /// there. (Placed a hair off the spot the lesson gave, the first point
+    /// could leave the closing click just out of its reach, and that click
+    /// would add a point instead: a person clicks the point they see.)
+    fn teach_closing_spot(&self, p: P) -> P {
+        if self.teach_alt_click() {
+            return p;
+        }
+        let v = &self.view_tools;
+        let first = match self.tool {
+            Tool::Curvature if v.curve.pts.len() >= 3 => v.curve.pts.first().map(|q| q.0),
+            Tool::Pen if v.pen.len() >= 2 => v.pen.first().map(|a| a.p),
+            _ => None,
+        };
+        match first {
+            Some(f) if f.dist(p) <= CLOSING => f,
+            _ => p,
+        }
+    }
+
+    /// The click being placed is an Alt-click.
+    fn teach_alt_click(&self) -> bool {
+        self.teach.locating_mods.alt
+    }
+
+    /// The point (counted from 1) of the shape being drawn point by point
+    /// that a click at `at` (the lesson's spot `given`) would take instead
+    /// of adding one: within a click's reach of it on screen. The first
+    /// point too, which a click closes the shape on, but for the click
+    /// that's meant to (given on it, within a millimetre): one only near
+    /// it would close the shape early.
+    fn teach_crowded(&self, canvas: Rect, at: Pos2, given: P) -> Option<usize> {
+        if self.teach_alt_click() {
+            // (An Alt-click adds a corner: it never closes a shape.)
+            return self.teach_crowded_from(canvas, at, 0);
+        }
+        self.teach_crowded_from(canvas, at, if self.teach_closing_spot(given) == given { 0 } else { 1 })
+    }
+
+    fn teach_crowded_from(&self, canvas: Rect, at: Pos2, skip: usize) -> Option<usize> {
+        const REACH: f32 = 6.0;
+        let v = &self.view_tools;
+        let pts: Vec<P> = match self.tool {
+            Tool::Curvature => v.curve.pts.iter().map(|q| q.0).collect(),
+            Tool::Pen => v.pen.iter().map(|a| a.p).collect(),
+            _ => return None,
+        };
+        pts.iter()
+            .enumerate()
+            .skip(skip)
+            .find(|(_, p)| (self.view.to_screen(canvas, **p) - at).length() <= REACH)
+            .map(|(k, _)| k + 1)
+    }
+
     /// Where a place on the canvas is on screen as the view is, in the
     /// window or out of it (none: it's no place on the canvas, or names
     /// nothing).
@@ -2768,19 +3022,10 @@ impl Studio {
         if let Some(say) = first {
             ops.push_back(Op::Hold((0.35 + say.chars().count() as f64 * 0.02).min(if filming { 0.6 } else { 2.0 })));
         }
-        // (A command given its file: said, since the system's dialog,
-        // where the person will choose theirs, isn't shown.)
-        let note = act.file.as_ref().map(|f| {
-            tr!(
-                "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”.",
-                file = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-            )
-        });
-        let text = match (&act.tip, note) {
-            (_, n) if filming => n,
-            (Some(t), Some(n)) => Some(format!("{t}\n{n}")),
-            (t, n) => t.clone().or(n),
-        };
+        // (A command given its file says nothing about it: the file's
+        // name is the lesson's own, often a temporary one, and means
+        // nothing to the person. A video has no notes at all.)
+        let text = act.tip.clone().filter(|_| !filming);
         let tip = |ops: &mut VecDeque<Op>, title: Option<String>| {
             let title = title.filter(|_| !filming);
             if filming && act.tip.is_some() {
@@ -2803,9 +3048,12 @@ impl Studio {
         let spot = |w: &Where| matches!(w, Where::Mm(..) | Where::Object(_, Some(_)));
         let sights: Vec<Where> = match &act.what {
             What::Click { at, .. } | What::Point(at) if spot(at) => vec![at.clone()],
-            What::Drag { from, to, .. } => {
-                [from, to].into_iter().filter(|w| spot(w) || matches!(w, Where::Object(..))).cloned().collect()
-            }
+            What::Drag { from, to, via, .. } => std::iter::once(from)
+                .chain(via)
+                .chain(std::iter::once(to))
+                .filter(|w| spot(w) || matches!(w, Where::Object(..)))
+                .cloned()
+                .collect(),
             _ => Vec::new(),
         };
         if !sights.is_empty() {
@@ -2858,7 +3106,7 @@ impl Studio {
             What::Menu(path, action, sc) => {
                 if let Some(a) = action {
                     ops.push_back(Op::Check(*a));
-                    if matches!(a, Action::ZoomIn | Action::ZoomOut | Action::ZoomFit) {
+                    if matches!(a, Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::ActualSize) {
                         ops.push_back(Op::View);
                     }
                 }
@@ -2934,14 +3182,14 @@ impl Studio {
                 }
                 ops.push_back(Op::Mods(Modifiers::NONE, None));
             }
-            What::Drag { from, to, mods } => {
+            What::Drag { from, to, via, mods } => {
                 ops.push_back(Op::Mods(*mods, Some(tr("Held for the drag").to_string())));
                 ops.push_back(Op::Go(from.clone()));
                 tip(&mut ops, None);
+                ops.extend([Op::Hold(0.22), Op::Down(Primary), Op::Hold(0.25)]);
+                // (Through each place on the way, the button held.)
+                ops.extend(via.iter().cloned().map(Op::Go));
                 ops.extend([
-                    Op::Hold(0.22),
-                    Op::Down(Primary),
-                    Op::Hold(0.25),
                     Op::Go(to.clone()),
                     Op::Hold(0.3),
                     Op::Up(Primary),
@@ -2958,7 +3206,7 @@ impl Studio {
             }
             What::Shortcut(action, sc, path) => {
                 ops.push_back(Op::Check(*action));
-                if matches!(action, Action::ZoomIn | Action::ZoomOut | Action::ZoomFit) {
+                if matches!(action, Action::ZoomIn | Action::ZoomOut | Action::ZoomFit | Action::ActualSize) {
                     ops.push_back(Op::View);
                 }
                 // Its keys, large, with the command's name under them (the
@@ -3149,16 +3397,21 @@ impl Studio {
                 Ok(Spot::Point(at))
             }
             Where::Mm(x, y) => {
-                let at = self.view.to_screen(canvas, P::new(x * 10.0, y * 10.0));
+                let given = P::new(x * 10.0, y * 10.0);
+                let at = self.view.to_screen(canvas, self.teach_closing_spot(given));
+                if let Some(k) = self.teach_crowded(canvas, at, given) {
+                    return Err(Miss::No(format!(
+                        "({x}, {y}) mm is so close to point {k} of the shape being drawn, as the view is, that a click there takes that point instead of adding one: zoom in on the part first ({{\"zoom\": {{\"mm\": [{x}, {y}], \"across_mm\": 10}}}}), or leave this point out"
+                    )));
+                }
                 if !canvas.shrink(2.0).contains(at) {
                     return Err(Miss::No(format!(
                         "({x}, {y}) mm is outside the view: bring it in first, {{\"zoom\": {{\"mm\": [{x}, {y}], \"across_mm\": 10}}}} (or the whole design, {{\"menu\": \"View › Zoom to Fit\"}})"
                     )));
                 }
-                // Under the lesson's own bar: the bar makes way.
+                // Under the lesson's own bar (the canvas is slid from under
+                // it before a spot is gone to: see `Op::InView`).
                 if bar.expand(6.0).contains(at) {
-                    // (To the canvas's foot; or from there back up.)
-                    self.teach.bar_low = !self.teach.bar_low;
                     return Err(Miss::No(format!("({x}, {y}) mm is under the lesson's bar")));
                 }
                 if let Some(over) = over_at(ctx, at) {
@@ -3311,8 +3564,10 @@ impl Studio {
         };
         let here = |s: &&Seen| {
             let c = s.rect.center();
+            // (Under the lesson's bar only where the bar is what's in
+            // front there: a dialog or a menu opened over it isn't.)
             s.rect.is_positive()
-                && !bar.contains(c)
+                && !(bar.contains(c) && ctx.layer_id_at(c).is_some_and(|l| l.id == bar_layer()))
                 && within.is_none_or(|(r, _)| r.contains(c))
                 && (view(s).0 || self.dock_ui.column_at(c.x).is_some())
         };
@@ -3454,10 +3709,12 @@ impl Studio {
     pub(crate) fn teach_start(&mut self, lesson: Lesson) -> Option<usize> {
         let anew = std::mem::take(&mut self.teach.asked_anew);
         let more = lesson.more;
+        let origin_next = self.teach.origin_next.take();
         // The next steps of a lesson that was started with its first
         // ones, and is still showing them: they follow, and nothing of
         // what it's at changes.
         if !anew && self.teach_joins() {
+            drop(origin_next);
             let run = self.teach.open.as_mut().unwrap();
             let from = run.lesson.steps.len();
             self.teach.menus |= lesson
@@ -3470,9 +3727,12 @@ impl Studio {
                 run.lesson.video_title = lesson.video_title;
             }
             run.more = more.then(std::time::Instant::now);
+            // (Kept with them, for its card.)
+            self.teach_keep();
             return Some(from);
         }
         if !anew && self.teach_goes_on() {
+            drop(origin_next);
             let run = self.teach.open.as_mut().unwrap();
             run.more = more.then(std::time::Instant::now);
             let from = run.at.min(run.lesson.steps.len());
@@ -3487,9 +3747,9 @@ impl Studio {
             if run.lesson.video_title.is_empty() {
                 run.lesson.video_title = lesson.video_title;
             }
-            // (Played on, or a step and then their turn, as the bar's
-            // Autoplay has it: as from the start.)
-            run.playing = self.prefs.teach_autoplay;
+            // (Played on, as from the start.)
+            run.playing = !self.teach.start_paused;
+            run.frozen = false;
             run.state = State::Gap(0.0);
             run.mark = None;
             run.tip = None;
@@ -3499,6 +3759,7 @@ impl Studio {
                 .iter()
                 .flat_map(|s| &s.acts)
                 .any(|a| matches!(&a.what, What::Menu(path, ..) if path[0] != APP_MENU));
+            self.teach_keep();
             return Some(from);
         }
         // (What they had before any lesson: one given in another's place
@@ -3517,6 +3778,10 @@ impl Studio {
             self.teach.agent_away = true;
         }
         let pointer = self.teach.left_at.unwrap_or(self.canvas_rect.center());
+        // (A new lesson is what the teacher answered with.)
+        self.teach.ask.waiting = None;
+        self.teach.ask.reply = None;
+        self.teach.ask.page = None;
         self.teach.menus = lesson
             .steps
             .iter()
@@ -3524,17 +3789,20 @@ impl Studio {
             .any(|a| matches!(&a.what, What::Menu(path, ..) if path[0] != APP_MENU));
         // On the design itself: beside it (Split, on the bar) is asked
         // for in the lesson, and isn't how the next one starts. Played
-        // through unless the bar's Autoplay is off: then a step is shown
-        // and it's their turn.
+        // through (paused from the bar, a step is shown and it's their
+        // turn).
         #[cfg(test)]
         let beside = self.teach.beside_next;
         #[cfg(not(test))]
         let beside = false;
+        if let Some(o) = origin_next {
+            self.teach.origin = Some(o);
+        }
         self.teach.open = Some(Run {
             lesson,
             at: 0,
             state: State::Gap(0.0),
-            playing: self.prefs.teach_autoplay,
+            playing: !self.teach.start_paused,
             before: Vec::new(),
             pointer,
             down: None,
@@ -3555,7 +3823,11 @@ impl Studio {
             nothing: Vec::new(),
             left_out: 0,
             rush: false,
+            frozen: false,
+            ended: Vec::new(),
             more: more.then(std::time::Instant::now),
+            card: None,
+            start: Some(self.teach_before()),
         });
         if beside {
             self.teach_split(true);
@@ -3631,6 +3903,9 @@ impl Studio {
     }
 
     fn teach_close(&mut self, how: Outcome) {
+        self.teach.ask = ask::Ask::default();
+        self.teach_keep();
+        self.teach_picture_tick(true);
         let Some(mut run) = self.teach.open.take() else { return };
         run.let_go(0.0);
         // (A video being made of it goes with it, in the window or out
@@ -3640,7 +3915,10 @@ impl Studio {
         // (The view on its way back to what it was is there at once; and
         // one the teacher drew in or out by itself goes back, on the
         // lesson's own document.)
-        if let Some((_, to, _)) = run.view_back.take() {
+        if let Some((_, to, _)) = run.view_back.take()
+            && self.teach.split.is_none()
+            && self.session.rec == run.rec
+        {
             self.view = to;
         } else if let Some(to) = run.own_view.take()
             && self.teach.split.is_none()
@@ -3653,8 +3931,10 @@ impl Studio {
         self.teach.file = None;
         self.teach.left = false;
         self.teach.moved = false;
+        // (A lesson closed from behind, another tab in front: none is away
+        // now, and a card can open one again.)
+        self.teach.away = false;
         self.teach.run_next = None;
-        self.teach.bar_low = false;
         self.teach.left_at = Some(run.pointer);
         if let Ok(mut s) = self.teach.shared.lock() {
             s.inject.append(&mut run.events);
@@ -3669,7 +3949,14 @@ impl Studio {
         self.teach.split = None;
         self.teach.menus = false;
         self.teach.was = None;
+        // Stop any in-flight `join` rehearsal before dropping `self.teach.origin`
+        // so its child process doesn't lose its working directory mid-run.
+        if self.teach.rehearsal.as_ref().is_some_and(|r| r.is_joining()) {
+            self.teach.rehearsal = None;
+        }
         self.teach.origin = None;
+        self.teach.ahead = None;
+        self.teach.ahead_tried = false;
         self.teach.untold = None;
         // The conversation, back where it was (unless they've brought it
         // out again themselves).
@@ -3712,7 +3999,45 @@ impl Studio {
         s.frames = 0;
         self.teach.turns += 1;
         s.due = None;
+        // (Their design asked to be made the teacher's while that was in
+        // front: now it's theirs that is.)
+        let update = !teacher && std::mem::take(&mut s.update_own);
+        let teachers = update.then(|| s.other.doc.clone());
         self.teach.split = Some(s);
+        if let Some(doc) = teachers {
+            self.teach_take_teachers(doc);
+        }
+    }
+
+    /// The person's side of a split made the teacher's (Update, on it): at
+    /// once where theirs is in front, else when it next is (the teacher
+    /// isn't stopped for it).
+    pub(crate) fn teach_split_update(&mut self) {
+        let Some(s) = &mut self.teach.split else { return };
+        if s.teacher_live {
+            s.update_own = true;
+            return;
+        }
+        let doc = s.other.doc.clone();
+        self.teach_take_teachers(doc);
+    }
+
+    /// Their design, in front, made `doc` (the teacher's copy), as an edit
+    /// of theirs they can undo; and from then, as theirs was when the
+    /// canvas was split (turned off, the teacher's goes on in its place).
+    fn teach_take_teachers(&mut self, doc: Document) {
+        let _ = self.structural(|d| {
+            let (path, name) = (d.path.take(), std::mem::take(&mut d.name));
+            *d = doc;
+            d.path = path;
+            d.name = name;
+            Ok(())
+        });
+        self.replan_soon();
+        let key = crate::review::doc_key(&self.doc);
+        if let Some(s) = &mut self.teach.split {
+            s.own_key = key;
+        }
     }
 
     /// What the document in front has in hand, taken from the window.
@@ -3877,7 +4202,7 @@ impl Studio {
                 pen_continue: self.view_tools.pen_continue,
             };
             let own_key = crate::review::doc_key(&self.doc);
-            self.teach.split = Some(Split { other, teacher_live: false, frames: 0, due: None, own_mixed: None, hand, own_key });
+            self.teach.split = Some(Split { other, teacher_live: false, frames: 0, due: None, own_mixed: None, hand, own_key, update_own: false });
             // The teacher's pointer goes with its copy, into the left
             // half: as far across that as it was across the whole.
             let all = self.teach.area.unwrap_or(self.canvas_rect);
@@ -4032,6 +4357,7 @@ impl Studio {
             painter.rect_stroke(left.shrink(1.0), 0.0, Stroke::new(2.0, BLUE.gamma_multiply(0.55)), egui::StrokeKind::Inside);
         }
         // Whose is whose, at the foot of each (the bar is at the top).
+        let mut update = false;
         for (pane, name, fill) in [
             (left, tr("Teacher"), BLUE),
             (right, tr("Your design"), if pal.dark { Color32::from_gray(70) } else { Color32::from_gray(105) }),
@@ -4043,6 +4369,24 @@ impl Studio {
             );
             painter.rect_filled(r, r.height() / 2.0, fill);
             painter.galley(r.min + Vec2::new(8.0, 3.0), g, Color32::WHITE);
+            // Beside theirs: their design made the teacher's.
+            if pane == right {
+                let name = tr("Update");
+                let g = painter.layout_no_wrap(name.to_string(), egui::FontId::proportional(11.5), Color32::WHITE);
+                let b = Rect::from_min_size(Pos2::new(r.right() + 6.0, r.top()), g.size() + Vec2::new(16.0, 6.0));
+                let resp = ui.interact(b, ui.scope_id().with("teach-split-update"), egui::Sense::click());
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+                // (The teacher's blue: it brings the teacher's side over.)
+                let fill = if resp.hovered() { BLUE.gamma_multiply(1.15) } else { BLUE };
+                painter.rect_filled(b, b.height() / 2.0, fill);
+                painter.galley(b.min + Vec2::new(8.0, 3.0), g, Color32::WHITE);
+                if resp.on_hover_text(tr("Make your design the teacher's, as it is now (Undo takes it back)")).clicked() {
+                    update = true;
+                }
+            }
+        }
+        if update {
+            self.teach_split_update();
         }
     }
 
@@ -4052,12 +4396,11 @@ impl Studio {
     fn teach_windows(&self, ctx: Option<&egui::Context>) -> Vec<(String, Rect, Option<egui::LayerId>)> {
         // (Not the one everything is in.)
         let canvas = self.canvas_rect;
-        let mut out: Vec<(String, Rect, Option<egui::LayerId>)> = self
-            .teach
-            .seen()
-            .into_iter()
+        let seen = self.teach.seen();
+        let mut out: Vec<(String, Rect, Option<egui::LayerId>)> = seen
+            .iter()
             .filter(|s| s.role == accesskit::Role::Window && !s.rect.contains_rect(canvas))
-            .map(|s| (s.label, s.rect, None))
+            .map(|s| (s.label.clone(), s.rect, None))
             .collect();
         let Some(ctx) = ctx else { return out };
         // (A dialog isn't named in the tree, nor a popup.)
@@ -4077,7 +4420,6 @@ impl Studio {
             }
             (modal, layers)
         });
-        let seen = self.teach.seen();
         for (l, r) in layers {
             // (Something drawn on it, by which it's told it's really open.)
             if !r.is_positive() || !seen.iter().any(|s| on_layer(ctx, s, l)) {
@@ -4275,7 +4617,8 @@ impl Studio {
     /// the window, unless it's that lesson's own: its next steps, which
     /// join it, or its end.
     pub(crate) fn teach_waits_its_turn(&self, args: &Value) -> bool {
-        !flag(args, "stop") && (self.teach.asked_anew || !(self.teach_joins() || self.teach_goes_on()))
+        !flag(args, "stop")
+            && (args.get("from").is_some_and(|v| !v.is_null()) || self.teach.asked_anew || !(self.teach_joins() || self.teach_goes_on()))
     }
 
     /// The answer to a call that comes while a lesson has the window (a
@@ -4315,6 +4658,7 @@ impl Studio {
         if let Some((p, _)) = self.teach.look.take() {
             let _ = p.call.reply.send(crate::mcp::ToolResult::error("Asked again before it was answered.".to_string()));
         }
+        self.teach.look_called = false;
         self.teach.look = Some((Parked { call, at }, 0));
         if let Some(ctx) = &self.teach.ctx {
             ctx.request_repaint();
@@ -4337,7 +4681,18 @@ impl Studio {
             return;
         }
         const WHERE: &str = "ZigZag's window isn't in sight now (covered by other windows, minimised, hidden or on another desktop)";
-        if self.teach.look.as_ref().is_some_and(|(p, _)| p.at.elapsed() > UNSEEN) {
+        // What's on screen asked for: it waits for the window (the person
+        // is often in another one while the teacher works, a picture being
+        // made), the app's icon asking for them, and the teacher goes on as
+        // soon as they're back; told it can't be read only near the end of
+        // its client's patience.
+        const LOOK_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+        if self.teach.look.as_ref().is_some_and(|(p, _)| p.at.elapsed() > UNSEEN) && !self.teach.look_called {
+            self.teach.look_called = true;
+            ctx.send_viewport_cmd(egui::ViewportCommand::RequestUserAttention(egui::UserAttentionType::Informational));
+        }
+        if self.teach.look.as_ref().is_some_and(|(p, _)| p.at.elapsed() > LOOK_WAIT) {
+            self.teach.look_called = false;
             let (p, _) = self.teach.look.take().unwrap();
             let result = crate::mcp::ToolResult::error(format!(
                 "{WHERE}, so what's on screen can't be read. Ask the person to bring ZigZag's window into view, then ask again."
@@ -4529,7 +4884,7 @@ impl Studio {
                 t.insert("palette".into(), json!(self.palettes.name(source)));
                 t.insert(
                     "about".into(),
-                    json!("The threads in the picker that {\"click\": \"Thread Color\"} opens (the swatch under the tools; one click opens it, another on the swatch closes it, and so does Escape or its Close; it stays open after a thread is clicked), each by the name it's clicked by there. The swatch in the bar under a selection, \"Thread color\", opens the same picker."),
+                    json!("The threads in the picker that {\"click\": \"Thread Color\"} opens (the swatch under the tools; one click opens it, another on the swatch closes it, and so does Escape or its Close; it stays open after a thread is clicked), each by the name it's clicked by there. The swatch in the bar under a selection, \"Thread color\", opens the same picker. The picker colors what's selected, so the object stays selected until its thread is clicked. Not the Threads panel: a click on a row there selects every object in that thread instead, and its swatch changes that thread everywhere."),
                 );
                 t.insert("threads".into(), json!(names));
                 if extra > 0 {
@@ -4665,6 +5020,9 @@ impl Studio {
 
     /// The design, tool and selection back as they were before a step.
     fn teach_restore(&mut self, b: &Before) {
+        // (What the step had half done goes first: a path part way drawn
+        // would otherwise be added by the change of tool below.)
+        self.teach_close_popups();
         if crate::review::doc_key(&self.doc) != b.key {
             let doc = b.doc.clone();
             let _ = self.structural(|d| {
@@ -4685,6 +5043,46 @@ impl Studio {
         self.set_selection(&sel);
     }
 
+    /// What a step had half done that isn't in the design (a menu or a
+    /// list open, a path part way drawn), gone: as the step is taken back,
+    /// or put as it ends. (A path part way drawn would be added as a shape
+    /// by the change of tool, or go on into the next shape's clicks.)
+    pub(crate) fn teach_close_popups(&mut self) {
+        if let Some(ctx) = self.teach.ctx.clone().or_else(|| self.egui_ctx.clone()) {
+            egui::Popup::close_all(&ctx);
+        }
+        self.drag = None;
+        self.marquee = None;
+        self.angle_drag = None;
+        self.gesture = Default::default();
+        self.shapes.cancel();
+        self.brush.call_off();
+        self.view_tools.curve = Default::default();
+        self.view_tools.pen.clear();
+        self.view_tools.pen_press = None;
+        self.view_tools.pen_continue = None;
+        self.view_tools.column = Default::default();
+        self.view_tools.build.cancel();
+        self.view_tools.lasso.clear();
+        self.view_tools.marker_drag = None;
+        self.view_tools.measuring = false;
+        self.lettering.typing = None;
+        self.cancel_point_drag();
+        self.call_off_bracket();
+    }
+
+    /// What's said of an object a step names that the design hasn't got:
+    /// the names it has (the newest last), to give it by.
+    fn no_such_object(&self, name: &str) -> String {
+        let n = self.names.len();
+        let shown: Vec<&str> = self.names.iter().skip(n.saturating_sub(40)).map(String::as_str).collect();
+        format!(
+            "there's no object called {name}: the design's objects are {}{} (new ones are numbered on from the highest number the design has, and a picture imported takes one: get_design, or a draft's answer, has their names)",
+            if n > shown.len() { "…, " } else { "" },
+            shown.join(", ")
+        )
+    }
+
     /// The bar's buttons.
     pub(crate) fn teach_next(&mut self) {
         if self.teach.away {
@@ -4694,12 +5092,17 @@ impl Studio {
             // While a step is being shown: the rest of it at once, and on
             // to the one after (played on from there, or not, as it was).
             if matches!(r.state, State::Acting(_)) {
-                if self.teach.film.is_none() {
-                    r.rush = true;
-                    r.tip = None;
+                r.frozen = false;
+                if self.teach.film.is_none() && !self.teach_skip_step() {
+                    // (Not known how it ends here: the rest of it at once.)
+                    if let Some(r) = &mut self.teach.open {
+                        r.rush = true;
+                        r.tip = None;
+                    }
                 }
                 return;
             }
+            r.frozen = false;
             r.playing = false;
             if matches!(r.state, State::Idle | State::Gap(_) | State::Failed(_)) && r.at < r.lesson.steps.len() {
                 r.state = State::Gap(0.0);
@@ -4714,6 +5117,9 @@ impl Studio {
         }
         if let Some(r) = &mut self.teach.open {
             r.playing = on;
+            // (Paused in the middle of a step: stopped there, not at its
+            // end; played, on from there.)
+            r.frozen = !on && matches!(r.state, State::Acting(_)) && self.teach.film.is_none();
             if on && matches!(r.state, State::Idle | State::Failed(_)) {
                 r.state = State::Gap(0.0);
             } else if !on && matches!(r.state, State::Gap(_)) {
@@ -4746,6 +5152,7 @@ impl Studio {
         r.before.truncate(k);
         r.at = to;
         r.playing = false;
+        r.frozen = false;
         r.rush = false;
         r.state = State::Idle;
         r.mark = None;
@@ -4772,7 +5179,8 @@ impl Studio {
         self.teach_side(true);
         self.teach_restore(&r.before[0].1);
         r.before.clear();
-        r.playing = self.prefs.teach_autoplay;
+        r.playing = !self.teach.start_paused;
+        r.frozen = false;
         r.rush = false;
         r.state = State::Gap(0.0);
         r.mark = None;
@@ -4780,26 +5188,6 @@ impl Studio {
         self.teach.open = Some(r);
     }
 
-    /// The bar's Autoplay: whether a lesson plays through by itself (kept
-    /// for the lessons after this one). The one that's open goes on as
-    /// the box now says: played on from the step it waits at, or stopped
-    /// at the end of the step it's showing.
-    pub(crate) fn teach_autoplay(&mut self, on: bool) {
-        if self.prefs.teach_autoplay != on {
-            self.prefs.teach_autoplay = on;
-            self.prefs.save();
-        }
-        if self.teach.film.is_some() {
-            return;
-        }
-        let Some(r) = &self.teach.open else { return };
-        let waits = matches!(r.state, State::Idle) && r.at < r.lesson.steps.len();
-        if on && waits {
-            self.teach_play(true);
-        } else if !on && r.playing {
-            self.teach_play(false);
-        }
-    }
 
     /// The bar's Video button: where to save it, then [`Self::teach_film`].
     pub(crate) fn teach_film_ask(&mut self) {
@@ -4876,7 +5264,7 @@ impl Studio {
             cam: {
                 let mut cam = Camera::new(shape);
                 if let Some(ctx) = &self.teach.ctx {
-                    let mut says: Vec<String> = run.lesson.steps.iter().map(|s| film_say(&s.say)).collect();
+                    let mut says: Vec<String> = run.lesson.steps.iter().map(film_line).collect();
                     says.push(closing(chance / 7));
                     cam.band = shape.band(ctx, &says);
                 }
@@ -4983,9 +5371,12 @@ impl Studio {
         if let Some(run) = &self.teach.open {
             self.teach.pointer = run.pointer;
         }
+        self.teach_card();
+        self.teach_picture_tick(false);
+        self.teach_ask_tick();
+        self.picture_tick();
         let Some(mut run) = self.teach.open.take() else {
             self.teach.ticked = None;
-            self.teach.bar_low = false;
             // The tree goes back to being built only for who asks.
             if std::mem::take(&mut self.teach.our_tree) {
                 ctx.disable_accesskit();
@@ -4995,11 +5386,17 @@ impl Studio {
             }
             return;
         };
-        let (esc, first, tree, acted) = {
+        let (mut esc, first, tree, acted) = {
             let mut s = self.teach.shared.lock().unwrap();
             let first = !std::mem::replace(&mut s.watching, true);
             (std::mem::take(&mut s.esc), first, s.tree, std::mem::take(&mut s.acted))
         };
+        // (Escape with the bar's field open, the keyboard not in it, puts
+        // the field away first, as it does from in it: the lesson stays.)
+        if esc && self.teach.film.is_none() && self.teach.ask.open {
+            self.teach.ask.open = false;
+            esc = false;
+        }
         // A note left up from the step before goes once the person does
         // something of their own: they've moved on from it. (While the
         // teacher works, what they press is held off, and its notes stay.)
@@ -5043,7 +5440,13 @@ impl Studio {
         // traced or read: what comes next isn't there to use until it's
         // done, however long that is.)
         let working = matches!(run.state, State::Acting(_)) && (self.trace_busy() || self.images.import_busy());
-        let waits = choosing || working || self.teach.shared.lock().is_ok_and(|s| !s.inject.is_empty());
+        // (Or it's paused in the middle of a step: nothing moves once the
+        // current pointer press is released so the bar never locks out clicks.)
+        let frozen = run.frozen
+            && run.down.is_none()
+            && matches!(run.state, State::Acting(_))
+            && self.teach.film.is_none();
+        let waits = frozen || choosing || working || self.teach.shared.lock().is_ok_and(|s| !s.inject.is_empty());
         let real = ctx.input(|i| i.time);
         let dt = (real - self.teach.ticked.replace(real).unwrap_or(real)).clamp(0.0, 0.1);
         if !waits {
@@ -5056,6 +5459,7 @@ impl Studio {
                 None => self.prefs.teach_speed.clamp(0.25, 4.0) as f64,
             };
             self.teach.clock += dt * speed;
+            self.teach.pace = speed;
         }
         let now = self.teach.clock;
         // Another document in front.
@@ -5075,6 +5479,7 @@ impl Studio {
                 // own, out of sight, and the window is theirs.
                 run.let_go(now);
                 run.playing = false;
+                run.frozen = false;
                 if !matches!(run.state, State::Done | State::Failed(_)) {
                     run.state = State::Idle;
                 }
@@ -5124,13 +5529,13 @@ impl Studio {
                 run.before.push((at, self.teach_before()));
                 run.mark = None;
                 run.tip = None;
-                self.teach.bar_low = false;
-                let step = &run.lesson.steps[run.at];
+                    let step = &run.lesson.steps[run.at];
                 let ops = match step.acts.first() {
                     Some(a) => self.teach_ops(ctx, a, Some(&step.say)),
                     None => VecDeque::from([Op::Hold(reading(&step.say))]),
                 };
                 run.state = State::Acting(Doing::new(0, ops, now));
+                run.frozen = false;
                 run.folds = None;
                 run.began = now;
                 run.left_out = 0;
@@ -5176,8 +5581,7 @@ impl Studio {
                 if run.playing {
                     run.tip = None;
                 }
-                self.teach.bar_low = false;
-                if let Some(to) = run.own_view.take()
+                    if let Some(to) = run.own_view.take()
                     && self.teach.split.is_none()
                 {
                     run.view_back = Some((self.view, to, now));
@@ -5219,15 +5623,21 @@ impl Studio {
         // the choice, a panel's row that the choice took away).
         if let Some(m) = run.mark {
             let same = |r: Rect| (r.min - m.min).length() < 3.0 && (r.max - m.max).length() < 3.0;
-            if !self.teach.seen().iter().any(|s| same(s.rect)) {
+            let still_there = self
+                .teach
+                .shared
+                .lock()
+                .is_ok_and(|s| s.seen.iter().any(|s| same(s.rect)));
+            if !still_there {
                 run.mark = None;
             }
         }
         let teachers = matches!(run.state, State::Acting(_) | State::Gap(_));
-        let busy = teachers
+        let active_step = teachers && !frozen && !choosing && !working;
+        let busy = active_step
             || self.teach.copy_in_front()
             || !run.rings.is_empty()
-            || run.keys.is_some()
+            || (KEYS_SHOWN && run.keys.is_some())
             || sliding
             || run.view_back.is_some();
         // (Between the steps of a lesson played through as well: a drag
@@ -5298,28 +5708,49 @@ impl Studio {
             s.hold = hold;
             s.down = run.down.is_some();
             s.free = if filming { Vec::new() } else { vec![run.bar] };
+            // (Theirs while the field has the keyboard, or is about to:
+            // open with the keyboard elsewhere, after a question is sent or
+            // a button pressed, their keys are held off as ever, and none
+            // reaches the tools the teacher is working with.)
+            let ask = &self.teach.ask;
+            s.typing = !filming
+                && ask.open
+                && (ask.focus || ask.field.is_some_and(|id| ctx.memory(|m| m.has_focus(id))));
         }
         let (at, n) = (run.at, run.lesson.steps.len());
         self.teach.open = Some(run);
         if let Some(a) = self.teach.run_next.take() {
             self.run_action(a);
         }
-        // (Capture mode, for a script: the first lesson played through is
-        // saved as a video at once, where `ZIGZAG_CAPTURE_LESSON` says.)
-        if matches!(outcome, Some(Outcome::Shown))
-            && self.capture.is_some()
+        match outcome {
+            Some(Outcome::Shown) => self.teach_on_shown(at, n),
+            Some(o) => self.teach_answer(o, at, n),
+            None => {}
+        }
+        if busy {
+            ctx.request_repaint();
+        } else if choosing || working {
+            // Waiting on a file dialog or background trace/import: poll gently
+            // instead of spinning at monitor refresh rate.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// Run finalization when a lesson finishes via `Outcome::Shown` (shared by
+    /// normal step completion and `Next` skipping the last step).
+    pub(super) fn teach_on_shown(&mut self, at: usize, steps: usize) {
+        if self.teach.film.is_none() {
+            self.teach_keep();
+            self.teach_picture_due();
+        }
+        if self.capture.is_some()
             && !self.teach.film_scripted
             && let Some(to) = std::env::var_os("ZIGZAG_CAPTURE_LESSON")
         {
             self.teach.film_scripted = true;
             self.teach_film(std::path::PathBuf::from(to));
         }
-        if let Some(o) = outcome {
-            self.teach_answer(o, at, n);
-        }
-        if busy {
-            ctx.request_repaint();
-        }
+        self.teach_answer(Outcome::Shown, at, steps);
     }
 
     /// Carry the step in hand on by a frame.
@@ -5343,6 +5774,18 @@ impl Studio {
                     run.took[run.at] = now - run.began;
                     run.nothing.resize(n, false);
                     run.nothing[run.at] = !step.acts.is_empty() && run.left_out >= step.acts.len();
+                }
+                // (Rehearsing: how the step left the design, for Next in
+                // the window to go straight to. In the window: the same,
+                // for when it's shown again.)
+                if self.teach.rehearsing && rehearse::on() {
+                    self.rehearsal_keep_step(run.at);
+                } else if self.teach.film.is_none()
+                    && let Some(from) = run.before.iter().find(|(s, _)| *s == run.at).map(|(_, b)| b.key)
+                {
+                    let k = run.at;
+                    run.ended.retain(|e| e.step != k);
+                    run.ended.push(Ended { step: k, from, given: step.given.clone(), after: self.teach_before(), view: self.view });
                 }
                 run.at += 1;
                 // (Hurried to its end by Next: the step after it is what
@@ -5369,6 +5812,9 @@ impl Studio {
                     // that shows only while the pointer is over its part
                     // of a window): on to where it was, where it shows
                     // again; and looked for anew from there.
+                    // (The keys held for it: an Alt-click adds a corner,
+                    // and never closes a shape.)
+                    self.teach.locating_mods = run.mods;
                     let found = self.teach_locate(ctx, &w, run.bar);
                     let State::Acting(d) = &mut run.state else { unreachable!() };
                     match found {
@@ -5448,7 +5894,9 @@ impl Studio {
                             return Err("it's scrolled out of sight in its panel, and scrolling didn't bring it in".into());
                         }
                         d.glide = None;
-                        let dt = ctx.input(|i| i.stable_dt).min(0.05);
+                        // (At the lesson's pace: a view drawn in, or the
+                        // pointer wheeling, keeps up with its clock.)
+                        let dt = ctx.input(|i| i.stable_dt).min(0.05) * self.teach.pace as f32;
                         // (A dock down to its icons is narrower than
                         // the margin kept inside one.)
                         let inner = view.shrink(30.0);
@@ -5598,6 +6046,10 @@ impl Studio {
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         if now - d.since > PATIENCE && d.by_row && d.hop.is_none() {
                             let Where::Layer(name) = &w else { return Err(why) };
+                            // (Not there at all, rather than out of reach.)
+                            if self.resolve(Some(&Value::String(name.clone()))).is_err() {
+                                return Err(self.no_such_object(name));
+                            }
                             return Err(format!(
                                 "{name} can't be clicked on the canvas, even close in (it's under other objects, or locked or hidden), and its row isn't in the Layers panel's list either: hide or move what covers it in a step before"
                             ));
@@ -5719,7 +6171,9 @@ impl Studio {
                         let at = self.view.to_screen(canvas, middle);
                         let small = canvas.width().min(canvas.height());
                         let State::Acting(d) = &mut run.state else { unreachable!() };
-                        let dt = ctx.input(|i| i.stable_dt).min(0.05);
+                        // (At the lesson's pace: a view drawn in, or the
+                        // pointer wheeling, keeps up with its clock.)
+                        let dt = ctx.input(|i| i.stable_dt).min(0.05) * self.teach.pace as f32;
                         match part {
                             // The pointer over it; all of the design in
                             // view first, if it's out of sight as the
@@ -5858,31 +6312,30 @@ impl Studio {
                         }
                         frame = true;
                     } else if run.bar.is_positive() && spots.iter().any(|s| run.bar.expand(6.0).contains(*s)) {
-                        // Under the lesson's own bar: that makes way
-                        // first (what else is over the spot is seen once
-                        // it has), to the canvas's foot or back to its
-                        // top, whichever leaves every spot clear. Both
-                        // ends of a drag from corner to corner may leave
-                        // it no place: then the view is drawn out until
-                        // they're all below a bar at the top.
+                        // Under the lesson's own bar, which stays where it
+                        // is: the canvas is slid down from under it until
+                        // every spot is below it. Where that would take
+                        // one off the canvas's foot (a drag from corner to
+                        // corner), the view is drawn out instead until
+                        // they're all below the bar.
                         let bar = run.bar.expand(6.0);
-                        let put = |y: f32| bar.translate(Vec2::new(0.0, y - bar.top()));
-                        let (high, low) = (put(canvas.top() + 4.0), put(canvas.bottom() - bar.height() - 6.0));
-                        let free = |r: Rect| !spots.iter().any(|s| r.contains(*s));
+                        let top = spots.iter().map(|s| s.y).fold(f32::MAX, f32::min);
+                        let foot = spots.iter().map(|s| s.y).fold(f32::MIN, f32::max);
+                        let down = bar.bottom() + 8.0 - top;
                         let State::Acting(d) = &mut run.state else { unreachable!() };
-                        if free(low) && !self.teach.bar_low {
-                            self.teach.bar_low = true;
-                            return Ok(());
-                        } else if free(high) && self.teach.bar_low && d.cleared < 2 {
+                        if down > 0.0 && foot + down <= room.bottom() && d.cleared < 3 {
                             d.cleared += 1;
-                            self.teach.bar_low = false;
+                            run.own_view.get_or_insert(self.view);
+                            d.ops.push_front(Op::Hold(0.15));
+                            d.ops.push_front(Op::Slide(Vec2::new(0.0, down)));
+                            d.slid = Vec2::ZERO;
+                            d.since = now;
                             return Ok(());
                         } else if d.cleared < 4 {
                             d.cleared += 1;
-                            self.teach.bar_low = false;
                             run.own_view.get_or_insert(self.view);
                             let mid = canvas.center();
-                            let up = (mid.y - high.bottom() - 8.0).max(40.0);
+                            let up = (mid.y - bar.bottom() - 8.0).max(40.0);
                             let most = spots
                                 .iter()
                                 .map(|s| {
@@ -6121,25 +6574,77 @@ fn paint_pointer(p: &egui::Painter, at: Pos2, own_glyph: bool, strength: f32, si
 const BAR_PAD: f32 = 14.0;
 const BAR_SAY: f32 = 14.5;
 
-/// How far into the lesson its bar is: "2/8" on a small tab, read out as
-/// `label` ("Step 2 of 8").
-fn step_badge(ui: &mut egui::Ui, at: usize, of: usize, more: bool, label: &str, failed: bool) -> egui::Response {
+/// How far into the lesson its bar is ("2/8", read out as `label`, "Step
+/// 2 of 8") and the tool in hand, as one piece in two parts, a rule
+/// between them: in front of the step's sentence. (The tool alone where
+/// there's none in hand: the lesson is over, or a step failed.)
+fn step_badge(
+    ui: &mut egui::Ui,
+    at: usize,
+    of: usize,
+    more: bool,
+    label: &str,
+    failed: bool,
+    tool: Option<(crate::icons::Icon, &str)>,
+) -> egui::Response {
     let p = crate::theme::pal_ui(ui);
-    // (A grey tab, not the selection's blue: near black with light
-    // figures in the dark appearance, a light grey with dark figures in
-    // the light one; amber for a step that couldn't be shown.)
+    // (On the bar's light ground, as End is; amber for a step that
+    // couldn't be shown.)
     let (fill, ink) = match (failed, p.dark) {
         (true, true) => (p.warning.gamma_multiply(0.38), p.text),
         (true, false) => (p.warning.gamma_multiply(0.2), p.text),
-        (false, true) => (Color32::from_gray(14), Color32::from_gray(232)),
-        (false, false) => (Color32::from_gray(218), Color32::from_gray(38)),
+        (false, _) => (p.hover, p.text),
     };
     let g = ui.painter().layout_no_wrap(format!("{}/{}{}", at, of, if more { "+" } else { "" }), crate::theme::semibold(11.5), ink);
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(g.size().x + 14.0, 18.0), egui::Sense::hover());
+    let step_w = g.size().x + 16.0;
+    let t = tool.map(|(icon, name)| (icon, name, ui.painter().layout_no_wrap(name.to_string(), egui::FontId::proportional(12.0), ink)));
+    let tool_w = t.as_ref().map_or(0.0, |(_, _, g)| 1.0 + 8.0 + 14.0 + 5.0 + g.size().x + 9.0);
+    let (r, _) = ui.allocate_exact_size(Vec2::new(step_w + tool_w, CHIP_H), egui::Sense::hover());
+    ui.painter().rect_filled(r, CHIP_R, fill);
+    let step = Rect::from_min_size(r.min, Vec2::new(step_w, CHIP_H));
+    ui.painter().galley(step.center() - g.size() / 2.0, g, ink);
+    let resp = ui.interact(step, ui.scope_id().with("lesson-step"), egui::Sense::hover());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, label));
-    ui.painter().rect_filled(r, 9.0, fill);
-    ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
+    if let Some((icon, name, g)) = t {
+        // The rule between the two parts: the bar's own ground.
+        ui.painter().vline(step.right() + 0.5, (r.top() + 5.0)..=(r.bottom() - 5.0), Stroke::new(1.0, p.toolbar));
+        let part = Rect::from_min_max(Pos2::new(step.right() + 1.0, r.top()), r.max);
+        let icon_r = Rect::from_center_size(Pos2::new(part.left() + 8.0 + 7.0, part.center().y), Vec2::splat(14.0));
+        crate::icons::paint(ui.painter(), icon_r, icon, ink);
+        ui.painter().galley(Pos2::new(icon_r.right() + 5.0, part.center().y - g.size().y / 2.0), g, ink);
+        let tool = ui.interact(part, ui.scope_id().with("lesson-tool"), egui::Sense::hover());
+        tool.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, name));
+    }
     resp.on_hover_text(label)
+}
+
+/// How tall the bar's small pieces are (the tool in hand, End, the step's
+/// badge), and how round.
+const CHIP_H: f32 = 22.0;
+const CHIP_R: f32 = 5.0;
+
+/// The bar's End: as tall as the step's piece, on the same ground.
+/// Blue once the lesson's done (`done`): what there is left to press.
+fn end_button(ui: &mut egui::Ui, done: bool) -> egui::Response {
+    let p = crate::theme::pal_ui(ui);
+    let name = zigzag::i18n::trc("lesson", "End");
+    let ink = if done { Color32::WHITE } else { p.text };
+    let g = ui.painter().layout_no_wrap(name.to_string(), egui::FontId::proportional(12.0), ink);
+    let (r, resp) = ui.allocate_exact_size(Vec2::new((g.size().x + 20.0).max(44.0), CHIP_H), egui::Sense::click());
+    // (By a name of its own: a satin's End, in the Stitch panel, is
+    // another thing.)
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("End the lesson")));
+    let fill = match (done, resp.is_pointer_button_down_on(), resp.hovered()) {
+        (true, true, _) => p.accent.gamma_multiply(0.8),
+        (true, _, true) => p.accent.gamma_multiply(1.15),
+        (true, _, _) => p.accent,
+        (false, true, _) => p.pressed,
+        (false, _, true) => p.control,
+        _ => p.hover,
+    };
+    ui.painter().rect_filled(r, CHIP_R, fill);
+    ui.painter().galley(r.center() - g.size() / 2.0, g, ink);
+    resp.on_hover_text(tr("End the lesson and go back to what you were doing"))
 }
 
 /// A button of the lesson's bar with its name beside its icon (`words`;
@@ -6505,14 +7010,10 @@ impl Studio {
         let look = matches!(stage, Some(Stage::Title(_) | Stage::Rolling | Stage::Tail(_)));
         let lead = matches!(stage, Some(Stage::Lead(_)));
         let width = (canvas.width() - 24.0).clamp(240.0, 600.0);
-        let mut at = Pos2::new(canvas.center().x - width / 2.0, canvas.top() + if lower { 52.0 } else { 10.0 });
-        // A window of the app's open there (Trace Image, a dialog): the
-        // bar goes to the foot of the canvas, out of its way.
-        let tall = if run.bar.is_positive() { run.bar.height() } else { 62.0 };
-        let top = Rect::from_min_size(at, Vec2::new(width, tall));
-        if self.teach.bar_low || self.teach_windows(Some(ctx)).iter().any(|(_, w, _)| w.intersects(top)) {
-            at.y = canvas.bottom() - tall - 12.0;
-        }
+        // (Always there: a menu, a list or a window opened over it is
+        // drawn over it, and the canvas is slid from under it for a spot
+        // the teacher works on.)
+        let at = Pos2::new(canvas.center().x - width / 2.0, canvas.top() + if lower { 52.0 } else { 10.0 });
         let n = run.lesson.steps.len();
         let k = run.shown(beside);
         let theirs = run.their_turn(beside);
@@ -6553,22 +7054,58 @@ impl Studio {
                 tr("Choose the file in the dialog: the lesson goes on from there.").to_string()
             }
             // (A video's words are few: the step's first clause.)
-            _ if self.teach.film.is_some() => film_say(&run.lesson.steps[k].say),
+            _ if self.teach.film.is_some() => film_line(&run.lesson.steps[k]),
             _ => run.lesson.steps[k].say.clone(),
         };
         let failed = matches!(run.state, State::Failed(_));
         let finished = matches!(run.state, State::Done);
+        let last_shape = self.prefs.teach_shape;
+        // Talking to the teacher (see [`ask`]): waiting for it, or its
+        // answer, in the step's place on the bar; the field to write in.
+        let thinking = self
+            .teach
+            .ask
+            .waiting
+            .as_ref()
+            .filter(|(_, at)| self.agent.running() || *at == ask::QUEUED)
+            .map(|(q, _)| q.clone());
+        // (Sent while the teacher was at something else: it reads it next.)
+        let queued = self.teach.ask.waiting.as_ref().is_some_and(|(_, at)| *at == ask::QUEUED);
+        let reply = self.teach.ask.reply.clone();
+        // (An earlier answer, paged back to: shown in the last one's place.
+        // Clone only the single displayed entry rather than the whole Vec every frame.)
+        let history_len = self.teach.ask.history.len();
+        let page = self.teach.ask.page.filter(|&i| i < history_len);
+        let displayed_answer: Option<(String, String)> = page
+            .and_then(|i| self.teach.ask.history.get(i).cloned())
+            .or_else(|| reply.clone())
+            .or_else(|| self.teach.ask.history.last().cloned());
+        let mut turn_page: Option<Option<usize>> = None;
+        let can_ask = self.teach.film.is_none() && self.teach.making.is_none();
+        let mut ask_toggle = false;
+        let mut ask_send = false;
+        let mut ask_close = false;
+        let mut go_on = false;
         let playing = run.playing && !failed && !finished;
-        let title = run.lesson.title.clone();
+        // The tool in hand, by its name and icon, in front of the step's
+        // sentence, while the lesson is under way.
+        let in_hand = (!finished && !failed).then(|| {
+            use zigzag::i18n::trc;
+            if self.tool == Tool::Shape {
+                let k = self.shapes.kind;
+                (k.icon(), tr!("{tool} Tool", tool = tr(k.name())))
+            } else {
+                (crate::glossary::icon(self.tool), tr!("{tool} Tool", tool = trc("tool", crate::glossary::tool(self.tool).name)))
+            }
+        });
         let mut split = None;
         let mut asked = None;
+        let mut collapse: Option<bool> = None;
         // The bar, drawn as the canvas's other bars are (a group's, an
         // object's stitches): what the step is on its first line with the
         // lesson's controls, the step's sentence under it.
         use crate::theme::space;
         let speed = self.prefs.teach_speed;
-        let mut auto = self.prefs.teach_autoplay;
-        let mut autoplay: Option<bool> = None;
         let mut faster = false;
         let mut film: Option<Shape> = None;
         let making = self.teach.making.as_ref().map(|m| (m.done, m.left()));
@@ -6580,6 +7117,52 @@ impl Studio {
             // (The step's words are drawn with the rest of what the video
             // has over the window, below.)
             Rect::NOTHING
+        } else if self.teach.collapsed {
+            // Collapsed: in the canvas's corner, the step and its words on
+            // one line, as wide as they need (the width going there as the
+            // words change), and the way back out.
+            let label = if finished { tr("Lesson").to_string() } else { tr!("Step {n} of {count}", n = k + 1, count = n) };
+            let words = ctx.fonts_mut(|f| f.layout_no_wrap(say.clone(), egui::FontId::proportional(BAR_SAY), p.text)).size().x;
+            let badge = ctx.fonts_mut(|f| f.layout_no_wrap(format!("{}/{}+", k + 1, n), crate::theme::semibold(11.5), p.text)).size().x + 16.0;
+            let most = (canvas.width() - 24.0).clamp(200.0, 600.0);
+            let want = (BAR_PAD * 2.0 + badge + 8.0 + words + 8.0 + CHIP_H + 2.0).min(most);
+            let wide = ctx.animate_value_with_time(egui::Id::unique("teach-bar-collapsed-width"), want, 0.2);
+            let corner = Pos2::new(canvas.left() + 10.0, at.y);
+            egui::Area::new(bar_layer())
+                .order(egui::Order::Foreground)
+                .fixed_pos(corner)
+                .show(ctx, |ui| {
+                    ui.set_width(wide);
+                    egui::Frame::new()
+                        .fill(p.toolbar)
+                        .stroke(Stroke::new(1.0, p.separator))
+                        .corner_radius(7.0)
+                        .inner_margin(egui::Margin::symmetric(BAR_PAD as i8, (space::S + 2.0) as i8))
+                        .show(ui, |ui| {
+                            use crate::icons::Icon;
+                            use crate::theme::icon_button;
+                            let inner = (wide - BAR_PAD * 2.0).max(40.0);
+                            ui.set_width(inner);
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                ui.set_min_height(CHIP_H);
+                                step_badge(ui, k + 1, n, run.more.is_some(), &label, failed && !more, None);
+                                let room = (ui.available_width() - CHIP_H - 8.0).max(0.0);
+                                let color = if failed { p.warning } else { p.text };
+                                ui.allocate_ui_with_layout(Vec2::new(room, CHIP_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.set_max_width(room);
+                                    ui.add(egui::Label::new(egui::RichText::new(say.as_str()).size(BAR_SAY).color(color)).truncate());
+                                });
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    if icon_button(ui, Icon::ChevronsRight, tr("Expand the Lesson Bar"), false, CHIP_H).clicked() {
+                                        collapse = Some(false);
+                                    }
+                                });
+                            });
+                        });
+                })
+                .response
+                .rect
         } else {
             egui::Area::new(bar_layer())
             .order(egui::Order::Foreground)
@@ -6595,55 +7178,78 @@ impl Studio {
                         use crate::icons::Icon;
                         use crate::theme::icon_button;
                         ui.spacing_mut().item_spacing = Vec2::new(space::XS, space::XS);
-                        // What the lesson is and how far in it is; the
-                        // step's sentence; then, under a rule, a row of
-                        // the lesson's controls by themselves.
-                        ui.horizontal(|ui| {
-                            let head = if finished {
-                                tr("Lesson").to_string()
-                            } else {
-                                tr!("Step {n} of {count}", n = k + 1, count = n)
-                            };
-                            step_badge(ui, k + 1, n, run.more.is_some(), &head, failed && !more);
-                            // At the right, by itself: the way out of the
-                            // lesson, back to what they were doing.
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let end = ui
-                                    .add(egui::Button::new(zigzag::i18n::trc("lesson", "End")).small().min_size(Vec2::new(44.0, 20.0)))
-                                    .on_hover_text(tr("End the lesson and go back to what you were doing"));
-                                // (By a name of its own: a satin's End, in
-                                // the Stitch panel, is another thing.)
-                                end.widget_info(|| {
-                                    egui::WidgetInfo::labeled(egui::Role::Button, true, tr("End the lesson"))
-                                });
-                                if end.clicked() {
-                                    asked = Some(Asked::End);
+                        // The step's sentence, the tool in hand in front of
+                        // it and the way out of the lesson (End) at its
+                        // right; then, under a rule, the lesson's controls,
+                        // how far in it is first.
+                        let color = if failed { p.warning } else { p.text };
+                        ui.horizontal_top(|ui| {
+                            // The sentence is what the bar is for: the
+                            // largest words on it, wrapped short of End.
+                            const END_W: f32 = 44.0;
+                            let w = (ui.available_width() - END_W - space::M).max(80.0);
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(w, 0.0),
+                                egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                                |ui| {
+                                    ui.set_max_width(w);
+                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    // (A line as tall as the pieces at its ends,
+                                    // its words centred on them.)
+                                    ui.set_min_height(CHIP_H);
+                                    // How far in the lesson is, and the tool in
+                                    // hand: in front of what's done with it.
+                                    step_badge(
+                                        ui,
+                                        k + 1,
+                                        n,
+                                        run.more.is_some(),
+                                        &if finished { tr("Lesson").to_string() } else { tr!("Step {n} of {count}", n = k + 1, count = n) },
+                                        failed && !more,
+                                        in_hand.as_ref().map(|(icon, name)| (*icon, name.as_str())),
+                                    );
+                                    ui.add_space(2.0);
+                                    // (The steps alone up here: talk with the
+                                    // teacher is in the band at the foot.)
+                                    ui.add(egui::Label::new(egui::RichText::new(say.as_str()).size(BAR_SAY).color(color)).wrap());
+                                    // (Done: the way back to its start is in the
+                                    // sentence too, where they're reading.)
+                                    if finished && !more && can_replay && !acting && thinking.is_none() {
+                                        if ui.link(egui::RichText::new(tr("Play it again")).size(BAR_SAY)).clicked() {
+                                            asked = Some(Asked::Replay);
+                                        }
+                                        // Or kept as a video, in the shape
+                                        // used last (the Video button has
+                                        // the others).
+                                        if can_film {
+                                            ui.label(egui::RichText::new("·").size(BAR_SAY).color(p.tertiary));
+                                        }
+                                        if can_film
+                                            && ui
+                                                .link(egui::RichText::new(tr("Save as video")).size(BAR_SAY))
+                                                .on_hover_text(tr("Save the lesson as a video: it's made in the background, and you can carry on meanwhile"))
+                                                .clicked()
+                                        {
+                                            film = Some(last_shape);
+                                        }
+                                    }
+                                },
+                            );
+                            // At the right: back to what they were doing.
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                // (And at the far right, the bar put away
+                                // into the corner.)
+                                if icon_button(ui, Icon::ChevronsLeft, tr("Collapse the Lesson Bar"), false, CHIP_H).clicked() {
+                                    collapse = Some(true);
                                 }
-                                if !title.is_empty() {
-                                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                        ui.add_space(space::XS);
-                                        ui.add(egui::Label::new(egui::RichText::new(&title).size(12.0).color(p.secondary)).truncate());
-                                    });
+                                if end_button(ui, finished && !more).clicked() {
+                                    asked = Some(Asked::End);
                                 }
                             });
                         });
-                        let color = if failed { p.warning } else { p.text };
-                        // The sentence is what the bar is for: larger
-                        // than the rest, with room over and under it.
-                        ui.add_space(space::XS);
-                        if finished && !more && can_replay && !acting {
-                            // (Done: the way back to its start is in the
-                            // sentence too, where they're reading.)
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = 6.0;
-                                ui.label(egui::RichText::new(say.as_str()).size(BAR_SAY).color(color));
-                                if ui.link(egui::RichText::new(tr("Play it again")).size(BAR_SAY)).clicked() {
-                                    asked = Some(Asked::Replay);
-                                }
-                            });
-                        } else {
-                            ui.add(egui::Label::new(egui::RichText::new(say.as_str()).size(BAR_SAY).color(color)).wrap());
-                        }
+                        // (The step's commands aren't listed under its
+                        // sentence: the tool in hand is on the badge, and
+                        // the pointer shows the rest.)
                         if let Some(why) = &why {
                             ui.add(egui::Label::new(egui::RichText::new(why).size(13.0).color(p.secondary)).wrap());
                         }
@@ -6665,16 +7271,28 @@ impl Studio {
                             Stroke::new(1.0, p.separator),
                         );
                         ui.add_space(space::XS + 1.0);
-                        // (With their names where there's room for them.)
-                        let words = width >= 430.0;
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             const B: f32 = 26.0;
-                            // (The first icon's own edge under the words'.)
-                            ui.add_space(-5.0);
-                            // From the start again, back a step, play or
-                            // pause, on a step: always there, greyed
-                            // when there's nothing for one to do.
+                            // (As tall as its buttons from the start, so the
+                            // badge is centred on them.)
+                            ui.set_min_height(B);
+                            // At the left: playing it. How fast, and on a
+                            // step, from the start again, back a step, play
+                            // or pause (paused, it waits after the step it's
+                            // showing), next:
+                            // always there, greyed when there's nothing for
+                            // one to do. (The speed: a press goes on to the
+                            // next, and round to the slowest.)
+                            let pace = egui::RichText::new(format!("{}×", speed)).size(11.5);
+                            if ui
+                                .add(egui::Button::new(pace).small().min_size(Vec2::new(40.0, CHIP_H)))
+                                .on_hover_text(tr("How fast the lesson plays (press to change)"))
+                                .clicked()
+                            {
+                                faster = true;
+                            }
+                            ui.add_space(space::M);
                             if ui
                                 .add_enabled_ui(can_replay, |ui| icon_button(ui, Icon::RotateTool, tr("Replay"), false, B))
                                 .inner
@@ -6704,44 +7322,32 @@ impl Studio {
                             {
                                 asked = Some(Asked::Next);
                             }
-                            ui.add_space(space::S);
-                            // How fast it's played: a press goes on to
-                            // the next speed, and round to the slowest.
-                            let pace = egui::RichText::new(format!("{}×", speed)).size(11.5);
-                            if ui
-                                .add(egui::Button::new(pace).small().min_size(Vec2::new(40.0, 20.0)))
-                                .on_hover_text(tr("How fast the lesson plays (press to change)"))
-                                .clicked()
-                            {
-                                faster = true;
-                            }
-                            // Played through by itself, or a step at a
-                            // time: for this lesson and the ones after.
-                            // (Its name beside it where there's room.)
-                            ui.add_space(space::XS);
-                            let name = tr("Autoplay");
-                            let wide = ui
-                                .painter()
-                                .layout_no_wrap(name.to_string(), egui::FontId::proportional(12.0), p.text)
-                                .size()
-                                .x;
-                            let room = width - 2.0 * BAR_PAD - 176.0 - if words { 156.0 } else { 62.0 };
-                            let named = room >= wide + 30.0;
-                            let r = if named {
-                                ui.add(egui::Checkbox::new(&mut auto, egui::RichText::new(name).size(12.0)))
-                            } else {
-                                ui.add(egui::Checkbox::without_text(&mut auto))
-                            }
-                            .on_hover_text(tr("Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"));
-                            let on = auto;
-                            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, name));
-                            if r.changed() {
-                                autoplay = Some(auto);
-                            }
+                            // At the right, from the right: what's done
+                            // with the lesson (beside the design, a video,
+                            // asking the teacher), as icons.
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.spacing_mut().item_spacing.x = space::XS;
-                                // (Its shape first, from a menu: the
-                                // one used last is marked.)
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                // (The last icon's own edge under End's.)
+                                ui.add_space(-4.0);
+                                // Talking to the teacher about the lesson.
+                                if ui
+                                    .add_enabled_ui(can_ask, |ui| {
+                                        bar_button(
+                                            ui,
+                                            Icon::Comment,
+                                            tr("Ask the Teacher"),
+                                            tr("Ask the teacher about this step, or to show it another way"),
+                                            self.teach.ask.open,
+                                            false,
+                                        )
+                                    })
+                                    .inner
+                                    .clicked()
+                                {
+                                    ask_toggle = true;
+                                }
+                                // (Its shape first, from a menu: the one used
+                                // last is marked.)
                                 let video = ui
                                     .add_enabled_ui(can_film, |ui| {
                                         bar_button(
@@ -6750,7 +7356,7 @@ impl Studio {
                                             tr("Video…"),
                                             tr("Save the lesson as a video: it's made in the background, and you can carry on meanwhile"),
                                             false,
-                                            words,
+                                            false,
                                         )
                                     })
                                     .inner;
@@ -6775,17 +7381,18 @@ impl Studio {
                                         self.prefs.save();
                                     }
                                 });
-                                // Beside your own design, or on it: not
-                                // changed while the teacher is at work.
+                                // Beside your own design, or on it: at any
+                                // point (a step being shown starts again on
+                                // the side it goes to).
                                 if ui
-                                    .add_enabled_ui(!teachers, |ui| {
+                                    .add_enabled_ui(true, |ui| {
                                         bar_button(
                                             ui,
                                             Icon::Split,
                                             tr("Split"),
                                             tr("Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"),
                                             beside,
-                                            words,
+                                            false,
                                         )
                                     })
                                     .inner
@@ -6795,6 +7402,181 @@ impl Studio {
                                 }
                             });
                         });
+                        // At the foot, in a darker band (as the object
+                        // bar's outline row is): talking with the teacher.
+                        // What was asked and its answer (or that it's
+                        // thinking), then, under a rule, the field to write
+                        // in: Enter sends it, Escape puts it away.
+                        let field = self.teach.ask.open && can_ask;
+                        // (While the field's open, its own row says the
+                        // teacher's thinking, beside the spinner: nothing
+                        // about it up here.)
+                        let busy_below = thinking.is_some() && field && !queued && page.is_none();
+                        let talk = can_ask && ((thinking.is_some() && !busy_below) || reply.is_some() || page.is_some() || (field && history_len > 0));
+                        if field || talk {
+                            // (Painted under what's in it, once its size is
+                            // known.)
+                            let band = ui.painter().add(egui::Shape::Noop);
+                            // (As much band over the words as under them.)
+                            let pad = space::S + 2.0;
+                            ui.add_space(pad + space::XS);
+                            let top = ui.cursor().top();
+                            let across = ui.max_rect();
+                            let mut bottom = top;
+                            if talk {
+                                let said = ui
+                                    .horizontal_top(|ui| {
+                                        // (Their start under the badge's.)
+                                        ui.add_space(4.0);
+                                        // Paging back through the answers
+                                        // at the right, where there's more
+                                        // than one.
+                                        let pages = history_len;
+                                        let pager = if pages > 1 { 2.0 * CHIP_H + 44.0 } else { 0.0 };
+                                        let w = (ui.available_width() - 4.0 - pager).max(60.0);
+                                        ui.allocate_ui_with_layout(Vec2::new(w, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                                            ui.set_max_width(w);
+                                            let shown = displayed_answer.as_ref();
+                                            if thinking.is_some() && page.is_none() && !busy_below {
+                                                ui.horizontal(|ui| {
+                                                    // (Its spinner where the send button is, while
+                                                    // the field's open; here, where it isn't.)
+                                                    if !field {
+                                                        ui.add(egui::Spinner::new().size(14.0).color(p.secondary));
+                                                    }
+                                                    let words = if queued {
+                                                        tr("Sent: the teacher reads it when it's done with what it's doing.")
+                                                    } else {
+                                                        tr("Thinking…")
+                                                    };
+                                                    ui.add(egui::Label::new(egui::RichText::new(words).size(BAR_SAY).color(p.secondary)).wrap());
+                                                });
+                                            } else if let Some((q, answer)) = shown {
+                                                ui.horizontal_wrapped(|ui| {
+                                                    // (What it answers, under the pointer.)
+                                                    ui.add(egui::Label::new(egui::RichText::new(answer.as_str()).size(BAR_SAY).color(p.text)).wrap())
+                                                        .on_hover_text(tr!("“{prompt}”", prompt = q));
+                                                    if page.is_none() && reply.is_some() && !finished && ui.link(egui::RichText::new(tr("Go on")).size(BAR_SAY)).clicked() {
+                                                        go_on = true;
+                                                    }
+                                                });
+                                            }
+                                        });
+                                        if pages > 1 {
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                                                ui.spacing_mut().item_spacing.x = 2.0;
+                                                let at = page.unwrap_or(pages - 1);
+                                                if ui
+                                                    .add_enabled_ui(at + 1 < pages, |ui| icon_button(ui, Icon::ChevronRight, tr("Next Answer"), false, CHIP_H))
+                                                    .inner
+                                                    .clicked()
+                                                {
+                                                    turn_page = Some((at + 2 < pages).then_some(at + 1));
+                                                }
+                                                ui.label(egui::RichText::new(format!("{}/{}", at + 1, pages)).size(12.0).color(p.secondary));
+                                                if ui
+                                                    .add_enabled_ui(at > 0, |ui| icon_button(ui, Icon::ChevronLeft, tr("Previous Answer"), false, CHIP_H))
+                                                    .inner
+                                                    .clicked()
+                                                {
+                                                    turn_page = Some(Some(at.saturating_sub(1)));
+                                                }
+                                            });
+                                        }
+                                    })
+                                    .response
+                                    .rect;
+                                bottom = said.bottom();
+                                if field {
+                                    // A rule between their talk and what
+                                    // they're writing.
+                                    ui.add_space(pad);
+                                    ui.painter().hline(
+                                        (across.left() - BAR_PAD)..=(across.right() + BAR_PAD),
+                                        ui.cursor().top(),
+                                        Stroke::new(1.0, p.separator),
+                                    );
+                                    ui.add_space(pad);
+                                }
+                            }
+                            if field {
+                                let row = ui
+                                    .horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = space::XS;
+                                        // (As tall as the send button from the
+                                        // start, the words centred on it; and
+                                        // their start under the badge's.)
+                                        ui.set_min_height(26.0);
+                                        ui.add_space(4.0);
+                                        // (While the teacher's at what was
+                                        // sent: "Thinking…", dim, beside the
+                                        // spinner in the send button's place.)
+                                        let busy = thinking.is_some().then(|| {
+                                            egui::RichText::new(tr("Thinking…")).size(12.0).color(p.secondary)
+                                        });
+                                        let busy_w = busy.as_ref().map_or(0.0, |t| {
+                                            egui::WidgetText::from(t.clone())
+                                                .into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body)
+                                                .size()
+                                                .x
+                                                + space::XS
+                                        });
+                                        let w = ui.available_width() - 26.0 - space::XS - busy_w;
+                                        let field = ui.add(
+                                            egui::TextEdit::singleline(&mut self.teach.ask.text)
+                                                .hint_text(tr("Ask the teacher about this step…"))
+                                                .frame(egui::Frame::NONE)
+                                                // (A point down: centred by eye.)
+                                                .margin(egui::Margin { left: 0, right: 0, top: 2, bottom: 0 })
+                                                .font(egui::FontId::proportional(13.5))
+                                                .desired_width(w),
+                                        );
+                                        self.teach.ask.field = Some(field.id);
+                                        if std::mem::take(&mut self.teach.ask.focus) {
+                                            field.request_focus();
+                                        }
+                                        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                        let esc = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                        let ready = !self.teach.ask.text.trim().is_empty() && thinking.is_none();
+                                        if let Some(busy) = busy {
+                                            ui.label(busy);
+                                        }
+                                        // (Round, as the Agent panel's.)
+                                        let (r, sr) = ui.allocate_exact_size(Vec2::splat(26.0), if ready { egui::Sense::click() } else { egui::Sense::hover() });
+                                        if thinking.is_some() {
+                                            // (The teacher's at what was sent: a
+                                            // spinner where the button is.)
+                                            sr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ProgressIndicator, true, tr("Waiting for the teacher")));
+                                            ui.put(Rect::from_center_size(r.center(), Vec2::splat(18.0)), egui::Spinner::new().size(18.0).color(p.secondary));
+                                        } else {
+                                            sr.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ready, tr("Send")));
+                                            let ink = if !ready { p.tertiary } else if sr.hovered() { p.text } else { p.secondary };
+                                            ui.painter().circle_filled(r.center(), 11.0, ink);
+                                            crate::icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(15.0)), Icon::ArrowUp, p.toolbar);
+                                        }
+                                        if (enter && ready) || sr.clicked() {
+                                            ask_send = true;
+                                        } else if esc {
+                                            ask_close = true;
+                                        }
+                                    })
+                                    .response
+                                    .rect;
+                                bottom = row.bottom();
+                            }
+                            // From the bar's edges, and down to its foot.
+                            ui.painter().set(
+                                band,
+                                egui::epaint::RectShape::filled(
+                                    Rect::from_min_max(
+                                        egui::pos2(across.left() - BAR_PAD, top - pad),
+                                        egui::pos2(across.right() + BAR_PAD, bottom + pad),
+                                    ),
+                                    egui::CornerRadius { nw: 0, ne: 0, sw: 7, se: 7 },
+                                    Color32::from_black_alpha(if p.dark { 80 } else { 20 }),
+                                ),
+                            );
+                        }
                         // A video of the lesson being made out of sight:
                         // how far along it is, about how long it has to
                         // go, and the way to give it up.
@@ -6851,6 +7633,17 @@ impl Studio {
             .filter(|r| r.is_positive())
             .into_iter()
             .collect();
+        // A window of the app's (a dialog, Trace Image, a list) open where
+        // the bar is: over it, the bar staying where it is.
+        if shown.is_positive() {
+            for (_, r, layer) in self.teach_windows(Some(ctx)) {
+                if let Some(l) = layer
+                    && r.intersects(shown)
+                {
+                    ctx.move_to_top(l);
+                }
+            }
+        }
         let person = self.teach.shared.lock().ok().and_then(|s| s.person_at);
         let run = self.teach.open.as_mut().unwrap();
         run.bar = shown;
@@ -7015,10 +7808,27 @@ impl Studio {
             let grey = if p.dark { Color32::from_gray(96) } else { Color32::from_gray(72) };
             paint_tag(&top, at, tr("You"), grey, 1.0);
         }
-        // (The outline's pulse, while the teacher is at work: at rest
-        // nothing here moves, and the window isn't drawn again for it.)
-        if run.mark.is_some() && matches!(run.state, State::Acting(_) | State::Gap(_)) {
+        // (The outline's pulse, while the teacher is actively working: at rest
+        // or paused nothing moves, and the window isn't drawn again for it.)
+        if run.mark.is_some() && !run.frozen && matches!(run.state, State::Acting(_) | State::Gap(_)) {
             ctx.request_repaint_after(std::time::Duration::from_millis(33));
+        }
+        // (The lesson moved on from the teacher's answer.)
+        if asked.is_some() || go_on {
+            self.teach.ask.reply = None;
+            self.teach.ask.page = None;
+        }
+        if go_on {
+            self.teach_play(true);
+        }
+        if ask_toggle {
+            self.teach_ask_toggle();
+        }
+        if ask_close {
+            self.teach.ask.open = false;
+        }
+        if ask_send {
+            self.teach_ask_send(ctx);
         }
         match asked {
             Some(Asked::Back) => self.teach_back(),
@@ -7028,11 +7838,29 @@ impl Studio {
             Some(Asked::End) => self.teach_end_back(),
             None => {}
         }
-        if let Some(on) = split {
-            self.teach_split(on);
+        if let Some(p) = turn_page {
+            self.teach.ask.page = p;
         }
-        if let Some(on) = autoplay {
-            self.teach_autoplay(on);
+        if let Some(on) = collapse {
+            self.teach.collapsed = on;
+            if on {
+                self.teach.ask.open = false;
+            }
+        }
+        if let Some(on) = split {
+            // In the middle of a step: that step back to its start (as
+            // Back would), the canvas split or put back together, and the
+            // step shown again from its start on the side the lesson's on
+            // now, playing as it was. (Not half a step carried across.)
+            let mid = self.teach.acting();
+            let playing = self.teach.open.as_ref().is_some_and(|r| r.playing);
+            if mid {
+                self.teach_back();
+            }
+            self.teach_split(on);
+            if mid && playing {
+                self.teach_play(true);
+            }
         }
         if unmake {
             self.film_unseen_cancel();
@@ -7086,6 +7914,14 @@ impl Studio {
     }
 
     pub(crate) fn tool_teach(&mut self, args: &Value) -> Result<crate::mcp::ToolResult, String> {
+        let res = self.tool_teach_inner(args);
+        if res.is_err() {
+            self.teach.origin_next = None;
+        }
+        res
+    }
+
+    fn tool_teach_inner(&mut self, args: &Value) -> Result<crate::mcp::ToolResult, String> {
         if flag(args, "stop") {
             let was = self.teach.is_open();
             self.teach_end();
@@ -7099,7 +7935,10 @@ impl Studio {
             return Err("teach is called by itself, not as a step of batch or of a choice".into());
         }
         if self.teach.ended && self.agent.running() {
-            return Err("The person ended the lesson (End, on its bar) and went back to what they were doing: no more of it is shown. Don't call teach again until they ask for something; say in a line that the lesson is over.".into());
+            // (Not a failure: the person chose to end it.)
+            return Ok(crate::mcp::ToolResult::text(
+                "The person ended the lesson (End, on its bar) and went back to what they were doing: no more of it is shown. Don't call teach again until they ask for something; say in a line that the lesson is over.",
+            ));
         }
         self.teach.ended = false;
         // (A draft is made where a lesson is rehearsed: see
@@ -7111,6 +7950,21 @@ impl Studio {
             return Err("A draft can't be made now (a lesson is under way, or this lesson can't be rehearsed here). Call teach with the steps themselves, without `draft`: the first two or three with `more`.".into());
         }
         let lesson = Lesson::parse(args)?;
+        // The open lesson changed from one of its steps (see [`ask`]).
+        if let Some(from) = args.get("from").filter(|v| !v.is_null()) {
+            let from = from.as_u64().ok_or("`from` is a step's number")? as usize;
+            let (n, more) = (lesson.steps.len(), lesson.more);
+            let k = self.teach_from(from, lesson)?;
+            self.teach.untold = None;
+            return Ok(crate::mcp::ToolResult::text(if more {
+                format!(
+                    "The lesson goes on from step {} with these {n}, shown now (the design as it was before that step): write the steps that follow and call teach with them, without `from`; `more` again if there are still more after those.",
+                    k + 1
+                )
+            } else {
+                format!("The lesson goes on from step {}: {n} new steps in place of the rest, shown in the window from the design as it was before that step.", k + 1)
+            }));
+        }
         // A step that stopped the lesson since this agent last heard of
         // it (it was answered while the steps played, to write the next):
         // it hears now, and gives the steps from there.
@@ -7656,6 +8510,43 @@ mod tests {
         assert!(h.state().teach.is_open());
     }
 
+    /// What's on screen, asked while the window's out of sight (the person
+    /// in another window while the teacher works): it waits for them, and
+    /// is told the window can't be seen only near the end of its client's
+    /// patience.
+    #[test]
+    fn what_is_on_screen_waits_for_the_window() {
+        use std::time::{Duration, Instant};
+        let mut h = harness();
+        let ctx = h.ctx.clone();
+        let ask = |h: &mut Harness<'_, Studio>, ago: u64| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let call = crate::mcp::Call {
+                name: "gui_guide".into(),
+                args: json!({ "topic": "screen" }),
+                reply: tx,
+                deadline: Instant::now() + Duration::from_secs(120),
+                panel: false,
+            };
+            h.state_mut().teach.look = Some((Parked { call, at: Instant::now() - Duration::from_secs(ago) }, 0));
+            h.state_mut().teach.drawn = Some(Instant::now() - Duration::from_secs(ago));
+            rx
+        };
+        // Ten seconds out of sight: still waiting for them.
+        let rx = ask(&mut h, 10);
+        for _ in 0..12 {
+            h.state_mut().teach_unseen(&ctx);
+        }
+        assert!(rx.try_recv().is_err(), "waits for the window");
+        // A minute and a half: told it can't be read.
+        let rx = ask(&mut h, 95);
+        for _ in 0..12 {
+            h.state_mut().teach_unseen(&ctx);
+        }
+        let r = rx.try_recv().expect("answered");
+        assert!(r.is_error);
+    }
+
     #[test]
     fn a_thread_far_down_a_long_chart_is_scrolled_to_and_picked() {
         use crate::palettes::Source;
@@ -7988,19 +8879,31 @@ mod tests {
         let mut h = harness();
         teach(&mut h, sun_lesson());
         h.run_steps(20);
-        // The badge reads "1/2" (and is read out in words); the controls
-        // are under the words, not beside them.
+        // The badge ("1/2", read out in words) and the step's words first,
+        // End at their right; under them the controls.
         let badge = h.get_by_label("Step 1 of 2").rect();
         let words = h.get_by_label("Take the Select tool and click the sun.").rect();
-        let rows: Vec<egui::Rect> = ["Replay", "Previous Step", "Pause Lesson", "Next Step", "Split", "Video…"]
+        // (Playing it at the left; Split, Video and asking the teacher at
+        // the right.)
+        let rows: Vec<egui::Rect> = ["Replay", "Previous Step", "Pause Lesson", "Next Step", "Split", "Video…", "Ask the Teacher"]
             .iter()
             .map(|l| h.get_by_label(l).rect())
             .collect();
-        assert!(badge.bottom() <= words.top() + 1.0);
-        // End is by itself, at the right of the bar's head.
+        assert!(badge.right() < words.left() && (badge.center().y - words.center().y).abs() < 3.0, "{badge:?} {words:?}");
+        // The speed, first, under the badge; no Autoplay box (Pause is that).
+        let speed = h.get_by_label("1×").rect();
+        assert!(speed.right() < rows[0].left() && (speed.left() - badge.left()).abs() < 1.5, "{speed:?} {badge:?}");
+        assert!(h.query_by_label("Autoplay").is_none());
+        // End by itself, at the right of the words.
         let end = h.get_by_label("End the lesson").rect();
-        assert!((end.center().y - badge.center().y).abs() < 3.0 && end.left() > badge.right(), "{end:?} {badge:?}");
-        assert!((end.right() - rows[5].right()).abs() < 1.5, "{end:?} {rows:?}");
+        assert!(end.left() > words.right() && end.top() < words.bottom() && end.bottom() <= rows[0].top(), "{end:?} {words:?}");
+        // At the far right, the bar's collapse button, End beside it; its
+        // edge over the Ask icon's (whose button reaches 4 points past it).
+        let collapse = h.get_by_label("Collapse the Lesson Bar").rect();
+        assert!(end.right() < collapse.left(), "{end:?} {collapse:?}");
+        assert!((collapse.right() - (rows[6].right() - 4.0)).abs() < 1.5, "{collapse:?} {rows:?}");
+        // The lesson's name isn't on the bar.
+        assert!(h.query_by_label("The sun as a satin").is_none());
         let y = rows[0].center().y;
         for r in &rows {
             assert!(r.top() >= words.bottom() && (r.center().y - y).abs() < 1.5, "{r:?} {words:?}");
@@ -8293,7 +9196,7 @@ mod tests {
     #[test]
     fn a_note_left_up_goes_when_the_person_does_something() {
         let mut h = harness();
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         teach(
             &mut h,
             json!({ "steps": [
@@ -8417,7 +9320,7 @@ mod tests {
     fn beside_your_own_design_the_teacher_works_on_a_copy() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         let full = h.state().canvas_rect;
         teach(
@@ -8483,7 +9386,7 @@ mod tests {
         use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, TouchPhase};
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -8606,7 +9509,7 @@ mod tests {
     fn a_split_turned_off_keeps_the_persons_own_work_where_theyve_done_some() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -8870,7 +9773,7 @@ mod tests {
     fn next_in_the_middle_of_a_step_finishes_it_and_shows_the_one_after() {
         use egui_kittest::kittest::NodeT;
         let mut h = harness();
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -8908,7 +9811,7 @@ mod tests {
     fn a_step_on_the_persons_documents_never_lands_on_the_copy() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -8942,7 +9845,7 @@ mod tests {
     fn a_step_on_the_persons_documents_by_its_keys_never_lands_on_the_copy() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -9059,7 +9962,7 @@ mod tests {
     fn beside_the_design_too_the_lesson_waits_while_another_document_is_in_front() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let n = h.state().doc.shapes.len();
         teach(
             &mut h,
@@ -9358,15 +10261,23 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().sel_indices().is_empty());
         assert!(h.state().teach.is_open());
-        // Pause, on the bar, is theirs to press: the step ends, and the
-        // lesson waits.
+        // Pause, on the bar, is theirs to press: the step stops where it
+        // is, and the window is still the teacher's (it's in the middle of
+        // the step).
         h.get_by_label("Pause Lesson").click();
-        play(&mut h, 2000);
         h.run_steps(120);
-        let s = h.state();
-        assert!(!s.teach.acting() && !s.teach.finished());
-        assert_eq!(s.teach.progress(), Some((2, 2)));
-        // Now the window is theirs again.
+        assert!(h.state().teach.acting());
+        h.hover_at(at);
+        h.run_steps(1);
+        h.drag_at(at);
+        h.run_steps(1);
+        h.drop_at(at);
+        h.run_steps(3);
+        assert!(h.state().sel_indices().is_empty());
+        // Played on to its end: now the window is theirs again.
+        h.get_by_label("Play Lesson").click();
+        play(&mut h, 4000);
+        assert!(h.state().teach.finished());
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
@@ -9752,7 +10663,7 @@ mod tests {
     fn a_lesson_taken_beside_their_own_design_can_be_saved_as_a_video_too() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         h.state_mut().prefs.teach_speed = 2.0;
         let satin = Some(zigzag::params::Kind::Satin);
         let full = h.state().canvas_rect;
@@ -9973,6 +10884,48 @@ mod tests {
         assert!((b.min.y / 10.0 - top.y).abs() < 0.5 && (b.max.y / 10.0 - foot.y).abs() < 0.5, "{b:?}");
     }
 
+    /// A spot under the lesson's bar: the canvas is slid down from under
+    /// it, and the bar stays at the top where it was.
+    #[test]
+    fn a_spot_under_the_bar_is_slid_out_from_under_it_and_the_bar_stays() {
+        let mut h = harness();
+        teach(&mut h, json!({ "steps": [{ "say": "Wait.", "do": [{ "tool": "Hand" }] }] }));
+        play(&mut h, 3000);
+        let bar = h.state().teach.open.as_ref().unwrap().bar;
+        h.state_mut().teach_end();
+        h.run_steps(3);
+        let (canvas, view) = (h.state().canvas_rect, h.state().view);
+        let under = view.to_design(canvas, Pos2::new(bar.center().x, bar.center().y)) * 0.1;
+        let n = h.state().doc.shapes.len();
+        teach(
+            &mut h,
+            json!({ "steps": [{ "say": "A box from under the bar.", "do": [
+                { "tool": "Rectangle" },
+                { "drag": { "from": { "mm": [under.x, under.y] }, "to": { "mm": [under.x + 8.0, under.y + 8.0] } } }
+            ] }] }),
+        );
+        let mut tops = Vec::new();
+        for _ in 0..8000 {
+            h.step();
+            let t = &h.state().teach;
+            if let Some(r) = &t.open
+                && r.bar.is_positive()
+            {
+                tops.push(r.bar.top());
+            }
+            if t.finished() || t.failure().is_some() {
+                break;
+            }
+        }
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), n + 1);
+        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert!((b.min.y / 10.0 - under.y).abs() < 0.5 && (b.min.x / 10.0 - under.x).abs() < 0.5, "{b:?} {under:?}");
+        assert!(tops.iter().all(|t| (t - tops[0]).abs() < 0.5), "the bar never moved: {tops:?}");
+        h.state_mut().teach_end();
+    }
+
     /// A video's words are on a band at the top of its frame, wherever
     /// the work is: what's being done, and the pointer, are kept under
     /// it, and the app itself is laid out under it while the video's made.
@@ -10099,12 +11052,1199 @@ mod tests {
         h.state_mut().teach_end();
     }
 
+    /// A lesson as the Agent panel's agent gives it: with its card.
+    fn carded_lesson(h: &mut Harness<'_, Studio>) -> String {
+        h.state_mut().agent.log.push(crate::agent::Entry::You("show me how to make the sun satin".into()));
+        teach(
+            h,
+            json!({
+                "title": "The sun as a satin",
+                "steps": [
+                    { "say": "Click the sun.", "do": [{ "tool": "Select" }, { "click": { "object": "sun" } }] },
+                    { "say": "Choose Satin.", "do": [{ "click": { "label": "Satin", "panel": "Stitch" } }] }
+                ]
+            }),
+        );
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+        h.run_steps(2);
+        play(h, 3000);
+        assert!(h.state().teach.finished());
+        let cards: Vec<(String, String)> = h
+            .state()
+            .agent
+            .log
+            .iter()
+            .filter_map(|e| match e {
+                crate::agent::Entry::Lesson { id, title, prompt } => {
+                    assert_eq!(prompt, "show me how to make the sun satin");
+                    Some((id.clone(), title.clone()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cards.len(), 1, "one card, however many frames");
+        assert_eq!(cards[0].1, "The sun as a satin");
+        cards[0].0.clone()
+    }
+
+    /// A lesson's card opens it again: at its end where the design is as it
+    /// left it, from its start where the design is back where it began.
+    #[test]
+    fn a_lessons_card_opens_it_again_on_the_design_where_it_can() {
+        let mut h = harness();
+        let first = h.state().doc.clone();
+        let id = carded_lesson(&mut h);
+        assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        h.state_mut().teach_end();
+        h.run_steps(2);
+        assert!(!h.state().teach.is_open());
+        assert_eq!(h.state_mut().teach.kept_steps(&id), Some(2));
+        // As the lesson left it: open at its end, ready to play again.
+        assert!(h.state_mut().teach_reopen(&id, true));
+        h.run_steps(2);
+        assert!(h.state().teach.finished() && h.state().teach.split.is_none());
+        assert_eq!(h.state().teach.open_card(), Some(id.as_str()));
+        assert_eq!(h.state().teach.progress(), Some((2, 2)));
+        h.state_mut().teach_replay();
+        play(&mut h, 3000);
+        assert!(h.state().teach.finished());
+        assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        h.state_mut().teach_end();
+        // Back where it began: played from its first step, on the design.
+        h.state_mut().set_document(first);
+        h.run_steps(2);
+        assert_ne!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        assert!(h.state_mut().teach_reopen(&id, true));
+        assert!(h.state().teach.split.is_none());
+        play(&mut h, 3000);
+        assert!(h.state().teach.finished());
+        assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        h.state_mut().teach_end();
+        // Still one card: an opened lesson is the same lesson.
+        assert_eq!(h.state().agent.log.iter().filter(|e| matches!(e, crate::agent::Entry::Lesson { .. })).count(), 1);
+    }
+
+    /// Asked for more of a lesson that's been shown ("change the bird to
+    /// orange"), the teacher changes it with `from` and `more`, then gives
+    /// the steps that follow without `from`: they're more of the same
+    /// lesson, kept with its card, not a new lesson with a card of its own.
+    #[test]
+    fn steps_after_a_change_with_more_join_the_same_lesson_and_card() {
+        let mut h = harness();
+        let id = carded_lesson(&mut h);
+        // Their message, about the lesson (each message asks anew).
+        h.state_mut().agent.log.push(crate::agent::Entry::You("now make it a running stitch".into()));
+        h.state_mut().teach.asked_anew = true;
+        // (No agent's turn goes on in a test: its `more` is kept as it is
+        // while the teacher is still at work.)
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = false;
+        let r = h.state_mut().run_tool(
+            "teach",
+            &json!({ "from": 3, "more": true, "steps": [{ "say": "Choose Run.", "do": [{ "click": { "label": "Run", "panel": "Stitch" } }] }] }),
+        );
+        assert!(!r.is_error, "{:?}", r.content);
+        // (The steps that follow come straight after, as they do while
+        // the teacher's turn goes on.)
+        h.run_steps(2);
+        let r = h.state_mut().run_tool(
+            "teach",
+            &json!({ "steps": [{ "say": "And back to Satin.", "do": [{ "click": { "label": "Satin", "panel": "Stitch" } }] }] }),
+        );
+        assert!(!r.is_error, "{:?}", r.content);
+        play(&mut h, 3000);
+        assert_eq!(h.state().teach.open_card(), Some(id.as_str()), "the same lesson");
+        assert_eq!(h.state().teach.progress().map(|p| p.1), Some(4), "all its steps");
+        let cards = h.state().agent.log.iter().filter(|e| matches!(e, crate::agent::Entry::Lesson { .. })).count();
+        assert_eq!(cards, 1, "no second card");
+        h.state_mut().teach_end();
+        assert_eq!(h.state_mut().teach.kept_steps(&id), Some(4), "kept with them");
+    }
+
+    /// A lesson whose tab is closed from behind, another in front, is kept
+    /// with where it ended on its own design, not the one in front: its
+    /// card doesn't open it as done on that one.
+    #[test]
+    fn a_lesson_closed_from_behind_is_kept_with_its_own_designs_end() {
+        let mut h = harness();
+        let id = carded_lesson(&mut h);
+        let lessons = h.state().active_tab();
+        h.state_mut().make_room_for_document();
+        h.state_mut().set_document(zigzag::document::Document::empty());
+        h.run_steps(2);
+        let other = h.state().active_tab();
+        assert_ne!(other, lessons);
+        h.state_mut().discard_tab(lessons);
+        h.run_steps(2);
+        assert!(!h.state().teach.is_open());
+        assert!(!h.state().teach.away(), "none away with none open");
+        assert!(h.state_mut().teach_reopen(&id, false));
+        h.run_steps(2);
+        assert!(!h.state().teach.finished(), "not opened as done on another design");
+        assert_eq!(h.state().teach.progress().map(|p| p.0), Some(1), "from its start");
+        h.state_mut().teach_end();
+    }
+
+    /// Where the design has changed since, the lesson is opened in a tab
+    /// of its own, on where it began, not split; their design, in its own
+    /// tab, is left as it is.
+    #[test]
+    fn a_lesson_opened_again_on_a_changed_design_gets_a_tab_of_its_own() {
+        let mut h = harness();
+        let id = carded_lesson(&mut h);
+        h.state_mut().teach_end();
+        // Their own work since.
+        let gone = h.state().doc.shapes.len() - 1;
+        h.state_mut().set_selection(&[gone]);
+        h.state_mut().run_action(Action::Delete);
+        h.run_steps(2);
+        let theirs = crate::review::doc_key(&h.state().doc);
+        let (tabs, mine) = (h.state().tab_count(), h.state().active_tab());
+        assert!(h.state_mut().teach_reopen(&id, true));
+        h.run_steps(2);
+        assert!(h.state().teach.split.is_none(), "not split");
+        assert_eq!(h.state().tab_count(), tabs + 1);
+        assert_ne!(h.state().active_tab(), mine);
+        play(&mut h, 3000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        h.state_mut().teach_end();
+        h.run_steps(2);
+        h.state_mut().switch_tab(mine);
+        h.run_steps(2);
+        assert_eq!(crate::review::doc_key(&h.state().doc), theirs, "theirs as they left it");
+    }
+
+    /// Kept from the moment its card is in the chat: a lesson the app was
+    /// quit in the middle of still opens from its card after.
+    #[test]
+    fn a_lesson_quit_in_the_middle_of_still_opens_from_its_card() {
+        let dir = std::env::temp_dir().join(format!("zigzag-kept-midway-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut h = harness();
+        h.state_mut().teach.kept_at = Some(dir.clone());
+        h.state_mut().agent.log.push(crate::agent::Entry::You("show me the sun as satin".into()));
+        teach(
+            &mut h,
+            json!({ "title": "Midway", "steps": [
+                { "say": "Look at the Stitch panel for a good while.", "do": [{ "point": { "label": "Stitch panel" }, "tip": "A long note to read, so that the step lasts: the settings of what's selected are here." }] },
+                { "say": "Choose Satin.", "do": [{ "click": { "label": "Satin", "panel": "Stitch" } }] }
+            ] }),
+        );
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+        h.run_steps(3);
+        assert!(h.state().teach.acting(), "in the middle of it");
+        let id = h.state().teach.open.as_ref().unwrap().card.clone().expect("its card");
+        let file = dir.join(&id).join("lesson.json");
+        for _ in 0..300 {
+            if file.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(file.exists(), "kept as its card was made");
+        // The app gone (no End, no end of the lesson): a new one opens it.
+        drop(h);
+        let mut h = harness();
+        h.state_mut().teach.kept_at = Some(dir.clone());
+        assert_eq!(h.state_mut().teach.kept_steps(&id), Some(2));
+        assert!(h.state_mut().teach_reopen(&id, true));
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Kept on disk: a card still opens its lesson after a restart.
+    #[test]
+    fn a_kept_lesson_is_read_back_from_disk() {
+        let dir = std::env::temp_dir().join(format!("zigzag-kept-lessons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut h = harness();
+        h.state_mut().teach.kept_at = Some(dir.clone());
+        let id = carded_lesson(&mut h);
+        h.state_mut().teach_end();
+        let file = dir.join(&id).join("lesson.json");
+        for _ in 0..200 {
+            if file.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(file.exists());
+        // And a picture of what it made, for its card.
+        let picture = dir.join(&id).join("picture.png");
+        for _ in 0..500 {
+            if picture.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(picture.exists());
+        // As after a restart: nothing of it in memory.
+        h.state_mut().teach.kept.clear();
+        h.state_mut().teach.kept_seen.clear();
+        h.state_mut().teach.pictures.lock().unwrap().clear();
+        h.state_mut().teach.picture_tex.clear();
+        assert_eq!(h.state_mut().teach.kept_steps(&id), Some(2));
+        let ctx = h.ctx.clone();
+        assert!(h.state_mut().teach.kept_picture(&ctx, &id).is_some());
+        assert_eq!(h.state_mut().teach.kept_steps("not-a-lesson"), None);
+        assert!(h.state_mut().teach_reopen(&id, true));
+        assert_eq!(h.state().teach.progress().map(|p| p.1), Some(2));
+        play(&mut h, 3000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        h.state_mut().teach_end();
+        assert!(!h.state_mut().teach_reopen("not-a-lesson", true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lessons_card_is_kept_with_its_chat() {
+        let e = crate::agent::Entry::Lesson { id: "abc".into(), title: "The sun".into(), prompt: "show me the sun".into() };
+        assert_eq!(crate::history::entry_from(&crate::history::entry_json(&e)), Some(e));
+    }
+
+    /// `teach` with `from`: the open lesson changed from one of its steps,
+    /// the design back to how it was before it, the same lesson still.
+    #[test]
+    fn a_lesson_is_changed_from_one_of_its_steps() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        play(&mut h, 4000);
+        assert!(h.state().teach.finished());
+        assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        // Step 2 another way: Run in place of Satin.
+        let r = h.state_mut().run_tool(
+            "teach",
+            &json!({ "from": 2, "steps": [
+                { "say": "Choose Run instead.", "do": [{ "click": { "label": "Run", "panel": "Stitch" } }] },
+                { "say": "And look at it.", "do": [{ "panel": "Stitch" }] }
+            ] }),
+        );
+        assert!(!r.is_error, "{:?}", r.content);
+        {
+            let run = h.state().teach.open.as_ref().unwrap();
+            assert_eq!(run.lesson.steps.len(), 3);
+            assert_eq!(run.lesson.title, "The sun as a satin");
+            assert_eq!(run.at, 1);
+        }
+        // Back to before step 2: not satin.
+        assert_ne!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
+        play(&mut h, 4000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Run));
+        // Out of range, or with no lesson open: said so.
+        let r = h.state_mut().run_tool("teach", &json!({ "from": 9, "steps": [{ "say": "x", "do": [{ "panel": "Stitch" }] }] }));
+        assert!(r.is_error);
+        h.state_mut().teach_end();
+        let r = h.state_mut().run_tool("teach", &json!({ "from": 1, "steps": [{ "say": "x", "do": [{ "panel": "Stitch" }] }] }));
+        assert!(r.is_error);
+    }
+
+    /// The teacher's answer is at the bar's foot, over the field to write
+    /// in, with what was asked: the step's sentence stays at its top.
+    #[test]
+    fn the_teachers_answer_is_over_the_field_and_the_step_stays_on_top() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        h.run_steps(2);
+        h.state_mut().teach_play(false);
+        play(&mut h, 600);
+        h.state_mut().teach.ask.open = true;
+        h.state_mut().teach.ask.reply = Some(("why satin?".into(), "Satin's long stitches catch the light.".into()));
+        h.run_steps(3);
+        let step = h.get_by_label("Take the Select tool and click the sun.").rect();
+        let answer = h.get_by_label("Satin's long stitches catch the light.").rect();
+        let next = h.get_by_label("Next Step").rect();
+        let field = h.get_by_label("Send").rect();
+        assert!(step.bottom() < next.top() && next.bottom() < answer.top(), "the step on top, the answer under the controls");
+        assert!(answer.bottom() < field.top(), "then the field");
+        // (The answer alone: what it answers is under the pointer.)
+        assert!(h.query_by_label("“why satin?”").is_none());
+        // Answers before it are paged back to, at the right.
+        assert!(h.query_by_label("Previous Answer").is_none(), "one answer: nothing to page");
+        h.state_mut().teach.ask.history = vec![
+            ("what's a fill?".into(), "A fill covers an area in rows.".into()),
+            ("why satin?".into(), "Satin's long stitches catch the light.".into()),
+        ];
+        h.run_steps(2);
+        let back = h.get_by_label("Previous Answer");
+        assert!(back.rect().left() > answer.right());
+        back.click();
+        h.run_steps(2);
+        assert!(h.query_by_label("A fill covers an area in rows.").is_some());
+        assert!(h.query_by_label("Satin's long stitches catch the light.").is_none());
+        h.get_by_label("Next Answer").click();
+        h.run_steps(2);
+        assert!(h.query_by_label("Satin's long stitches catch the light.").is_some());
+        h.state_mut().teach_end();
+    }
+
+    /// Collapsed, the bar is in the canvas's corner with the step and its
+    /// words alone; expanded again, it's as it was.
+    #[test]
+    fn the_bar_collapses_into_the_corner_and_back() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        h.run_steps(2);
+        h.state_mut().teach_play(false);
+        play(&mut h, 600);
+        let wide = h.state().teach.open.as_ref().unwrap().bar;
+        h.get_by_label("Collapse the Lesson Bar").click();
+        h.run_steps(30);
+        let s = h.state();
+        let small = s.teach.open.as_ref().unwrap().bar;
+        assert!(s.teach.collapsed);
+        assert!(small.width() < wide.width() && (small.left() - (s.canvas_rect.left() + 10.0)).abs() < 1.5, "{small:?} {wide:?}");
+        assert!(h.query_by_label("Take the Select tool and click the sun.").is_some());
+        assert!(h.query_by_label("End the lesson").is_none() && h.query_by_label("Next Step").is_none());
+        h.get_by_label("Expand the Lesson Bar").click();
+        h.run_steps(3);
+        assert!(!h.state().teach.collapsed);
+        assert!(h.query_by_label("Next Step").is_some());
+        h.state_mut().teach_end();
+    }
+
+    /// The tool strip's agent button, in a lesson: the bar's field to the
+    /// teacher (the bar expanded, the lesson paused), not the panel.
+    #[test]
+    fn the_agent_button_opens_the_lesson_bars_field() {
+        let mut h = harness();
+        let panel = h.state().agent_showing();
+        teach(&mut h, sun_lesson());
+        h.run_steps(3);
+        h.state_mut().teach.collapsed = true;
+        h.state_mut().toggle_agent();
+        h.run_steps(3);
+        let s = h.state();
+        assert!(s.teach.ask.open && !s.teach.collapsed, "the bar's field, the bar expanded");
+        assert!(!s.teach.open.as_ref().unwrap().playing, "the lesson paused");
+        assert_eq!(s.agent_showing(), panel, "the panel as it was");
+        h.state_mut().toggle_agent();
+        h.run_steps(2);
+        assert!(!h.state().teach.ask.open, "and put away again");
+        h.state_mut().teach_end();
+    }
+
+    /// The bar's field is written in while the teacher has the window:
+    /// opened in the middle of a step, the lesson stops there and the
+    /// typing goes to the field; Escape puts the field away, and the lesson
+    /// stays open.
+    #[test]
+    fn the_teacher_can_be_written_to_in_the_middle_of_a_step() {
+        let mut h = harness();
+        teach(
+            &mut h,
+            json!({ "steps": [
+                { "say": "Look at the Stitch panel for a good while.", "do": [{ "point": { "label": "Stitch panel" }, "tip": "A long note to read, so that the step lasts: the settings of what's selected are here." }] },
+                { "say": "And again.", "do": [{ "point": { "label": "Stitch panel" } }] }
+            ] }),
+        );
+        h.run_steps(20);
+        assert!(h.state().teach.acting());
+        h.get_by_label("Ask the Teacher").click();
+        h.run_steps(3);
+        assert!(h.state().teach.ask.open && h.state().teach.acting());
+        h.event(egui::Event::Text("why this panel".into()));
+        h.run_steps(2);
+        assert_eq!(h.state().teach.ask.text, "why this panel");
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().teach.ask.open, "the field put away");
+        assert!(h.state().teach.is_open(), "the lesson still open");
+        h.state_mut().teach_end();
+    }
+
+    /// The bar's field open, the keyboard gone from it (a question sent,
+    /// a button pressed): the person's keys are held off again, and none
+    /// reaches the tools the teacher is working with.
+    #[test]
+    fn keys_are_held_off_while_the_teacher_works_once_the_field_has_lost_the_keyboard() {
+        let mut h = harness();
+        teach(
+            &mut h,
+            json!({ "steps": [
+                { "say": "Look at the Stitch panel for a good while.", "do": [{ "point": { "label": "Stitch panel" }, "tip": "A long note to read, so that the step lasts: the settings of what's selected are here." }] },
+                { "say": "And again.", "do": [{ "point": { "label": "Stitch panel" } }] }
+            ] }),
+        );
+        h.run_steps(20);
+        h.get_by_label("Ask the Teacher").click();
+        h.run_steps(3);
+        assert!(h.state().teach.ask.open && h.state().teach.acting());
+        // The keyboard taken from the field, the field still open.
+        let id = h.state().teach.ask.field.expect("the field drawn");
+        h.ctx.memory_mut(|m| m.surrender_focus(id));
+        h.run_steps(2);
+        assert!(h.state().teach.ask.open);
+        let tool = h.state().tool;
+        h.event(egui::Event::Text("p".into()));
+        h.key_press(egui::Key::P);
+        h.run_steps(2);
+        assert_eq!(h.state().tool, tool, "the person's key held off");
+        assert!(h.state().teach.ask.text.is_empty(), "nor typed anywhere");
+        // Escape puts the field away; the lesson stays.
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().teach.ask.open);
+        assert!(h.state().teach.is_open());
+        h.state_mut().teach_end();
+    }
+
+    /// A question from the bar while the stitches are being planned goes
+    /// when they're in, in place of nothing: the panel's own unsent words
+    /// wait beside it, and are back in its box after.
+    #[test]
+    fn a_question_from_the_bar_waits_for_the_stitches_without_the_panels_draft() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        h.run_steps(2);
+        h.state_mut().teach_play(false);
+        let s = h.state_mut();
+        s.agent.prompt = "half a thought".into();
+        s.planner.pending = true;
+        s.teach.ask.open = true;
+        s.teach.ask.text = "why satin?".into();
+        let ctx = h.ctx.clone();
+        let s = h.state_mut();
+        s.teach_ask_send(&ctx);
+        assert!(s.agent.held.is_some(), "held for the stitches");
+        assert_eq!(s.agent.prompt, "why satin?", "the question is what goes");
+        assert_eq!(s.agent.set_aside.as_deref(), Some("half a thought"));
+        assert!(s.teach.ask.text.is_empty());
+        assert!(s.teach.ask.waiting.is_some());
+        s.teach_ask_tick();
+        assert!(s.teach.ask.waiting.is_some(), "still waiting while it's held");
+        s.agent.held = None;
+        s.agent.set_aside = None;
+        s.agent.prompt.clear();
+        s.planner.pending = false;
+        s.teach_end();
+    }
+
+    /// A message while a lesson is open goes with what it's showing; the
+    /// teacher's answer in words is put on the bar.
+    #[test]
+    fn the_teacher_is_told_of_the_lesson_and_answers_on_its_bar() {
+        let mut h = harness();
+        assert!(h.state().teach_lesson_note().is_none());
+        teach(&mut h, sun_lesson());
+        h.run_steps(2);
+        h.state_mut().teach_play(false);
+        play(&mut h, 600);
+        let note = h.state().teach_lesson_note().unwrap();
+        assert!(note.contains("\"The sun as a satin\"") && note.contains("`from`") && note.contains("Choose Satin"), "{note}");
+        // The bar's Ask the Teacher opens the field, the lesson paused.
+        h.state_mut().teach_play(true);
+        h.get_by_label("Ask the Teacher").click();
+        h.run_steps(3);
+        assert!(h.state().teach.ask.open);
+        assert!(!h.state().teach.open.as_ref().unwrap().playing);
+        // An answer in words, once the turn is over.
+        let start = h.state().agent.log.len();
+        h.state_mut().teach.ask.waiting = Some(("why satin?".into(), start));
+        h.state_mut().agent.log.push(crate::agent::Entry::Said("Satin's long stitches catch the light.".into()));
+        h.run_steps(2);
+        assert_eq!(
+            h.state().teach.ask.reply,
+            Some(("why satin?".to_string(), "Satin's long stitches catch the light.".to_string()))
+        );
+        assert!(h.query_by_label("Satin's long stitches catch the light.").is_some());
+        // Steps in place of the rest are its answer instead: none shown.
+        let r = h.state_mut().run_tool("teach", &json!({ "from": 2, "steps": [{ "say": "Run.", "do": [{ "click": { "label": "Run", "panel": "Stitch" } }] }] }));
+        assert!(!r.is_error, "{:?}", r.content);
+        assert!(h.state().teach.ask.reply.is_none());
+        h.state_mut().teach_end();
+        assert!(!h.state().teach.ask.open);
+    }
+
+    /// A lesson drawn over a picture, as reference_shapes gives it: the
+    /// picture imported under the drawing, and each part drawn by hand,
+    /// back to front, in its thread (a tail's tip a corner, not rounded).
+    #[test]
+    fn a_picture_is_drawn_over_by_hand_from_its_shapes() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="280" viewBox="0 0 400 280">
+            <rect width="400" height="280" fill="#ffffff"/>
+            <path d="M300 140 L380 75 L380 205 Z" fill="#e8742a"/>
+            <ellipse cx="190" cy="140" rx="125" ry="75" fill="#f28c38"/>
+            <circle cx="115" cy="122" r="16" fill="#24303d"/>
+        </svg>"##;
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let mut pix = resvg::tiny_skia::Pixmap::new(400, 280).unwrap();
+        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
+        let dir = std::env::temp_dir().join(format!("zigzag-reference-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("fish.png");
+        pix.save_png(&png).unwrap();
+        let mut h = harness();
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let r = h.state_mut().run_tool("reference_shapes", &json!({ "path": png.to_str().unwrap(), "colors": 4 }));
+        assert!(!r.is_error, "{:?}", r.content);
+        let text = r.content.iter().find_map(|c| match c { crate::mcp::Content::Text(t) => Some(t.clone()), _ => None }).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let shapes = v["shapes"].as_array().unwrap();
+        assert_eq!(shapes.len(), 3, "{v}");
+        assert_eq!(h.state().doc.shapes.len(), 0, "reading the picture changes nothing");
+        // The lesson, as the answer's `how` says.
+        let mut steps = vec![json!({ "say": "The picture.", "do": [{ "menu": "File > Import Reference Image…", "file": png.to_str().unwrap() }] })];
+        let n = |v: &Value| v.as_f64().unwrap();
+        for s in shapes {
+            // (A part cut from another is cut once that one's drawn: below.)
+            if s.get("cuts").is_some() {
+                continue;
+            }
+            let b = &s["box_mm"];
+            let (w, ht) = (n(&b[2]) - n(&b[0]), n(&b[3]) - n(&b[1]));
+            let mut acts = Vec::new();
+            let small = w.max(ht) < 12.0;
+            if small {
+                acts.push(json!({ "zoom": { "mm": [(n(&b[0]) + n(&b[2])) / 2.0, (n(&b[1]) + n(&b[3])) / 2.0], "across_mm": w.max(ht) * 2.0 } }));
+            }
+            match s["draw"].as_str().unwrap() {
+                kind @ ("ellipse" | "rectangle") => {
+                    acts.push(json!({ "tool": if kind == "ellipse" { "Ellipse" } else { "Rectangle" } }));
+                    acts.push(json!({ "drag": { "from": { "mm": [b[0], b[1]] }, "to": { "mm": [b[2], b[3]] } } }));
+                }
+                _ => {
+                    acts.push(json!({ "tool": "Curvature" }));
+                    let corners: Vec<u64> = s["corner_points"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+                    let pts = s["points_mm"].as_array().unwrap();
+                    for (i, p) in pts.iter().enumerate() {
+                        acts.push(if corners.contains(&(i as u64 + 1)) { json!({ "click": { "mm": p }, "alt": true }) } else { json!({ "click": { "mm": p } }) });
+                    }
+                    acts.push(json!({ "click": { "mm": pts[0] } }));
+                }
+            }
+            acts.push(json!({ "click": "Thread Color" }));
+            acts.push(json!({ "click": s["thread"] }));
+            // The parts cut from it, straight after, while it's selected.
+            let cuts: Vec<&Value> = shapes.iter().filter(|c| c["cuts"] == s["n"]).collect();
+            for c in &cuts {
+                let line = c["cut_mm"].as_array().unwrap();
+                let via: Vec<Value> = line[1..line.len() - 1].iter().map(|p| json!({ "mm": p })).collect();
+                acts.push(json!({ "tool": "Knife" }));
+                acts.push(json!({ "drag": { "from": { "mm": line[0] }, "via": via, "to": { "mm": line[line.len() - 1] } } }));
+            }
+            for c in &cuts {
+                acts.extend([
+                    json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Select" }), json!({ "click": { "mm": c["piece_mm"] } }),
+                    json!({ "click": "Thread Color" }), json!({ "click": c["thread"] }),
+                ]);
+            }
+            acts.push(json!({ "key": "Escape" }));
+            acts.push(json!({ "menu": "Edit > Deselect All" }));
+            if small {
+                acts.push(json!({ "menu": "View > Zoom to Fit" }));
+            }
+            steps.push(json!({ "say": format!("Part {}.", s["n"]), "do": acts }));
+        }
+        h.state_mut().prefs.teach_speed = 4.0;
+        teach(&mut h, json!({ "title": "A fish", "steps": steps }));
+        play(&mut h, 40000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        assert_eq!(h.state().image_placements().len(), 1, "the picture under the drawing");
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 3);
+        // Each part in the thread it was read in (the tail as a piece cut
+        // off the body: their edge drawn once).
+        let threads = s.palettes.colors(s.palettes.source, s.view_tools.brand);
+        let mut want: Vec<[u8; 3]> = shapes.iter().map(|w| threads.iter().find(|(_, n)| n == w["thread"].as_str().unwrap()).unwrap().0).collect();
+        let mut have: Vec<[u8; 3]> = s.doc.shapes.iter().map(|sh| sh.color).collect();
+        want.sort();
+        have.sort();
+        assert_eq!(have, want);
+        let tail = shapes.iter().find(|s| s.get("cuts").is_some()).expect("the tail is cut off the body");
+        assert!(tail["cut_mm"].as_array().is_some_and(|l| l.len() >= 2), "{tail}");
+        // The body drawn round both, its tail's tip a corner.
+        let body = &shapes[tail["cuts"].as_u64().unwrap() as usize - 1];
+        assert_eq!(body["draw"], "path", "{body}");
+        assert!(body["corner_points"].as_array().is_some_and(|c| !c.is_empty()), "{body}");
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A part that's an ellipse but for a piece sticking out of it (an
+    /// ornament and its loop) is built up from shapes: the Ellipse tool,
+    /// the piece added, the two united into one.
+    #[test]
+    fn an_ornament_is_built_from_an_ellipse_and_its_loop_united() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="400" height="460" viewBox="0 0 400 460">
+            <rect width="400" height="460" fill="#ffffff"/>
+            <rect x="175" y="20" width="50" height="70" fill="#1f5e3d"/>
+            <circle cx="200" cy="40" r="32" fill="#1f5e3d"/>
+            <ellipse cx="200" cy="260" rx="150" ry="180" fill="#1f5e3d"/>
+        </svg>"##;
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let mut pix = resvg::tiny_skia::Pixmap::new(400, 460).unwrap();
+        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
+        let dir = std::env::temp_dir().join(format!("zigzag-ornament-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("ornament.png");
+        pix.save_png(&png).unwrap();
+        let mut h = harness();
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let r = h.state_mut().run_tool("reference_shapes", &json!({ "path": png.to_str().unwrap(), "colors": 2 }));
+        assert!(!r.is_error, "{:?}", r.content);
+        let text = r.content.iter().find_map(|c| match c { crate::mcp::Content::Text(t) => Some(t.clone()), _ => None }).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let shapes = v["shapes"].as_array().unwrap();
+        assert_eq!(shapes.len(), 1, "{v}");
+        let o = &shapes[0];
+        assert_eq!(o["draw"], "ellipse", "{o}");
+        let add = o["add"].as_array().expect("its loop added").clone();
+        assert_eq!(add.len(), 1, "{o}");
+        // As the how says.
+        let b = o["box_mm"].as_array().unwrap();
+        let n = |v: &Value| v.as_f64().unwrap();
+        let mut acts = vec![json!({ "tool": "Ellipse" }), json!({ "drag": { "from": { "mm": [b[0], b[1]] }, "to": { "mm": [b[2], b[3]] } } })];
+        for a in &add {
+            acts.push(json!({ "menu": "Edit > Deselect All" }));
+            acts.push(json!({ "tool": "Curvature" }));
+            let corners: Vec<u64> = a["corner_points"].as_array().map(|c| c.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            let pts = a["points_mm"].as_array().unwrap();
+            for (i, p) in pts.iter().enumerate() {
+                acts.push(if corners.contains(&(i as u64 + 1)) { json!({ "click": { "mm": p }, "alt": true }) } else { json!({ "click": { "mm": p } }) });
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+        }
+        let mut unite = vec![json!({ "tool": "Select" }), json!({ "click": { "mm": [(n(&b[0]) + n(&b[2])) / 2.0, (n(&b[1]) + n(&b[3])) / 2.0] } })];
+        for a in &add {
+            unite.push(json!({ "click": { "mm": a["inside_mm"] }, "shift": true }));
+        }
+        unite.push(json!({ "click": { "label": "Unite", "panel": "Transform" } }));
+        let steps = json!([
+            { "say": "The picture.", "do": [{ "menu": "File > Import Reference Image…", "file": png.to_str().unwrap() }] },
+            { "say": "The ornament: an ellipse and its loop.", "do": acts },
+            { "say": "United.", "do": unite }
+        ]);
+        teach(&mut h, json!({ "steps": steps }));
+        play(&mut h, 40000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), 1, "one shape: {:?}", s.names);
+        // As tall as the ornament with its loop (about 80 mm across its
+        // 460 px: top of the loop to the foot of the oval).
+        let bb = shape_bounds(&s.doc.shapes[0]);
+        let tall = (bb.max.y - bb.min.y) / 10.0;
+        let want = 80.0 * (440.0 - 8.0) / 460.0;
+        assert!((tall - want).abs() < 3.0, "{tall} mm, wanted about {want}");
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A part that repeats another is shown as the shortcut: the first one
+    /// duplicated, flipped where it's a mirror image, and dragged into
+    /// place, where the picture has it.
+    #[test]
+    fn a_repeated_part_is_duplicated_flipped_and_dragged_into_place() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400" viewBox="0 0 600 400">
+            <rect width="600" height="400" fill="#ffffff"/>
+            <circle cx="200" cy="120" r="30" fill="#24303d"/>
+            <circle cx="400" cy="120" r="30" fill="#24303d"/>
+            <path d="M120 260 L220 260 L220 300 L180 330 L120 330 Z" fill="#8a4a20"/>
+            <path d="M480 260 L380 260 L380 300 L420 330 L480 330 Z" fill="#8a4a20"/>
+        </svg>"##;
+        let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+        let mut pix = resvg::tiny_skia::Pixmap::new(600, 400).unwrap();
+        resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
+        let dir = std::env::temp_dir().join(format!("zigzag-copies-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("pairs.png");
+        pix.save_png(&png).unwrap();
+        let mut h = harness();
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let r = h.state_mut().run_tool("reference_shapes", &json!({ "path": png.to_str().unwrap(), "colors": 3 }));
+        let text = r.content.iter().find_map(|c| match c { crate::mcp::Content::Text(t) => Some(t.clone()), _ => None }).unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let shapes = v["shapes"].as_array().unwrap().clone();
+        assert_eq!(shapes.iter().filter(|s| s.get("copy_of").is_some()).count(), 2, "{v}");
+        let n = |v: &Value| v.as_f64().unwrap();
+        let mut steps = Vec::new();
+        // (Each part adds one object: part n is object n - 1.)
+        for s in &shapes {
+            let b = &s["box_mm"];
+            let mut acts = Vec::new();
+            if let Some(of) = s["copy_of"].as_u64() {
+                acts.push(json!({ "tool": "Select" }));
+                acts.push(json!({ "click": { "object": of - 1 } }));
+                acts.push(json!({ "menu": "Edit > Duplicate" }));
+                if s["flip"] == "horizontal" {
+                    acts.push(json!({ "menu": "Object > Flip Horizontal" }));
+                }
+                acts.push(json!({ "drag": { "from": { "mm": s["drag_from_mm"] }, "to": { "mm": s["drag_to_mm"] } } }));
+            } else {
+                match s["draw"].as_str().unwrap() {
+                    kind @ ("ellipse" | "rectangle") => {
+                        acts.push(json!({ "tool": if kind == "ellipse" { "Ellipse" } else { "Rectangle" } }));
+                        acts.push(json!({ "drag": { "from": { "mm": [b[0], b[1]] }, "to": { "mm": [b[2], b[3]] } } }));
+                    }
+                    _ => {
+                        acts.push(json!({ "tool": "Curvature" }));
+                        let corners: Vec<u64> = s["corner_points"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+                        let pts = s["points_mm"].as_array().unwrap();
+                        for (i, p) in pts.iter().enumerate() {
+                            acts.push(if corners.contains(&(i as u64 + 1)) { json!({ "click": { "mm": p }, "alt": true }) } else { json!({ "click": { "mm": p } }) });
+                        }
+                        acts.push(json!({ "click": { "mm": pts[0] } }));
+                    }
+                }
+                acts.push(json!({ "click": "Thread Color" }));
+                acts.push(json!({ "click": s["thread"] }));
+                acts.push(json!({ "key": "Escape" }));
+            }
+            acts.push(json!({ "menu": "Edit > Deselect All" }));
+            steps.push(json!({ "say": format!("Part {}.", s["n"]), "do": acts }));
+        }
+        h.state_mut().prefs.teach_speed = 4.0;
+        teach(&mut h, json!({ "title": "Pairs", "steps": steps }));
+        play(&mut h, 40000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 4, "{:?}", s.doc.object_names());
+        // Each copy where the picture has it (within a mm), in its part's thread.
+        for (k, want) in shapes.iter().enumerate() {
+            let b = shape_bounds(&s.doc.shapes[k]);
+            let got = [b.min.x / 10.0, b.min.y / 10.0, b.max.x / 10.0, b.max.y / 10.0];
+            for (g, w) in got.iter().zip(want["box_mm"].as_array().unwrap()) {
+                assert!((g - n(w)).abs() < 1.0, "part {}: {got:?} vs {}", k + 1, want["box_mm"]);
+            }
+        }
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A shape drawn point by point lands where the lesson says, with
+    /// Smart Guides on and another shape's corner a hair away: no point is
+    /// pulled onto it, and the closing click closes the shape.
+    #[test]
+    fn a_lessons_points_go_where_its_given_and_its_shape_closes() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.state_mut().prefs.smart_guides = true;
+        h.run_steps(3);
+        let pts = [[0.1, 0.1], [20.0, 2.0], [8.0, 18.0]];
+        let mut acts = vec![
+            json!({ "tool": "Rectangle" }),
+            json!({ "drag": { "from": { "mm": [-20, -20] }, "to": { "mm": [0, 0] } } }),
+            json!({ "menu": "Edit > Deselect All" }),
+            json!({ "zoom": { "mm": [5, 5], "across_mm": 40 } }),
+            json!({ "tool": "Curvature" }),
+        ];
+        for p in pts {
+            acts.push(json!({ "click": { "mm": p } }));
+        }
+        acts.push(json!({ "click": { "mm": pts[0] } }));
+        acts.push(json!({ "click": "Thread Color" }));
+        teach(&mut h, json!({ "steps": [{ "say": "A square, then a triangle by its corner.", "do": acts }] }));
+        play(&mut h, 6000);
+        assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
+        let s = h.state();
+        assert_eq!(s.doc.shapes.len(), 2);
+        let path = s.doc.edit_path(1).unwrap();
+        assert!(path.len() == 1 && path[0].closed && path[0].anchors.len() == 3, "{path:?}");
+        let first = path[0].anchors.iter().map(|a| a.p).min_by(|a, b| a.dist(P::new(1.0, 1.0)).total_cmp(&b.dist(P::new(1.0, 1.0)))).unwrap();
+        assert!(first.dist(P::new(1.0, 1.0)) < 0.05, "pulled onto the square's corner: {first:?}");
+        h.state_mut().teach_end();
+    }
+
+    /// Next pressed while a drawing step is shown: the rest of that step
+    /// carried out as it would be, only quicker (its Deselect All before
+    /// the next shape, its thread picked in the picker), and the step
+    /// after it shown whole; not the step's clicks landing on the shape
+    /// before it, or its thread not found.
+    #[test]
+    fn next_in_the_middle_of_a_drawing_step_draws_it_as_given() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let shape = |pts: &[[f64; 2]], thread: &str| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "click": "Thread Color" }));
+            acts.push(json!({ "click": thread }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        let a = [[-20.0, -20.0], [0.0, -25.0], [5.0, -10.0], [-15.0, -5.0]];
+        let b = [[-20.0, 10.0], [10.0, 10.0], [15.0, 22.0], [-15.0, 22.0]];
+        teach(
+            &mut h,
+            json!({ "steps": [
+                { "say": "The first shape.", "do": shape(&a, "Red (800)") },
+                { "say": "The second shape.", "do": shape(&b, "Red (800)") },
+                { "say": "The third shape.", "do": shape(&[[20.0, -20.0], [30.0, -20.0], [30.0, -10.0]], "Red (800)") }
+            ] }),
+        );
+        // Into the second step, a few of its clicks along, then Next.
+        let mut pressed = false;
+        for _ in 0..6000 {
+            h.step();
+            let s = h.state();
+            if let Some(r) = &s.teach.open
+                && r.at == 1
+                && matches!(r.state, State::Acting(_))
+                && s.doc.shapes.len() == 1
+                && s.view_tools.curve.pts.len() >= 2
+            {
+                pressed = true;
+                break;
+            }
+        }
+        assert!(pressed, "the second step's clicks never began");
+        h.state_mut().teach_next();
+        play(&mut h, 6000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), 3, "a shape a step");
+        for i in 0..3 {
+            let path = s.doc.edit_path(i).unwrap();
+            assert!(path.len() == 1 && path[0].closed, "shape {i}: {path:?}");
+        }
+        assert_eq!(s.doc.edit_path(0).unwrap()[0].anchors.len(), 4, "the first shape left as it was drawn");
+        h.state_mut().teach_end();
+    }
+
+    /// A drag through several places: the Knife cuts a shape along the
+    /// curve they make, not straight from its start to its end.
+    #[test]
+    fn a_knife_cut_follows_the_places_a_drag_passes_through() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        teach(&mut h, json!({ "steps": [
+            { "say": "A box.", "do": [{ "tool": "Rectangle" }, { "drag": { "from": { "mm": [-20, -10] }, "to": { "mm": [20, 10] } } }] },
+            { "say": "Cut it along a wave.", "do": [
+                { "tool": "Knife" },
+                { "drag": { "from": { "mm": [-25, 0] }, "via": [{ "mm": [-10, 6] }, { "mm": [0, -6] }, { "mm": [10, 6] }], "to": { "mm": [25, 0] } } }
+            ] }
+        ] }));
+        play(&mut h, 12000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        eprintln!("NAMES {:?} selected {:?}", s.names, s.sel_indices());
+        assert_eq!(s.doc.shapes.len(), 2, "cut in two");
+        // Along the wave: the top piece reaches down to y = 6 mm near x = -10,
+        // which a straight cut along y = 0 wouldn't.
+        let lows: Vec<f64> = s.doc.shapes.iter().map(|sh| shape_bounds(sh).max.y / 10.0).collect();
+        let top = lows.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(top > 3.0, "the cut followed the wave: {lows:?}");
+        h.state_mut().teach_end();
+    }
+
+    /// A part cut from the one just drawn: that one still selected (its
+    /// thread just picked, the picker open), the Knife cuts it alone, not
+    /// what else its line crosses; the new piece is clicked and given a
+    /// thread of its own.
+    #[test]
+    fn a_part_is_cut_from_the_one_just_drawn_and_given_its_own_thread() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        teach(&mut h, json!({ "steps": [
+            { "say": "Something the cut line also crosses.", "do": [{ "tool": "Rectangle" }, { "drag": { "from": { "mm": [22, -3] }, "to": { "mm": [30, 3] } } }, { "click": "Thread Color" }, { "click": "Black (900)" }, { "key": "Escape" }] },
+            { "say": "The body.", "do": [{ "menu": "Edit > Deselect All" }, { "tool": "Rectangle" }, { "drag": { "from": { "mm": [-20, -10] }, "to": { "mm": [20, 10] } } }, { "click": "Thread Color" }, { "click": "Red (800)" }] },
+            { "say": "The belly, cut from the body.", "do": [
+                { "tool": "Knife" },
+                { "drag": { "from": { "mm": [-25, 0] }, "via": [{ "mm": [-10, 6] }, { "mm": [0, -6] }, { "mm": [10, 6] }], "to": { "mm": [32, 0] } } },
+                { "menu": "Edit > Deselect All" }, { "tool": "Select" }, { "click": { "mm": [0, 8] } },
+                { "click": "Thread Color" }, { "click": "Black (900)" }, { "key": "Escape" }
+            ] }
+        ] }));
+        play(&mut h, 15000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), 3, "the body in two, the other left whole: {:?}", s.names);
+        let red = s.doc.shapes.iter().filter(|sh| sh.color == [237, 23, 31] || sh.color[0] > 200 && sh.color[1] < 60).count();
+        assert_eq!(red, 1, "the body's piece red, the belly's its own thread");
+        h.state_mut().teach_end();
+    }
+
+    /// An object a step names that isn't there (a reference picture took
+    /// a number, so the first drawing after it is drawing 2): said as
+    /// that, with the names there are, not as one hidden under others.
+    #[test]
+    fn a_click_on_an_object_that_isnt_there_says_so_and_names_those_that_are() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.run_steps(3);
+        let png = std::env::temp_dir().join(format!("zigzag-ref-{}.png", std::process::id()));
+        std::fs::write(&png, vectorcraft_trace::Raster::from_fn(40, 40, |_, _| [200, 20, 20, 255]).encode_png()).unwrap();
+        teach(&mut h, json!({ "steps": [
+            { "say": "Ref.", "do": [{ "menu": "File > Import Reference Image…", "file": png.to_string_lossy() }] },
+            { "say": "Box.", "do": [{ "menu": "Edit > Deselect All" }, { "tool": "Rectangle" }, { "drag": { "from": { "mm": [-5, -5] }, "to": { "mm": [5, 5] } } }] },
+            { "say": "The box.", "do": [{ "tool": "Select" }, { "click": { "object": "drawing 1" } }] }
+        ] }));
+        play(&mut h, 12000);
+        assert_eq!(h.state().names, ["drawing 2"]);
+        let why = h.state().teach.failure().unwrap_or_default().to_string();
+        assert!(why.contains("no object called drawing 1") && why.contains("drawing 2"), "{why}");
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_file(png);
+    }
+
+    /// An object wholly under ones drawn after it is clicked by its row
+    /// in the Layers panel (or the Sequence panel, where that's the one
+    /// in front), the lesson going on from there.
+    #[test]
+    fn an_object_under_others_is_clicked_by_its_row() {
+        for sequence in [false, true] {
+            let mut h = harness();
+            h.state_mut().set_document(Document::empty());
+            h.run_steps(3);
+            let rect = |from: [f64; 2], to: [f64; 2]| {
+                json!([{ "menu": "Edit > Deselect All" }, { "tool": "Rectangle" }, { "drag": { "from": { "mm": from }, "to": { "mm": to } } }])
+            };
+            teach(
+                &mut h,
+                json!({ "steps": [
+                    { "say": "A small box.", "do": rect([-5.0, -5.0], [5.0, 5.0]) },
+                    { "say": "A big one over it.", "do": rect([-15.0, -15.0], [15.0, 15.0]) },
+                    { "say": "The small one again.", "do": if sequence {
+                        json!([{ "panel": "Sequence" }, { "tool": "Select" }, { "click": { "object": "drawing 1" } }])
+                    } else {
+                        json!([{ "tool": "Select" }, { "click": { "object": "drawing 1" } }])
+                    } }
+                ] }),
+            );
+            play(&mut h, 12000);
+            let s = h.state();
+            assert_eq!(s.teach.failure(), None, "(sequence in front: {sequence})");
+            assert_eq!(s.sel_indices(), vec![0], "the small box selected (sequence in front: {sequence})");
+            h.state_mut().teach_end();
+        }
+    }
+
+    /// A step shown through before, shown again (after Back or Replay):
+    /// Next in the middle of it puts it as it ended then, at once.
+    #[test]
+    fn next_on_a_step_seen_before_goes_straight_to_its_end() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let shape = |pts: &[[f64; 2]]| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        let a = [[-20.0, -20.0], [0.0, -25.0], [5.0, -10.0], [-15.0, -5.0]];
+        let b = [[-20.0, 10.0], [10.0, 10.0], [15.0, 22.0], [-15.0, 22.0]];
+        teach(&mut h, json!({ "steps": [{ "say": "The first shape.", "do": shape(&a) }, { "say": "The second shape.", "do": shape(&b) }] }));
+        play(&mut h, 8000);
+        assert!(h.state().teach.finished());
+        // Back to the second step, played again, and Next part way.
+        h.state_mut().teach_back();
+        h.run_steps(2);
+        h.state_mut().teach_play(true);
+        for _ in 0..6000 {
+            h.step();
+            if h.state().view_tools.curve.pts.len() >= 2 {
+                break;
+            }
+        }
+        assert!(h.state().teach.acting() && h.state().view_tools.curve.pts.len() >= 2);
+        h.state_mut().teach_next();
+        h.step();
+        let s = h.state();
+        assert!(s.teach.finished(), "at its end at once");
+        assert_eq!(s.doc.shapes.len(), 2);
+        assert!(s.doc.edit_path(1).unwrap()[0].closed && s.view_tools.curve.pts.is_empty());
+        h.state_mut().teach_end();
+    }
+
+    /// Back (or Next) pressed while a step is part way through drawing a
+    /// shape with Curvature: the points it had placed go with the step,
+    /// not on into the next shape's clicks.
+    #[test]
+    fn back_in_the_middle_of_a_drawing_leaves_no_points_behind() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let shape = |pts: &[[f64; 2]]| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        let a = [[-20.0, -20.0], [0.0, -25.0], [5.0, -10.0], [-15.0, -5.0]];
+        let b = [[-20.0, 10.0], [10.0, 10.0], [15.0, 22.0], [-15.0, 22.0]];
+        teach(&mut h, json!({ "steps": [{ "say": "The first shape.", "do": shape(&a) }, { "say": "The second shape.", "do": shape(&b) }] }));
+        // Part way through the first shape's clicks: Back.
+        for _ in 0..6000 {
+            h.step();
+            if h.state().view_tools.curve.pts.len() >= 2 {
+                break;
+            }
+        }
+        assert!(h.state().view_tools.curve.pts.len() >= 2);
+        h.state_mut().teach_back();
+        h.run_steps(3);
+        assert!(h.state().view_tools.curve.pts.is_empty(), "the half-drawn points went with the step");
+        h.state_mut().teach_play(true);
+        play(&mut h, 8000);
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.doc.shapes.len(), 2, "a shape a step");
+        for i in 0..2 {
+            let path = s.doc.edit_path(i).unwrap();
+            assert!(path.len() == 1 && path[0].closed && path[0].anchors.len() == 4, "shape {i}: {path:?}");
+        }
+        h.state_mut().teach_end();
+    }
+
+    /// (Investigating only) ZIGZAG_LESSON=lesson.json: the lesson played
+    /// with Next pressed at points along `ZIGZAG_NEXT_STEP` (default 2),
+    /// what each left.
+    #[test]
+    #[ignore]
+    fn a_kept_lesson_with_next_pressed_along_a_step() {
+        let Ok(path) = std::env::var("ZIGZAG_LESSON") else { return };
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let lesson = v["lesson"].clone();
+        let at: usize = std::env::var("ZIGZAG_NEXT_STEP").ok().and_then(|s| s.parse().ok()).unwrap_or(2);
+        let dt: f32 = std::env::var("ZIGZAG_DT").ok().and_then(|s| s.parse().ok()).unwrap_or(1.0 / 60.0);
+        for frames in [2usize, 5, 10, 20, 40, 60, 90] {
+            let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400.0, 1000.0))
+                .with_step_dt(dt)
+                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(Some(path), None));
+            h.run_steps(6);
+            h.state_mut().set_document(Document::empty());
+                // (Imports run, as in the window.)
+            h.state_mut().egui_ctx = Some(h.ctx.clone());
+            h.run_steps(3);
+            teach(&mut h, json!({ "steps": lesson["steps"].clone() }));
+            // ZIGZAG_BACK_FROM=k: played to step k first, then Back to step `at`.
+            if let Some(from) = std::env::var("ZIGZAG_BACK_FROM").ok().and_then(|s| s.parse::<usize>().ok()) {
+                for _ in 0..40000 {
+                    h.step();
+                    if h.state().teach.open.as_ref().is_some_and(|r| r.at + 1 >= from) || h.state().teach.failure().is_some() {
+                        break;
+                    }
+                }
+                while h.state().teach.open.as_ref().is_some_and(|r| r.at + 1 > at) {
+                    h.state_mut().teach_back();
+                    h.run_steps(3);
+                }
+                h.state_mut().teach_play(true);
+            }
+            // Into step `at`.
+            let mut into = 0;
+            for _ in 0..20000 {
+                h.step();
+                let s = h.state();
+                if s.teach.failure().is_some() {
+                    break;
+                }
+                if let Some(r) = &s.teach.open
+                    && r.at + 1 == at
+                    && matches!(r.state, State::Acting(_))
+                {
+                    into += 1;
+                    if into >= frames {
+                        break;
+                    }
+                }
+            }
+            h.state_mut().teach_next();
+            play(&mut h, 20000);
+            let s = h.state();
+            let shapes: Vec<String> = (0..s.doc.shapes.len())
+                .map(|i| {
+                    let p = s.doc.edit_path(i).map(|p| p.iter().map(|sp| format!("{}{}", sp.anchors.len(), if sp.closed { "c" } else { "o" })).collect::<Vec<_>>().join("+")).unwrap_or_default();
+                    format!("{}:{p}", s.names[i])
+                })
+                .collect();
+            println!("next after {frames:3} frames into step {at}: failure {:?}\n   {}", s.teach.failure(), shapes.join("  "));
+            h.state_mut().teach_end();
+        }
+    }
+
+    /// A click so close to a point already placed that it would take that
+    /// point (or close the shape early) stops the step, saying so, rather
+    /// than drawing another shape than the one meant.
+    #[test]
+    fn a_click_on_a_point_already_placed_is_said_not_drawn() {
+        let mut h = harness();
+        h.state_mut().set_document(Document::empty());
+        h.run_steps(3);
+        let acts = json!([
+            { "menu": "View > Zoom to Fit" },
+            { "tool": "Curvature" },
+            { "click": { "mm": [0, 0] } },
+            { "click": { "mm": [20, 0] } },
+            { "click": { "mm": [20.2, 0.1] } },
+            { "click": { "mm": [10, 15] } },
+            { "click": { "mm": [0, 0] } }
+        ]);
+        teach(&mut h, json!({ "steps": [{ "say": "A triangle.", "do": acts }] }));
+        play(&mut h, 6000);
+        let why = h.state().teach.failure().map(str::to_string).unwrap_or_default();
+        assert!(why.contains("so close to point 2") && why.contains("zoom"), "{why}");
+        h.state_mut().teach_end();
+    }
+
     #[test]
     fn a_videos_words_are_a_steps_first_clause() {
         assert_eq!(film_say("Make a Santa head to stitch on felt; the white oval forms his beard."), "Make a Santa head to stitch on felt");
         assert_eq!(film_say("Click around a bent red hat with the Pen, then click its first point to close it."), "Click around a bent red hat with the Pen, then click its first point to close it");
         assert_eq!(film_say("Done. Now the next thing is longer."), "Done. Now the next thing is longer");
         assert_eq!(film_say("Set the width to 3 mm (a satin wider than 7 mm is split)."), "Set the width to 3 mm");
+    }
+
+    /// Under a step's sentence: the tools, commands and panels it uses,
+    /// by their names in the window, unless the sentence names them.
+    #[test]
+    fn a_step_names_the_tools_it_uses_where_its_words_dont() {
+        let tools = |step: Value| step_tools(&Lesson::parse(&json!({ "steps": [step] })).unwrap().steps[0], true);
+        let draw = json!([{ "tool": "Pen" }, { "click": { "mm": [0, 0] } }]);
+        assert_eq!(tools(json!({ "say": "Draw the hat.", "do": draw })), "Pen Tool");
+        assert_eq!(tools(json!({ "say": "Draw the hat with the Pen.", "do": draw })), "");
+        // ("open" isn't the Pen.)
+        assert_eq!(tools(json!({ "say": "Draw an open line.", "do": draw })), "Pen Tool");
+        assert_eq!(
+            tools(json!({ "say": "Copy it, then set its stitches.", "do": [
+                { "menu": "Edit > Duplicate" }, { "panel": "Stitch" }, { "tool": "Pen" }, { "tool": "Pen" }
+            ] })),
+            "Edit › Duplicate · Stitch panel · Pen Tool"
+        );
+        assert_eq!(tools(json!({ "say": "Ellipse for the head.", "do": [{ "tool": "Ellipse" }] })), "");
+        assert_eq!(tools(json!({ "say": "Click the sun.", "do": [{ "click": { "mm": [0, 0] } }] })), "");
+        // Getting ready isn't named: letting go of the selection, the view.
+        assert_eq!(
+            tools(json!({ "say": "The boat's hull.", "do": [
+                { "menu": "Edit > Deselect All" }, { "zoom": { "mm": [0, 0], "across_mm": 20 } }, { "tool": "Curvature" },
+                { "click": { "mm": [0, 0] } }, { "key": "Cmd+Shift+A" }, { "menu": "View > Zoom to Fit" }
+            ] })),
+            "Curvature Tool"
+        );
+        // A video has them on a line under its words.
+        let step = &Lesson::parse(&json!({ "steps": [{ "say": "Draw the hat. Then more.", "do": draw }] })).unwrap().steps[0];
+        assert_eq!(film_line(step), "Draw the hat. Then more\nPen Tool");
+    }
+
+    #[test]
+    fn the_bar_lists_no_commands_under_a_steps_words() {
+        let mut h = harness();
+        teach(&mut h, json!({ "steps": [{ "say": "Everything.", "do": [{ "menu": "Edit > Select All" }] }] }));
+        h.run_steps(2);
+        assert!(h.query_by_label("Everything.").is_some());
+        assert!(h.query_by_label("Edit › Select All").is_none());
+        h.state_mut().teach_end();
     }
 
     /// A spot on the canvas under something that floats over it (the
@@ -10580,7 +12720,7 @@ mod tests {
         h.state_mut().doc.shapes[sun].params.kind = Some(zigzag::params::Kind::Fill);
         h.state_mut().set_selection(&[sun, disc]);
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         h.run_steps(8);
         let lesson = json!({ "steps": [
             { "say": "The sun alone.", "do": [{ "click": { "object": "sun" } }, { "point": { "label": "Angle", "panel": "Stitch", "kind": "field" } }] },
@@ -10606,10 +12746,10 @@ mod tests {
     }
 
     /// A lesson plays through by itself, beside the person's design too;
-    /// with the bar's Autoplay off, a step is shown and the teacher waits.
+    /// paused from the bar, the step it's showing is finished and the
+    /// teacher waits there, and Play goes on.
     #[test]
-    fn a_lesson_plays_through_unless_autoplay_is_off() {
-        use egui_kittest::kittest::NodeT;
+    fn a_lesson_plays_through_unless_its_paused() {
         let two = || {
             json!({ "steps": [
                 { "say": "Click the sun.", "do": [{ "click": { "object": "sun" } }] },
@@ -10618,7 +12758,6 @@ mod tests {
         };
         // As it comes: played through, on the design.
         let mut h = harness();
-        assert!(h.state().prefs.teach_autoplay);
         let n = h.state().doc.shapes.len();
         teach(&mut h, two());
         play(&mut h, 6000);
@@ -10645,31 +12784,100 @@ mod tests {
         assert_eq!(s.doc.shapes.len(), n, "theirs");
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 1, "the copy");
         h.state_mut().teach_end();
-        // Off: a step, and the teacher waits; the box on the bar says so,
-        // and ticked again the lesson goes on by itself.
+        // Paused while a step is shown: stopped where it is, the pointer
+        // still, the step not finished; Play, and it goes on from there.
         let mut h = harness();
-        h.state_mut().prefs.teach_autoplay = false;
         teach(&mut h, two());
-        wait(&mut h);
+        h.run_steps(5);
+        assert!(h.state().teach.acting());
+        h.get_by_label("Pause Lesson").click();
+        h.run_steps(2);
+        let (at, pointer) = {
+            let r = h.state().teach.open.as_ref().unwrap();
+            (r.at, r.pointer)
+        };
+        h.run_steps(240);
         let s = h.state();
-        assert!(s.teach.waiting() && s.teach.progress() == Some((2, 2)) && s.doc.shapes.len() == n);
-        let boxed = h.get_by_label("Autoplay");
-        assert_eq!(boxed.accesskit_node().toggled(), Some(egui::accesskit::Toggled::False));
-        boxed.click();
-        h.run_steps(3);
-        assert!(h.state().prefs.teach_autoplay, "kept for the lessons after");
+        let r = s.teach.open.as_ref().unwrap();
+        assert!(s.teach.acting() && r.at == at && r.pointer == pointer && s.doc.shapes.len() == n, "nothing moved while paused");
+        assert!(h.query_by_label("Play Lesson").is_some());
+        h.get_by_label("Play Lesson").click();
         play(&mut h, 6000);
         assert!(h.state().teach.finished());
         assert_eq!(h.state().doc.shapes.len(), n + 1);
-        // Unticked while it plays: the step it's at is finished, and it
-        // waits there.
-        h.state_mut().teach_replay();
-        h.run_steps(5);
-        h.get_by_label("Autoplay").click();
+    }
+
+    /// Split pressed in the middle of a step, the lesson playing or
+    /// paused: the step starts again on the teacher's copy, the person's
+    /// design left as it was before it; and pressed again in the middle of
+    /// one, the lesson goes on on their design.
+    #[test]
+    fn split_can_be_pressed_in_the_middle_of_a_step() {
+        let lesson = || {
+            json!({ "steps": [
+                { "say": "A copy of the sun, after a good look at it first.", "do": [
+                    { "point": { "object": "sun" }, "tip": "A long note to read, so that the step lasts a while before it copies anything." },
+                    { "click": { "object": "sun" } }, { "menu": "Edit > Duplicate" }
+                ] },
+                { "say": "And another.", "do": [{ "menu": "Edit > Duplicate" }] }
+            ] })
+        };
+        for paused in [false, true] {
+            let mut h = harness();
+            let n = h.state().doc.shapes.len();
+            teach(&mut h, lesson());
+            h.run_steps(20);
+            assert!(h.state().teach.acting());
+            if paused {
+                h.get_by_label("Pause Lesson").click();
+                h.run_steps(2);
+            }
+            h.get_by_label("Split").click();
+            h.run_steps(3);
+            assert!(h.state().teach.beside(), "split at once (paused: {paused})");
+            if paused {
+                h.get_by_label("Play Lesson").click();
+            }
+            for _ in 0..8000 {
+                h.step();
+                let t = &h.state().teach;
+                if t.finished() && !t.copy_in_front() || t.failure().is_some() {
+                    break;
+                }
+            }
+            h.run_steps(3);
+            let s = h.state();
+            assert!(s.teach.finished() && s.teach.failure().is_none(), "{:?}", s.teach.failure());
+            assert_eq!(s.doc.shapes.len(), n, "theirs as it was (paused: {paused})");
+            assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 2, "both copies on the teacher's side");
+            h.state_mut().teach_end();
+        }
+    }
+
+    /// Update, on their side of a split: their design made the teacher's
+    /// copy as it is, an edit of theirs that Undo takes back.
+    #[test]
+    fn update_makes_their_side_the_teachers() {
+        let mut h = harness();
+        h.state_mut().teach.beside_next = true;
+        let n = h.state().doc.shapes.len();
+        teach(&mut h, json!({ "steps": [{ "say": "A copy of the sun.", "do": [{ "click": { "object": "sun" } }, { "menu": "Edit > Duplicate" }] }] }));
+        for _ in 0..8000 {
+            h.step();
+            let t = &h.state().teach;
+            if t.finished() && !t.copy_in_front() || t.failure().is_some() {
+                break;
+            }
+        }
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes.len(), n, "theirs as it was");
+        h.get_by_label("Update").click();
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes.len(), n + 1, "theirs made the teacher's");
+        h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
-        assert!(!h.state().prefs.teach_autoplay);
-        wait(&mut h);
-        assert!(h.state().teach.waiting() && h.state().teach.progress() == Some((2, 2)));
+        assert_eq!(h.state().doc.shapes.len(), n, "and taken back");
+        h.state_mut().teach_end();
     }
 
     /// End keeps the work that's the person's: beside their own design,
@@ -10689,7 +12897,7 @@ mod tests {
         let mut h = harness();
         let n = h.state().doc.shapes.len();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         teach(&mut h, two());
         wait(&mut h);
         assert!(h.state().teach.waiting() && !h.state().teach.copy_in_front());
@@ -10719,7 +12927,7 @@ mod tests {
         // On the design itself: what the teacher did stays when the
         // lesson is ended part way, theirs to undo.
         let mut h = harness();
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         teach(&mut h, two());
         wait(&mut h);
         h.state_mut().teach_next();
@@ -10755,7 +12963,7 @@ mod tests {
         let mut h = harness();
         let n = h.state().doc.shapes.len();
         h.state_mut().teach.beside_next = true;
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         teach(
             &mut h,
             json!({ "steps": [
@@ -10947,5 +13155,45 @@ mod tests {
         );
         assert!(!r.is_error, "{:?}", r.content);
         assert!(h.state().teach.is_open());
+    }
+
+    #[test]
+    fn mid_step_freeze_clears_on_back_replay_and_from_and_ask_ignores_other_tabs() {
+        let mut h = harness();
+        teach(
+            &mut h,
+            json!({ "steps": [
+                { "say": "Look at Stitch.", "do": [{ "point": { "label": "Stitch panel" }, "tip": "A long note to read while pausing mid-step." }] },
+                { "say": "Look again.", "do": [{ "point": { "label": "Stitch panel" } }] },
+            ] }),
+        );
+        h.run_steps(20);
+        assert!(h.state().teach.acting());
+        h.state_mut().teach_play(false);
+        assert!(h.state().teach.frozen(), "mid-step pause freezes the step");
+        assert!(h.state().teach.acting(), "acting stays true while frozen");
+        // Replay clears `frozen` so the lesson is not wedged.
+        h.state_mut().teach_replay();
+        assert!(!h.state().teach.frozen());
+        // Freeze again and verify `teach(from: 1)` clears `frozen`.
+        h.run_steps(20);
+        h.state_mut().teach_play(false);
+        assert!(h.state().teach.frozen());
+        let r = h.state_mut().run_tool(
+            "teach",
+            &json!({ "from": 1, "steps": [{ "say": "Updated.", "do": [{ "point": { "label": "Stitch panel" } }] }] }),
+        );
+        assert!(!r.is_error, "{:?}", r.content);
+        assert!(!h.state().teach.frozen());
+        // While away on another tab, `teach_ask_tick` must not consume replies from that tab's agent.
+        let start = h.state().agent.log.len();
+        h.state_mut().teach.away = true;
+        h.state_mut().teach.ask.waiting = Some(("why?".into(), start));
+        h.state_mut().agent.log.push(crate::agent::Entry::Said("Other tab reply".into()));
+        h.state_mut().teach_ask_tick();
+        assert!(h.state().teach.ask.reply.is_none());
+        assert!(h.state().teach.ask.waiting.is_some());
+        h.state_mut().teach.away = false;
+        h.state_mut().teach_end();
     }
 }

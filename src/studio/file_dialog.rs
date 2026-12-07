@@ -42,6 +42,10 @@ pub(crate) enum Then {
     ImportReference,
     SaveAs,
     Export(&'static str),
+    /// File › Export Names…: the folder its files go in, and a list of
+    /// names to read.
+    NamesFolder,
+    NamesList,
     /// A lesson's video: where it's saved.
     LessonVideo,
 }
@@ -69,6 +73,8 @@ const SHOWN: Shown = if cfg!(target_os = "macos") {
 /// A panel to show: the open kind, or the save kind.
 pub(crate) struct Request {
     save: bool,
+    /// A folder to choose, not a file.
+    folder: bool,
     filters: Vec<(String, Vec<String>)>,
     file_name: Option<String>,
     directory: Option<PathBuf>,
@@ -78,6 +84,7 @@ impl Request {
     pub fn open() -> Self {
         Self {
             save: false,
+            folder: false,
             filters: Vec::new(),
             file_name: None,
             directory: None,
@@ -87,6 +94,14 @@ impl Request {
     pub fn save() -> Self {
         Self {
             save: true,
+            ..Self::open()
+        }
+    }
+
+    /// A folder to choose (made in the panel if it isn't there).
+    pub fn folder() -> Self {
+        Self {
+            folder: true,
             ..Self::open()
         }
     }
@@ -119,7 +134,9 @@ impl Request {
         if let Some(dir) = &self.directory {
             d = d.set_directory(dir);
         }
-        if self.save {
+        if self.folder {
+            d.pick_folder()
+        } else if self.save {
             d.save_file()
         } else {
             d.pick_file()
@@ -143,7 +160,10 @@ impl Request {
             d = d.set_directory(dir);
         }
         let path = |h: Option<rfd::FileHandle>| h.map(|h| h.path().to_path_buf());
-        if self.save {
+        if self.folder {
+            let f = d.pick_folder();
+            Box::pin(async move { path(f.await) })
+        } else if self.save {
             let f = d.save_file();
             Box::pin(async move { path(f.await) })
         } else {
@@ -292,7 +312,7 @@ impl Studio {
     }
 
     /// The panel closed, with a path or without.
-    fn file_chosen(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
+    pub(crate) fn file_chosen(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
         // (A file is opened, placed or saved in the person's own design;
         // one a lesson's step asked for, to place, in the lesson's.)
         // (And where a lesson's video goes is no change of document.)
@@ -311,7 +331,10 @@ impl Studio {
         };
         // (An export changes nothing: planning it all again after one, on
         // top of the plan the export itself made, was for nothing.)
-        let changes = !matches!(then, Then::Export(_) | Then::LessonVideo);
+        let changes = !matches!(
+            then,
+            Then::Export(_) | Then::LessonVideo | Then::NamesFolder | Then::NamesList
+        );
         match then {
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
@@ -319,6 +342,7 @@ impl Studio {
             Then::SaveAs => {
                 self.save(Some(&path));
             }
+            Then::Export("all") => self.export_all_in_background(path),
             Then::Export(ext) => {
                 self.status = match self.export_to(ext, &path) {
                     Ok(()) => tr!("Exported {file}", file = path.display()),
@@ -326,6 +350,11 @@ impl Studio {
                 };
             }
             Then::LessonVideo => self.teach_film(path),
+            Then::NamesFolder => self.names_folder_chosen(path),
+            Then::NamesList => {
+                let now = self.egui_ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
+                self.names_list_chosen(path, now)
+            }
         }
         if changes {
             self.dirty = true;

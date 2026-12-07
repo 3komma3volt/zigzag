@@ -112,6 +112,10 @@ pub struct Fragment {
     /// For text on a path or an arc: the id of its baseline, the path
     /// that `xml` then begins with. Pasted, it's given one of its own.
     arc: Option<String>,
+    /// The pictures its photos are of, by the ids they have in the
+    /// document it was copied from: pasted into another, they go with it
+    /// (or are the same pictures, if that one has them already).
+    pictures: Vec<(String, super::references::ReferenceSource)>,
 }
 
 impl Fragment {
@@ -463,6 +467,7 @@ impl Document {
                 .filter(|(_, s)| s.groups.contains(g))
                 .all(|(i, _)| picked.contains(&i))
         };
+        let pictures = super::references::photo_pictures(&doc, &self.references);
         let mut out = Vec::new();
         for id in ids {
             let n = by_id[id.as_str()];
@@ -484,8 +489,13 @@ impl Document {
                     Some((id.to_string(), p.range().start))
                 });
             let start = arc.as_ref().map_or(r.start, |a| a.1);
+            let xml = &self.xml[start..r.end];
             out.push(Fragment {
-                xml: self.xml[start..r.end].to_string(),
+                pictures: super::references::pictures_in(xml)
+                    .into_iter()
+                    .filter_map(|p| Some((p.clone(), pictures.get(&p)?.clone())))
+                    .collect(),
+                xml: xml.to_string(),
                 id_range: a.start - start..a.end - start,
                 arc: arc.map(|a| a.0),
                 parent_px: parents[&id],
@@ -571,6 +581,29 @@ impl Document {
         for (k, f) in fragments.iter().enumerate() {
             tree.insert(&f.groups, k);
         }
+        // Their photos' pictures: the ones this document has already, or
+        // brought in with them, each by the id it has here.
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        let mut brought: Vec<(String, super::references::ReferenceSource)> = Vec::new();
+        let mut pictures = String::new();
+        for f in fragments {
+            for (was, source) in &f.pictures {
+                if renamed.contains_key(was) {
+                    continue;
+                }
+                if let Some((id, _)) = brought.iter().find(|(_, s)| {
+                    std::sync::Arc::ptr_eq(&s.source, &source.source) || *s.source == *source.source
+                }) {
+                    renamed.insert(was.clone(), id.clone());
+                    continue;
+                }
+                let (id, tag) = self.photo_picture_for(source.clone())?;
+                pictures.push_str(&tag.unwrap_or_default());
+                brought.push((id.clone(), source.clone()));
+                used.insert(id.clone());
+                renamed.insert(was.clone(), id);
+            }
+        }
         let mut pieces: Vec<String> = Vec::with_capacity(fragments.len());
         for f in fragments {
             let mut base =
@@ -601,6 +634,9 @@ impl Document {
             used.insert(new_id.clone());
             let mut x = f.xml.clone();
             x.replace_range(f.id_range.clone(), &xml_escape(&new_id));
+            if !renamed.is_empty() {
+                x = super::references::rename_pictures(&x, &renamed);
+            }
             if let Some(arc) = &f.arc {
                 // (Its own baseline, by a name nothing here has.)
                 let fresh = loop {
@@ -632,6 +668,7 @@ impl Document {
             .flat_map(|f| f.group_names.iter().map(|(g, n)| (g.clone(), n.clone())))
             .collect();
         tree.emit(&pieces, &mut used, &names, &mut body);
+        body.insert_str(0, &pictures);
         let close = self
             .xml
             .rfind("</svg>")

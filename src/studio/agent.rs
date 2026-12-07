@@ -287,6 +287,10 @@ pub enum Entry {
         task: String,
         asked: Asked,
     },
+    /// A lesson the agent gave: a card that opens it again once it's over
+    /// (see `teach::kept`), by the id it's kept under.
+    /// `prompt`: what the person asked for it.
+    Lesson { id: String, title: String, prompt: String },
 }
 
 /// Where a Teach me / Do it card stands.
@@ -683,10 +687,10 @@ pub struct AgentState {
     /// worker: it goes when they're in (the document it's for, and whether
     /// the canvas's notes go with it). Sending needs the plan, and making it
     /// here instead held the window still for as long as that takes.
-    held: Option<(u32, bool)>,
+    pub(crate) held: Option<(u32, bool)>,
     /// What the person had begun to write when they answered a Teach me /
     /// Do it card whose answer is held: back in the box once it's sent.
-    set_aside: Option<String>,
+    pub(crate) set_aside: Option<String>,
     /// The Issues list's Fix, pressed then: likewise, for that document.
     fix_held: Option<u32>,
 }
@@ -994,6 +998,117 @@ fn teach_or_do_card(ui: &mut egui::Ui, e: &Entry, busy: bool) -> Option<bool> {
     chose
 }
 
+/// What a lesson's card can be asked to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LessonAsk {
+    Open,
+    Video,
+}
+
+/// Where a lesson's card stands: its lesson is the one open, it's kept
+/// with this many steps, or it's no longer kept.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum LessonCard {
+    Showing,
+    Kept(usize),
+    Gone,
+}
+
+/// A lesson's card (see [`Entry::Lesson`]): a picture of what it made
+/// (a click on it opens it), its title, what was asked for it, how many
+/// steps it has, and Open and Video… while it's kept and not the one open.
+fn lesson_card(
+    ui: &mut egui::Ui,
+    title: &str,
+    prompt: &str,
+    card: LessonCard,
+    picture: Option<&(egui::TextureHandle, Color32)>,
+) -> Option<LessonAsk> {
+    let p = pal_ui(ui);
+    let mut asked = None;
+    let kept = matches!(card, LessonCard::Kept(_));
+    egui::Frame::new()
+        .fill(p.hover)
+        .stroke(Stroke::new(1.0, p.separator))
+        .corner_radius(10)
+        .inner_margin(egui::Margin::same(space::S as i8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            // What it made, on its fabric, as large as fits the card's width.
+            if let Some((t, ground)) = picture {
+                let w = ui.available_width();
+                let s = t.size_vec2();
+                let h = (w * s.y / s.x.max(1.0)).clamp(72.0, 104.0);
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, h), if kept { Sense::click() } else { Sense::hover() });
+                let painter = ui.painter_at(r);
+                painter.rect_filled(r, 6.0, *ground);
+                let k = (r.width() / s.x).min(r.height() / s.y);
+                let img = Rect::from_center_size(r.center(), s * k);
+                egui::Image::new(t).corner_radius(6).paint_at(ui, img);
+                // (A lesson: the teacher's mortarboard in its corner.)
+                let tag = Rect::from_min_size(r.min + Vec2::splat(6.0), Vec2::splat(24.0));
+                painter.rect_filled(tag, 6.0, Color32::from_black_alpha(150));
+                crate::icons::paint(&painter, tag.shrink(4.0), Icon::Teach, Color32::WHITE);
+                if kept {
+                    // (A lesson to play: the mark a video has.)
+                    let c = r.center();
+                    let a = if resp.hovered() { 200 } else { 150 };
+                    painter.circle_filled(c, 15.0, Color32::from_black_alpha(a));
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![c + Vec2::new(-4.0, -7.0), c + Vec2::new(8.0, 0.0), c + Vec2::new(-4.0, 7.0)],
+                        Color32::WHITE,
+                        Stroke::NONE,
+                    ));
+                    if resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Open the lesson")).clicked() {
+                        asked = Some(LessonAsk::Open);
+                    }
+                }
+                ui.add_space(space::S - 2.0);
+            }
+            ui.horizontal(|ui| {
+                ui.add_space(space::XS);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    clipped(ui, &tr!("Tutorial: {title}", title = title), PANEL_PT, p.text, 2);
+                    if !prompt.is_empty() {
+                        clipped(ui, &tr!("“{prompt}”", prompt = prompt), PANEL_PT, p.secondary, 2);
+                    }
+                    let under = match card {
+                        LessonCard::Showing => tr("Showing now").to_string(),
+                        LessonCard::Kept(n) => trn!("{n} step", "{n} steps", n = n),
+                        LessonCard::Gone => tr("No longer kept").to_string(),
+                    };
+                    clipped(ui, &under, PANEL_PT, p.tertiary, 1);
+                });
+            });
+            if kept {
+                ui.add_space(space::S);
+                ui.horizontal(|ui| {
+                    ui.add_space(space::XS);
+                    ui.spacing_mut().item_spacing.x = space::S;
+                    let button = |ui: &mut egui::Ui, label: &str, fill: Color32, ink: Color32| {
+                        ui.add(
+                            egui::Button::new(egui::RichText::new(label).size(PANEL_PT).color(ink))
+                                .fill(fill)
+                                .corner_radius(8)
+                                .min_size(Vec2::new(0.0, 30.0)),
+                        )
+                        .clicked()
+                    };
+                    if button(ui, tr("Open"), p.text, p.dock) {
+                        asked = Some(LessonAsk::Open);
+                    }
+                    if button(ui, tr("Video…"), p.dock, p.text) {
+                        asked = Some(LessonAsk::Video);
+                    }
+                });
+                ui.add_space(space::XS);
+            }
+        });
+    asked
+}
+
 /// A card of choices (see [`Entry::Choices`]): the question asked, then a
 /// numbered row for each change (what it gains and costs under it),
 /// divided by lines. A click on a row is the choice, made at once (not
@@ -1297,7 +1412,14 @@ Don't save or export unless asked. Finish with one or two sentences on what you 
 
 /// For an agent that can generate images (Codex): draw pictures by
 /// generating one and tracing it, which often beats hand-written SVG.
-const IMAGE_BRIEF: &str = "For a pictorial subject (an animal, a person or character, a scene, a detailed object), generate an image and trace it rather than writing its SVG yourself: traced shapes are far more natural and detailed than hand-written ones. That goes for a picture already in the design that should be more detailed or more natural too: generate a new image that matches it (its pose, proportions and colors, from a close look at it), trace it at the old one's size and place, and delete the old one once the new one is in. Make the image for sewing, not for the screen. Every color is a thread change and every separate piece of a color is a jump the machine trims, so first read the design's threads (get_design) and ask for the picture in those exact colors, giving their hex values; add a new color only where the subject can't do without it, and then a shade near one already in the design where you can (a tan beside a cream, not a new brown). Shading and highlights are wanted: they're what makes a picture look drawn rather than cut out. Ask for them as solid shapes in darker and lighter shades of its base colors (a design thread a shade off where there is one), such as a shadow down a flank, a lighter muzzle or the far legs in a darker tone, each a clear shape of its own rather than a gradient, mottling or many small flecks. Ask for a flat illustration in solid colors, at most 6 to 8 in all, no gradients, textures, cast shadows, outlines in a color of their own or fine hatching; each color in clear shapes, not scattered specks; bold shapes with clean edges; the subject alone on a plain white background. Then call trace_image with the image's absolute path, palette \"design\" (so its colors become the design's threads), threads for the machine's thread chart (for any new color), lines true if it has line details, and width_mm, x_mm and y_mm for its size and place. Its answer gives new_colors and the trims before and after: recolor a piece in a color that isn't needed to the design thread it's nearest (set_object color). To bring trims down, delete only stray bits and specks too small to sew; never take out shading, highlights or features to save trims: a few more trims for a picture that reads well is the right trade. Change the document's connect_mm or blend_mm only as review_design's what_ifs say (never over_sewn on your own): one that saves trims without showing (shows false) you set, and say so; one whose thread shows is the person's to choose, so offer it with offer_choices, saying what it saves and what shows. Then look at it close up with render_preview's artwork and region, and fix what the trace got wrong (stray bits, colors, stitch types). When the person asks for faded fills, a fade, a gradient or a blend by name, the picture still starts as a traced image, but its shading is finished with faded fills (when they only talk of shading, trace it as usual and offer the same as a choice, as said above): after tracing, give fade to the shadow and highlight shapes that lie on a base shape (the tones the trace laid over another), each with its angle across the way it should fall away, and where the picture needs a soft shadow or highlight the trace didn't give, draw it yourself on top of the base shape (add_svg, in a darker or lighter thread, kept inside the shape it shades) and fade that. A traced tone usually lies in a hole in the tone around it, not on it, so faded as it is it would show cloth: give it something to fade over by making the base whole beneath it. Unite the base shape with a copy of each shape to be faded on it (duplicate_objects, then combine_shapes unite of the base and the copies; the result takes the thread and settings of the one in front, so set its color and stitch settings back to the base's and move it to where the base was), so the base is one fill that runs under them all. Never add the patches under them as a separate object: every patch is an island of its own, cut to and from, and that costs a trim for each (dozens, on a face). Then check each close up with render_preview: a faded shape that still shows cloth has nothing under it, so make it solid again. Write SVG yourself for logos, badges, lettering and simple geometric shapes, where exact shapes matter. None of this is for a lesson: asked to be taught or shown how to design, draw or make something, don't generate an image for it; teach it drawn with the app's own tools (see teach). Generate one for a lesson only when a picture is what they asked about (importing, placing or tracing an image).";
+const IMAGE_BRIEF: &str = "For a pictorial subject (an animal, a person or character, a scene, a detailed object), generate an image and trace it rather than writing its SVG yourself: traced shapes are far more natural and detailed than hand-written ones. That goes for a picture already in the design that should be more detailed or more natural too: generate a new image that matches it (its pose, proportions and colors, from a close look at it), trace it at the old one's size and place, and delete the old one once the new one is in. Make the image for sewing, not for the screen. Every color is a thread change and every separate piece of a color is a jump the machine trims, so first read the design's threads (get_design) and ask for the picture in those exact colors, giving their hex values; add a new color only where the subject can't do without it, and then a shade near one already in the design where you can (a tan beside a cream, not a new brown). Shading and highlights are wanted: they're what makes a picture look drawn rather than cut out. Ask for them as solid shapes in darker and lighter shades of its base colors (a design thread a shade off where there is one), such as a shadow down a flank, a lighter muzzle or the far legs in a darker tone, each a clear shape of its own rather than a gradient, mottling or many small flecks. Ask for a flat illustration in solid colors, at most 6 to 8 in all, no gradients, textures, cast shadows, outlines in a color of their own or fine hatching; each color in clear shapes, not scattered specks; bold shapes with clean edges; the subject alone on a plain white background. Then call trace_image with the image's absolute path, palette \"design\" (so its colors become the design's threads), threads for the machine's thread chart (for any new color), lines true if it has line details, and width_mm, x_mm and y_mm for its size and place. Its answer gives new_colors and the trims before and after: recolor a piece in a color that isn't needed to the design thread it's nearest (set_object color). To bring trims down, delete only stray bits and specks too small to sew; never take out shading, highlights or features to save trims: a few more trims for a picture that reads well is the right trade. Change the document's connect_mm or blend_mm only as review_design's what_ifs say (never over_sewn on your own): one that saves trims without showing (shows false) you set, and say so; one whose thread shows is the person's to choose, so offer it with offer_choices, saying what it saves and what shows. Then look at it close up with render_preview's artwork and region, and fix what the trace got wrong (stray bits, colors, stitch types). When the person asks for faded fills, a fade, a gradient or a blend by name, the picture still starts as a traced image, but its shading is finished with faded fills (when they only talk of shading, trace it as usual and offer the same as a choice, as said above): after tracing, give fade to the shadow and highlight shapes that lie on a base shape (the tones the trace laid over another), each with its angle across the way it should fall away, and where the picture needs a soft shadow or highlight the trace didn't give, draw it yourself on top of the base shape (add_svg, in a darker or lighter thread, kept inside the shape it shades) and fade that. A traced tone usually lies in a hole in the tone around it, not on it, so faded as it is it would show cloth: give it something to fade over by making the base whole beneath it. Unite the base shape with a copy of each shape to be faded on it (duplicate_objects, then combine_shapes unite of the base and the copies; the result takes the thread and settings of the one in front, so set its color and stitch settings back to the base's and move it to where the base was), so the base is one fill that runs under them all. Never add the patches under them as a separate object: every patch is an island of its own, cut to and from, and that costs a trim for each (dozens, on a face). Then check each close up with render_preview: a faded shape that still shows cloth has nothing under it, so make it solid again. Write SVG yourself for logos, badges, lettering and simple geometric shapes, where exact shapes matter. None of this is for a lesson: asked to be taught or shown how to design, draw or make something, don't trace an image in place of it; teach it drawn with the app's own tools (see teach), over a reference picture where it's pictorial.";
+
+/// For a teacher that can't make images (Claude): zigzag.diy makes them.
+const TEACHER_PICTURES: &str = "You can't make images yourself, but make_picture has one made: for a lesson that draws something pictorial, call it before anything else with the subject (what it is, its pose and colors; the design's threads by name where it has some) and colors 4 to 6, look at the picture, then give its path to reference_shapes (with the same colors) and to the lesson's import step. If make_picture can't (this computer isn't signed in to zigzag.diy, or the day's pictures are used up), say so in a sentence and draw the subject from simple shapes without a picture.";
+
+/// What the teacher is told of making a picture to draw from, where its
+/// agent can make one (Codex).
+const TEACHER_IMAGES: &str = "You can make images: for a lesson that draws something pictorial, generate the picture it's drawn over before anything else (see reference_shapes), with your image tool straight away (don't read a skill's or the tool's instructions first: the person is waiting). Ask for a flat illustration in solid colors, 4 to 6 of them (the design's threads where it has some, by their hex values), bold simple shapes with clean edges that a hand can draw in a few clicks each, few small details, no gradients, textures, shadows or outlines in a color of their own, the subject alone on a plain white background, in the proportions it's to be sewn at. Save it, and give its absolute path to reference_shapes (with `colors` as many as you asked for) and to the lesson's import step.";
 
 impl AgentKind {
     /// The brief for this agent in `role`: what it's there for, on top of
@@ -1305,7 +1427,8 @@ impl AgentKind {
     /// briefs: neither is told the other's.
     fn brief(self, role: Role) -> String {
         match (role, self) {
-            (Role::Teacher, _) => crate::teach::TEACHER_BRIEF.to_string(),
+            (Role::Teacher, AgentKind::Codex) => format!("{} {TEACHER_IMAGES}", crate::teach::TEACHER_BRIEF),
+            (Role::Teacher, _) => format!("{} {TEACHER_PICTURES}", crate::teach::TEACHER_BRIEF),
             (Role::Work, AgentKind::Claude | AgentKind::Antigravity) => BRIEF.to_string(),
             (Role::Work, AgentKind::Codex) => format!("{BRIEF} {IMAGE_BRIEF}"),
         }
@@ -2044,6 +2167,32 @@ impl AgentState {
             || matches!(&self.setup.step, Step::Failed { kind, install: true, .. } if *kind == self.kind)
     }
 
+    /// The model and the effort a prompt runs on: the ones chosen in the
+    /// panel; or, for the teacher where none is, a quick one at low
+    /// effort. (A lesson mostly follows what reference_shapes and the guide
+    /// give, and the person waits for it to start: the most capable model,
+    /// thinking hard, took a minute and a half to start a lesson.)
+    fn run_settings(&self) -> (Option<String>, Option<String>) {
+        let (model, effort) = (self.model().map(str::to_string), self.effort().map(str::to_string));
+        if self.role != Role::Teacher || model.is_some() {
+            return (model, effort);
+        }
+        let quick = match self.kind {
+            // (Sonnet: quick, and careful enough with a lesson's numbers.)
+            AgentKind::Claude => Some("sonnet".to_string()),
+            // (Codex's newest model that calls itself fast.)
+            AgentKind::Codex => self.codex_info.as_ref().and_then(|i| {
+                i.models
+                    .iter()
+                    .find(|m| m.about.trim_start().to_lowercase().starts_with("fast") && m.efforts.iter().any(|e| e == "low"))
+                    .map(|m| m.id.clone())
+            }),
+            AgentKind::Antigravity => None,
+        };
+        let low = quick.is_some() || self.kind == AgentKind::Claude;
+        (quick, effort.or_else(|| low.then(|| "low".to_string())))
+    }
+
     /// The command line for one prompt.
     fn command(
         &mut self,
@@ -2052,6 +2201,11 @@ impl AgentState {
         bridge: Option<PathBuf>,
         port: u16,
     ) -> Command {
+        // (Its models known, for the teacher's quick one: looked up if they
+        // aren't yet, and used from the next prompt if they come late.)
+        if self.role == Role::Teacher && self.kind == AgentKind::Codex {
+            self.codex_lookup(None);
+        }
         let mut cmd = Command::new(program);
         crate::no_console(&mut cmd);
         match self.kind {
@@ -2067,10 +2221,11 @@ impl AgentState {
                 if let Some(s) = &self.session {
                     cmd.args(["--resume", s]);
                 }
-                if let Some(m) = self.model() {
+                let (model, effort) = self.run_settings();
+                if let Some(m) = &model {
                     cmd.args(["--model", m]);
                 }
-                if let Some(e) = self.effort() {
+                if let Some(e) = &effort {
                     cmd.args(["--effort", e]);
                 }
                 if !self.sending_images.is_empty() {
@@ -2101,13 +2256,14 @@ impl AgentState {
                             .arg(format!("mcp_servers.{name}.enabled=false"));
                     }
                 }
-                if let Some(m) = self.model() {
+                let (model, effort) = self.run_settings();
+                if let Some(m) = &model {
                     cmd.args(["-m", m]);
                 }
-                if let Some(e) = self.effort() {
+                if let Some(e) = effort {
                     cmd.arg("-c").arg(format!(
                         "model_reasoning_effort={}",
-                        Value::String(e.into())
+                        Value::String(e)
                     ));
                 }
                 // Codex starts MCP servers as commands: the stdio bridge.
@@ -3218,7 +3374,7 @@ pub fn activity(tool: &str) -> &'static str {
         "edit_stitches" => tr("Edit Stitches"),
         "add_outline" => tr("Outlining"),
         "simplify_design" => tr("Simplifying"),
-        "trace_image" => tr("Tracing"),
+        "trace_image" | "reference_shapes" => tr("Tracing"),
         "place_file" => tr("Placing"),
         "render_preview" => tr("Looking"),
         "check_design" | "measure_stitching" | "get_cuts" => tr("Checking"),
@@ -3236,7 +3392,7 @@ pub fn activity(tool: &str) -> &'static str {
         "start_variants" => tr("Setting up versions"),
         "save_variant" => tr("Keeping a version"),
         "show_comparison" => tr("Comparing"),
-        "save" | "export" => tr("Saving"),
+        "save" | "export" | "export_names" => tr("Saving"),
         _ => tr("Working"),
     }
 }
@@ -3309,7 +3465,14 @@ impl Studio {
                     }
                 } else {
                     // (Held for a document that's no longer in front:
-                    // not sent, and nothing of it left for the next.)
+                    // not sent, and restore any Agent panel draft set aside
+                    // on that tab so it isn't lost.)
+                    if let Some(w) = written
+                        && let Some(tab_i) = self.tab_of(rec)
+                        && let Some(tab) = self.tabs.list.get_mut(tab_i)
+                    {
+                        tab.chat.prompt = w;
+                    }
                     self.agent.chose = None;
                 }
             }
@@ -3406,7 +3569,13 @@ impl Studio {
     /// A queued message's Send Now: the turn running ends, and that
     /// message goes at once, in the same chat; the rest stay queued, for
     /// when its turn is done.
-    fn send_queued_now(&mut self, k: usize, ctx: &egui::Context) {
+    pub(crate) fn send_queued_now(&mut self, k: usize, ctx: &egui::Context) {
+        self.send_queued_now_with(k, ctx, true);
+    }
+
+    /// [`Self::send_queued_now`], optionally omitting pinned canvas notes
+    /// (for messages sent from the lesson bar).
+    pub(crate) fn send_queued_now_with(&mut self, k: usize, ctx: &egui::Context, notes: bool) {
         if k >= self.agent.queued.len() {
             return;
         }
@@ -3422,9 +3591,13 @@ impl Studio {
             self.end_turn();
         }
         let draft = std::mem::replace(&mut self.agent.prompt, text);
-        self.agent_send(ctx);
+        self.agent_send_with(ctx, notes);
         if self.agent.running() {
             self.agent.prompt = draft;
+        } else if self.agent.held.is_some() {
+            // Waiting for stitches: keep the panel's draft separate instead
+            // of concatenating it onto the held prompt.
+            self.agent.set_aside = Some(draft);
         } else if !draft.trim().is_empty() {
             // (It couldn't go: it's in the box to send again.)
             self.agent.prompt.push_str("\n\n");
@@ -3749,6 +3922,12 @@ impl Studio {
     /// put it away again (a dock it has to itself closes with it).
     pub fn toggle_agent(&mut self) {
         use crate::dock::{PanelId, Place};
+        // A lesson's bar up: talking to its teacher is there, in the field
+        // at its foot, not in the panel.
+        if self.teach_bar_asks() {
+            self.teach_ask_toggle();
+            return;
+        }
         if !self.agent_showing() {
             self.ask_agent();
             return;
@@ -3803,6 +3982,30 @@ impl Studio {
         let mut open_earlier: Option<String> = None;
         let mut apply_choices: Option<usize> = None;
         let mut teach_or_do: Option<(usize, bool)> = None;
+        let mut lesson_ask: Option<(String, LessonAsk)> = None;
+        // Where each lesson card's lesson stands (looked for on disk once).
+        let showing = self.teach.open_card().map(str::to_string);
+        let ctx = ui.ctx().clone();
+        let cards: std::collections::HashMap<String, (LessonCard, Option<(egui::TextureHandle, Color32)>)> = self
+            .agent
+            .log
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Lesson { id, .. } => Some(id.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|id| {
+                let card = if showing.as_deref() == Some(id.as_str()) {
+                    LessonCard::Showing
+                } else {
+                    self.teach.kept_steps(&id).map_or(LessonCard::Gone, LessonCard::Kept)
+                };
+                let picture = self.teach.kept_picture(&ctx, &id);
+                (id, (card, picture))
+            })
+            .collect();
         let mut ai_off = false;
         let busy = self.agent.running();
         let has_design = !self.doc.shapes.is_empty();
@@ -4051,6 +4254,12 @@ impl Studio {
                             } else if matches!(a.log[k], Entry::Choices { .. }) {
                                 if choices_card(ui, &mut a.log[k], busy) {
                                     apply_choices = Some(k);
+                                }
+                                k += 1;
+                            } else if let Entry::Lesson { id, title, prompt } = &a.log[k] {
+                                let (card, picture) = cards.get(id).cloned().unwrap_or((LessonCard::Gone, None));
+                                if let Some(ask) = lesson_card(ui, title, prompt, card, picture.as_ref()) {
+                                    lesson_ask = Some((id.clone(), ask));
                                 }
                                 k += 1;
                             } else if matches!(a.log[k], Entry::TeachOrDo { .. }) {
@@ -4398,6 +4607,13 @@ impl Studio {
         if let Some((k, teach)) = teach_or_do {
             self.answer_teach_or_do(k, teach, ui.ctx());
         }
+        match lesson_ask {
+            Some((id, LessonAsk::Open)) => {
+                self.teach_reopen(&id, true);
+            }
+            Some((id, LessonAsk::Video)) => self.teach_reopen_film(&id),
+            None => {}
+        }
         if send {
             self.agent_send(ui.ctx());
             // Drawn again at once: the button is Stop and the spinner turns
@@ -4470,7 +4686,7 @@ impl Studio {
 
     /// Send the prompt, with the canvas's notes or (`notes` false) on its
     /// own, the notes left open for a later message.
-    fn agent_send_with(&mut self, ctx: &egui::Context, notes: bool) {
+    pub(crate) fn agent_send_with(&mut self, ctx: &egui::Context, notes: bool) {
         if !self.ai() {
             return;
         }
@@ -4554,7 +4770,17 @@ impl Studio {
         self.teach.asked_anew = true;
         self.teach.ended = false;
         let chose = self.agent.chose.take();
+        // (A message while a lesson is open is about it, and the
+        // teacher's: from the lesson's bar, or the panel.)
+        let lesson = self.teach_lesson_note();
+        if let Some(note) = &lesson {
+            if !extra.is_empty() {
+                extra.push_str("\n\n");
+            }
+            extra.push_str(note);
+        }
         let teaching = self.prefs.teaching
+            || lesson.is_some()
             || chose == Some(true)
             || crate::teach::asks_to_be_taught(&self.agent.prompt);
         let role = if teaching { Role::Teacher } else { Role::Work };
@@ -4979,6 +5205,9 @@ fn entry(ui: &mut egui::Ui, e: &Entry, time: f64) {
         }
         Entry::TeachOrDo { task, .. } => {
             quiet(ui, task.as_str());
+        }
+        Entry::Lesson { title, .. } => {
+            quiet(ui, title.as_str());
         }
         // Under the prompt they went with, at its side.
         Entry::Images(paths) => {
@@ -5705,6 +5934,41 @@ mod tests {
             Some("-"),
             "prompt on stdin last"
         );
+    }
+
+    /// The teacher, with nothing chosen in the panel: a quick model at low
+    /// effort (Codex's newest that calls itself fast; Claude's Sonnet). What
+    /// is chosen is used, for the teacher as for the work agent.
+    #[test]
+    fn the_teacher_runs_quick_unless_a_model_is_chosen() {
+        let args = |a: &mut AgentState| -> String {
+            a.command("x".into(), "http://127.0.0.1:1/mcp", None, 1)
+                .get_args()
+                .map(|x| x.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let info = |id: &str, about: &str| ModelInfo { id: id.into(), name: id.into(), about: about.into(), efforts: vec!["low".into(), "high".into()] };
+        let mut a = AgentState { kind: AgentKind::Codex, role: Role::Teacher, ..Default::default() };
+        a.codex_info = Some(CodexInfo {
+            models: vec![info("gpt-6.2-astra", "Our most capable model."), info("gpt-6.2-sol", "Fast, go-to model."), info("gpt-6-luna", "Fast and affordable.")],
+            ..Default::default()
+        });
+        let c = args(&mut a);
+        assert!(c.contains("-m gpt-6.2-sol") && c.contains("model_reasoning_effort=\"low\""), "{c}");
+        // The work agent: Codex's own default.
+        a.role = Role::Work;
+        let c = args(&mut a);
+        assert!(!c.contains(" -m ") && !c.contains("model_reasoning_effort"), "{c}");
+        // Chosen: used for the teacher too.
+        a.role = Role::Teacher;
+        a.model[AgentKind::Codex.index()] = Some("gpt-6.2-astra".into());
+        let c = args(&mut a);
+        assert!(c.contains("-m gpt-6.2-astra") && !c.contains("model_reasoning_effort"), "{c}");
+        // Claude's teacher: Sonnet, low.
+        let mut a = AgentState { kind: AgentKind::Claude, role: Role::Teacher, ..Default::default() };
+        let c = args(&mut a);
+        assert!(c.contains("--model sonnet") && c.contains("--effort low"), "{c}");
     }
 
     #[test]
@@ -6750,6 +7014,60 @@ mod tests {
 
     /// A queued message's Send Now stops the turn and sends that one at
     /// once, in the same chat; the rest wait for its turn to end.
+    /// Written to the teacher on a lesson's bar while it's at something
+    /// else: that's stopped, and the message goes at once, the bar showing
+    /// it's being thought about (a spinner where the send button is), then
+    /// the answer.
+    #[test]
+    fn a_message_on_the_lesson_bar_goes_at_once_while_the_teacher_works() {
+        use egui_kittest::kittest::Queryable;
+        let _env = AGENT_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("tl-bar-now-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fake = dir.join("claude");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nread -r p\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\"}'\nsleep 1\n\
+             echo '{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"num_turns\":1,\"duration_ms\":10}'\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        unsafe { std::env::set_var("ZIGZAG_CLAUDE", &fake) };
+        let mut h = studio();
+        h.state_mut().agent.kind = AgentKind::Claude;
+        h.state_mut().agent.config = None;
+        h.state_mut().dock.reveal(crate::dock::PanelId::Agent);
+        h.state_mut().mcp = Some(crate::mcp::start(0, crate::tools::tool_specs(), String::new(), || {}).unwrap());
+        let ctx = h.ctx.clone();
+        let r = h.state_mut().run_tool("teach", &json!({ "steps": [
+            { "say": "Look at the Stitch panel for a good while.", "do": [{ "point": { "label": "Stitch panel" }, "tip": "A long note to read, so that the step lasts." }] },
+            { "say": "And again.", "do": [{ "point": { "label": "Stitch panel" } }] }
+        ] }));
+        assert!(!r.is_error, "{:?}", r.content);
+        // The teacher at work on something.
+        h.state_mut().agent.prompt = "more of the lesson".into();
+        h.state_mut().agent_send(&ctx);
+        assert!(h.state().agent.running());
+        h.state_mut().teach.ask.open = true;
+        h.state_mut().teach.ask.text = "why this panel?".into();
+        h.state_mut().teach_ask_send(&ctx);
+        h.run_steps(2);
+        let s = h.state();
+        assert!(s.agent.queued.is_empty(), "not left waiting: {:?}", s.agent.queued);
+        assert!(s.agent.log.iter().any(|e| matches!(e, Entry::You(t) if t.contains("why this panel?"))), "sent");
+        assert!(s.agent.running());
+        assert!(matches!(&s.teach.ask.waiting, Some((_, at)) if *at != crate::teach::ask::QUEUED), "found in the chat");
+        assert!(h.query_by_label("Waiting for the teacher").is_some(), "a spinner where the send button is");
+        assert!(h.query_by_label("Send").is_none());
+        h.state_mut().agent.stop();
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn send_now_on_a_queued_message_stops_the_turn_and_sends_it() {
         use egui_kittest::kittest::Queryable;

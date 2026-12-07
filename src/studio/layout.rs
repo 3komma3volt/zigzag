@@ -148,6 +148,10 @@ pub struct LayoutState {
     /// A copy's SVG, waiting to go on the system clipboard (it needs the
     /// egui context, so it's written at the next frame).
     pub system_clipboard: Option<String>,
+    /// Waiting for an OS clipboard paste event after `RequestPaste` (e.g.
+    /// from the macOS menu's `⌘V`), falling back to internal `self.paste()`
+    /// once the countdown expires without an image/text event.
+    pub pending_paste: u8,
     /// Numeric fields being edited: x, y, w, h (mm).
     pub fields: Option<[f64; 4]>,
     pub lock_aspect: bool,
@@ -859,9 +863,9 @@ impl Studio {
             .collect();
         ids.extend(
             self.image_placements()
-                .into_iter()
+                .iter()
                 .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
-                .map(|i| SelectionId::Image(i.id)),
+                .map(|i| SelectionId::Image(i.id.clone())),
         );
         ids
     }
@@ -889,9 +893,9 @@ impl Studio {
             return Vec::new();
         }
         self.image_placements()
-            .into_iter()
+            .iter()
             .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
-            .map(|i| i.id)
+            .map(|i| i.id.clone())
             .collect()
     }
 
@@ -907,7 +911,7 @@ impl Studio {
             }
             for image in self
                 .image_placements()
-                .into_iter()
+                .iter()
                 .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
             {
                 for mut p in image.corners {
@@ -1013,8 +1017,8 @@ impl Studio {
         // backdrop: this is a whole-document import adjustment, not a drag.
         let refs = if only_shrink && !had_sel && !idx.is_empty() {
             self.image_placements()
-                .into_iter()
-                .map(|i| i.id)
+                .iter()
+                .map(|i| i.id.clone())
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -1970,12 +1974,40 @@ impl Studio {
     }
 
     /// Keyboard layout shortcuts. Call before panels draw.
+    /// Paste asked of the system clipboard (see `Action::Paste`): when
+    /// nothing came of it in two frames, what was copied here is pasted. A
+    /// text field that took it ends the wait.
+    pub(crate) fn paste_tick(&mut self, ctx: &egui::Context) {
+        if self.layout.pending_paste == 0 {
+            return;
+        }
+        if ctx.egui_wants_keyboard_input() {
+            self.layout.pending_paste = 0;
+            return;
+        }
+        self.layout.pending_paste -= 1;
+        if self.layout.pending_paste == 0 {
+            self.paste();
+        } else {
+            ctx.request_repaint();
+        }
+    }
+
     pub fn layout_shortcuts(&mut self, ctx: &egui::Context) {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
         // (The stitch-out bar with the keyboard: the arrows are its.)
         let bar = crate::stitch_bar::has_keys(ctx);
+        // A picture from another app's clipboard: traced, or sewn as a
+        // photo, in the Trace Image window, as a placed file is. (Not
+        // what was last copied here: that's text on the clipboard.)
+        let picture = ctx.input(|i| {
+            i.events.iter().find_map(|e| match e {
+                egui::Event::PasteImage(img) => Some(img.clone()),
+                _ => None,
+            })
+        });
         let (copy, paste, nudge) = ctx.input(|i| {
             let cmd = i.modifiers.command;
             let step = if i.modifiers.shift { 50.0 } else { 5.0 };
@@ -1995,16 +2027,18 @@ impl Studio {
                     || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
                 // (⌘⇧V is Paste in Place, a command of its own.)
                 cmd && !i.modifiers.shift && i.key_pressed(Key::V)
-                    || i.events
-                        .iter()
-                        .any(|e| matches!(e, egui::Event::Paste(_) | egui::Event::PasteImage(_))),
+                    || i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
                 d,
             )
         });
         if copy {
             self.copy_selected();
         }
-        if paste {
+        if let Some(img) = picture {
+            self.layout.pending_paste = 0;
+            self.open_pasted_image(&img);
+        } else if paste {
+            self.layout.pending_paste = 0;
             self.paste();
         }
         if nudge.len() > 0.0 {
@@ -3868,11 +3902,20 @@ mod tests {
             h.state().layout.system_clipboard.is_none(),
             "handed to egui"
         );
-        // With an image on the OS clipboard, Cmd+V arrives as an image paste.
-        let image = egui::ColorImage::new([1, 1], vec![egui::Color32::WHITE]);
+        // Cmd+V then arrives as that text pasted: the copy.
+        h.event(egui::Event::Paste(svg));
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        // With a picture on the OS clipboard (copied in another app), it
+        // arrives as an image paste: the Trace Image window, to place it,
+        // and not the copy again.
+        let image = egui::ColorImage::new([40, 30], vec![egui::Color32::from_gray(60); 40 * 30]);
         h.event(egui::Event::PasteImage(std::sync::Arc::new(image)));
         h.run_steps(3);
         assert_eq!(h.state().doc.shapes.len(), n + 1);
+        let t = h.state().trace.as_ref().expect("the Trace Image window");
+        assert!(matches!(t.target, crate::trace_ui::Target::Place));
+        assert_eq!(t.name, "Pasted image");
     }
 
     #[test]

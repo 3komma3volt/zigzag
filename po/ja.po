@@ -35,7 +35,7 @@ msgstr "配置…"
 msgid "Import Reference Image…"
 msgstr "参照画像を読み込む…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
 msgid "Close"
 msgstr "閉じる"
 
@@ -59,7 +59,7 @@ msgstr "クラウドに保存"
 msgid "Share…"
 msgstr "共有…"
 
-#: src/studio/commands.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "書き出す"
 
@@ -94,6 +94,14 @@ msgstr "PEN（Bluetooth 経由の Brother Skitch）"
 #: src/studio/commands.rs
 msgid "Production Worksheet (HTML)…"
 msgstr "作業指示書（HTML）…"
+
+#: src/studio/commands.rs
+msgid "Export All Formats…"
+msgstr "すべての形式で書き出す…"
+
+#: src/studio/commands.rs
+msgid "Export Names…"
+msgstr "名前を書き出す…"
 
 #: src/studio/commands.rs
 msgid "Print Worksheet…"
@@ -286,6 +294,14 @@ msgstr "ステッチの編集を破棄"
 #: src/studio/commands.rs
 msgid "Break into Columns"
 msgstr "コラムに分割"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "アップリケを分解"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "アップリケの工程をまとめて縫う"
 
 #: src/studio/commands.rs
 msgid "Use as Motif"
@@ -543,9 +559,13 @@ msgstr "拡大"
 msgid "Zoom Out"
 msgstr "縮小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "全体を表示"
+
+#: src/studio/commands.rs
+msgid "Actual Size"
+msgstr "実寸表示"
 
 #: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
@@ -1873,6 +1893,30 @@ msgstr "All rights reserved"
 msgid "Others may look and sew it for themselves, nothing more."
 msgstr "他の人は閲覧と、自分用に縫うことだけができます。"
 
+#: src/studio/share.rs
+msgid "Work in progress"
+msgstr "制作中"
+
+#: src/studio/share.rs
+msgid "Proof ready"
+msgstr "校正できました"
+
+#: src/studio/share.rs
+msgid "Approved"
+msgstr "承認済み"
+
+#: src/studio/share.rs
+msgid "Stitching"
+msgstr "刺繍中"
+
+#: src/studio/share.rs
+msgid "Shipped"
+msgstr "発送済み"
+
+#: src/studio/share.rs
+msgid "Completed"
+msgstr "完了"
+
 #: src/studio/support.rs
 msgid "Bug"
 msgstr "バグ"
@@ -1920,6 +1964,14 @@ msgstr "画面の拡大率"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "ステッチの描画"
+
+#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Machine"
+msgstr "ミシン"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "言語"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -2036,6 +2088,39 @@ msgstr "やって"
 #: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "以前に提案済み。"
+
+#: src/studio/agent.rs
+msgid "Open the lesson"
+msgstr "レッスンを開く"
+
+#: src/studio/agent.rs
+msgid "Tutorial: {title}"
+msgstr "チュートリアル：{title}"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "“{prompt}”"
+msgstr "「{prompt}」"
+
+#: src/studio/agent.rs
+msgid "Showing now"
+msgstr "表示中"
+
+#: src/studio/agent.rs
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} ステップ"
+
+#: src/studio/agent.rs
+msgid "No longer kept"
+msgstr "保存されていません"
+
+#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+msgid "Open"
+msgstr "開く"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "Video…"
+msgstr "動画…"
 
 #: src/studio/agent.rs
 msgid "Kept it as it is."
@@ -2409,11 +2494,6 @@ msgid "{n} failed"
 msgstr "{n} 件失敗"
 
 #: src/studio/agent.rs
-msgid "{n} step"
-msgid_plural "{n} steps"
-msgstr[0] "{n} ステップ"
-
-#: src/studio/agent.rs
 msgid "Hide {steps}: {what}"
 msgstr "{steps}を隠す：{what}"
 
@@ -2537,7 +2617,7 @@ msgstr "{agent} はインストール済みです。ブラウザで {account} �
 msgid "Installing"
 msgstr "インストール中"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "送信"
 
@@ -2739,7 +2819,7 @@ msgstr "グループを解除できませんでした：{error}"
 msgid "Moved {what} in the sewing order."
 msgstr "{what}の縫製順を移動しました。"
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
 msgstr "{file} を読み込めませんでした：{error}"
 
@@ -2844,6 +2924,20 @@ msgstr "ダブルクリックでステッチ方向を編集"
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} が「{document}」のチャットからここで作業しています。"
 
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgstr[0] "{n} 個の工程をまとめて縫います：すべての配置線、停止、すべての仮止め、停止、最後にすべてのカバー。各工程の糸と設定は個別です。"
+
+#: src/studio/applique_steps.rs
+msgid "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own."
+msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
+msgstr[0] "{n} 個のアップリケを配置線・仮止め・カバーに分解しました。これまでどおり、最初の 2 つの後で停止します。各工程の糸と設定は個別です。"
+
+#: src/studio/applique_steps.rs
+msgid "Couldn't break the appliqué apart: {error}"
+msgstr "アップリケを分解できませんでした：{error}"
+
 #: src/studio/attach.rs
 msgid "(image)"
 msgstr "（画像）"
@@ -2865,8 +2959,8 @@ msgid "Couldn't attach that: {error}"
 msgstr "添付できませんでした：{error}"
 
 #: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Smoothness and width in the bar above"
-msgstr "線を描く：滑らかにしてサテン（またはランニング）で縫います · 始点で終えると閉じます · 滑らかさと幅は上のバーで"
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "線を描く：滑らかにしてサテン（またはランニング）で縫います · 始点で終えると閉じます · Alt で直線（Shift：45° 単位）"
 
 #: src/studio/brush.rs
 msgid "Painted a satin line {width} mm wide ({n} points)."
@@ -3063,6 +3157,14 @@ msgstr "ミシン用ファイル"
 msgid "Production worksheet"
 msgstr "作業指示書"
 
+#: src/studio/chrome.rs
+msgid "ALL"
+msgstr "全形式"
+
+#: src/studio/chrome.rs
+msgid "Every machine file, in a folder or .zip"
+msgstr "すべてのミシン用ファイルをフォルダーか .zip に"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "ミシンに送信"
@@ -3212,16 +3314,16 @@ msgid "Click one edge of the column, then the other: each pair is a stitch acros
 msgstr "コラムの片方の端をクリックし、次にもう片方をクリックします。1 組ごとに横切るステッチになります"
 
 #: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point"
-msgstr "もう片方の端をクリックします。ここのステッチは点から点へ渡ります"
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "もう片方の端をクリックします。ここのステッチは点から点へ渡ります · Shift：真向かい、または 45° 単位"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "先へ進んで次の組をクリック（クリック：コーナー、右クリック：カーブ）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "先へ進んで次の組をクリック（クリック：コーナー、右クリック：カーブ、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "先へ進んで次の組をクリック（Alt クリック：コーナー）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "先へ進んで次の組をクリック（Alt クリック：コーナー、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
 
 #: src/studio/column.rs
 msgid "A column needs two pairs of points: nothing drawn."
@@ -3330,8 +3432,8 @@ msgid_plural "Extended the path ({n} points)."
 msgstr[0] "パスを延長しました（{n} ポイント）。"
 
 #: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner) · click the other end to close · Enter lets go of it"
-msgstr "クリックでこの端から続けます（Alt クリック：コーナー）· 反対の端をクリックで閉じる · Enter で端を放す"
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "クリックでこの端から続けます（Alt クリック：コーナー、Shift：45° 単位）· 反対の端をクリックで閉じる · Enter で端を放す"
 
 #: src/studio/curvature.rs
 msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
@@ -3944,7 +4046,7 @@ msgstr "{name} に名前を変更しました。"
 msgid "Couldn't rename it: {error}."
 msgstr "名前を変更できませんでした：{error}。"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
 msgid "Stop"
 msgstr "停止"
 
@@ -4357,6 +4459,18 @@ msgid "Prong length"
 msgstr "突起の長さ"
 
 #: src/studio/dock.rs
+msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
+msgstr "配置線だけを縫い、その後ミシンが止まります（アップリケを分解）。"
+
+#: src/studio/dock.rs
+msgid "Sews the tack-down alone, then the machine stops (Break Apart Appliqué)."
+msgstr "仮止めだけを縫い、その後ミシンが止まります（アップリケを分解）。"
+
+#: src/studio/dock.rs
+msgid "Sews the satin cover alone (Break Apart Appliqué)."
+msgstr "サテンのカバーだけを縫います（アップリケを分解）。"
+
+#: src/studio/dock.rs
 msgid "Cover"
 msgstr "カバー"
 
@@ -4593,7 +4707,7 @@ msgstr "レイヤーオプション"
 msgid "The last object in this thread: the thread ends here anyway"
 msgstr "この糸の最後のオブジェクト：糸はここで終わります"
 
-#: src/studio/dock.rs src/studio/settings.rs
+#: src/studio/dock.rs src/studio/settings.rs src/studio/share.rs
 msgid "None"
 msgstr "なし"
 
@@ -4649,6 +4763,23 @@ msgstr "コピーを接して並べる：タイルをモチーフと同じサイ
 msgid "Layout"
 msgstr "レイアウト"
 
+#: src/studio/export_all.rs src/studio/file_dialog.rs
+msgid "Couldn't export {file}: {error}"
+msgstr "{file} を書き出せませんでした：{error}"
+
+#: src/studio/export_all.rs
+msgid "Exporting every format to {file}…"
+msgstr "すべての形式を {file} に書き出しています…"
+
+#: src/studio/export_all.rs
+msgid "it stopped before it was done"
+msgstr "途中で止まりました"
+
+#: src/studio/export_all.rs
+msgid "Exported {n} file to {file}"
+msgid_plural "Exported {n} files to {file}"
+msgstr[0] "{n} 個のファイルを {file} に書き出しました"
+
 #: src/studio/eyedropper.rs
 msgid "Click an object first, to read its thread and settings."
 msgstr "まずオブジェクトをクリックして、糸と設定を読み取ってください。"
@@ -4679,10 +4810,6 @@ msgstr "ファイルダイアログが開いています。ここで Esc を押�
 msgid "Exported {file}"
 msgstr "{file} を書き出しました"
 
-#: src/studio/file_dialog.rs
-msgid "Couldn't export {file}: {error}"
-msgstr "{file} を書き出せませんでした：{error}"
-
 #: src/studio/flyout.rs
 msgid "Direct Selection Tools"
 msgstr "ダイレクト選択ツール"
@@ -4711,7 +4838,7 @@ msgstr "スポイトツール"
 msgid "Type Tools"
 msgstr "文字ツール"
 
-#: src/studio/flyout.rs
+#: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
 msgstr "{tool}ツール"
 
@@ -4808,11 +4935,11 @@ msgstr "{min} 分前"
 msgid "{h} h ago"
 msgstr "{h} 時間前"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "yesterday"
 msgstr "昨日"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
 msgstr[0] "{n} 日前"
@@ -5165,7 +5292,7 @@ msgstr "刺しゅう用。選択すると zigzag.diy からダウンロードし
 msgid "Downloads from zigzag.diy when picked"
 msgstr "選択すると zigzag.diy からダウンロードします"
 
-#: src/studio/lettering.rs
+#: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "テキスト"
 
@@ -5496,10 +5623,6 @@ msgstr "まだ何もありません。「クラウドに保存」を使うとデ
 msgid "Modified"
 msgstr "変更日"
 
-#: src/studio/library.rs src/studio/trace_ui.rs
-msgid "Open"
-msgstr "開く"
-
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
 msgstr "クラウドから削除…"
@@ -5713,10 +5836,6 @@ msgstr "止め縫い {count} × {length} mm"
 #: src/studio/machines.rs
 msgid "triangle locks"
 msgstr "三角止め縫い"
-
-#: src/studio/machines.rs src/studio/settings.rs src/studio/wlan.rs
-msgid "Machine"
-msgstr "ミシン"
 
 #: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
@@ -6276,6 +6395,137 @@ msgstr[0] "パスを連結しました（{n} ポイント）。"
 msgid "Couldn't join the paths: {error}"
 msgstr "パスを連結できませんでした：{error}"
 
+#: src/studio/personalise.rs
+msgid "Wrote {n} file"
+msgid_plural "Wrote {n} files"
+msgstr[0] "{n} 個のファイルを書き出しました"
+
+#: src/studio/personalise.rs
+msgid "{done} (stopped)"
+msgstr "{done}（中止）"
+
+#: src/studio/personalise.rs
+msgid "{n} couldn't be written"
+msgid_plural "{n} couldn't be written"
+msgstr[0] "{n} 件は書き出せませんでした"
+
+#: src/studio/personalise.rs
+msgid "{n} to look at"
+msgid_plural "{n} to look at"
+msgstr[0] "{n} 件は要確認"
+
+#: src/studio/personalise.rs
+msgid "{size} wide: wider than the hoop ({hoop})"
+msgstr "幅 {size}：刺しゅう枠（{hoop}）より広い"
+
+#: src/studio/personalise.rs
+msgid "{size} tall: taller than the hoop ({hoop})"
+msgstr "高さ {size}：刺しゅう枠（{hoop}）より高い"
+
+#: src/studio/personalise.rs
+msgid "Letters {size} tall: under {least}, hard to read"
+msgstr "文字の高さ {size}：{least} 未満で読みにくい"
+
+#: src/studio/personalise.rs
+msgid "{n} letter left out: the path is too short for the name"
+msgid_plural "{n} letters left out: the path is too short for the name"
+msgstr[0] "{n} 文字が入りません：パスが名前に対して短すぎます"
+
+#: src/studio/personalise.rs
+msgid "The font has no {letters}"
+msgstr "フォントに {letters} がありません"
+
+#: src/studio/personalise.rs
+msgid "Export Names needs a text in the design to put the names in."
+msgstr "名前を書き出すには、名前を入れるテキストがデザインに必要です。"
+
+#: src/studio/personalise.rs
+msgid "Export Names"
+msgstr "名前を書き出す"
+
+#: src/studio/personalise.rs
+msgid "One machine file for each name, set in the design's text in its font, size and stitches. Paste the names, one a line, or open a CSV (an Etsy orders export works: its personalisation column is used)."
+msgstr "名前ごとにミシン用ファイルを1つ。デザインのテキストに、そのフォント・サイズ・ステッチのまま入れます。名前を1行に1つずつ貼り付けるか、CSV を開いてください（Etsy の注文の書き出しも使えます：パーソナライズの列を使います）。"
+
+#: src/studio/personalise.rs
+msgid "Names"
+msgstr "名前"
+
+#: src/studio/personalise.rs
+msgid "Open CSV…"
+msgstr "CSV を開く…"
+
+#: src/studio/personalise.rs
+msgid "{n} name"
+msgid_plural "{n} names"
+msgstr[0] "{n} 件の名前"
+
+#: src/studio/personalise.rs
+msgid "Format"
+msgstr "形式"
+
+#: src/studio/personalise.rs
+msgid "Worksheet for each"
+msgstr "それぞれに作業指示書"
+
+#: src/studio/personalise.rs
+msgid "A production worksheet (HTML) beside each file, with the name as its title"
+msgstr "各ファイルの横に作業指示書（HTML）を、名前をタイトルにして"
+
+#: src/studio/personalise.rs
+msgid "Folder"
+msgstr "フォルダ"
+
+#: src/studio/personalise.rs
+msgid "Choose…"
+msgstr "選ぶ…"
+
+#: src/studio/personalise.rs
+msgid "None chosen"
+msgstr "未選択"
+
+#: src/studio/personalise.rs
+msgid "The files go here, each named after its name"
+msgstr "ファイルはここに、それぞれの名前で保存されます"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} of {total}"
+msgstr "{total} 件中 {n} 件を書き出しました"
+
+#: src/studio/personalise.rs
+msgid "Names (CSV or text)"
+msgstr "名前（CSV またはテキスト）"
+
+#: src/studio/personalise.rs
+msgid "Stitching the preview…"
+msgstr "プレビューを縫っています…"
+
+#: src/studio/personalise.rs
+msgid "The widest name shows here"
+msgstr "いちばん幅の広い名前がここに出ます"
+
+#: src/studio/personalise.rs
+msgid "Couldn't stitch “{name}”: {error}"
+msgstr "「{name}」を縫えませんでした：{error}"
+
+#: src/studio/personalise.rs
+msgid "Widest: {name}"
+msgstr "最も広い：{name}"
+
+#: src/studio/personalise.rs
+msgid "Not written: {error}"
+msgstr "書き出せませんでした：{error}"
+
+#: src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n} 針"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} name to {folder}"
+msgid_plural "Exported {n} names to {folder}"
+msgstr[0] "{n} 件の名前を {folder} に書き出しました"
+
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
 msgstr "参照画像を読み込めませんでした。ファイルが利用可能か確認してください。"
@@ -6712,10 +6962,6 @@ msgid "Connections"
 msgstr "接続"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "言語"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "システムに合わせる（{language}）"
 
@@ -6786,6 +7032,22 @@ msgstr "標準"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "コンパクト"
+
+#: src/studio/settings.rs
+msgid "Zoom Keys"
+msgstr "ズームキー"
+
+#: src/studio/settings.rs
+msgid "Key {key}"
+msgstr "キー {key}"
+
+#: src/studio/settings.rs
+msgid "The zoom this key goes to, in percent of your design's real size"
+msgstr "このキーのズーム倍率（デザインの実寸に対するパーセント）"
+
+#: src/studio/settings.rs
+msgid "1 shows your design at its real size on this screen (View › Actual Size). 2 and 3 go to these zooms, about the pointer. The same key again goes back to where you were."
+msgstr "1 でこの画面上にデザインを実寸で表示します（表示 › 実寸表示）。2 と 3 でポインターを中心にこれらの倍率に切り替えます。同じキーをもう一度押すと元に戻ります。"
 
 #: src/studio/settings.rs
 msgid "AI"
@@ -6939,7 +7201,7 @@ msgstr "このコンピュータ上の Claude Code、Claude Desktop、Codex な�
 msgid "Port"
 msgstr "ポート"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/share.rs
 msgid "Status"
 msgstr "状態"
 
@@ -7546,6 +7808,26 @@ msgstr[0] "あと {n} 時間で期限切れ"
 msgid "Expires within the hour"
 msgstr "1 時間以内に期限切れ"
 
+#: src/studio/share.rs
+msgid "today"
+msgstr "今日"
+
+#: src/studio/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "校正 · お客様の返事待ち"
+
+#: src/studio/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "返事の後に変更 · もう一度返事待ち"
+
+#: src/studio/share.rs
+msgid "Proof · Approved {when}"
+msgstr "校正 · 承認済み（{when}）"
+
+#: src/studio/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "校正 · 修正依頼あり（{when}）"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "デザインを書き込めませんでした：{error}"
@@ -7569,6 +7851,18 @@ msgstr "{name} は現在共有されていません。"
 #: src/studio/share.rs
 msgid "Deleted from zigzag.diy."
 msgstr "zigzag.diy から削除しました。"
+
+#: src/studio/share.rs
+msgid "Status updated on its page."
+msgstr "ページのステータスを更新しました。"
+
+#: src/studio/share.rs
+msgid "Your customer approved {name}."
+msgstr "お客様が{name}を承認しました。"
+
+#: src/studio/share.rs
+msgid "Your customer asked for changes to {name}: {message}"
+msgstr "お客様から{name}の修正依頼：{message}"
 
 #: src/studio/share.rs
 msgid "The design's page"
@@ -7634,7 +7928,7 @@ msgstr "非公開：ページとリンクは無効です"
 msgid "Saving…"
 msgstr "保存中…"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
 msgstr "更新"
 
@@ -7687,6 +7981,10 @@ msgid "Link works"
 msgstr "リンクの有効期間"
 
 #: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "校正には使えません：送ったお客様だけが見られます。"
+
+#: src/studio/share.rs
 msgid "Anyone can find it, and search engines list it."
 msgstr "誰でも見つけられ、検索エンジンにも掲載されます。"
 
@@ -7715,6 +8013,10 @@ msgid "Downloads"
 msgstr "ダウンロード"
 
 #: src/studio/share.rs
+msgid "Nothing: a proof to approve"
+msgstr "なし：承認用の校正"
+
+#: src/studio/share.rs
 msgid "Editable design and machine files"
 msgstr "編集可能なデザインとミシン用ファイル"
 
@@ -7733,6 +8035,30 @@ msgstr "おすすめ。他の人は ZigZag で開いて変更したり、縫っ�
 #: src/studio/share.rs
 msgid "Others can sew it, not change it."
 msgstr "他の人は縫えますが、変更はできません。"
+
+#: src/studio/share.rs
+msgid "For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."
+msgstr "お客様向け。デザイン、サイズ、糸を見て、承認するか修正を頼めます。リンクを知っている人だけ。"
+
+#: src/studio/share.rs
+msgid "What its page says about the order. The link stays the same."
+msgstr "注文についてページに表示する内容。リンクは変わりません。"
+
+#: src/studio/share.rs
+msgid "Not on its page"
+msgstr "ページに表示しない"
+
+#: src/studio/share.rs
+msgid "Note"
+msgstr "メモ"
+
+#: src/studio/share.rs
+msgid "A line for your customer"
+msgstr "お客様への一言"
+
+#: src/studio/share.rs
+msgid "Add a line for your customer"
+msgstr "お客様への一言を追加"
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8049,16 +8375,65 @@ msgid_plural "The stitch edits of {n} objects are gone: their stitches were made
 msgstr[0] "{n} 個のオブジェクトのステッチの編集は失われました。ステッチが作り直されたためです。取り消すと元に戻ります。"
 
 #: src/studio/stitch_edit.rs
-msgid "Leave this object's stitches (Esc)"
-msgstr "このオブジェクトのステッチから出る（Esc）"
+msgid "Pick a needle point first."
+msgstr "先に針落ち点を選んでください。"
 
 #: src/studio/stitch_edit.rs
-msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
-msgstr "上のステッチに加えて、下縫いとオブジェクトの下を渡る糸も編集する"
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "その線の最後の針落ち点です。前に追加してからドラッグしてください。"
+
+#: src/studio/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "その線の最初の針落ち点です。後に追加してからドラッグしてください。"
+
+#: src/studio/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "針落ち点を {n} 個追加しました。"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point Before"
+msgstr "前に点を追加"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch before the one picked"
+msgstr "選んだ点の前のステッチの中間に針落ち点を追加"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point After"
+msgstr "後に点を追加"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch after the one picked"
+msgstr "選んだ点の後のステッチの中間に針落ち点を追加"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Points"
+msgstr "点を削除"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Point"
+msgstr "点を削除"
 
 #: src/studio/stitch_edit.rs
 msgid "Discard Edits"
 msgstr "編集を破棄"
+
+#: src/studio/stitch_edit.rs
+msgid "Leave this object's stitches (Esc)"
+msgstr "このオブジェクトのステッチから出る（Esc）"
+
+#: src/studio/stitch_edit.rs
+msgid "+ add · − remove · right-click for more"
+msgstr "+ 追加 · − 削除 · 右クリックでその他"
+
+#: src/studio/stitch_edit.rs
+msgid "+ (Add Anchor Point): click on a stitch to put a needle point in. − or Delete: take the picked ones out. Right-click a point to add one before or after it."
+msgstr "+（アンカーポイントの追加）：ステッチをクリックすると針落ち点を追加します。− または Delete：選んだ点を削除します。点を右クリックすると、その前後に追加できます。"
+
+#: src/studio/stitch_edit.rs
+msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
+msgstr "上のステッチに加えて、下縫いとオブジェクトの下を渡る糸も編集する"
 
 #: src/studio/stitch_edit.rs
 msgid "Make this object's stitches from its shape and settings again"
@@ -8404,6 +8779,10 @@ msgstr "アウトライン：オン（クリックで段を開きます）"
 msgid "Move Task Bar"
 msgstr "タスクバーを移動"
 
+#: src/studio/teach.rs src/studio/teach/kept.rs
+msgid "Lesson"
+msgstr "レッスン"
+
 #: src/studio/teach/rehearse.rs
 msgid "Preparing the lesson…"
 msgstr "レッスンを準備中…"
@@ -8521,10 +8900,6 @@ msgid "Portrait"
 msgstr "ポートレート"
 
 #: src/studio/teach.rs
-msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
-msgstr "ここでシステムのファイルダイアログが開き、そこでファイルを選びます。レッスンでは「{file}」を使います。"
-
-#: src/studio/teach.rs
 msgid "Held for the click"
 msgstr "クリック中に押したまま"
 
@@ -8544,14 +8919,14 @@ msgstr "先生"
 msgid "Your design"
 msgstr "あなたのデザイン"
 
+#: src/studio/teach.rs
+msgid "Make your design the teacher's, as it is now (Undo takes it back)"
+msgstr "あなたのデザインを今の先生のものにする（取り消すと元に戻ります）"
+
 #: src/studio/teach.rs src/studio/theme.rs
 msgctxt "panel"
 msgid "More"
 msgstr "もっと見る"
-
-#: src/studio/teach.rs
-msgid "Lesson"
-msgstr "レッスン"
 
 #: src/studio/teach.rs
 msgid "Saving the lesson's video…"
@@ -8560,6 +8935,19 @@ msgstr "レッスンの動画を保存中…"
 #: src/studio/teach.rs
 msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
 msgstr "ステッチの種類はすでに「{kind}」です。もう一度クリックするとステッチがオフになります。"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "終了"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "レッスンを終了"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "レッスンを終了して、元の作業に戻ります"
 
 #: src/studio/teach.rs
 msgid "Recording the lesson as a video"
@@ -8594,25 +8982,32 @@ msgid "Step {n} of {count}"
 msgstr "ステップ {n} / {count}"
 
 #: src/studio/teach.rs
-msgctxt "lesson"
-msgid "End"
-msgstr "終了"
-
-#: src/studio/teach.rs
-msgid "End the lesson and go back to what you were doing"
-msgstr "レッスンを終了して、元の作業に戻ります"
-
-#: src/studio/teach.rs
-msgid "End the lesson"
-msgstr "レッスンを終了"
+msgid "Expand the Lesson Bar"
+msgstr "レッスンバーを展開"
 
 #: src/studio/teach.rs
 msgid "Play it again"
 msgstr "もう一度再生"
 
 #: src/studio/teach.rs
+msgid "Save as video"
+msgstr "動画として保存"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "レッスンを動画として保存：バックグラウンドで作成され、その間も作業を続けられます"
+
+#: src/studio/teach.rs
+msgid "Collapse the Lesson Bar"
+msgstr "レッスンバーを折りたたむ"
+
+#: src/studio/teach.rs
 msgid "Your turn: try it on your design, then go on to the next step."
 msgstr "あなたの番です。自分のデザインで試してから、次のステップへ進んでください。"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "レッスンの再生速度（押すと変わります）"
 
 #: src/studio/teach.rs
 msgid "Replay"
@@ -8635,24 +9030,12 @@ msgid "Next Step"
 msgstr "次のステップ"
 
 #: src/studio/teach.rs
-msgid "How fast the lesson plays (press to change)"
-msgstr "レッスンの再生速度（押すと変わります）"
+msgid "Ask the Teacher"
+msgstr "先生に質問"
 
 #: src/studio/teach.rs
-msgid "Autoplay"
-msgstr "自動再生"
-
-#: src/studio/teach.rs
-msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
-msgstr "自動再生：レッスンが自動で最後まで進みます。オフにすると、各ステップの後で「次のステップ」を押すまで先生が待ちます"
-
-#: src/studio/teach.rs
-msgid "Video…"
-msgstr "動画…"
-
-#: src/studio/teach.rs
-msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
-msgstr "レッスンを動画として保存：バックグラウンドで作成され、その間も作業を続けられます"
+msgid "Ask the teacher about this step, or to show it another way"
+msgstr "このステップについて先生に質問したり、別の方法で見せてもらったりします"
 
 #: src/studio/teach.rs
 msgid "Quick Cuts"
@@ -8669,6 +9052,34 @@ msgstr "分割"
 #: src/studio/teach.rs
 msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
 msgstr "表示を分割：先生がデザインのコピーで各ステップを実演し、自分のデザインはそのまま試すのに使えます"
+
+#: src/studio/teach.rs
+msgid "Sent: the teacher reads it when it's done with what it's doing."
+msgstr "送信しました：先生は今の作業が終わったら読みます。"
+
+#: src/studio/teach.rs
+msgid "Thinking…"
+msgstr "考え中…"
+
+#: src/studio/teach.rs
+msgid "Go on"
+msgstr "続ける"
+
+#: src/studio/teach.rs
+msgid "Next Answer"
+msgstr "次の回答"
+
+#: src/studio/teach.rs
+msgid "Previous Answer"
+msgstr "前の回答"
+
+#: src/studio/teach.rs
+msgid "Ask the teacher about this step…"
+msgstr "このステップについて先生に質問…"
+
+#: src/studio/teach.rs
+msgid "Waiting for the teacher"
+msgstr "先生を待っています"
 
 #: src/studio/teach.rs
 msgid "Making the video"
@@ -8806,6 +9217,10 @@ msgstr "線を作成できませんでした：{error}"
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
+
+#: src/studio/trace_ui.rs
+msgid "Pasted image"
+msgstr "貼り付けた画像"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
@@ -9781,4 +10196,20 @@ msgstr "{host} にもう一度問い合わせる"
 #: src/studio/wlan.rs
 msgid "Connect {name}"
 msgstr "{name} を接続"
+
+#: src/studio/zoom.rs
+msgid "Zoom: 100% is your design's real size on this screen"
+msgstr "ズーム：100% はこの画面でのデザインの実寸です"
+
+#: src/studio/zoom.rs
+msgid "Zoom: this display doesn't say how large it is, so 100% is about the real size"
+msgstr "ズーム：このディスプレイはサイズを報告しないため、100% はおおよその実寸です"
+
+#: src/studio/zoom.rs
+msgid "Zoom %"
+msgstr "ズーム %"
+
+#: src/studio/zoom.rs
+msgid "Zoom level"
+msgstr "ズーム倍率"
 

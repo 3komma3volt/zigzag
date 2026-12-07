@@ -373,11 +373,20 @@ pub(crate) fn write_copy(doc: &Document, svg: &Path) -> std::io::Result<()> {
     let xml = recovery_ops(doc, svg, &mut ops)
         .ok_or_else(|| std::io::Error::other("the design couldn't be written out"))?;
     for op in ops {
-        if let FileOp::Source { path, source } = op {
-            std::fs::write(path, source.as_bytes())?;
+        if let FileOp::Source { path, source } = op
+            && !path.exists()
+        {
+            // Content-addressed by source key: write atomically once so
+            // concurrent readers never see a truncated asset and multi-step
+            // rehearsals don't rewrite multi-MB images on every step.
+            let part = path.with_extension(format!("asset.{}.part", std::process::id()));
+            std::fs::write(&part, source.as_bytes())?;
+            std::fs::rename(&part, &path)?;
         }
     }
-    std::fs::write(svg, xml)
+    let part = svg.with_extension(format!("svg.{}.part", std::process::id()));
+    std::fs::write(&part, xml)?;
+    std::fs::rename(&part, svg)
 }
 
 pub(crate) fn read_copy(svg: &Path, name: &str) -> anyhow::Result<Document> {

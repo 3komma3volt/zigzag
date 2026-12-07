@@ -499,10 +499,19 @@ impl Studio {
                     | Tool::ShapeBuilder
                     | Tool::Lasso
                     | Tool::Eyedropper
+                    | Tool::Shape
+                    | Tool::Measure
+                    | Tool::Smooth
+                    | Tool::PathEraser
+                    | Tool::Join
             )
         {
             self.view_tools.lasso.clear();
             self.view_tools.build.cancel();
+            self.view_tools.measuring = false;
+            self.brush.call_off();
+            self.shapes.cancel();
+            self.gesture = Default::default();
             return;
         }
         match self.tool {
@@ -633,8 +642,14 @@ impl Studio {
     }
 
     pub fn worksheet_html(&self) -> anyhow::Result<String> {
+        zigzag::formats::worksheet::html(&self.design, &self.worksheet_info())
+    }
+
+    /// What the worksheet says besides the stitches: the title, fabric,
+    /// hoop and thread chart.
+    pub(crate) fn worksheet_info(&self) -> zigzag::formats::worksheet::WorksheetInfo {
         let (hw, hh) = self.hoop_dims();
-        let info = zigzag::formats::worksheet::WorksheetInfo {
+        zigzag::formats::worksheet::WorksheetInfo {
             title: if self.doc.name.is_empty() {
                 "Design".into()
             } else {
@@ -650,8 +665,7 @@ impl Studio {
                 crate::threads::Brand::Janome => zigzag::formats::worksheet::Chart::Janome,
                 crate::threads::Brand::Madeira => zigzag::formats::worksheet::Chart::Madeira,
             },
-        };
-        zigzag::formats::worksheet::html(&self.design, &info)
+        }
     }
 }
 

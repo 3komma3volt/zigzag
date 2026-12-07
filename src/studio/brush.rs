@@ -2,7 +2,9 @@
 //! sewn as a satin column at the width you choose, or as a running stitch.
 //! The hand's wobble is taken out (Smoothness), sharp turns stay sharp, and
 //! ending the stroke where it began closes it. After VectorCraft's
-//! Paintbrush (see `bezier::fit_stroke`).
+//! Paintbrush (see `bezier::fit_stroke`). Alt held as the stroke begins
+//! paints it straight, and Shift keeps that to 45° steps, as the Knife's
+//! straight cut does.
 
 use crate::app::Studio;
 use crate::theme::{pal_ui, space};
@@ -23,6 +25,8 @@ pub struct BrushState {
     pub smooth_tool: f64,
     /// The stroke being painted (design units).
     samples: Vec<P>,
+    /// Begun with Alt held: a straight line from the press to the pointer.
+    straight: bool,
 }
 
 impl BrushState {
@@ -41,6 +45,7 @@ impl Default for BrushState {
             smoothness: 50.0,
             smooth_tool: 50.0,
             samples: Vec::new(),
+            straight: false,
         }
     }
 }
@@ -76,22 +81,26 @@ impl Studio {
         self.want_cursor(crate::cursors::Glyph::Brush(radius.max(1.5)));
         let color = self.new_shape_color();
         let ink = Color32::from_rgb(color[0], color[1], color[2]);
+        let (alt, shift) = ui.input(|i| (i.modifiers.alt, i.modifiers.shift));
         if resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(at) = ui.input(|i| i.pointer.press_origin())
         {
             self.brush.samples = vec![self.view.to_design(rect, at)];
+            self.brush.straight = alt;
         }
         if !self.brush.samples.is_empty()
+            && resp.dragged_by(egui::PointerButton::Primary)
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let q = self.view.to_design(rect, pos);
-            if self
-                .brush
-                .samples
-                .last()
-                .is_none_or(|l| l.dist(q) * px >= 0.75)
-            {
-                self.brush.samples.push(q);
+            let b = &mut self.brush;
+            if b.straight {
+                // From the press straight to the pointer.
+                let from = b.samples[0];
+                b.samples.truncate(1);
+                b.samples.push(if shift { bezier::constrain_45(from, q) } else { q });
+            } else if b.samples.last().is_none_or(|l| l.dist(q) * px >= 0.75) {
+                b.samples.push(q);
             }
             ui.ctx().request_repaint();
         }
@@ -119,7 +128,7 @@ impl Studio {
         self.hud(
             painter,
             rect,
-            tr("Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Smoothness and width in the bar above"),
+            tr("Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"),
         );
         self.brush_options(ui.ctx(), ui.make_persistent_id("brush-options"), rect);
     }
@@ -136,11 +145,17 @@ impl Studio {
         let (tol_pt, passes) = self.brush.fidelity();
         let tol = tol_pt / px;
         // Ending on the start (on screen) closes it.
-        let closed = samples.len() > 8
+        let closed = !self.brush.straight
+            && samples.len() > 8
             && samples[0].dist(samples[samples.len() - 1]) * px < 10.0
             && length * px > 60.0;
-        let Some(sp) = bezier::fit_stroke(samples, tol, passes, closed) else {
-            return;
+        let sp = if self.brush.straight {
+            bezier::line(samples[0], samples[samples.len() - 1]).remove(0)
+        } else {
+            let Some(sp) = bezier::fit_stroke(samples, tol, passes, closed) else {
+                return;
+            };
+            sp
         };
         let n = sp.anchors.len();
         let path = vec![sp];
@@ -281,6 +296,42 @@ mod tests {
         );
         assert_eq!(h.state().undo.len(), 1);
         assert!(h.state().design.stitch_count() > 50, "it sews");
+    }
+
+    #[test]
+    fn alt_paints_a_straight_line_and_shift_levels_it() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.run_steps(2);
+        h.key_press(Key::B);
+        h.run_steps(1);
+        let c = h.state().canvas_rect.center();
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT | egui::Modifiers::SHIFT));
+        h.hover_at(c);
+        h.run_steps(1);
+        h.drag_at(c);
+        h.run_steps(1);
+        // A wobbly path on: only where it ends counts.
+        for k in 1..=20 {
+            h.hover_at(c + Vec2::new(k as f32 * 10.0, if k % 2 == 0 { 30.0 } else { -10.0 }));
+            h.run_steps(1);
+        }
+        let end = c + Vec2::new(200.0, 16.0);
+        h.hover_at(end);
+        h.run_steps(1);
+        h.drop_at(end);
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        h.run_steps(3);
+        assert_eq!(h.state().doc.shapes.len(), 1);
+        let path = h.state().doc.edit_path(0).unwrap();
+        let a = &path[0].anchors;
+        assert_eq!(a.len(), 2, "one straight line: {a:?}");
+        assert!((a[1].p.y - a[0].p.y).abs() < 1e-6, "level: {a:?}");
+        assert!(a[1].p.x - a[0].p.x > 100.0);
     }
 
     #[test]

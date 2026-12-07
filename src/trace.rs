@@ -9,7 +9,7 @@
 //! request for centre lines, through its Color mode.
 
 use anyhow::{Result, anyhow};
-use vectorcraft_trace::{Mode, Palette, Raster, TraceError, TraceParams, TraceResult};
+use vectorcraft_trace::{Method, Mode, Palette, Raster, TraceError, TraceParams, TraceResult};
 
 /// File extensions that open as traced images.
 pub const IMAGE_FORMATS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff"];
@@ -46,6 +46,10 @@ pub struct TraceOptions {
     /// How far (CIEDE2000) a colour may be from a palette thread and still
     /// become it.
     pub palette_reach: f64,
+    /// Each colour whole, extending under the colours over it (a disc
+    /// with a bar across it is a whole disc and the bar), as a hand
+    /// draws it; not pieces that meet edge to edge.
+    pub stacked: bool,
 }
 
 impl Default for TraceOptions {
@@ -61,6 +65,7 @@ impl Default for TraceOptions {
             threads: Vec::new(),
             palette: Vec::new(),
             palette_reach: 10.0,
+            stacked: false,
         }
     }
 }
@@ -91,6 +96,41 @@ impl Image {
         let width = (hoop_mm.0 * 0.8).min(hoop_mm.1 * 0.8 / aspect).max(5.0);
         (width * 2.0).round() / 2.0
     }
+}
+
+/// A picture on white cut down to its subject, with a margin of a
+/// twentieth of its size, as PNG bytes: a generated picture tends to leave
+/// much of its square empty, and a lesson imports it at a set size, so the
+/// subject is drawn large. A picture with nothing but white comes back
+/// whole.
+pub fn crop_to_subject(bytes: &[u8]) -> Result<(Vec<u8>, (u32, u32))> {
+    let img = Raster::decode(bytes).map_err(|e| anyhow!("{e}"))?;
+    let (w, h) = (img.width, img.height);
+    // (Nearly white, or see-through: ground. JPEG leaves faint specks in
+    // white, so a pixel counts only well off it.)
+    let ink = |x: u32, y: u32| {
+        let p = img.pixel(x, y);
+        p[3] > 32 && p[..3].iter().any(|&c| c < 225)
+    };
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        for x in 0..w {
+            if ink(x, y) {
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = x1.max(x);
+                y1 = y1.max(y);
+            }
+        }
+    }
+    if x0 > x1 || y0 > y1 {
+        return Ok((img.encode_png(), (w, h)));
+    }
+    let m = ((x1 - x0).max(y1 - y0) / 20).max(2);
+    let (x0, y0) = (x0.saturating_sub(m), y0.saturating_sub(m));
+    let (x1, y1) = ((x1 + m).min(w - 1), (y1 + m).min(h - 1));
+    let out = Raster::from_fn(x1 - x0 + 1, y1 - y0 + 1, |x, y| img.pixel(x0 + x, y0 + y));
+    Ok((out.encode_png(), (out.width, out.height)))
 }
 
 /// A trace, as SVG text in millimetres.
@@ -154,6 +194,7 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         fills: true,
         strokes: o.lines,
         stroke_width: px(o.line_width_mm).max(1.0),
+        method: if o.stacked { Method::Overlapping } else { Method::Abutting },
         ..TraceParams::default()
     };
     let logo_params = TraceParams {
@@ -165,6 +206,7 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         noise: (speck_area * 10.0).round().clamp(0.0, 1e7) as u32,
         ignore_white: o.remove_background,
         snap_curves_to_lines: true,
+        method: if o.stacked { Method::Overlapping } else { Method::Abutting },
         ..TraceParams::default()
     };
 
@@ -349,6 +391,23 @@ fn to_svg(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_is_cut_down_to_its_subject() {
+        // A 40 × 20 red block in a 200 × 200 white square, off to one side.
+        let r = Raster::from_fn(200, 200, |x, y| {
+            if (120..160).contains(&x) && (30..50).contains(&y) { [200, 20, 20, 255] } else { [252, 252, 250, 255] }
+        });
+        let (png, (w, h)) = crop_to_subject(&r.encode_png()).unwrap();
+        // A margin of a twentieth of the subject's longer side (2 px) each way.
+        assert_eq!((w, h), (39 + 4 + 1, 19 + 4 + 1));
+        let back = Raster::decode(&png).unwrap();
+        assert_eq!(back.pixel(0, 0)[0], 252);
+        assert_eq!(back.pixel(w / 2, h / 2), [200, 20, 20, 255]);
+        // All white: left whole.
+        let blank = Raster::from_fn(50, 30, |_, _| [255, 255, 255, 255]);
+        assert_eq!(crop_to_subject(&blank.encode_png()).unwrap().1, (50, 30));
+    }
 
     /// A red disc and a blue bar on white, drawn in code.
     fn logo(w: u32, h: u32) -> Image {

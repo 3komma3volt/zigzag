@@ -1857,7 +1857,14 @@ impl Document {
         matches!(s.geometry, Geometry::Fill { .. })
             && !matches!(
                 s.params.kind,
-                Some(Kind::Skip | Kind::Applique | Kind::Cross | Kind::Tartan | Kind::Manual)
+                Some(
+                    Kind::Skip
+                        | Kind::Applique
+                        | Kind::Cross
+                        | Kind::Tartan
+                        | Kind::Manual
+                        | Kind::Photo
+                )
             )
             && !s.params.hidden()
             && !s.params.locked()

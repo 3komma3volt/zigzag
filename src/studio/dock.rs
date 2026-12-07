@@ -3965,12 +3965,12 @@ impl Studio {
                 }
             }
         }
-        let images = if sequence {
-            Vec::new()
+        let images_rc = if sequence {
+            std::rc::Rc::from([])
         } else {
-            self.image_placements().into_iter().rev().collect::<Vec<_>>()
+            self.image_placements()
         };
-        let row_count = rows.len() + images.len();
+        let row_count = rows.len() + images_rc.len();
         // (Most designs have no route drawn by hand: then no row has one
         // to look up, each frame, among all the objects.)
         let any_route = self.doc.shapes.iter().any(|s| s.params.via.is_some());
@@ -4002,6 +4002,11 @@ impl Studio {
         let cols = RowCols::of(theme::compact(ui.ctx()) || theme::narrow(ui));
         let sel = self.sel_index();
         let mut all_sel: std::collections::HashSet<usize> = self.sel_indices().into_iter().collect();
+        let selected_images: std::collections::HashSet<String> = if images_rc.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            self.selected_images().into_iter().collect()
+        };
         // Objects with a warning, found once rather than per row.
         let warned: std::collections::HashSet<usize> = self
             .issues
@@ -4134,12 +4139,12 @@ impl Studio {
                         break;
                     }
                     if row_index >= rows.len() {
-                        let image = &images[row_index - rows.len()];
+                        let image = &images_rc[images_rc.len() - 1 - (row_index - rows.len())];
                         let (rect, resp) = ui.allocate_exact_size(
                             Vec2::new(ui.available_width(), ROW),
                             Sense::click_and_drag(),
                         );
-                        let selected = self.selected_images().contains(&image.id);
+                        let selected = selected_images.contains(&image.id);
                         let painter = ui.painter();
                         let body = cols.body(rect);
                         let gutter = cols.flag(rect, resp.interact_pointer_pos());
@@ -4280,7 +4285,7 @@ impl Studio {
                         }
                         if let Some(moving) = self.dock_ui.image_drag.as_ref()
                             && moving != &image.id
-                            && images
+                            && images_rc
                                 .iter()
                                 .any(|i| &i.id == moving && i.parent_start == image.parent_start)
                             && let Some(q) = ui
@@ -5444,7 +5449,7 @@ impl Studio {
             } else if released {
                 self.dock_ui.image_drag = None;
                 if let Some((target, above)) = image_drop {
-                    let siblings: Vec<_> = images.iter().filter(|i| images.iter().any(|m| m.id == moving && m.parent_start == i.parent_start)).map(|i| i.id.as_str()).collect();
+                    let siblings: Vec<_> = images_rc.iter().rev().filter(|i| images_rc.iter().any(|m| m.id == moving && m.parent_start == i.parent_start)).map(|i| i.id.as_str()).collect();
                     let from = siblings.iter().position(|i| *i == moving);
                     let to = siblings.iter().position(|i| *i == target);
                     if let (Some(a), Some(b)) = (from, to)
@@ -5619,7 +5624,7 @@ impl Studio {
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let n = self.doc.shapes.len() + images.len();
+                let n = self.doc.shapes.len() + images_rc.len();
                 let layers = trn!("{n} layer", "{n} layers", n = n);
                 if fixed {
                     caption(ui, tr("Cap order")).on_hover_text(tr(
@@ -6280,6 +6285,12 @@ impl Studio {
             let collapse = self.dock.stitch_types_collapse;
             stitch_type_guide(ui, collapse, &mut self.dock.stitch_order);
             return;
+        };
+        // (The step of an appliqué broken apart that every one selected
+        // sews, when they all sew the same one; `None` for mixed.)
+        let steps_alike = {
+            let first = self.doc.shapes[i].params.step;
+            subjects.iter().all(|&j| self.doc.shapes[j].params.step == first).then_some(first)
         };
         let count = subjects.len();
         let current = self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
@@ -7255,7 +7266,22 @@ impl Studio {
                 }
             }
             Kind::Applique => {
-                if fm.basic() {
+                // (One step of an appliqué broken apart: what it sews, and
+                // the cover's settings only on the cover.)
+                use zigzag::params::AppliqueStep;
+                if let Some(step) = steps_alike.flatten() {
+                    let said = match step {
+                        AppliqueStep::Placement => tr("Sews the placement line alone, then the machine stops (Break Apart Appliqué)."),
+                        AppliqueStep::TackDown => tr("Sews the tack-down alone, then the machine stops (Break Apart Appliqué)."),
+                        AppliqueStep::Cover => tr("Sews the satin cover alone (Break Apart Appliqué)."),
+                    };
+                    fm.row("", |ui, _| {
+                        let dim = pal_ui(ui).secondary;
+                        ui.add(egui::Label::new(egui::RichText::new(said).size(11.0).color(dim)).wrap());
+                    });
+                }
+                let cover = steps_alike.is_none_or(|s| s.is_none_or(|s| s == AppliqueStep::Cover));
+                if cover && fm.basic() {
                     set_row(
                         fm,
                         &mixed,
@@ -7269,7 +7295,7 @@ impl Studio {
                         tr("Satin cover width"),
                     );
                 }
-                if fm.advanced(pr.spacing.is_some() || mixed.has(Setting::Spacing)) {
+                if cover && fm.advanced(pr.spacing.is_some() || mixed.has(Setting::Spacing)) {
                     set_row(
                         fm,
                         &mixed,
@@ -7283,7 +7309,7 @@ impl Studio {
                         "",
                     );
                 }
-                if fm.advanced(!pr.underlay_on() || mixed.has(Setting::Underlay)) {
+                if cover && fm.advanced(!pr.underlay_on() || mixed.has(Setting::Underlay)) {
                     fm.row(tr("Underlay"), |ui, _| {
                         let many = mixed.has(Setting::Underlay);
                         let clicked = underlay_box(ui, pr, tr("Under the cover"), many);

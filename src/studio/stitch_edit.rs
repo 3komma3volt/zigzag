@@ -290,6 +290,7 @@ impl Studio {
         // (An appliqué's stitching on top is its cover: the two steps
         // sewn before it are with its underlay.)
         let applique = self.doc.shapes[i].params.kind == Some(Kind::Applique)
+            && self.doc.shapes[i].params.step.is_none()
             && self.doc.shapes[i].stitches.as_ref().is_none_or(|e| e.stops().contains(&true));
         self.status = if applique {
             tr!(
@@ -631,6 +632,147 @@ impl Studio {
         }
     }
 
+    /// Whether the needle points picked have a stitch before them and one
+    /// after them, within what's shown, to put a point in on.
+    pub(crate) fn stitch_points_beside(&mut self) -> (bool, bool) {
+        // (`editable_path`: a manual object's needle points are its
+        // outline, which `stitch_edit_path` leaves to the tools.)
+        let Some(path) = self.editable_path() else {
+            return (false, false);
+        };
+        let picked = &self.path_edit.selected;
+        let before = picked.iter().any(|&(_, k)| k > 0);
+        let after = picked
+            .iter()
+            .any(|&(s, k)| path.get(s).is_some_and(|sp| k + 1 < sp.anchors.len()));
+        (before, after)
+    }
+
+    /// Put a needle point in halfway along the stitch before (or after)
+    /// each one picked, and pick the new ones instead, to be dragged where
+    /// they're wanted. A point at the end of its line of stitches has none
+    /// on that side: it's left as it is.
+    pub(crate) fn add_stitch_beside(&mut self, after: bool) {
+        let Some(path) = self.editable_path() else {
+            return;
+        };
+        let mut path = (*path).clone();
+        // The stitches to split, each by the point it starts from.
+        let mut at: Vec<(usize, usize)> = self
+            .path_edit
+            .selected
+            .iter()
+            .filter_map(|&(s, k)| {
+                let n = path.get(s)?.anchors.len();
+                if after {
+                    (k + 1 < n).then_some((s, k))
+                } else {
+                    (k > 0 && k < n).then(|| (s, k - 1))
+                }
+            })
+            .collect();
+        at.sort_unstable();
+        at.dedup();
+        if at.is_empty() {
+            self.status = if self.path_edit.selected.is_empty() {
+                tr("Pick a needle point first.").to_string()
+            } else if after {
+                tr("That's the last needle point of its line: add one before it, then drag it.").to_string()
+            } else {
+                tr("That's the first needle point of its line: add one after it, then drag it.").to_string()
+            };
+            return;
+        }
+        // (From the last, so the stitches still to split keep their
+        // numbers; the points already added move up one.)
+        let mut added: Vec<(usize, usize)> = Vec::with_capacity(at.len());
+        for &(s, a) in at.iter().rev() {
+            let r = self.add_point(&mut path, s, a, 0.5);
+            for x in &mut added {
+                if x.0 == s && x.1 >= r.1 {
+                    x.1 += 1;
+                }
+            }
+            added.push(r);
+        }
+        let n = added.len();
+        self.path_edit.selected = added;
+        self.commit_path(
+            path,
+            &zigzag::trn!("Added {n} needle point.", "Added {n} needle points.", n = n),
+        );
+    }
+
+    /// A right-click on a needle point that isn't picked picks it alone,
+    /// so the menu that opens is about that one.
+    pub(crate) fn stitch_right_click(&mut self, q: P, tol: f64) {
+        let Some(path) = self.editable_path() else {
+            return;
+        };
+        if let Some(r) = zigzag::bezier::hit_anchor(&path, q, tol)
+            && !self.path_edit.selected.contains(&r)
+        {
+            self.path_edit.selected = vec![r];
+        }
+    }
+
+    /// The canvas's right-click menu while an object's stitches are being
+    /// edited: about its needle points, not the object (whose Delete
+    /// would take the whole object away).
+    pub(crate) fn stitch_point_menu(&mut self, ui: &mut egui::Ui) {
+        use crate::flyout::{RowIcon, menu_row, menu_separator};
+        use crate::icons::Icon;
+        let Some(i) = self.stitch_edit_index() else {
+            return;
+        };
+        let n = self.path_edit.selected.len();
+        let (before, after) = self.stitch_points_beside();
+        if menu_row(ui, RowIcon::Icon(Icon::Plus), tr("Add Point Before"), "", false, before)
+            .on_hover_text(tr("A needle point halfway along the stitch before the one picked"))
+            .clicked()
+        {
+            self.add_stitch_beside(false);
+            ui.close();
+        }
+        if menu_row(ui, RowIcon::Icon(Icon::Plus), tr("Add Point After"), "", false, after)
+            .on_hover_text(tr("A needle point halfway along the stitch after the one picked"))
+            .clicked()
+        {
+            self.add_stitch_beside(true);
+            ui.close();
+        }
+        let del = ui
+            .ctx()
+            .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Backspace));
+        let esc = ui
+            .ctx()
+            .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::NONE, egui::Key::Escape));
+        let label = if n > 1 { tr("Delete Points") } else { tr("Delete Point") };
+        if menu_row(ui, RowIcon::Icon(Icon::Minus), label, &del, false, n > 0).clicked() {
+            self.delete_selected_points();
+            ui.close();
+        }
+        menu_separator(ui);
+        let (under, all) = match &self.view_tools.stitch_edit {
+            Some(e) => (e.path.as_ref().is_some_and(|(_, shown)| shown.under), e.all),
+            None => (false, false),
+        };
+        if under && menu_row(ui, RowIcon::None, tr("Underlay"), "", all, true).clicked() {
+            self.show_stitch_underlay(!all);
+            ui.close();
+        }
+        if self.doc.shapes[i].stitches.is_some()
+            && menu_row(ui, RowIcon::None, tr("Discard Edits"), "", false, true).clicked()
+        {
+            self.discard_stitch_edits();
+            ui.close();
+        }
+        if menu_row(ui, RowIcon::None, tr("Done"), &esc, false, true).clicked() {
+            self.exit_stitch_edit();
+            ui.close();
+        }
+    }
+
     /// The bar shown while an object's stitches are being edited: Done,
     /// and where it is (Document › a group it's in › its name › Stitches).
     /// False when the mode is off.
@@ -702,6 +844,15 @@ impl Studio {
                             ui.label(egui::RichText::new(&name).size(12.0).color(p.secondary));
                             chevron(ui);
                             ui.label(egui::RichText::new(tr("Stitches")).size(12.0).color(p.text).strong());
+                            ui.add_space(crate::theme::space::S);
+                            ui.label(
+                                egui::RichText::new(tr("+ add · − remove · right-click for more"))
+                                    .size(12.0)
+                                    .color(p.tertiary),
+                            )
+                            .on_hover_text(tr(
+                                "+ (Add Anchor Point): click on a stitch to put a needle point in. − or Delete: take the picked ones out. Right-click a point to add one before or after it.",
+                            ));
                             if under {
                                 ui.add_space(crate::theme::space::S);
                                 ui.checkbox(&mut all, egui::RichText::new(tr("Underlay")).size(12.0))
@@ -761,6 +912,7 @@ mod tests {
     use crate::commands::Action;
     use eframe::egui::Key;
     use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
     use serde_json::json;
 
     /// Two squares 6 mm apart, sewn in one piece of thread, the right one
@@ -1288,6 +1440,130 @@ mod tests {
         click(&mut h, at);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         assert_eq!(h.state().sel_index(), Some(i));
+    }
+
+    /// A click with the right button.
+    fn right_click(h: &mut Harness<'_, Studio>, at: Pos2) {
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+            h.run_steps(1);
+        }
+        h.run_steps(3);
+    }
+
+    /// Where the needle point at `q` is among the ones handed out.
+    fn found(h: &mut Harness<'_, Studio>, q: P) -> (usize, usize) {
+        let runs = points(h);
+        for (s, run) in runs.iter().enumerate() {
+            if let Some(k) = run.iter().position(|p| p.dist(q) < 0.11) {
+                return (s, k);
+            }
+        }
+        panic!("no needle point at {q:?}");
+    }
+
+    #[test]
+    fn a_right_click_on_a_needle_point_adds_one_before_or_after_it_or_takes_it_out() {
+        let (mut h, i) = studio();
+        let objects = h.state().doc.shapes.len();
+        h.state_mut().run_action(Action::EditStitches);
+        h.run_steps(3);
+        let before: usize = points(&mut h).iter().map(Vec::len).sum();
+        // A point with room round it, and stitches on both sides.
+        let runs = points(&mut h);
+        let all: Vec<P> = runs.iter().flatten().copied().collect();
+        let (s, k) = runs
+            .iter()
+            .enumerate()
+            .flat_map(|(s, run)| (1..run.len().saturating_sub(1)).map(move |k| (s, k)))
+            .find(|&(s, k)| all.iter().filter(|o| o.dist(runs[s][k]) < 2.0).count() == 1)
+            .expect("a needle point on its own, between two");
+        let (prev, q, next) = (runs[s][k - 1], runs[s][k], runs[s][k + 1]);
+        // The right-click picks it, and the menu is about needle points.
+        { let at = on_screen(&h, q); right_click(&mut h, at); }
+        assert_eq!(h.state().path_edit.selected, vec![(s, k)]);
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::MenuItem, "Duplicate").is_none(), "not the object's menu");
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::MenuItem, "Add Point After").is_some());
+        h.get_by_label("Add Point After").click();
+        h.run_steps(3);
+        planned(&mut h);
+        assert_eq!(h.state().stitch_edit_index(), Some(i), "still in its stitches");
+        assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), before + 1);
+        let (s1, k1) = found(&mut h, q);
+        assert!(points(&mut h)[s1][k1 + 1].dist(q.lerp(next, 0.5)) < 0.11, "halfway to the next");
+        assert_eq!(h.state().path_edit.selected, vec![(s1, k1 + 1)], "the new one picked");
+        // Before it.
+        { let at = on_screen(&h, q); right_click(&mut h, at); }
+        assert_eq!(h.state().path_edit.selected, vec![(s1, k1)]);
+        h.get_by_label("Add Point Before").click();
+        h.run_steps(3);
+        planned(&mut h);
+        assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), before + 2);
+        let (s2, k2) = found(&mut h, q);
+        assert!(points(&mut h)[s2][k2 - 1].dist(prev.lerp(q, 0.5)) < 0.11, "halfway from the one before");
+        // Delete takes the point out, not the object.
+        { let at = on_screen(&h, q); right_click(&mut h, at); }
+        h.get_by_label("Delete Point").click();
+        h.run_steps(3);
+        planned(&mut h);
+        assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), before + 1);
+        assert_eq!(h.state().doc.shapes.len(), objects, "the object stays");
+        assert_eq!(h.state().stitch_edit_index(), Some(i));
+        // Done leaves.
+        { let at = on_screen(&h, prev); right_click(&mut h, at); }
+        h.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Done").click();
+        h.run_steps(3);
+        assert!(h.state().view_tools.stitch_edit.is_none());
+    }
+
+    /// An object that's manual stitches (a machine file's, opened) has
+    /// its needle points as its outline: the right-click picks one there
+    /// too, and Add Point Before and After work on it.
+    #[test]
+    fn a_manual_objects_needle_points_take_the_right_click_menu() {
+        use zigzag::params::Kind;
+        let (mut h, i) = studio();
+        h.state_mut().run_action(Action::Kind(Kind::Manual));
+        planned(&mut h);
+        assert_eq!(h.state().doc.shapes[i].params.kind, Some(Kind::Manual));
+        assert!(h.state().doc.shapes[i].stitches.is_none());
+        h.state_mut().run_action(Action::EditStitches);
+        h.run_steps(3);
+        assert_eq!(h.state().stitch_edit_index(), Some(i));
+        let (s, k, q) = lone_point(&mut h);
+        let last = points(&mut h)[s].len() - 1;
+        h.state_mut().path_edit.selected = vec![(s, if k == 0 { last } else { 0 })];
+        h.state_mut().stitch_right_click(q, 0.5);
+        assert_eq!(h.state().path_edit.selected, vec![(s, k)], "the point clicked, picked alone");
+        let (b, a) = h.state_mut().stitch_points_beside();
+        assert_eq!((b, a), (k > 0, k < last));
+        let before = points(&mut h)[s].len();
+        h.state_mut().add_stitch_beside(k == 0);
+        planned(&mut h);
+        assert_eq!(points(&mut h)[s].len(), before + 1, "{}", h.state().status);
+    }
+
+    #[test]
+    fn a_point_is_added_after_the_last_of_its_line_only_before_it() {
+        let (mut h, _) = studio();
+        h.state_mut().run_action(Action::EditStitches);
+        h.run_steps(3);
+        let runs = points(&mut h);
+        let (s, k) = (0, runs[0].len() - 1);
+        h.state_mut().path_edit.selected = vec![(s, k)];
+        assert_eq!(h.state_mut().stitch_points_beside(), (true, false));
+        h.state_mut().add_stitch_beside(true);
+        assert!(h.state().status.contains("last needle point"), "{}", h.state().status);
+        assert_eq!(points(&mut h), runs, "nothing added");
+        h.state_mut().path_edit.selected.clear();
+        assert_eq!(h.state_mut().stitch_points_beside(), (false, false));
     }
 
     #[test]

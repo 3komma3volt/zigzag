@@ -150,8 +150,16 @@ impl Studio {
             return false;
         }
         // From the start: the design as it was before the first step.
+        // (`Before::selected` stores shape UIDs; `copy_state` expects shape indices.)
         let (doc, tool, selection) = match run.before.first() {
-            Some((0, b)) => (&b.doc, b.tool, b.selected.clone()),
+            Some((0, b)) => (
+                &b.doc,
+                b.tool,
+                b.selected
+                    .iter()
+                    .filter_map(|u| b.doc.shapes.iter().position(|s| s.uid == *u))
+                    .collect(),
+            ),
             Some(_) => return false,
             None if run.at == 0 && !matches!(run.state, State::Acting(_)) => (&self.doc, self.tool, self.sel_indices()),
             None => return false,
@@ -342,7 +350,7 @@ fn film_in(dir: &Path) -> Result<(), End> {
     // The lesson, waiting at its start; then its video, as the window
     // would make it, but for where the frames come from.
     let steps = c.lesson.steps.clone();
-    s.prefs.teach_autoplay = false;
+    s.teach.start_paused = true;
     s.teach.asked_anew = true;
     s.teach.ctx = Some(ctx.clone());
     s.teach_start(c.lesson);
@@ -390,10 +398,25 @@ fn film_in(dir: &Path) -> Result<(), End> {
             put(dir, PROGRESS, &serde_json::json!({ "done": done, "at": k, "of": n }));
         }
         if s.teach.film.is_none() {
-            // Its file being finished; then how it went.
-            if s.teach.film_saving.is_some() {
+            // Its file being finished: wait for the encoder without rendering
+            // full UI frames every 15 ms.
+            while let Some(saving) = &s.teach.film_saving {
+                if let Some(done) = saving.poll() {
+                    s.teach.film_saving = None;
+                    s.teach.filmed = Some(match done {
+                        Ok(_) => Filmed::Saved,
+                        Err(e) => Filmed::Failed(e),
+                    });
+                    break;
+                }
+                if began.elapsed() > LIMIT {
+                    return Err(End::Error("it took too long to make".into()));
+                }
+                #[cfg(unix)]
+                if std::os::unix::process::parent_id() != parent {
+                    return Err(End::Error("the app that asked for it has quit".into()));
+                }
                 std::thread::sleep(Duration::from_millis(15));
-                continue;
             }
             break;
         }
@@ -641,7 +664,7 @@ mod tests {
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(Some(path), None));
         h.run_steps(6);
         h.state_mut().egui_ctx = Some(h.ctx.clone());
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let r = h.state_mut().run_tool("teach", &json!({ "steps": [{ "say": "The Select tool.", "do": [{ "tool": "Select" }] }] }));
         assert!(!r.is_error);
         let to = std::env::temp_dir().join(format!("zigzag-unseen-{}.gif", std::process::id()));
@@ -671,7 +694,7 @@ mod tests {
         h.run_steps(6);
         h.state_mut().egui_ctx = Some(h.ctx.clone());
         h.state_mut().teach.rehearse_with = Some(app);
-        h.state_mut().prefs.teach_autoplay = false;
+        h.state_mut().teach.start_paused = true;
         let name = h.state().names[0].clone();
         let lesson = json!({ "title": "A satin sun", "steps": [
             { "say": "Pick the sun with the Select tool.", "do": [{ "tool": "Select" }, { "click": { "object": name } }] },

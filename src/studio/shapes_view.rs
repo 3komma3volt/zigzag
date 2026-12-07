@@ -85,8 +85,15 @@ fn key(s: &Shape, look: Look) -> u64 {
     if look == Look::Columns {
         eat(s.params.width.map_or(0, f64::to_bits));
         eat(s.outline as u64);
-        // (How two lines are paired into a column.)
-        format!("{:?}", s.params.satin_rails()).bytes().for_each(|b| eat(b as u64));
+        // (How two lines are paired into a column, hashed directly without allocating.)
+        match s.params.satin_rails() {
+            None => eat(0),
+            Some((r, swap)) => {
+                eat(1);
+                eat(r as u64);
+                eat(swap as u64);
+            }
+        }
     }
     h
 }
@@ -261,6 +268,8 @@ fn triangulate(rings: &[Polyline], out: &mut Vec<P>) {
 
 struct Drawn {
     key: u64,
+    /// The frame it was last drawn in: what isn't drawn is let go.
+    used: u64,
     outline: Outline,
     /// The mesh, and what it was made for: the zoom and the color.
     mesh: Option<(u64, MeshEntry)>,
@@ -270,6 +279,7 @@ struct Drawn {
 #[derive(Default)]
 pub struct ShapeMeshes {
     kept: HashMap<usize, Drawn>,
+    frame: u64,
     /// How many drawings, and meshes, have been made.
     #[cfg(test)]
     made: (usize, usize),
@@ -281,7 +291,6 @@ impl ShapeMeshes {
     #[allow(clippy::too_many_arguments)]
     fn draw(
         &mut self,
-        old: &mut HashMap<usize, Drawn>,
         painter: &egui::Painter,
         rect: Rect,
         view: &View,
@@ -291,15 +300,29 @@ impl ShapeMeshes {
         through: &[Option<Affine>],
     ) {
         let ctx = painter.ctx();
+        let frame = self.frame;
         let key = key(s, look);
-        let mut d = match old.remove(&s.uid).filter(|d| d.key == key) {
-            Some(d) => d,
-            None => {
+        let d = {
+            let same = self.kept.get(&s.uid).is_some_and(|d| d.key == key);
+            if same {
+                let d = self.kept.get_mut(&s.uid).unwrap();
+                d.used = frame;
+                d
+            } else {
                 #[cfg(test)]
                 {
                     self.made.0 += 1;
                 }
-                Drawn { key, outline: Outline::of(s, look), mesh: None }
+                self.kept.insert(
+                    s.uid,
+                    Drawn {
+                        key,
+                        used: frame,
+                        outline: Outline::of(s, look),
+                        mesh: None,
+                    },
+                );
+                self.kept.get_mut(&s.uid).unwrap()
             }
         };
         let b = &d.outline.bounds;
@@ -350,7 +373,6 @@ impl ShapeMeshes {
                 }
             }
         }
-        self.kept.insert(s.uid, d);
     }
 }
 
@@ -400,7 +422,8 @@ impl Studio {
     /// Draw the document's shapes, the bottom layer first.
     pub(crate) fn draw_shapes(&self, painter: &egui::Painter, rect: Rect) {
         let mut meshes = self.shape_meshes.borrow_mut();
-        let mut old = std::mem::take(&mut meshes.kept);
+        meshes.frame = meshes.frame.wrapping_add(1);
+        let frame = meshes.frame;
         let hidden = self.hidden_text();
         let drag = self.drag.as_ref().filter(|d| d.base.shapes.len() == self.doc.shapes.len());
         let mut carried = vec![false; self.doc.shapes.len()];
@@ -423,11 +446,12 @@ impl Studio {
                 Some((d, m)) if look != Look::Line || m[..4] == [1.0, 0.0, 0.0, 1.0] => {
                     let all = [None, Some(m)];
                     let through = if d.copy { &all[..] } else { &all[1..] };
-                    meshes.draw(&mut old, painter, rect, &self.view, &d.base.shapes[i], look, picture, through);
+                    meshes.draw(painter, rect, &self.view, &d.base.shapes[i], look, picture, through);
                 }
-                _ => meshes.draw(&mut old, painter, rect, &self.view, s, look, picture, &[None]),
+                _ => meshes.draw(painter, rect, &self.view, s, look, picture, &[None]),
             }
         }
+        meshes.kept.retain(|_, d| d.used == frame);
     }
 }
 

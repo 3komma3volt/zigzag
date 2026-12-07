@@ -138,6 +138,7 @@ pub fn entry_json(e: &Entry) -> Value {
             "items": choices.iter().map(|c| json!({ "label": c.label, "detail": c.detail, "steps": c.steps })).collect::<Vec<_>>(),
             "applied": applied,
         }),
+        Entry::Lesson { id, title, prompt } => json!({ "lesson": id, "title": title, "prompt": prompt }),
         Entry::TeachOrDo { task, asked } => json!({
             "teach_or_do": task,
             "asked": match asked {
@@ -209,6 +210,8 @@ pub fn entry_from(v: &Value) -> Option<Entry> {
                 _ => crate::agent::Asked::Past,
             },
         }
+    } else if let Some(id) = s("lesson") {
+        Entry::Lesson { id, title: s("title").unwrap_or_default(), prompt: s("prompt").unwrap_or_default() }
     } else if let Some(p) = v["images"].as_array() {
         Entry::Images(
             p.iter()

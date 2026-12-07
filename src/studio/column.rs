@@ -106,6 +106,16 @@ fn trace(sp: &bezier::SubPath, to: impl Fn(P) -> Pos2) -> Vec<Pos2> {
     pts
 }
 
+/// What Shift squares the next point of a column to: its partner across
+/// the column, or the point before it down its own edge.
+fn column_from(pts: &[(P, bool)]) -> Option<P> {
+    if pts.len() % 2 == 1 {
+        pts.last().map(|p| p.0)
+    } else {
+        pts.len().checked_sub(2).map(|k| pts[k].0)
+    }
+}
+
 impl Studio {
     /// Canvas input and drawing for the Satin Column tool.
     pub fn column_canvas(
@@ -117,13 +127,16 @@ impl Studio {
     ) {
         self.snap_targets(None, false);
         let wilcom = corner_first();
-        let (pressed, down, alt, press_pos, pos) = ui.input(|i| {
+        let (pressed, down, alt, shift, press_pos, pos) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.primary_down(),
                 // The other kind of point: Alt and, as in Embrilliance,
                 // Control. (Not Wilcom's Control, which is something else.)
                 i.modifiers.alt || (!wilcom && i.modifiers.ctrl),
+                // Shift: the new point square to its partner or straight
+                // on down its edge, in 45° steps (as with the Pen).
+                i.modifiers.shift,
                 i.pointer.press_origin(),
                 i.pointer.interact_pos(),
             )
@@ -156,7 +169,7 @@ impl Studio {
                     }
                 }
                 None => {
-                    self.column_place(rect, at, corner);
+                    self.column_place(rect, at, corner, shift);
                     self.view_tools.column.placed = true;
                 }
             }
@@ -173,7 +186,7 @@ impl Studio {
             } else if let Some(i) = on(&self.view_tools.column.pts, at) {
                 self.view_tools.column.pts[i].1 = false;
             } else {
-                self.column_place(rect, at, false);
+                self.column_place(rect, at, false, shift);
             }
         }
         // ---- A point being dragged: its edge follows.
@@ -213,15 +226,23 @@ impl Studio {
         }
 
         // ---- The ladder so far; while nothing's held, on to the pointer
-        // (as the next click would make it).
-        let d = &self.view_tools.column;
-        let mut shown = d.pts.clone();
-        if !shown.is_empty()
+        // (as the next click would make it, snapped as click placement does).
+        let preview_pt = if !self.view_tools.column.pts.is_empty()
             && !down
             && over.is_none()
             && let Some(at) = hover
         {
-            shown.push((self.view.to_design(rect, at), corner));
+            let raw = self.view.to_design(rect, at);
+            let own: Vec<P> = self.view_tools.column.pts.iter().map(|p| p.0).collect();
+            let from = column_from(&self.view_tools.column.pts);
+            Some(self.snap_point(raw, from, shift, &own))
+        } else {
+            None
+        };
+        let d = &self.view_tools.column;
+        let mut shown = d.pts.clone();
+        if let Some(q) = preview_pt {
+            shown.push((q, corner));
             let mut next = ColumnDraw { pts: shown, ..Default::default() };
             next.untwist();
             shown = next.pts;
@@ -262,9 +283,9 @@ impl Studio {
             match (d.pts.len(), wilcom) {
                 (0, true) => tr("Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"),
                 (0, false) => tr("Click one edge of the column, then the other: each pair is a stitch across it"),
-                (n, _) if n % 2 == 1 => tr("Click the other edge: the stitch here lies from point to point"),
-                (_, true) => tr("Click the next pair, further along (click: a corner, right-click: a curve) · drag a point to move it · Backspace takes the last one back · Enter ends the column"),
-                (_, false) => tr("Click the next pair, further along (Alt-click: a corner) · drag a point to move it · Backspace takes the last one back · Enter ends the column"),
+                (n, _) if n % 2 == 1 => tr("Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"),
+                (_, true) => tr("Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"),
+                (_, false) => tr("Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"),
             },
         );
     }
@@ -278,17 +299,11 @@ impl Studio {
 
     /// A new point of the column at `at` on screen, snapped: a corner in
     /// its edge, or a curve point.
-    fn column_place(&mut self, rect: Rect, at: Pos2, corner: bool) {
+    fn column_place(&mut self, rect: Rect, at: Pos2, corner: bool, shift: bool) {
         let raw = self.view.to_design(rect, at);
         let own: Vec<P> = self.view_tools.column.pts.iter().map(|p| p.0).collect();
-        // (Its partner across the column, or the point before it down its
-        // own edge: what Shift would square it to.)
-        let from = if own.len() % 2 == 1 {
-            own.last().copied()
-        } else {
-            own.len().checked_sub(2).map(|k| own[k])
-        };
-        let q = self.snap_point(raw, from, false, &own);
+        let from = column_from(&self.view_tools.column.pts);
+        let q = self.snap_point(raw, from, shift, &own);
         let d = &mut self.view_tools.column;
         d.pts.push((q, corner));
         d.untwist();
@@ -460,6 +475,28 @@ mod tests {
         assert_eq!(info.rails.len(), 1);
         assert!(s.design.stitch_count() > 30, "{} stitches", s.design.stitch_count());
         assert!(s.status.contains('3'), "{}", s.status);
+    }
+
+    #[test]
+    fn shift_squares_a_point_to_its_partner_or_on_down_its_edge() {
+        let mut h = studio();
+        let c = h.state().canvas_rect.center();
+        let shift = |h: &mut Harness<'_, Studio>, at: Pos2| {
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+            h.run_steps(1);
+            click(h, at);
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.run_steps(1);
+        };
+        click(&mut h, c + Vec2::new(-150.0, -20.0));
+        // Across the column: straight down from its partner.
+        shift(&mut h, c + Vec2::new(-138.0, 20.0));
+        // On down the edge: level with the point before it.
+        shift(&mut h, c + Vec2::new(0.0, -31.0));
+        let pts: Vec<P> = h.state().view_tools.column.pts.iter().map(|p| p.0).collect();
+        assert_eq!(pts.len(), 3);
+        assert!((pts[1].x - pts[0].x).abs() < 1e-6, "square across: {pts:?}");
+        assert!((pts[2].y - pts[0].y).abs() < 1e-6, "level down the edge: {pts:?}");
     }
 
     #[test]

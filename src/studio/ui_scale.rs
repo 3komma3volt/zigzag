@@ -103,6 +103,7 @@ impl Studio {
             // was on screen.
             let keep = was / now;
             self.view.rescale(keep);
+            self.forget_zoom_back();
             for t in &mut self.tabs.list {
                 t.view.rescale(keep);
             }

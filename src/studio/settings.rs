@@ -133,9 +133,6 @@ pub struct Prefs {
     /// as ZigZag is open: it isn't kept, and each start is with it off,
     /// so that the agent does what it's asked unless told to teach.
     pub teaching: bool,
-    /// A lesson plays through by itself, one step after another; off, the
-    /// teacher waits after each step for the person to ask for the next.
-    pub teach_autoplay: bool,
     /// How fast a lesson is played: 1 is a hand's pace (see `teach`).
     pub teach_speed: f32,
     /// The shape a lesson's video was last saved in.
@@ -185,6 +182,9 @@ pub struct Prefs {
     pub edit_direction: bool,
     /// The preview fabrics are listed by name, not shown as pictures.
     pub fabric_list: bool,
+    /// The zooms the keys 2 and 3 go to, in percent of the design's real
+    /// size (1 is the real size: see `zoom`).
+    pub zoom_keys: [u32; 2],
     path: Option<PathBuf>,
 }
 
@@ -206,7 +206,6 @@ impl Default for Prefs {
             agent_log: true,
             agent_prompts: true,
             teaching: false,
-            teach_autoplay: true,
             teach_speed: 1.0,
             teach_shape: crate::teach::Shape::Window,
             teach_cuts: true,
@@ -223,6 +222,7 @@ impl Default for Prefs {
             edit_connections: true,
             edit_direction: true,
             fabric_list: false,
+            zoom_keys: crate::zoom::FIRST_KEYS,
             path: None,
         }
     }
@@ -284,6 +284,13 @@ impl Prefs {
         if let Some(on) = v["fabric_list"].as_bool() {
             p.fabric_list = on;
         }
+        if let Some(keys) = v["zoom_keys"].as_array() {
+            for (k, n) in p.zoom_keys.iter_mut().zip(keys) {
+                if let Some(n) = n.as_u64().and_then(|n| u32::try_from(n).ok()).filter(|n| crate::zoom::KEY_RANGE.contains(n)) {
+                    *k = n;
+                }
+            }
+        }
         if let Some(on) = v["smart_guides"].as_bool() {
             p.smart_guides = on;
         }
@@ -337,9 +344,6 @@ impl Prefs {
         }
         if let Some(on) = v["agent_prompts"].as_bool() {
             p.agent_prompts = on;
-        }
-        if let Some(on) = v["teach_autoplay"].as_bool() {
-            p.teach_autoplay = on;
         }
         if let Some(s) = v["teach_shape"].as_str().and_then(crate::teach::Shape::from_key) {
             p.teach_shape = s;
@@ -405,7 +409,6 @@ impl Prefs {
             "sections": self.folds,
             "agent_log": self.agent_log,
             "agent_prompts": self.agent_prompts,
-            "teach_autoplay": self.teach_autoplay,
             "teach_speed": self.teach_speed,
             "teach_shape": self.teach_shape.key(),
             "teach_cuts": self.teach_cuts,
@@ -418,6 +421,7 @@ impl Prefs {
             "last_font": self.last_font,
             "advanced": self.advanced,
             "show_jumps": self.show_jumps,
+            "zoom_keys": self.zoom_keys,
             "smart_guides": self.smart_guides,
             "edit_connections": self.edit_connections,
             "edit_direction": self.edit_direction,
@@ -1602,6 +1606,24 @@ impl Studio {
         note(
             ui,
             tr("Compact has slimmer bars, and panels that fit a narrow dock, leaving more of the window to your design."),
+        );
+
+        group(ui, tr("Zoom Keys"), false);
+        for n in 0..2 {
+            row(ui, &tr!("Key {key}", key = n + 2), |ui, lid| {
+                ui.add(
+                    egui::DragValue::new(&mut prefs.zoom_keys[n])
+                        .range(crate::zoom::KEY_RANGE)
+                        .suffix("%")
+                        .speed(5.0),
+                )
+                .labelled_by(lid)
+                .on_hover_text(tr("The zoom this key goes to, in percent of your design's real size"));
+            });
+        }
+        note(
+            ui,
+            tr("1 shows your design at its real size on this screen (View › Actual Size). 2 and 3 go to these zooms, about the pointer. The same key again goes back to where you were."),
         );
 
         if crate::platform::PROGRAMS {

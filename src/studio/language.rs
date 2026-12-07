@@ -43,7 +43,8 @@ pub fn name(code: &str) -> &'static str {
 
 /// The system's language, if there's a translation for it (else English).
 pub fn system() -> Option<&'static str> {
-    i18n::best_language(sys_locale::get_locales())
+    static ASKED: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
+    *ASKED.get_or_init(|| i18n::best_language(sys_locale::get_locales()))
 }
 
 /// The language picked in the Windows installer (its code, which the
@@ -107,7 +108,6 @@ mod tests {
         ABOUT_ITEM, Action, CLEAR_RECENT, Entry, QUIT_ITEM, RECENT_TITLE, SETTINGS_ITEM,
         UPDATES_ITEM, menus,
     };
-    use eframe::egui;
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
     use zigzag::i18n::{PoEntry, parse_po, placeholders, quote};
@@ -269,15 +269,19 @@ mod tests {
             add(None, l.1, None, "src/studio/share.rs");
             add(None, l.2, None, "src/studio/share.rs");
         }
+        for st in crate::share::STATUSES {
+            add(None, st.1, None, "src/studio/share.rs");
+        }
         for t in crate::support::TOPICS {
             add(None, t.1, None, "src/studio/support.rs");
         }
-        // (What's sent with a message to support, by name: shown, not sent,
-        // translated.)
-        for (name, _) in crate::support::details(
-            &crate::app::Studio::with_file(None, None),
-            Some(&egui::Context::default()),
-        ) {
+        // All labels shown with a support message, including optional
+        // details. Asking this computer would make the template depend on
+        // its hardware, locale, sandbox permissions and selected machine.
+        for name in [
+            "ZigZag", "System", "Chip", "Model", "Memory", "Cores",
+            "Screen scale", "Stitches drawn by", "Machine", "Language",
+        ] {
             add(None, name, None, "src/studio/support.rs");
         }
         let mut files = Vec::new();

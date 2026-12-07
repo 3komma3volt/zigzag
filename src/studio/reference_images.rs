@@ -45,7 +45,7 @@ pub(crate) struct Images {
     imported: Option<(u32, Result<(Arc<str>, Pixels), ImportError>)>,
     /// Their opacity being set (see [`Strength`]).
     pub(crate) strength: Option<Strength>,
-    pub(crate) geometry: std::cell::RefCell<Option<(u64, Vec<ImagePlacement>)>>,
+    pub(crate) geometry: std::cell::RefCell<Option<(u64, std::rc::Rc<[ImagePlacement]>)>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -99,7 +99,9 @@ fn pixels(bytes: &[u8]) -> Result<Pixels, String> {
     })
 }
 fn decode(source: &str) -> Result<Pixels, String> {
-    if source.len() > MAX_BYTES * 4 / 3 + 128 {
+    // Allow whitespace overhead from 76-col line-wrapped base64 (e.g. Inkscape)
+    // before validating the exact non-whitespace payload size.
+    if source.len() > MAX_BYTES * 4 / 3 + MAX_BYTES / 16 + 128 {
         return Err("embedded image is too large".into());
     }
     let data = zigzag::document::references::embedded_raster_data(source)
@@ -108,8 +110,14 @@ fn decode(source: &str) -> Result<Pixels, String> {
     // hands over as spaces.)
     let bytes = if data.bytes().any(|b| b.is_ascii_whitespace()) {
         let packed: Vec<u8> = data.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+        if packed.len() > MAX_BYTES * 4 / 3 + 4 {
+            return Err("embedded image is too large".into());
+        }
         STANDARD.decode(packed)
     } else {
+        if data.len() > MAX_BYTES * 4 / 3 + 4 {
+            return Err("embedded image is too large".into());
+        }
         STANDARD.decode(data)
     }
     .map_err(|e| e.to_string())?;
@@ -576,10 +584,12 @@ impl Studio {
             Err(e) => self.status = e.message(),
         }
     }
-    pub(crate) fn image_placements(&self) -> Vec<ImagePlacement> {
+    pub(crate) fn image_placements(&self) -> std::rc::Rc<[ImagePlacement]> {
         let mut memo = self.images.geometry.borrow_mut();
         if memo.as_ref().is_none_or(|(rev, _)| *rev != self.doc.rev()) {
-            *memo = Some((self.doc.rev(), self.doc.images().unwrap_or_default()));
+            let list: std::rc::Rc<[ImagePlacement]> =
+                self.doc.images().unwrap_or_default().into();
+            *memo = Some((self.doc.rev(), list));
         }
         memo.as_ref().unwrap().1.clone()
     }
@@ -592,7 +602,7 @@ impl Studio {
 
     pub(crate) fn pick_image(&self, p: zigzag::geom::P) -> Option<String> {
         self.image_placements()
-            .into_iter()
+            .iter()
             .rev()
             .find(|i| {
                 if !self.image_selectable_on_canvas(i) {
@@ -607,7 +617,7 @@ impl Studio {
                 let y = (u.x * q.y - u.y * q.x) / det;
                 (0. ..=1.).contains(&x) && (0. ..=1.).contains(&y)
             })
-            .map(|i| i.id)
+            .map(|i| i.id.clone())
     }
     pub(crate) fn select_image(&mut self, id: String, add: bool) {
         use crate::layout::SelectionId;
@@ -685,7 +695,7 @@ impl Studio {
 
     pub(crate) fn paint_images(&mut self, painter: &egui::Painter, rect: Rect) {
         let mut placements = Vec::new();
-        for image in self.image_placements() {
+        for image in self.image_placements().iter() {
             if image.hidden || !image.source.embedded_raster {
                 continue;
             }
@@ -702,7 +712,7 @@ impl Studio {
             if !rect.intersects(bounds) {
                 continue;
             }
-            placements.push((image, corners));
+            placements.push((image.clone(), corners));
         }
         let frame = painter.ctx().cumulative_frame_nr();
         self.images

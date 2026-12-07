@@ -37,6 +37,9 @@ pub enum Action {
     /// File › Print Worksheet: the worksheet opened in the browser, which
     /// prints it or saves it as a PDF.
     PrintWorksheet,
+    /// File › Export Names…: one machine file for each name on a list,
+    /// set in the design's text (see `personalise`).
+    ExportNames,
     /// File › Share…: a page for the design at zigzag.diy.
     Share,
     /// File › Open from Cloud…: your designs kept online, in your zigzag.diy account.
@@ -109,6 +112,8 @@ pub enum Action {
     /// Object › Break into Columns: a satin shape as the columns it's sewn
     /// as, two-rail satins of their own to adjust.
     BreakIntoColumns,
+    BreakApartApplique,
+    SewAppliqueTogether,
     /// Into the selected object's stitches, to edit its needle points one
     /// by one; and its stitches made from its shape and settings again.
     EditStitches,
@@ -196,6 +201,7 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     ZoomFit,
+    ActualSize,
     PlayPause,
     /// View › Previous Stop / Next Stop: the stitch-out's needle to
     /// where a stop begins or ends.
@@ -283,6 +289,8 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
         "Production Worksheet (HTML)…",
         None,
     ));
+    export.push(Sep);
+    export.push(Item(Action::Export("all"), "Export All Formats…", None));
     let kinds = vec![
         Item(Action::Kind(Kind::Fill), "Fill", plain(Key::F)),
         Item(Action::Kind(Kind::Satin), "Satin", plain(Key::S)),
@@ -317,6 +325,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::SaveToCloud, "Save to Cloud", None),
                 Item(Action::Share, "Share…", None),
                 Sub("Export", export),
+                Item(Action::ExportNames, "Export Names…", None),
                 Item(Action::PrintWorksheet, "Print Worksheet…", cmd(Key::P)),
                 Item(Action::SendToMachine, "Send to Machine…", None),
             ]
@@ -384,6 +393,8 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::DiscardStitchEdits, "Discard Stitch Edits", None),
                 Sep,
                 Item(Action::BreakIntoColumns, "Break into Columns", None),
+                Item(Action::BreakApartApplique, "Break Apart Appliqué", None),
+                Item(Action::SewAppliqueTogether, "Sew Appliqué Steps Together", None),
                 Item(Action::UseAsMotif, "Use as Motif", None),
                 Sub(
                     "Path",
@@ -524,6 +535,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::ZoomIn, "Zoom In", cmd(Key::Equals)),
                 Item(Action::ZoomOut, "Zoom Out", cmd(Key::Minus)),
                 Item(Action::ZoomFit, "Zoom to Fit", cmd(Key::Num0)),
+                Item(Action::ActualSize, "Actual Size", cmd(Key::Num1)),
                 Sep,
                 Item(Action::ToggleShapes, "Shapes", None),
                 Item(Action::ToggleStitchLines, "Stitch Lines", cmd(Key::Y)),
@@ -909,7 +921,10 @@ impl Studio {
             Action::RouteThread => ms.has_route_pair,
             Action::UseAsMotif => ms.has_motif_pair,
             Action::EditRoute | Action::ClearRoute => ms.has_via,
-            Action::Paste | Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
+            // Plain Paste stays enabled so clipboard images from other apps
+            // can always be pasted via Edit › Paste and macOS ⌘V.
+            Action::Paste => true,
+            Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
                 !self.layout.clipboard.is_empty()
             }
             Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
@@ -918,6 +933,7 @@ impl Studio {
                 !self.doc.shapes.is_empty()
             }
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
+            Action::ExportNames => !self.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
             Action::NextStop => has_design && self.player.is_some(),
             Action::Share | Action::SaveToCloud => !self.doc.shapes.is_empty(),
@@ -930,6 +946,8 @@ impl Studio {
             | Action::CenterInHoop
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
+            Action::BreakApartApplique => self.can_break_apart_applique(),
+            Action::SewAppliqueTogether => self.can_sew_applique_together(),
             Action::EditStitches => self.can_edit_stitches(),
             Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
@@ -1025,7 +1043,10 @@ impl Studio {
                 .sel_indices()
                 .iter()
                 .any(|&i| self.doc.shapes[i].params.via.is_some()),
-            Action::Paste | Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
+            // Plain Paste stays enabled so clipboard images from other apps
+            // can always be pasted via Edit › Paste and macOS ⌘V.
+            Action::Paste => true,
+            Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
                 !self.layout.clipboard.is_empty()
             }
             Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
@@ -1034,6 +1055,7 @@ impl Studio {
                 !self.doc.shapes.is_empty()
             }
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
+            Action::ExportNames => !self.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
             Action::NextStop => has_design && self.player.is_some(),
             Action::Share | Action::SaveToCloud => !self.doc.shapes.is_empty(),
@@ -1046,6 +1068,8 @@ impl Studio {
             | Action::CenterInHoop
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
+            Action::BreakApartApplique => self.can_break_apart_applique(),
+            Action::SewAppliqueTogether => self.can_sew_applique_together(),
             Action::EditStitches => self.can_edit_stitches(),
             Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
@@ -1226,6 +1250,7 @@ impl Studio {
             Action::SaveAs => self.save_as_dialog(),
             Action::Export(ext) => self.export_dialog(ext),
             Action::PrintWorksheet => self.print_worksheet(),
+            Action::ExportNames => self.open_names_window(),
             Action::Share => self.open_share(),
             Action::OpenFromCloud => self.open_library(),
             Action::SaveToCloud => self.save_to_library(),
@@ -1233,7 +1258,20 @@ impl Studio {
             Action::Undo => self.pending_history = Some(History::Undo),
             Action::Redo => self.pending_history = Some(History::Redo),
             Action::Copy => self.copy_selected(),
-            Action::Paste => self.paste(),
+            Action::Paste => {
+                // Ask the OS clipboard first when running in a window so images
+                // copied from other apps open Trace Image even after an internal
+                // shape was copied earlier in the session (macOS ⌘V / Edit › Paste).
+                if let Some(ctx) = self.egui_ctx.clone()
+                    && (self.native_menu.is_some() || self.layout.clipboard.is_empty())
+                {
+                    self.layout.pending_paste = 2;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                    ctx.request_repaint();
+                } else {
+                    self.paste();
+                }
+            }
             Action::PasteInFront => self.paste_at(crate::layout::PasteAt::Front),
             Action::PasteInBack => self.paste_at(crate::layout::PasteAt::Back),
             Action::PasteInPlace => self.paste_at(crate::layout::PasteAt::InPlace),
@@ -1248,9 +1286,9 @@ impl Studio {
                 self.set_selection(&idx);
                 self.layout.images = self
                     .image_placements()
-                    .into_iter()
+                    .iter()
                     .filter(|i| !i.hidden && !i.locked)
-                    .map(|i| i.id)
+                    .map(|i| i.id.clone())
                     .collect();
             }
             Action::Deselect => self.set_selection(&[]),
@@ -1304,7 +1342,13 @@ impl Studio {
                 self.dock_ui.flyout = None;
                 self.dock_ui.reset_widths = true;
             }
-            Action::AskAgent => self.ask_agent(),
+            Action::AskAgent => {
+                if self.teach_bar_asks() {
+                    self.teach_ask_toggle();
+                } else {
+                    self.ask_agent();
+                }
+            }
             Action::ShowIssues => self.open_issues = true,
             Action::Pathfinder(op) => self.pathfinder_selected(op),
             Action::RepeatPathfinder => {
@@ -1317,6 +1361,8 @@ impl Studio {
             Action::NarrowToSatin => self.narrow_to_satin_selected(),
             Action::AddOutline => self.add_outline_selected(),
             Action::BreakIntoColumns => self.break_into_columns_selected(),
+            Action::BreakApartApplique => self.break_apart_applique_selected(false),
+            Action::SewAppliqueTogether => self.break_apart_applique_selected(true),
             Action::EditStitches => self.enter_stitch_edit(),
             Action::DiscardStitchEdits => self.discard_stitch_edits(),
             Action::RemoveOutline => self.remove_outline_selected(),
@@ -1401,12 +1447,12 @@ impl Studio {
             }
             Action::UnlockAll => {
                 let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
-                let images: Vec<_> = self.image_placements().into_iter().map(|i| i.id).collect();
+                let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
                 self.flag_objects(&all, &images, Flag::Lock, false);
             }
             Action::ShowAll => {
                 let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
-                let images: Vec<_> = self.image_placements().into_iter().map(|i| i.id).collect();
+                let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
                 self.flag_objects(&all, &images, Flag::Hide, false);
             }
             Action::CheckForUpdates => {
@@ -1434,6 +1480,7 @@ impl Studio {
             Action::ZoomIn => self.zoom_by(1.25),
             Action::ZoomOut => self.zoom_by(0.8),
             Action::ZoomFit => self.request_fit(),
+            Action::ActualSize => self.zoom_key(100.0),
             Action::PlayPause => self.toggle_play(),
             Action::PrevStop => self.jump_stop(false),
             Action::NextStop => self.jump_stop(true),
@@ -1474,6 +1521,11 @@ impl Studio {
         // when the drag it lent Direct Selection for is over.)
         self.borrowed = None;
         self.view_tools.pen.clear();
+        self.view_tools.measuring = false;
+        self.brush.call_off();
+        self.shapes.cancel();
+        self.gesture = Default::default();
+        self.angle_drag = None;
         if !keep_points {
             self.path_edit.selected.clear();
         }
@@ -1538,6 +1590,20 @@ impl Studio {
             }
             if del {
                 self.set_tool(Tool::DeleteAnchor);
+                return;
+            }
+        }
+        // 1, 2 and 3: the real size and the two zooms set in Settings ›
+        // General, as Wilcom's 1 is Zoom 1:1. The same key again goes back.
+        if !ctx.egui_wants_keyboard_input() {
+            let key = ctx.input_mut(|i| {
+                [(1, Key::Num1), (2, Key::Num2), (3, Key::Num3)]
+                    .into_iter()
+                    .find(|(_, k)| i.consume_key(Modifiers::NONE, *k))
+                    .map(|(n, _)| n)
+            });
+            if let Some(n) = key {
+                self.zoom_key(self.zoom_key_percent(n));
                 return;
             }
         }

@@ -27,6 +27,17 @@ enum Cmd {
         input: PathBuf,
         #[arg(short, long = "out", required = true)]
         out: Vec<PathBuf>,
+        /// Write every machine format at once (PES, DST, EXP with its
+        /// .INF, JEF, VP3, PEC) into the folder `-o` names, or into a zip
+        /// if it ends in .zip, each file named after the design, with a
+        /// README.txt saying which machines read which file, the
+        /// worksheet (HTML) and a preview PNG.
+        #[arg(long)]
+        all: bool,
+        /// With --all: only the machine files and the README, no
+        /// worksheet or preview.
+        #[arg(long, requires = "all")]
+        no_extras: bool,
         /// The hoop for previews and checks, in mm: WIDTHxHEIGHT (130x180)
         /// or one number for a square. Default: the hoop saved in the file
         /// (100 × 100 if none).
@@ -330,11 +341,16 @@ fn main() -> Result<()> {
         Cmd::Convert {
             input,
             out,
+            all,
+            no_extras,
             hoop,
             objects,
             place,
             settings,
         } => {
+            if all && out.len() != 1 {
+                bail!("--all writes into one folder or .zip: give one -o");
+            }
             let t0 = Instant::now();
             let mut doc = settings.open(&input)?;
             for (file, at) in &place {
@@ -351,7 +367,10 @@ fn main() -> Result<()> {
             let t_load = t0.elapsed();
             let d = doc.plan();
             let t_plan = t0.elapsed() - t_load;
-            for path in &out {
+            if all {
+                write_all(&doc, &d, &out[0], hoop, !no_extras)?;
+            }
+            for path in out.iter().filter(|_| !all) {
                 write_output(&doc, &d, path, hoop)?;
                 let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
                 let file = path.file_name().unwrap_or_default().to_string_lossy();
@@ -527,6 +546,56 @@ fn parse_place(v: &str) -> std::result::Result<(PathBuf, Option<(f64, f64)>), St
     Ok((PathBuf::from(v), None))
 }
 
+/// The production worksheet, as `-o design.html` writes it.
+fn worksheet(doc: &Document, d: &Design, hoop: (f64, f64)) -> Result<String> {
+    let info = zigzag::formats::worksheet::WorksheetInfo {
+        title: doc.name.clone(),
+        fabric: doc.settings.fabric().name.to_string(),
+        hoop: Some((
+            format!(
+                "{} × {} mm",
+                zigzag::params::fmt_num(hoop.0),
+                zigzag::params::fmt_num(hoop.1)
+            ),
+            hoop.0,
+            hoop.1,
+        )),
+        background: [255, 255, 255],
+        names: doc.object_names(),
+        spm: 400.0,
+        ..Default::default()
+    };
+    zigzag::formats::worksheet::html(d, &info)
+}
+
+/// `convert --all`: every machine format into the folder or zip `path`.
+fn write_all(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64), extras: bool) -> Result<()> {
+    use zigzag::formats::bundle;
+    let extras = if extras {
+        bundle::Extras {
+            worksheet_html: Some(worksheet(doc, d, hoop)?),
+            // (The design alone, not the hoop: the listing's picture.)
+            preview_png: Some(preview::render_png(d, &bundle::preview_options([255, 255, 255]), bundle::PREVIEW_PX)?),
+        }
+    } else {
+        bundle::Extras::default()
+    };
+    let stem = bundle::file_stem(&doc.name);
+    let files = bundle::files(d, &stem, &doc.settings.export_options(), extras)?;
+    let (written, kept) = bundle::write(path, &files)?;
+    if bundle::is_zip(path) {
+        eprintln!("wrote {} ({} files)", path.display(), files.len());
+    } else {
+        for p in written {
+            eprintln!("wrote {}", p.display());
+        }
+    }
+    for p in kept {
+        eprintln!("kept {} as it was (not ZigZag's)", p.display());
+    }
+    Ok(())
+}
+
 fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Result<()> {
     let ext = path
         .extension()
@@ -534,26 +603,7 @@ fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Re
         .unwrap_or("")
         .to_ascii_lowercase();
     let bytes = match ext.as_str() {
-        "html" => {
-            let info = zigzag::formats::worksheet::WorksheetInfo {
-                title: doc.name.clone(),
-                fabric: doc.settings.fabric().name.to_string(),
-                hoop: Some((
-                    format!(
-                        "{} × {} mm",
-                        zigzag::params::fmt_num(hoop.0),
-                        zigzag::params::fmt_num(hoop.1)
-                    ),
-                    hoop.0,
-                    hoop.1,
-                )),
-                background: [255, 255, 255],
-                names: doc.object_names(),
-                spm: 400.0,
-                ..Default::default()
-            };
-            zigzag::formats::worksheet::html(d, &info)?.into_bytes()
-        }
+        "html" => worksheet(doc, d, hoop)?.into_bytes(),
         "svg" => preview::write_svg(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }).into_bytes(),
         "png" => preview::render_png(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }, 1200)?,
         other => zigzag::formats::write_format_with(d, other, &doc.settings.export_options())

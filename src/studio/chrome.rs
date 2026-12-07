@@ -221,6 +221,10 @@ impl Studio {
             if row(ui, "HTML", tr("Production worksheet"), false, on).clicked() {
                 chose = Some("html");
             }
+            crate::share::divider(ui);
+            if row(ui, tr("ALL"), tr("Every machine file, in a folder or .zip"), false, on).clicked() {
+                chose = Some("all");
+            }
         });
         match chose {
             Some(ext) => {
@@ -415,8 +419,9 @@ impl Studio {
                     return;
                 }
                 ui.add_space(10.0);
-                let on = self.agent_showing();
-                if on {
+                // (In a lesson, the agent is talked to on its bar.)
+                let on = if self.teach_bar_asks() { self.teach.ask.open } else { self.agent_showing() };
+                if on && !self.teach_bar_asks() {
                     self.agent.unread = false;
                 }
                 let name = self.agent.kind.name();
@@ -586,6 +591,13 @@ impl Studio {
                         .x
                 };
                 let gap = ui.spacing().item_spacing.x;
+                // The zoom, where there's room for it beside the size and
+                // the colors (the figures that matter most; View › Actual
+                // Size and the keys 1–3 are there either way).
+                const ZOOM_W: f32 = 72.0;
+                if ui.available_width() >= ZOOM_W + gap + wide(ui, &stats[..2].join(" · ")) + 12.0 + 160.0 {
+                    self.zoom_control(ui);
+                }
                 let all = stats.join(" · ");
                 if self.planner.pending {
                     // A big design re-planning on the worker (or an edit

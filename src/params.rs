@@ -266,6 +266,47 @@ impl Join {
     }
 }
 
+/// One of an appliqué's three steps, sewn by an object of its own once
+/// the appliqué is broken apart (Object › Break Apart Appliqué): its
+/// placement line, its tack-down, or its satin cover. `step=placement`,
+/// `step=tackdown`, `step=cover` in an id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AppliqueStep {
+    Placement,
+    TackDown,
+    Cover,
+}
+
+impl AppliqueStep {
+    pub const ALL: [AppliqueStep; 3] = [AppliqueStep::Placement, AppliqueStep::TackDown, AppliqueStep::Cover];
+
+    pub fn parse(s: &str) -> Option<AppliqueStep> {
+        match s {
+            "placement" => Some(AppliqueStep::Placement),
+            "tackdown" => Some(AppliqueStep::TackDown),
+            "cover" => Some(AppliqueStep::Cover),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            AppliqueStep::Placement => "placement",
+            AppliqueStep::TackDown => "tackdown",
+            AppliqueStep::Cover => "cover",
+        }
+    }
+
+    /// Which of the appliqué's sewing steps it is (0, 1, 2).
+    pub fn index(self) -> usize {
+        match self {
+            AppliqueStep::Placement => 0,
+            AppliqueStep::TackDown => 1,
+            AppliqueStep::Cover => 2,
+        }
+    }
+}
+
 /// The most an underlay may be set back from the edge, mm.
 pub const MAX_UNDERLAY_INSET_MM: f64 = 3.0;
 
@@ -382,6 +423,9 @@ pub struct Params {
     /// A cut asked for (here, or before the next object) or a stop wins.
     /// `join=jump`, `join=run` in an id.
     pub join: Option<Join>,
+    /// An appliqué sewing one of its steps alone (see [`AppliqueStep`]):
+    /// `None`, all three, with a stop after the first two.
+    pub step: Option<AppliqueStep>,
     /// The cut, stop or join said of this object was set by an agent,
     /// not by hand: the lists show it as they show what ZigZag decides
     /// (an agent's choices are automatic ones, made for the person).
@@ -826,6 +870,8 @@ impl Params {
             letters: child.letters.clone(),
             trim: child.trim.or(self.trim),
             join: child.join.or(self.join),
+            // (An object's own: which step of its appliqué it is.)
+            step: child.step,
             trim_before: child.trim_before.or(self.trim_before),
             hide: child.hide.or(self.hide),
             lock: child.lock.or(self.lock),
@@ -996,6 +1042,7 @@ impl Params {
             "nobg" => self.no_background = flag,
             "tol" => self.tolerance = num.map(|v| v.clamp(0.0, 1.0)),
             "join" => self.join = Join::parse(v),
+            "step" => self.step = AppliqueStep::parse(v),
             "set" => self.agent_set = (v == "agent").then_some(true),
             "letters" => {
                 let said: Vec<(usize, Link)> = v
@@ -1041,6 +1088,9 @@ impl Params {
         }
         if let Some(j) = self.join {
             t.push(format!("join={}", j.name()));
+        }
+        if let Some(st) = self.step {
+            t.push(format!("step={}", st.name()));
         }
         if self.agent_set == Some(true) {
             t.push("set=agent".into());

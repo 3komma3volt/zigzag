@@ -221,15 +221,31 @@ pub fn layers(cols: &[Rails]) -> usize {
     let mut count = 0;
     let (x0, y0) = (b.min.x.floor() as i64, b.min.y.floor() as i64);
     let (x1, y1) = (b.max.x.ceil() as i64, b.max.y.ceil() as i64);
-    for y in y0..y1 {
-        for x in x0..x1 {
-            let p = P::new(x as f64 + 0.5, y as f64 + 0.5);
+    let (w, h) = ((x1 - x0).max(0) as u128, (y1 - y0).max(0) as u128);
+    let cells = w.saturating_mul(h);
+    if cells == 0 {
+        return 0;
+    }
+    // Keep huge layouts fast: sample on a coarser stride above BARE_CELLS and
+    // scale the counted area back to 0.1 mm unit cells.
+    let stride = if cells > BARE_CELLS as u128 {
+        ((cells as f64 / BARE_CELLS as f64).sqrt().ceil() as i64).max(2)
+    } else {
+        1
+    };
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            let p = P::new(x as f64 + 0.5 * stride as f64, y as f64 + 0.5 * stride as f64);
             let over = outlines
                 .iter()
                 .filter(|o| crate::geom::point_inside(o, FillRule::EvenOdd, p))
                 .count();
-            count += usize::from(over >= 3);
+            count += usize::from(over >= 3) * (stride as usize * stride as usize);
+            x += stride;
         }
+        y += stride;
     }
     count
 }

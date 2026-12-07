@@ -414,6 +414,7 @@ impl Studio {
         self.cancel_previews();
         // (The share panel is this document's.)
         self.share.open = None;
+        self.forget_zoom_back();
         self.layout.offset_dialog = None;
         self.layout.cleanup_dialog = None;
         self.layout.swatch_dialog = None;
@@ -478,6 +479,7 @@ impl Studio {
         // (Tabs are the person's documents: never a lesson's copy of one.
         // A lesson stays with the tab it was given in.)
         self.teach_leave_tab();
+        self.forget_zoom_back();
         // (Another tab looked at: the one opened last is a tab like any
         // other from here on.)
         self.tabs.opened_from = None;

@@ -1,5 +1,103 @@
 # Changelog
 
+## 0.1.19 — 2026-12-06
+
+- Sew a photo as a photo. Trace Image has a Photo side next to Shapes:
+  the picture is sewn in one thread, in rows across it, a satin where
+  it's dark thinning through an open zigzag to a running stitch where
+  it's light (the look Wilcom calls Photo Flash), with no trims. Choose
+  the rows' angle and spacing, the contrast, light or dark fabric, and
+  whether its plain background is left bare. It comes in as a photo
+  object that keeps its picture in the design: make it bigger, smaller
+  or turn it and its rows are sewn again, 1.6 mm apart as before, and
+  its settings stay in the Stitch panel. Choose Manual Stitches to make
+  it plain needle points. `zigzag photo in.jpg -o out.pes` does the same
+  from the command line. Artwork whose layer is called "Photo" sews as
+  it always did. Thanks to André Monteiro, who built it.
+- Paste a picture copied in another app (a browser, Preview, a
+  screenshot) with ⌘V, and the Trace Image window opens to trace it or
+  sew it as a photo, and place it in the design. ⌘V pasted what was last
+  copied in ZigZag instead, or nothing, and left the picture out.
+- On a Brother Skitch the lock stitches hold. Where the thread starts,
+  and either side of a cut, ZigZag sent eight stitches 0.2 mm each side
+  of one point: on a T-shirt both ends of a stitch that short go
+  through one hole, so the knot held nothing. A start came undone when
+  its tail was pulled to trim it, and after a cut the thread often
+  wasn't caught at all and the machine stopped with "upper thread".
+  They're now the ones Brother's own app sends, read from a recording
+  of Artspira sending a design to the machine: 0.7 mm, sewn out along
+  the stitching and back, three times where a thread starts, once
+  before a cut and at the end of the design (which had none), twice
+  before a change of thread. What's sewn next covers them, and a
+  thread's last ones lie back over its own stitches, not toward where
+  the next thread begins. As in Artspira, a thread that starts more
+  than 5 mm from where the last one ended is cut on the way there.
+- File › Export Names…: one machine file for each name, for custom
+  orders. Paste the names, one a line, or open a CSV (Etsy's export of
+  sold items: its personalisation column, or Personalization: in
+  Variations), pick the text they go in, the format, and a folder. Each
+  name is set in that text's font, height and settings, centered where
+  the text was, and written to a file of its own named with letters,
+  numbers, - and _ only, as Brother machines hide other names (Zoë is
+  Zoe.pes). Every name is checked as the list is typed: wider or taller
+  than the hoop, letters under 5 mm, characters the font lacks, letters
+  left off a path or an arc too short for it. The widest is previewed
+  stitched, in the hoop. Agents have export_names.
+- File › Export › Export All Formats…: the design as PES, DST, EXP with
+  its .INF, JEF, VP3 and PEC, in a folder or a .zip, with a README saying
+  which machines read which file and the threads in order, the worksheet
+  and a preview picture: what a shop puts in a listing. Also `zigzag
+  convert design.svg --all -o out/` (or `-o design.zip`).
+- Share a design as a proof for a customer to approve: Downloads ›
+  "Nothing: a proof to approve". Its page on zigzag.diy shows the design,
+  its size, threads and stitches with Approve and Ask for changes, and
+  what the customer says shows in the Share panel and the status bar.
+  A shared design also has a Status (Work in progress, Proof ready,
+  Approved, Stitching, Shipped, Completed) and a note for the customer,
+  shown on its page as soon as they're changed.
+- View › Actual Size (⌘1): 100% is the design's real size on the display
+  it's on. The keys 1, 2 and 3 zoom to the real size and to two zooms of
+  your own (300% and 600% to start, in Settings › General), about the
+  pointer; the same key again goes back. The status bar shows the zoom,
+  with a menu of zooms and a field to type one.
+- Object › Break Apart Appliqué: an appliqué becomes three objects, its
+  placement line, tack-down and cover, each with its own thread and place
+  in the order, with the stops kept and sewn stitch for stitch as before.
+  Object › Sew Appliqué Steps Together sews several appliqués' placement
+  lines, a stop, their tack-downs, a stop, then their covers.
+- Edit Stitches: right-click a needle point for Add Point Before and
+  After, Delete, Underlay, Discard Edits and Done. A right-click there
+  used to offer the object's menu, whose Delete took the whole object.
+- Shift keeps Satin Column and Curvature points to 45° steps, as it did
+  for the Pen; Alt held as a Brush stroke begins paints a straight line.
+- Lessons draw pictures as a digitizer does: over a reference picture,
+  which the teacher can have zigzag.diy make when it can't make its own,
+  traced into parts drawn back to front, an ellipse with the Ellipse
+  tool, a part cut from another with the Knife rather than its edge
+  drawn twice, a part with a piece sticking out added and united.
+- A lesson given in the Agent panel gets a card in the chat, with a
+  picture of what it made, its steps, Open and Video, and is kept from
+  the moment the card is there. Ask the teacher about a step from the
+  lesson's bar (⌘K or the agent button opens it in a lesson), and page
+  back through its answers. The bar's controls are laid out to play the
+  lesson at the left and Split, Video and Ask at the right; it stays at
+  the top and the canvas slides from under it. Pause stops a step where
+  it is, Next goes straight to its end, and Split works at any point; in
+  a split, Update makes your side the teacher's copy. Lessons start
+  sooner, on a quick model at low effort unless you've chosen one, and
+  are rehearsed in a third of the time.
+- Fixes found reviewing this release: an off-center design stays where
+  it was after recovery; a picture with a transparent background traces
+  in place for a lesson; a design whose shared page was deleted can be
+  shared again without changing it; signing in as someone else no longer
+  shows the last account's cloud designs; ⌘V opens a picture copied in
+  another app even after copying in ZigZag; Curvature and Satin Column
+  previews snap as their clicks do; Paste Settings no longer copies
+  another object's route, appliqué step or lettering links; Manual
+  Stitches on a photo keeps hand-edited stitches and its outline; name
+  lists can be tab-separated; file names Windows reserves (CON, AUX…)
+  get a _.
+
 ## 0.1.18 — 2026-12-05
 
 - Teaching mode: the agent shows you how a thing is done, in the window,

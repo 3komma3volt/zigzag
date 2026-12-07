@@ -132,6 +132,7 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Draw shapes and lines precisely, point by point.",
             &[
                 "Click for a corner point. Click and drag for a smooth curve.",
+                "Hold {Shift} as you click to keep the line straight across, straight up or at 45°.",
                 "Click the first point again to close the shape: closed shapes can be filled.",
                 "Press {Return} or {Esc} to end an open line.",
                 "With a path selected, click its outline to add a point, or a point to take it out.",
@@ -144,6 +145,7 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Draw smooth curves by clicking, with no handles to pull.",
             &[
                 "Click points and the curve runs smoothly through them.",
+                "Hold {Shift} as you click to put the next point straight across, straight up or at 45° from the last.",
                 "{alt}-click for a sharp corner. Double-click a point to change it between smooth and corner.",
                 "Drag a point and the whole curve follows.",
                 "Click the first point to close the shape, or press {Return} to end the line.",
@@ -161,6 +163,7 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "Each pair is a rung: a stitch lies along it, and the stitches between turn from one rung to the next.",
                 "On Windows and Linux the clicks are Wilcom's and Hatch's: click for a corner point, right-click (or {alt}-click) for a curve point.",
                 "On a Mac they're Embrilliance's: click for a curve point, {alt}-click or Control-click for a corner; a right-click ends the column.",
+                "Hold {Shift} as you click to put a point square across from its partner, or straight on down its edge (in 45° steps).",
                 "Drag a point to move it. Double-click it to turn it between corner and curve.",
                 "Press {Return} to end the column. Afterwards, Direct Selection moves a rung's ends or an edge's points.",
             ],
@@ -197,6 +200,7 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Paint a line freehand; it comes out smooth, sewn as satin or a running stitch.",
             &[
                 "Drag to paint. The wobble of your hand is smoothed out; sharp turns stay sharp.",
+                "Hold {alt} as you start for a straight line; add {Shift} to keep it straight across, straight up or at 45°.",
                 "Set the line's width and its stitch in the bar above the canvas.",
                 "End where you began to close the shape.",
             ],

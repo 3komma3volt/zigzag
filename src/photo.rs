@@ -200,6 +200,22 @@ impl Grid {
     /// them, row by row) averaged into `to` cells.
     fn averaged(from: (usize, usize), to: (usize, usize), at: impl Fn(usize) -> ([f64; 3], f64)) -> Grid {
         let ((iw, ih), (w, h)) = (from, to);
+        // If either axis upsamples (e.g. a 1-pixel-wide image), sample nearest
+        // source cells so no target cell is left empty (white).
+        if w > iw || h > ih {
+            let mut rgb = Vec::with_capacity(w * h);
+            let mut alpha = Vec::with_capacity(w * h);
+            for gy in 0..h {
+                let sy = (gy * ih / h).min(ih - 1);
+                for gx in 0..w {
+                    let sx = (gx * iw / w).min(iw - 1);
+                    let (c, a) = at(sy * iw + sx);
+                    rgb.push([c[0] as f32, c[1] as f32, c[2] as f32]);
+                    alpha.push(a as f32);
+                }
+            }
+            return Grid { w, h, rgb, alpha };
+        }
         let mut sum = vec![[0f64; 4]; w * h];
         let mut n = vec![0u32; w * h];
         for y in 0..ih {
@@ -437,10 +453,13 @@ impl Picture {
         let data = crate::document::references::embedded_raster_data(source)
             .ok_or_else(|| anyhow!("its picture isn't one kept in the design"))?;
         // (Broken into lines, as Inkscape writes it.)
-        let packed: Vec<u8> = data.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(packed)
-            .map_err(|e| anyhow!("its picture can't be read ({e})"))?;
+        let bytes = if data.bytes().any(|b| b.is_ascii_whitespace()) {
+            let packed: Vec<u8> = data.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+            base64::engine::general_purpose::STANDARD.decode(packed)
+        } else {
+            base64::engine::general_purpose::STANDARD.decode(data)
+        }
+        .map_err(|e| anyhow!("its picture can't be read ({e})"))?;
         #[cfg(test)]
         DECODED.with(|d| d.set(d.get() + 1));
         Ok(Picture::of(&Image::decode(&bytes).map_err(|e| anyhow!("its picture can't be read ({e})"))?))
@@ -499,16 +518,28 @@ impl Picture {
     /// [`Picture::tones`], kept from the last time they were asked for.
     fn toned(&self, size_mm: (f64, f64), cell_mm: f64, tolerance: Option<f64>) -> Arc<Toned> {
         let key = [size_mm.0, size_mm.1, cell_mm, tolerance.unwrap_or(f64::NAN)].map(f64::to_bits);
+        {
+            let mut kept = self.toned.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(i) = kept.iter().position(|(k, _)| *k == key) {
+                let toned = kept.remove(i).1;
+                kept.push((key, toned.clone()));
+                return toned;
+            }
+        }
+        // Compute tones outside the lock so sibling photos at different sizes
+        // can segment in parallel.
+        let made = Arc::new(self.tones(size_mm, cell_mm, tolerance));
         let mut kept = self.toned.lock().unwrap_or_else(|e| e.into_inner());
-        let toned = match kept.iter().position(|(k, _)| *k == key) {
-            Some(i) => kept.remove(i).1,
-            None => Arc::new(self.tones(size_mm, cell_mm, tolerance)),
-        };
+        if let Some(i) = kept.iter().position(|(k, _)| *k == key) {
+            let toned = kept.remove(i).1;
+            kept.push((key, toned.clone()));
+            return toned;
+        }
         if kept.len() >= TONES {
             kept.remove(0);
         }
-        kept.push((key, toned.clone()));
-        toned
+        kept.push((key, made.clone()));
+        made
     }
 
     /// The picture sewn `size_mm` (across, down) as Flash rows: each line
@@ -520,16 +551,23 @@ impl Picture {
         o: &FlashOptions,
         inside: Option<&dyn Fn(f64, f64) -> bool>,
     ) -> Result<(Lines, usize)> {
+        if !(size_mm.0.is_finite()
+            && size_mm.1.is_finite()
+            && size_mm.0.min(size_mm.1) >= 5.0
+            && size_mm.0.max(size_mm.1) <= 1000.0)
+        {
+            bail!("a photo is sewn 5 to 1000 mm across");
+        }
         let spacing = o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end());
         let toned = self.toned(size_mm, spacing / 2.0, o.remove_background.then_some(o.background_tolerance));
         let (lines, rows) = match (&toned.mask, inside) {
             (None, None) => {
-                let (points, rows) = flash_points(&toned.tone, o);
+                let (points, rows) = flash_points_capped(&toned.tone, o, MAX_STITCHES)?;
                 (vec![points], rows)
             }
             (mask, inside) => {
                 let keep = |x: f64, y: f64| mask.as_ref().is_none_or(|m| m.at(x, y)) && inside.is_none_or(|f| f(x, y));
-                let (lines, rows) = flash_where(&toned.tone, &keep, o);
+                let (lines, rows) = flash_where_capped(&toned.tone, &keep, o, MAX_STITCHES)?;
                 if lines.is_empty() {
                     if toned.mask.is_some() {
                         bail!("with its background gone there's nothing of the photo left to sew");
@@ -561,11 +599,22 @@ pub fn picture(source: &ReferenceSource) -> Result<Arc<Picture>> {
     /// Each by its image's key, the latest asked for last.
     type Kept = Vec<(String, Result<Arc<Picture>, String>)>;
     static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
+    {
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = kept.iter().position(|(k, _)| k == source.key()) {
+            let made = kept.remove(i).1;
+            kept.push((source.key().to_string(), made.clone()));
+            return made.map_err(|e| anyhow!(e));
+        }
+    }
+    // Decode outside the global lock so multi-photo plans decode in parallel.
+    let made = Picture::decode(&source.source).map(Arc::new).map_err(|e| e.to_string());
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    let made = match kept.iter().position(|(k, _)| k == source.key()) {
-        Some(i) => kept.remove(i).1,
-        None => Picture::decode(&source.source).map(Arc::new).map_err(|e| e.to_string()),
-    };
+    if let Some(i) = kept.iter().position(|(k, _)| k == source.key()) {
+        let existing = kept.remove(i).1;
+        kept.push((source.key().to_string(), existing.clone()));
+        return existing.map_err(|e| anyhow!(e));
+    }
     if kept.len() >= PICTURES {
         drop(kept.remove(0));
     }
@@ -636,7 +685,14 @@ pub fn sew_frame(picture: &Picture, rings: &[Polyline], rule: FillRule, o: &Flas
         bail!("it has no frame");
     };
     let size_mm = (top.len() / 10.0, left.len() / 10.0);
-    if !(size_mm.0.is_finite() && size_mm.1.is_finite() && size_mm.0.min(size_mm.1) >= 5.0 && size_mm.0.max(size_mm.1) <= 1000.0) {
+    let area = (top.x * left.y - top.y * left.x).abs();
+    let min_altitude_mm = area / top.len().max(left.len()).max(1e-9) / 10.0;
+    if !(size_mm.0.is_finite()
+        && size_mm.1.is_finite()
+        && size_mm.0.min(size_mm.1) >= 5.0
+        && size_mm.0.max(size_mm.1) <= 1000.0
+        && min_altitude_mm >= 5.0)
+    {
         bail!("a photo is sewn 5 to 1000 mm across");
     }
     let place = |x: f64, y: f64| corner + top * (x / size_mm.0) + left * (y / size_mm.1);
@@ -853,6 +909,10 @@ impl<'a> Rows<'a> {
 /// The picture's needle points in sewing order (mm from its top left),
 /// and how many rows they make.
 pub fn flash_points(tone: &Tone, o: &FlashOptions) -> (Vec<(f64, f64)>, usize) {
+    flash_points_capped(tone, o, usize::MAX).expect("uncapped flash_points")
+}
+
+fn flash_points_capped(tone: &Tone, o: &FlashOptions, max_stitches: usize) -> Result<(Vec<(f64, f64)>, usize)> {
     let r = Rows::new(tone, o);
     let mut out: Vec<(f64, f64)> = Vec::new();
     let mut rows = 0;
@@ -872,9 +932,12 @@ pub fn flash_points(tone: &Tone, o: &FlashOptions) -> (Vec<(f64, f64)>, usize) {
         } else {
             out.extend(row);
         }
+        if out.len() > max_stitches {
+            bail!("that's over {max_stitches} stitches: sew it smaller, or with its rows further apart");
+        }
         rows += 1;
     }
-    (out, rows)
+    Ok((out, rows))
 }
 
 /// [`flash_points`] of the picture's subject alone (what `mask` keeps),
@@ -886,12 +949,17 @@ pub fn flash_points(tone: &Tone, o: &FlashOptions) -> (Vec<(f64, f64)>, usize) {
 /// thread runs along a row's own line (under the stitches about to be
 /// sewn, or over those just sewn), never over bare cloth.
 pub fn flash_subject(tone: &Tone, mask: &Mask, o: &FlashOptions) -> (Vec<Vec<(f64, f64)>>, usize) {
-    flash_where(tone, &|x, y| mask.at(x, y), o)
+    flash_where_capped(tone, &|x, y| mask.at(x, y), o, usize::MAX).expect("uncapped flash_subject")
 }
 
 /// [`flash_subject`], its subject wherever `keep` says (of a point of the
 /// sewn picture, mm from its top left).
-fn flash_where(tone: &Tone, keep: &dyn Fn(f64, f64) -> bool, o: &FlashOptions) -> (Lines, usize) {
+fn flash_where_capped(
+    tone: &Tone,
+    keep: &dyn Fn(f64, f64) -> bool,
+    o: &FlashOptions,
+    max_stitches: usize,
+) -> Result<(Lines, usize)> {
     let r = Rows::new(tone, o);
     let lines = r.lines();
     // Each piece: the stretches of rows that follow one another, one a row.
@@ -947,6 +1015,7 @@ fn flash_where(tone: &Tone, keep: &dyn Fn(f64, f64) -> bool, o: &FlashOptions) -
         before = now;
     }
     let mut out = Vec::new();
+    let mut total = 0usize;
     for piece in pieces {
         if piece.iter().map(|s| s.2 - s.1).sum::<f64>() < PIECE_MM {
             continue;
@@ -974,10 +1043,14 @@ fn flash_where(tone: &Tone, keep: &dyn Fn(f64, f64) -> bool, o: &FlashOptions) -
             } else {
                 pts.extend(row);
             }
+            if total + pts.len() > max_stitches {
+                bail!("that's over {max_stitches} stitches: sew it smaller, or with its rows further apart");
+            }
         }
+        total += pts.len();
         out.push(pts);
     }
-    (out, rows)
+    Ok((out, rows))
 }
 
 /// The corners passed going round the edge of a `w` by `h` picture from
@@ -1013,12 +1086,12 @@ fn edge_path(a: (f64, f64), b: (f64, f64), w: f64, h: f64) -> Vec<(f64, f64)> {
     on.into_iter().map(|(_, p)| p).collect()
 }
 
-/// Sew `img` as Flash rows.
-pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
+/// Sew `picture` as Flash rows without serializing to SVG: for live preview
+/// (reuses `picture`'s decoded grid and tone cache across option tweaks).
+pub fn flash_preview(picture: &Picture, o: &FlashOptions) -> Result<(Photo, Vec<Vec<P>>)> {
     if !(o.width_mm.is_finite() && (5.0..=1000.0).contains(&o.width_mm)) {
         bail!("a photo is sewn 5 to 1000 mm wide");
     }
-    let picture = Picture::of(img);
     let size_mm = (o.width_mm, o.width_mm * picture.aspect());
     let (lines, rows) = picture.lines(size_mm, o, None)?;
     // Needle points sit on whole 0.1 mm units.
@@ -1037,21 +1110,30 @@ pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
     }
     let stitches = runs.iter().map(Vec::len).sum();
     let trims = runs.len().saturating_sub(1);
-    let cut = (0..runs.len()).map(|i| i > 0).collect();
-    let file = StitchFile {
-        name: String::new(),
-        blocks: vec![StitchBlock { color: o.thread, runs, trims: cut }],
-        notes: Vec::new(),
-    };
-    Ok(Photo {
-        svg: crate::formats::read::to_svg(&file),
+    let photo = Photo {
+        svg: String::new(),
         thread: o.thread,
         stitches,
         rows,
         trims,
         width_mm: size_mm.0,
         height_mm: size_mm.1,
-    })
+    };
+    Ok((photo, runs))
+}
+
+/// Sew `img` as Flash rows.
+pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
+    let picture = Picture::of(img);
+    let (mut photo, runs) = flash_preview(&picture, o)?;
+    let cut = (0..runs.len()).map(|i| i > 0).collect();
+    let file = StitchFile {
+        name: String::new(),
+        blocks: vec![StitchBlock { color: o.thread, runs, trims: cut }],
+        notes: Vec::new(),
+    };
+    photo.svg = crate::formats::read::to_svg(&file);
+    Ok(photo)
 }
 
 #[cfg(test)]
@@ -1482,14 +1564,23 @@ mod tests {
         let plan = d.plan();
         assert_eq!(plan.stitch_count(), 0);
         assert!(plan.notes.iter().any(|(i, n)| *i == 0 && n.starts_with("This photo isn't sewn")), "{:?}", plan.notes);
-        // An object only called a photo, with no picture: filled, as it
-        // would be by any other name.
+        // An object only called a photo is no photo: filled, as it would
+        // be by any other name, with nothing said.
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect id="photo" x="5" y="5" width="30" height="30" fill="#222"/></svg>"##;
         let d = crate::document::Document::from_svg(svg, "test", None).unwrap();
-        assert_eq!(d.shapes[0].params.kind, Some(crate::params::Kind::Photo));
+        assert_eq!(d.shapes[0].params.kind, None);
         let plan = d.plan();
         assert!(plan.stitch_count() > 500, "{}", plan.stitch_count());
-        assert!(plan.notes.iter().any(|(_, n)| n.starts_with("A photo with no picture")), "{:?}", plan.notes);
+        assert!(plan.notes.is_empty(), "{:?}", plan.notes);
+        // A frame that names a picture the design hasn't got (shared
+        // without its images): still a photo, filled meanwhile, and said.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><path id="photo" data-zigzag-photo="tl-photo-9" d="M5 5 L35 5 L35 35 L5 35 Z" fill="#222"/></svg>"##;
+        let d = crate::document::Document::from_svg(svg, "test", None).unwrap();
+        assert_eq!(d.shapes[0].params.kind, Some(crate::params::Kind::Photo));
+        assert!(d.shapes[0].photo.is_none());
+        let plan = d.plan();
+        assert!(plan.stitch_count() > 500, "{}", plan.stitch_count());
+        assert!(plan.notes.iter().any(|(_, n)| n.starts_with("This photo's picture isn't in the design")), "{:?}", plan.notes);
     }
 
     #[test]
@@ -1498,5 +1589,24 @@ mod tests {
         assert_eq!(edge_path((38.0, 0.0), (40.0, 2.0), 40.0, 20.0), vec![(40.0, 0.0)]);
         assert_eq!(edge_path((40.0, 2.0), (38.0, 0.0), 40.0, 20.0), vec![(40.0, 0.0)]);
         assert_eq!(edge_path((0.0, 1.0), (1.0, 0.0), 40.0, 20.0), vec![(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn single_pixel_upsampling_and_degenerate_frames_are_handled() {
+        // 1x1 dark image upsampled to 40x40 mm must stay dark across the whole tone grid.
+        let one_px = vectorcraft_trace::Raster::from_fn(1, 1, |_, _| [10, 10, 10, 255]).encode_png();
+        let img = Image::decode(&one_px).unwrap();
+        let pic = Picture::of(&img);
+        let t = pic.tones((40.0, 40.0), 0.25, None);
+        assert!(t.tone.at(35.0, 35.0) > 0.5, "bottom-right corner should stay dark, got {}", t.tone.at(35.0, 35.0));
+
+        // Extreme aspect ratio yielding height < 5 mm is rejected consistently.
+        let strip = vectorcraft_trace::Raster::from_fn(200, 1, |_, _| [20, 20, 20, 255]).encode_png();
+        let strip_img = Image::decode(&strip).unwrap();
+        assert!(flash(&strip_img, &FlashOptions { width_mm: 50.0, ..Default::default() }).is_err());
+
+        // Collinear 4-corner frame is rejected cleanly rather than dividing by zero.
+        let flat = vec![vec![P::new(0., 0.), P::new(100., 0.), P::new(200., 0.), P::new(300., 0.)]];
+        assert!(sew_frame(&pic, &flat, FillRule::NonZero, &FlashOptions::default()).is_err());
     }
 }

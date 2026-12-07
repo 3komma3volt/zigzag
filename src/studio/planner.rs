@@ -77,6 +77,10 @@ pub struct Planner {
 }
 
 impl Planner {
+    pub(crate) fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     fn start(&mut self, ctx: &egui::Context) {
         let (job_tx, job_rx) = mpsc::channel::<Job>();
         let (done_tx, done_rx) = mpsc::channel::<Done>();

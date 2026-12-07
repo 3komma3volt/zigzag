@@ -40,9 +40,14 @@ fn zip_entries(d: &[u8]) -> Option<Vec<Entry>> {
     // The directory's end record is the last thing in the file, but for a
     // comment of up to 65535 bytes.
     let last = d.len().checked_sub(22)?;
-    let end = (last.saturating_sub(0xffff)..=last)
-        .rev()
-        .find(|&i| d[i..].starts_with(b"PK\x05\x06"))?;
+    // (One whose comment reaches the end, if there is one: a signature
+    // inside a comment isn't it. Else the last, for a file with bytes after.)
+    let found = |exact: bool| {
+        (last.saturating_sub(0xffff)..=last).rev().find(|&i| {
+            d[i..].starts_with(b"PK\x05\x06") && (!exact || u16le(d, i + 20) == Some(d.len() - i - 22))
+        })
+    };
+    let end = found(true).or_else(|| found(false))?;
     let count = u16le(d, end + 10)?.min(MAX_ENTRIES);
     let mut at = u32le(d, end + 16)?;
     let mut out = Vec::with_capacity(count);
@@ -50,17 +55,31 @@ fn zip_entries(d: &[u8]) -> Option<Vec<Entry>> {
         if !d.get(at..)?.starts_with(b"PK\x01\x02") {
             return None;
         }
-        let (name_len, extra, comment) = (u16le(d, at + 28)?, u16le(d, at + 30)?, u16le(d, at + 32)?);
-        let name = String::from_utf8_lossy(d.get(at + 46..at + 46 + name_len)?).into_owned();
+        let (name_len, extra, comment) = (
+            u16le(d, at.checked_add(28)?)?,
+            u16le(d, at.checked_add(30)?)?,
+            u16le(d, at.checked_add(32)?)?,
+        );
+        let name_start = at.checked_add(46)?;
+        let name_end = name_start.checked_add(name_len)?;
+        let name = String::from_utf8_lossy(d.get(name_start..name_end)?).into_owned();
         out.push(Entry {
             name,
-            method: u16le(d, at + 10)? as u16,
-            packed: u32le(d, at + 20)?,
-            local: u32le(d, at + 42)?,
+            method: u16le(d, at.checked_add(10)?)? as u16,
+            packed: u32le(d, at.checked_add(20)?)?,
+            local: u32le(d, at.checked_add(42)?)?,
         });
-        at += 46 + name_len + extra + comment;
+        at = name_end.checked_add(extra)?.checked_add(comment)?;
     }
     Some(out)
+}
+
+/// Every entry of a zip, as (name, bytes): what [`super::bundle`]'s tests
+/// read its zips back with.
+#[cfg(test)]
+pub(crate) fn unzip_all(d: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
+    let entries = zip_entries(d).ok_or_else(|| anyhow!("not a zip"))?;
+    entries.iter().map(|e| Ok((e.name.clone(), unzip(d, e)?))).collect()
 }
 
 /// An entry's bytes, unpacked.
@@ -69,10 +88,12 @@ fn unzip(d: &[u8], e: &Entry) -> Result<Vec<u8>> {
     if !d.get(e.local..).is_some_and(|h| h.starts_with(b"PK\x03\x04")) {
         return Err(cut());
     }
-    let start = e.local
-        + 30
-        + u16le(d, e.local + 26).ok_or_else(cut)?
-        + u16le(d, e.local + 28).ok_or_else(cut)?;
+    let start = e
+        .local
+        .checked_add(30)
+        .and_then(|o| o.checked_add(u16le(d, e.local.checked_add(26)?)?))
+        .and_then(|o| o.checked_add(u16le(d, e.local.checked_add(28)?)?))
+        .ok_or_else(cut)?;
     let packed = start
         .checked_add(e.packed)
         .and_then(|end| d.get(start..end))

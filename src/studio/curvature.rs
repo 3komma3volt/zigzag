@@ -133,11 +133,14 @@ impl Studio {
         rect: Rect,
     ) {
         self.snap_targets(None, false);
-        let (pressed, down, alt, press_pos, pos, now) = ui.input(|i| {
+        let (pressed, down, alt, shift, press_pos, pos, now) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.primary_down(),
                 i.modifiers.alt,
+                // Shift: the new point straight on from the last, in 45°
+                // steps (as with the Pen).
+                i.modifiers.shift,
                 i.pointer.press_origin(),
                 i.pointer.interact_pos(),
                 i.time,
@@ -192,7 +195,7 @@ impl Studio {
                 None => {
                     let raw = self.view.to_design(rect, at);
                     let own: Vec<P> = self.view_tools.curve.pts.iter().map(|p| p.0).collect();
-                    let q = self.snap_point(raw, own.last().copied(), false, &own);
+                    let q = self.snap_point(raw, own.last().copied(), shift, &own);
                     let d = &mut self.view_tools.curve;
                     d.pts.push((q, alt));
                     d.current = Some(d.pts.len() - 1);
@@ -238,16 +241,23 @@ impl Studio {
         }
 
         // ---- The curve so far; while nothing's held, on to the pointer
-        // (as the next click would make it).
-        let d = &self.view_tools.curve;
-        let dragging = d.grab.is_some_and(|g| g.2);
-        let mut shown = d.pts.clone();
-        if !shown.is_empty()
+        // (as the next click would make it, snapped as click placement does).
+        let preview_pt = if !self.view_tools.curve.pts.is_empty()
             && !down
             && over.is_none()
             && let Some(at) = hover
         {
-            shown.push((self.view.to_design(rect, at), false));
+            let raw = self.view.to_design(rect, at);
+            let own: Vec<P> = self.view_tools.curve.pts.iter().map(|p| p.0).collect();
+            Some(self.snap_point(raw, own.last().copied(), shift, &own))
+        } else {
+            None
+        };
+        let d = &self.view_tools.curve;
+        let dragging = d.grab.is_some_and(|g| g.2);
+        let mut shown = d.pts.clone();
+        if let Some(q) = preview_pt {
+            shown.push((q, alt));
         }
         if shown.len() >= 2 {
             let line = trace(&bezier::curvature_spline(&shown, false), to);
@@ -281,7 +291,7 @@ impl Studio {
             if d.pts.is_empty() {
                 "Click points: the curve runs through them · Alt-click for a corner"
             } else {
-                "Click for the next point (Alt-click: a corner) · drag a point to move it · double-click one to turn it between smooth and corner · click the first to close · Enter ends the line"
+                "Click for the next point (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · double-click one to turn it between smooth and corner · click the first to close · Enter ends the line"
             },
         );
     }
@@ -330,11 +340,14 @@ impl Studio {
         painter: &egui::Painter,
         rect: Rect,
     ) -> bool {
-        let (pressed, down, alt, press_pos, pos, now) = ui.input(|i| {
+        let (pressed, down, alt, shift, press_pos, pos, now) = ui.input(|i| {
             (
                 i.pointer.primary_pressed(),
                 i.pointer.primary_down(),
                 i.modifiers.alt,
+                // Shift: the new point straight on from the last, in 45°
+                // steps (as with the Pen).
+                i.modifiers.shift,
                 i.pointer.press_origin(),
                 i.pointer.interact_pos(),
                 i.time,
@@ -486,7 +499,7 @@ impl Studio {
                 let sp = &path[s];
                 let own: Vec<P> = sp.anchors.iter().map(|a| a.p).collect();
                 let from = if start { own.first() } else { own.last() }.copied();
-                let q = self.snap_point(q, from, false, &own);
+                let q = self.snap_point(q, from, shift, &own);
                 let how = self.curvature_end_curve(uid, s, start, n);
                 let mut p = (*path).clone();
                 bezier::curvature_extend(&mut p[s], start, q, how, alt);
@@ -558,7 +571,10 @@ impl Studio {
         {
             let how = self.curvature_end_curve(uid, s, start, n);
             let mut sp = path[s].clone();
-            bezier::curvature_extend(&mut sp, start, design(at), how, alt);
+            let own: Vec<P> = sp.anchors.iter().map(|a| a.p).collect();
+            let from = if start { own.first() } else { own.last() }.copied();
+            let q = self.snap_point(design(at), from, shift, &own);
+            bezier::curvature_extend(&mut sp, start, q, how, alt);
             let k = if start { 0 } else { n - 1 };
             let c = sp.cubic(k, k + 1);
             let line: Vec<Pos2> = bezier::sample(&c, 20)
@@ -580,7 +596,7 @@ impl Studio {
             painter,
             rect,
             if going.is_some() {
-                tr("Click to go on from this end (Alt-click: a corner) · click the other end to close · Enter lets go of it")
+                tr("Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it")
             } else {
                 tr("Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw")
             },
@@ -864,6 +880,22 @@ mod tests {
         assert!(a[0].h_out != a[0].p && a[0].h_in == a[0].p);
         assert!(a[2].h_in != a[2].p && a[2].h_out == a[2].p);
         assert!(s.design.stitch_count() > 10, "it sews");
+    }
+
+    #[test]
+    fn shift_keeps_the_next_point_at_45_degrees() {
+        let mut h = studio();
+        let c = h.state().canvas_rect.center();
+        click(&mut h, c);
+        h.run_steps(30);
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
+        h.run_steps(1);
+        click(&mut h, c + Vec2::new(150.0, 14.0));
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        h.run_steps(30);
+        let pts = &h.state().view_tools.curve.pts;
+        assert_eq!(pts.len(), 2);
+        assert!((pts[1].0.y - pts[0].0.y).abs() < 1e-6, "level: {pts:?}");
     }
 
     #[test]

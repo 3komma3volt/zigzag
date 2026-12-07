@@ -1,6 +1,7 @@
 //! Output formats. PES/PEC/DST share a flat command stream (like pyembroidery's);
 //! the Brother Skitch's PEN format is encoded straight from the [`Design`].
 
+pub mod bundle;
 pub mod charts;
 pub mod cse;
 pub mod dst;

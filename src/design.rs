@@ -2866,6 +2866,12 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
             ))
         })
         .collect();
+    // (One step alone, once the appliqué is broken apart: its stops are
+    // its objects' own.)
+    if let Some(step) = p.step {
+        let mut groups = vec![placement, tack, cover];
+        return ShapeRuns::new(vec![groups.swap_remove(step.index())], None);
+    }
     ShapeRuns {
         groups: vec![placement, tack, cover],
         area: None,
@@ -3131,11 +3137,12 @@ fn shape_runs(
         }
         (Geometry::Fill { rings, rule }, Kind::Photo) => {
             let Some(source) = &shape.photo else {
-                // (Filled as usual: an artwork's group called "photo" is
-                // read as asking for one, and should still sew.)
+                // (A frame whose picture is missing: shared without its
+                // images, say. Filled meanwhile. Artwork only called
+                // "photo" never gets here: a document gives it no kind.)
                 notes.push(
-                    "A photo with no picture is filled instead: bring one in with \
-                     Trace Image."
+                    "This photo's picture isn't in the design, so it's filled instead: \
+                     bring the picture back in with Trace Image."
                         .to_string(),
                 );
                 return ShapeRuns::new(
@@ -3790,11 +3797,18 @@ fn sew_order(shapes: &[Shape], opt: &PlanOptions) -> Vec<usize> {
         }
     }
     let bottom = all.max.y;
-    // deps[j] = shapes that must come before j (earlier in the document and overlapping).
+    // deps[j] = shapes that must come before j (earlier in the document and overlapping,
+    // or separated by a stop / pinned in order with `keep`).
     let deps: Vec<Vec<usize>> = (0..n)
         .map(|j| {
+            let j_keep = shapes[j].params.keep == Some(true);
             (0..j)
-                .filter(|&i| overlaps(&bounds[i], &bounds[j]))
+                .filter(|&i| {
+                    overlaps(&bounds[i], &bounds[j])
+                        || shapes[i].params.stop == Some(true)
+                        || shapes[i].params.keep == Some(true)
+                        || j_keep
+                })
                 .collect()
         })
         .collect();
@@ -6017,6 +6031,10 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         }
         for m in &mut design.marks {
             m.block = now[m.block];
+        }
+        design.travels.retain(|t| keep.get(t.block).copied().unwrap_or(false));
+        for t in &mut design.travels {
+            t.block = now[t.block];
         }
     }
     let mut k = keep.iter();
@@ -12383,6 +12401,54 @@ mod concave_fill_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn plan_remaps_travels_when_an_empty_block_is_dropped() {
+        let empty = Shape {
+            id: "empty".into(),
+            part: Part::Stroke,
+            label: "empty".into(),
+            color: [220, 20, 20],
+            paint: [220, 20, 20],
+            geometry: Geometry::Stroke { lines: Vec::new(), width: 10.0 },
+            params: Params { kind: Some(Kind::Run), ..Params::default() },
+            uid: 1,
+            groups: Vec::new(),
+            outline: false,
+            origin: P::default(),
+            joined: Vec::new(),
+            stitches: None,
+            photo: None,
+        };
+        let box_shape = |uid: usize, x: f64| Shape {
+            id: format!("box_{uid}"),
+            part: Part::Fill,
+            label: format!("box_{uid}"),
+            color: [20, 60, 200],
+            paint: [20, 60, 200],
+            geometry: Geometry::Fill {
+                rings: vec![vec![
+                    P::new(x, 0.0),
+                    P::new(x + 80.0, 0.0),
+                    P::new(x + 80.0, 80.0),
+                    P::new(x, 80.0),
+                ]],
+                rule: FillRule::NonZero,
+            },
+            params: Params::default(),
+            uid,
+            groups: Vec::new(),
+            outline: false,
+            origin: P::default(),
+            joined: Vec::new(),
+            stitches: None,
+            photo: None,
+        };
+        let d = plan("t", &[empty, box_shape(2, 0.0), box_shape(3, 120.0)], &PlanOptions::default());
+        assert_eq!(d.blocks.len(), 1, "empty block dropped");
+        assert!(!d.travels.is_empty(), "two same-color fills produce a travel");
+        assert!(d.travels.iter().all(|t| t.block < d.blocks.len()), "{:?}", d.travels);
     }
 }
 

@@ -72,6 +72,9 @@ pub struct TraceUi {
     /// The file as it was read: what a photo keeps in its design.
     bytes: Vec<u8>,
     image: Arc<Image>,
+    /// The image read as a photo is (its tones, by cell): made once, on
+    /// the first trace in Photo, off the window's thread.
+    picture: Arc<std::sync::OnceLock<zigzag::photo::Picture>>,
     pub mode: Mode,
     /// For shapes; its width is the photo's too.
     pub opts: TraceOptions,
@@ -142,6 +145,54 @@ fn rasterize(svg: &str, max: Vec2) -> Option<egui::ColorImage> {
         tiny_skia::Transform::from_scale(s, s),
         &mut pm.as_mut(),
     );
+    Some(egui::ColorImage::from_rgba_premultiplied(
+        [w as usize, h as usize],
+        pm.data(),
+    ))
+}
+
+/// Draw photo stitch runs straight onto a pixmap (avoiding multi-MB SVG XML
+/// serialization and `usvg` parsing during live slider drags).
+fn rasterize_photo(
+    runs: &[Vec<zigzag::geom::P>],
+    width_mm: f64,
+    height_mm: f64,
+    thread: [u8; 3],
+    max: Vec2,
+) -> Option<egui::ColorImage> {
+    use resvg::tiny_skia;
+    if !(width_mm > 0.0 && height_mm > 0.0) {
+        return None;
+    }
+    let (sw, sh) = (width_mm as f32, height_mm as f32);
+    let s = ((max.x * 2.0) / sw).min((max.y * 2.0) / sh);
+    let (w, h) = (
+        (sw * s).ceil().max(1.0) as u32,
+        (sh * s).ceil().max(1.0) as u32,
+    );
+    let mut pm = tiny_skia::Pixmap::new(w, h)?;
+    let mut pb = tiny_skia::PathBuilder::new();
+    let k = s / 10.0;
+    for run in runs {
+        let Some((first, rest)) = run.split_first() else {
+            continue;
+        };
+        pb.move_to(first.x as f32 * k, first.y as f32 * k);
+        for p in rest {
+            pb.line_to(p.x as f32 * k, p.y as f32 * k);
+        }
+    }
+    if let Some(path) = pb.finish() {
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color_rgba8(thread[0], thread[1], thread[2], 255);
+        paint.anti_alias = true;
+        // (As the stitches are drawn in the SVG preview: 0.4 mm, plain ends.)
+        let stroke = tiny_skia::Stroke {
+            width: (0.4 * s).max(0.8),
+            ..Default::default()
+        };
+        pm.stroke_path(&path, &paint, &stroke, tiny_skia::Transform::identity(), None);
+    }
     Some(egui::ColorImage::from_rgba_premultiplied(
         [w as usize, h as usize],
         pm.data(),
@@ -278,6 +329,32 @@ impl Studio {
                 return;
             }
         };
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        self.open_image_bytes(path, name, bytes, target);
+    }
+
+    /// Start tracing a picture pasted from another app (⌘V with an image
+    /// on the clipboard): placed in the design, as Place does with a file,
+    /// once it's traced or sewn as a photo in the window.
+    pub fn open_pasted_image(&mut self, img: &egui::ColorImage) {
+        let [w, h] = img.size;
+        if w == 0 || h == 0 {
+            return;
+        }
+        let png = vectorcraft_trace::Raster::from_fn(w as u32, h as u32, |x, y| {
+            img.pixels[y as usize * w + x as usize].to_srgba_unmultiplied()
+        })
+        .encode_png();
+        let name = tr("Pasted image").to_string();
+        self.open_image_bytes(Path::new(&name), name.clone(), png, Target::Place);
+    }
+
+    /// Start tracing an image, its file's bytes as read (`path`, for what
+    /// the window says it is).
+    fn open_image_bytes(&mut self, path: &Path, name: String, bytes: Vec<u8>, target: Target) {
         let image = match Image::decode(&bytes) {
             Ok(i) => i,
             Err(e) => {
@@ -294,13 +371,11 @@ impl Studio {
         };
         self.trace = Some(TraceUi {
             path: path.to_path_buf(),
-            name: path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name,
             target,
             bytes,
             image: Arc::new(image),
+            picture: Arc::default(),
             mode: Mode::Shapes,
             opts,
             flash: FlashOptions {
@@ -331,7 +406,6 @@ impl Studio {
 
     /// Keep the trace up to date with the options (one at a time, in the background).
     fn trace_work(&mut self, ctx: &egui::Context) {
-        let threads = self.trace_threads();
         let Some(t) = self.trace.as_mut() else {
             return;
         };
@@ -367,23 +441,44 @@ impl Studio {
         if t.traced.as_ref() == Some(&want) {
             return;
         }
+        let need_threads = want.mode == Mode::Shapes && t.use_threads;
+        let threads = if need_threads {
+            self.trace_threads()
+        } else {
+            Vec::new()
+        };
+        let Some(t) = self.trace.as_mut() else {
+            return;
+        };
         t.traced = Some(want.clone());
         t.asked += 1;
         let n = t.asked;
         let mut opts = want.opts;
-        opts.threads = if t.use_threads { threads } else { Vec::new() };
+        opts.threads = threads;
         let image = t.image.clone();
+        let picture = t.picture.clone();
         let (tx, rx) = channel();
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let made = match want.mode {
-                Mode::Shapes => zigzag::trace::trace(&image, &opts).map(Made::Shapes),
-                Mode::Photo => zigzag::photo::flash(&image, &want.flash).map(Made::Photo),
+            let r = match want.mode {
+                Mode::Shapes => zigzag::trace::trace(&image, &opts)
+                    .map(Made::Shapes)
+                    .map_err(|e| format!("{e:#}"))
+                    .and_then(|m| {
+                        let img = rasterize(m.svg(), PREVIEW).ok_or(tr("couldn't draw the preview"))?;
+                        Ok((m, img))
+                    }),
+                Mode::Photo => {
+                    let pic = picture.get_or_init(|| zigzag::photo::Picture::of(&image));
+                    zigzag::photo::flash_preview(pic, &want.flash)
+                        .map_err(|e| format!("{e:#}"))
+                        .and_then(|(p, runs)| {
+                            let img = rasterize_photo(&runs, p.width_mm, p.height_mm, p.thread, PREVIEW)
+                                .ok_or(tr("couldn't draw the preview"))?;
+                            Ok((Made::Photo(p), img))
+                        })
+                }
             };
-            let r = made.map_err(|e| format!("{e:#}")).and_then(|m| {
-                let img = rasterize(m.svg(), PREVIEW).ok_or(tr("couldn't draw the preview"))?;
-                Ok((m, img))
-            });
             let _ = tx.send((n, r));
             repaint.request_repaint();
         });
@@ -405,6 +500,9 @@ impl Studio {
             return;
         }
         self.trace_work(ctx);
+        // (A field being typed in takes Enter: asked before the fields are
+        // drawn, as one gives up its focus on the Enter that ends it.)
+        let typing = ctx.egui_wants_keyboard_input();
         // ("Use Brother thread colors", for a chart: its maker's name.)
         let palette_name = match self.palettes.source {
             crate::palettes::Source::Chart(b) => b.label().to_string(),
@@ -609,7 +707,9 @@ impl Studio {
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
                         let accent = theme::pal_ui(ui).accent;
-                        let ready = matches!(t.result, Some(Ok(_))) && !busy;
+                        let ready = matches!(t.result, Some(Ok(_)))
+                            && t.running.is_none()
+                            && t.traced.as_ref() == Some(&t.want());
                         let label = match t.target {
                             Target::Open => tr("Open"),
                             Target::Place => tr("Place"),
@@ -620,7 +720,9 @@ impl Studio {
                                 egui::Button::new(egui::RichText::new(label).color(Color32::WHITE)).fill(accent),
                             )
                             .clicked()
-                            || (ready && ui.input(|i| i.key_pressed(Key::Enter)));
+                            || (ready
+                                && !typing
+                                && ui.input(|i| i.key_pressed(Key::Enter)));
                         cancel = ui.button(tr("Cancel")).clicked();
                     },
                 );
@@ -776,6 +878,47 @@ mod tests {
         let path = dir.join("portrait.png");
         std::fs::write(&path, png).unwrap();
         path
+    }
+
+    /// A picture pasted from another app opens the window, and placed as a
+    /// photo it keeps the picture it was pasted as.
+    #[test]
+    fn a_pasted_picture_is_placed_as_a_photo_from_the_window() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let n = h.state().doc.shapes.len();
+        let (w, ht) = (120usize, 80usize);
+        let pixels = (0..w * ht)
+            .map(|i| {
+                let v = if i % w < w / 2 { 25 } else { 230 };
+                Color32::from_rgb(v, v, v)
+            })
+            .collect();
+        h.state_mut().open_pasted_image(&egui::ColorImage::new([w, ht], pixels));
+        wait_for_trace(&mut h);
+        {
+            let t = h.state().trace.as_ref().unwrap();
+            assert!(matches!(t.target, Target::Place));
+            assert!((t.aspect - 80.0 / 120.0).abs() < 1e-9, "{}", t.aspect);
+        }
+        h.get_by_label("Photo").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        let s = h.state();
+        assert!(s.trace.is_none());
+        assert_eq!(s.doc.shapes.len(), n + 1);
+        let photo = s.doc.shapes.last().unwrap().photo.as_ref().expect("a photo, with its picture");
+        assert!(photo.source.starts_with("data:image/png;base64,"));
+        // (The picture as pasted: dark on the left.)
+        let design = s.doc.plan();
+        let pts: Vec<_> = design.shape_stitches(n).into_iter().flatten().collect();
+        let (lo, hi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        let mid = (lo + hi) / 2.0;
+        let left = pts.iter().filter(|p| p.x < mid).count();
+        assert!(left * 10 > pts.len() * 6, "{left} of {}", pts.len());
     }
 
     /// A label too long for its column (in Portuguese, "Ignorar

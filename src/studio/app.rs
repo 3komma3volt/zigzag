@@ -343,6 +343,8 @@ pub struct Studio {
     pub(crate) pending_history: Option<History>,
     /// An Open / Save As / Export panel on screen (a sheet on macOS).
     pub(crate) file_dialog: Option<crate::file_dialog::Pending>,
+    /// File › Export All Formats being written, off the UI thread.
+    pub(crate) export_all_writing: Option<crate::export_all::Writing>,
 
     pub status: String,
     pub(crate) title: String,
@@ -360,6 +362,9 @@ pub struct Studio {
     pub(crate) about: bool,
     /// Keeping the interface at the size Settings says (see `ui_scale`).
     pub(crate) ui_scale: crate::ui_scale::UiScale,
+    /// Zoom from the design's real size: the display's size, and where a
+    /// zoom key goes back to (see `zoom`).
+    pub(crate) zoom: crate::zoom::Zoom,
     /// The file agents' tool calls are logged to (none in tests).
     pub(crate) agent_log: crate::agent_log::AgentLog,
     /// The UI context, for waking the window from background work.
@@ -368,6 +373,8 @@ pub struct Studio {
     pub machine: crate::machine::Machine,
     /// Sending over Wi-Fi to a machine on the network.
     pub wlan: crate::wlan::WlanSend,
+    /// File › Export Names…, while it's open.
+    pub(crate) names_window: Option<crate::personalise::NamesWindow>,
     /// The stitches as the machine is sewing them, tessellated.
     pub(crate) sew_mesh: std::cell::RefCell<Option<canvas::StitchMesh>>,
     /// Stitches drawn up to a limit (the player, a sew in progress).
@@ -1041,6 +1048,7 @@ impl Studio {
             editing: false,
             pending_history: None,
             file_dialog: None,
+            export_all_writing: None,
             status: tr("Open an SVG (or drop one on the window).").into(),
             title: String::new(),
             mcp: None,
@@ -1051,9 +1059,11 @@ impl Studio {
             crash: None,
             about: false,
             ui_scale: Default::default(),
+            zoom: Default::default(),
             egui_ctx: None,
             machine: Default::default(),
             wlan: Default::default(),
+            names_window: None,
             sew_mesh: Default::default(),
             limited_mesh: Default::default(),
             preview_sewn_mesh: Default::default(),
@@ -1136,6 +1146,7 @@ impl Studio {
         // (Another design in a lesson's place: the lesson is over, unless
         // opening it was a step of the lesson.)
         self.teach_replaced();
+        self.forget_zoom_back();
         self.images.cancel_import_for(self.session.rec);
         self.dock_ui.image_drag = None;
         self.hoop_custom = false;
@@ -1731,6 +1742,9 @@ impl Studio {
     }
 
     pub(crate) fn export_dialog(&mut self, ext: &'static str) {
+        if ext == "all" {
+            return self.export_all_dialog();
+        }
         let default = format!(
             "{}.{ext}",
             if self.doc.name.is_empty() {
@@ -2176,11 +2190,13 @@ impl Studio {
 impl eframe::App for Studio {
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.poll_file_dialog(Some(frame));
+        self.poll_export_all();
         if let Some(c) = &mut self.capture {
             c.frame(ctx);
         }
         let calls_done = self.handle_mcp(Some(ctx));
         self.rehearse_poll(ctx);
+        self.rehearse_ahead();
         // (A call that waits on the window: looked at again soon, drawn
         // or not, so it's answered if the window is out of sight.)
         if self.teach_asked() {
@@ -2205,10 +2221,14 @@ impl eframe::App for Studio {
                 if a == crate::commands::Action::Quit {
                     self.teach_end();
                 }
+                if a == crate::commands::Action::AskAgent && self.teach_bar_asks() {
+                    self.teach_ask_toggle();
+                    continue;
+                }
                 if self.teach.busy() && crate::teach::of_files(a) {
                     self.teach_interrupt();
                 }
-                if !self.previewing() && !self.teach.busy() {
+                if !self.previewing() && self.names_window.is_none() && !self.teach.busy() {
                     self.run_action(a);
                 }
             }
@@ -2335,9 +2355,18 @@ impl Studio {
         // other is told the lesson is playing, not left to wait out its
         // client's patience.
         let in_lesson = self.teach.busy();
+        let frozen_lesson = self.teach.frozen();
         // One at a time: a call that leaves its answer waiting on the
         // worker holds the rest back, in order.
-        while let Some(mut call) = self.next_call(in_lesson) {
+        // (Paused mid-step to ask the teacher: its answer, a lesson going
+        // on `from` this one, is what the person is waiting for.)
+        let goes_on = |c: &crate::mcp::Call| c.name == "teach" && c.args.get("from").is_some_and(|v| !v.is_null());
+        let mut released = if frozen_lesson && self.teach.held.as_ref().is_some_and(goes_on) {
+            self.teach.held.take()
+        } else {
+            None
+        };
+        while let Some(mut call) = released.take().or_else(|| self.next_call(in_lesson)) {
             let at = Instant::now();
             // Its client gave up waiting (a dialog was open): it was told
             // the call failed, so running it now would surprise it.
@@ -2356,12 +2385,20 @@ impl Studio {
                 continue;
             }
             // (A lesson of its own, given while a step of another is
-            // shown: it waits for the step, as it would for a drag.)
-            if in_lesson && call.name == "teach" && self.teach_waits_its_turn(&call.args) {
+            // shown: it waits for the step, as it would for a drag; but not
+            // the answer to a question asked mid-step.)
+            if in_lesson
+                && call.name == "teach"
+                && !(frozen_lesson && goes_on(&call))
+                && self.teach_waits_its_turn(&call.args)
+            {
                 self.teach.held = Some(call);
                 continue;
             }
-            if in_lesson && !matches!(call.name.as_str(), "teach" | "gui_guide") {
+            let allowed_while_lesson = matches!(call.name.as_str(), "teach" | "gui_guide")
+                || (frozen_lesson
+                    && crate::tools::is_read_only_tool(&call.name));
+            if in_lesson && !allowed_while_lesson {
                 let result = self.teach_playing_answer(&call.name);
                 self.mcp_ui.note(&call.name, &call.args, at, &result);
                 self.log_call(&call.name, &call.args, at, &result);
@@ -2420,6 +2457,12 @@ impl Studio {
                     Err(back) => call = back,
                 }
             }
+            // A picture for a lesson: made off the window's thread, and
+            // answered when it's there (see `teach::picture`).
+            if call.name == "make_picture" {
+                self.picture_start(call, at);
+                continue;
+            }
             let result = self.answer_call(&call.name, &call.args, call.panel);
             // A lesson started: its answer is how it went, once it's over
             // (or the person takes it up themselves).
@@ -2463,7 +2506,10 @@ impl Studio {
         self.planner.slow
             && call.args.get("terse").and_then(serde_json::Value::as_bool) == Some(true)
             && !crate::tools::reads_stitches(tool)
-            && !matches!(tool, "batch" | "trace_image" | "undo" | "redo" | "teach")
+            && !matches!(
+                tool,
+                "batch" | "trace_image" | "reference_shapes" | "make_picture" | "undo" | "redo" | "teach"
+            )
             && !changes_tabs(tool, &call.args)
             && self
                 .agent_tab()
@@ -2615,6 +2661,7 @@ impl Studio {
         }
         crate::profile::begin();
         self.sync_ui_scale(&ctx);
+        self.measure_screen(&ctx);
 
         let dropped: Vec<PathBuf> = ctx.input(|i| {
             i.raw
@@ -2660,6 +2707,7 @@ impl Studio {
 
         self.flush_system_clipboard(&ctx);
         self.shortcuts(&ctx);
+        self.paste_tick(&ctx);
         self.apply_tab_op(&ctx);
         self.tidy_isolation();
         self.tidy_stitch_edit();
@@ -2851,6 +2899,7 @@ impl Studio {
         self.simplify_window(&ctx);
         self.distort_window(&ctx);
         self.design_window(&ctx);
+        self.names_window(&ctx);
         self.machine_window(&ctx);
         self.wlan_window(&ctx);
         self.cleanup_window(&ctx);
@@ -2938,6 +2987,13 @@ impl Studio {
         }
     }
 
+    /// A modal window that takes no other commands while it's up: a
+    /// dialog with a live preview, or Export Names. (Like the native menu,
+    /// which is shut behind them too.)
+    fn modal_open(&self) -> bool {
+        self.previewing() || self.names_window.is_some()
+    }
+
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if (self.picker.is_some()
             || self.layout.offset_dialog.is_some()
@@ -2960,8 +3016,8 @@ impl Studio {
             self.dock_ui.flyout = None;
             return;
         }
-        // A modal dialog with a live preview takes no other commands.
-        if self.previewing() {
+        // A modal dialog takes no other commands.
+        if self.modal_open() {
             return;
         }
         // Typing with the Type tool: every key is text (Escape ends it in
@@ -3008,7 +3064,7 @@ impl Studio {
                 return;
             }
             self.set_selection(&[]);
-            self.tool = Tool::Select;
+            self.set_tool(Tool::Select);
             self.view_tools.measure = None;
         }
     }
@@ -4030,7 +4086,7 @@ impl Studio {
                     );
                     ids.extend(
                         self.image_placements()
-                            .into_iter()
+                            .iter()
                             .filter(|i| {
                                 let bounds = i.bounds();
                                 self.image_selectable_on_canvas(i)
@@ -4039,7 +4095,7 @@ impl Studio {
                                     && bounds.min.y <= hi.y
                                     && bounds.max.y >= lo.y
                             })
-                            .map(|i| SelectionId::Image(i.id)),
+                            .map(|i| SelectionId::Image(i.id.clone())),
                     );
                     if shift {
                         for id in self.selection_ids() {
@@ -4094,9 +4150,18 @@ impl Studio {
                 }
             }
         }
+        // (A right-click among the stitches being edited is on a needle
+        // point, not an object: that point picked, for its menu.)
+        if resp.secondary_clicked()
+            && self.stitch_edit_index().is_some()
+            && let Some(pos) = resp.interact_pointer_pos()
+        {
+            self.stitch_right_click(self.view.to_design(rect, pos), tol);
+        }
         // (Not a right-click that's the Satin Column tool's.)
         if resp.secondary_clicked()
             && !self.column_right_click()
+            && self.stitch_edit_index().is_none()
             && let Some(i) = self.hovered
             && !self.sel_indices().contains(&i)
         {
@@ -4134,7 +4199,7 @@ impl Studio {
                 tol,
             };
             let on_line = !space && self.angle_line_canvas(&ctx, &resp, rect, tol, mods);
-            if !on_line && resp.drag_started_by(egui::PointerButton::Primary) {
+            if !space && !on_line && resp.drag_started_by(egui::PointerButton::Primary) {
                 if self.selected_fill().is_none() {
                     // (One of the selection comes first in it; any other is
                     // selected alone, so the drag turns nothing else.)
@@ -4202,7 +4267,9 @@ impl Studio {
             resp.context_menu(|ui| {
                 ui.set_min_width(240.0);
                 ui.spacing_mut().item_spacing.y = 0.0;
-                if self.has_selection() {
+                if self.stitch_edit_index().is_some() {
+                    self.stitch_point_menu(ui);
+                } else if self.has_selection() {
                     self.object_menu_items(ui);
                 } else {
                     use crate::commands::Action as A;
@@ -4700,10 +4767,16 @@ pub(crate) fn give_settings(shape: &mut Shape, src: &Params) {
         order: own.order,
         start: own.start,
         end: own.end,
+        via: own.via,
         trim: own.trim,
         trim_before: own.trim_before,
         stop: own.stop,
+        join: own.join,
         keep: own.keep,
+        step: own.step,
+        agent_set: own.agent_set,
+        // (Its own text's letters: another's are of other glyphs.)
+        letters: own.letters,
         lock: own.lock,
         hide: own.hide,
         // (Drawn across this shape, where it is: another's wouldn't fit.)
@@ -5060,6 +5133,7 @@ pub(crate) fn reset_settings(shape: &mut Shape) {
         lock: own.lock,
         stop: own.stop,
         keep: own.keep,
+        step: own.step,
         ..Params::default()
     };
 }

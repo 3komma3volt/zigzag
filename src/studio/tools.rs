@@ -185,7 +185,7 @@ fn gone_in_batch(why: &str, names_before: &[Vec<String>], steps: &[Value]) -> Op
     let how = match tool {
         "delete_object" => " (deleting a shape takes its outline with it)",
         "trace_image" | "simplify_design" | "clean_up" | "break_into_columns"
-        | "create_outlines" => " (it replaces objects with new ones)",
+        | "break_apart_applique" | "create_outlines" => " (it replaces objects with new ones)",
         _ => "",
     };
     Some(format!(
@@ -390,6 +390,8 @@ pub fn teacher_tool(name: &str) -> bool {
             | "list_documents"
             | "gui_guide"
             | "teach"
+            | "reference_shapes"
+            | "make_picture"
     )
 }
 
@@ -401,6 +403,10 @@ pub fn role_refuses(role: crate::agent::Role, name: &str) -> Option<String> {
     match role {
         Role::Work if name == "teach" => Some(
             "Lessons are the teacher's work, another agent with a conversation of its own: you have no teach tool. If the person may want to be shown how, ask with ask_teach_or_do (Teach me goes to the teacher); otherwise make the change, or say in words how it's done by hand (gui_guide)."
+                .into(),
+        ),
+        Role::Work if name == "make_picture" => Some(
+            "Pictures are made for lessons, by the teacher: you have no make_picture tool. To use a picture in the design, ask the person for one (a file you can trace with trace_image)."
                 .into(),
         ),
         Role::Teacher if !teacher_tool(name) => Some(format!(
@@ -711,7 +717,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "teach",
-            "description": "Show the person how to do something by hand: a lesson carried out in the window by a teacher's pointer (blue), which glides to each tool, menu command, panel control or spot on the canvas, outlines it and really uses it, as the person watches, or takes it a step at a time (a bar over the canvas: play, pause, next step, back a step). The steps change the design as the person's own would, and they can undo them, so the lesson is also how the thing gets done: use it instead of the editing tools when teaching mode is on (get_design says so) or when they ask to be shown how. First work the steps out: gui_guide for which tool, command and panel row, its screen topic for the exact names of what's on screen now (a control is clicked by the name it has there: \"Thread color\", not a description of it), get_design for the objects. Each step has `say` (one short sentence shown in the bar: what's done, and why) and `do`, its actions in order, each one of: {\"tool\": \"Fill Angle\"} takes a tool in the tool strip (one behind another in its slot is taken from the slot's flyout; a shape is taken by its own name, \"Ellipse\", \"Rectangle\", \"Polygon\", \"Star\" or \"Line\", which are the Shapes tool's); {\"menu\": \"Object › Path › Add Outline\"} opens the menus to a command and chooses it (a path that ends at a menu or a submenu, \"Object › Path\", opens that and leaves it open, to point at what's in it; a command that asks for a file, File › Open…, File › Place… or File › Import Reference Image…, takes it as \"file\": \"/full/path.png\", since the dialog it opens is the system's, where the teacher's pointer and keys don't go: without `file` the dialog opens and the lesson waits for the person to choose in it); {\"panel\": \"Stitch\"} shows a panel, opening, unfolding or bringing it to the front of its tabs as a person would, and points at it; {\"click\": place} clicks (\"double\": true, \"right\": true, \"shift\" / \"alt\" / \"cmd\": true); {\"drag\": {\"from\": place, \"to\": place}} drags; {\"type\": \"3.5\"} types into the field just clicked, in place of what it held, and enters it (with Enter; in a dialog or a window, where Enter would be its main button and close it, with Tab, so it stays open for the lesson: its OK or Done is clicked when the lesson gets there; \"enter\": false leaves the entering out); {\"key\": \"Escape\"} presses a key (with its modifiers, \"Shift+Tab\"; a command's own keys, \"Cmd+D\", run the command); {\"point\": place} only points at it (and shows what appears only under the pointer: the pencil beside a part of Settings); {\"zoom\": {\"object\": \"leaf\"}} or {\"zoom\": {\"mm\": [x, y], \"across_mm\": 10}} draws the view in on an object or a spot, the pointer over it, as a pinch or the wheel does (or out, when that's wider than the view): do it before working on points too close together to tell apart, and {\"menu\": \"View › Zoom to Fit\"} after. Any action may carry a `tip`, a note shown beside the control while it's used: what it is, or why this value, in a sentence or two. A place is a control's name as the window shows it, alone (\"Satin\") or as {\"label\": \"Angle\", \"panel\": \"Stitch\", \"kind\": \"field\"} (`panel` says where to look; `kind`, when one name is two controls: button, drop-down, field (a box a number or text is typed in), slider, checkbox, menu item, tab, row, text); or on the canvas {\"object\": \"leaf\"} (where a click takes that object; \"at\": [0.5, 0.1] for a spot across its box. As by hand, a click on an object in a group takes the whole group, and \"cmd\": true beside the click, {\"click\": {\"object\": \"leaf\"}, \"cmd\": true}, the one object; one too small to click as the view is, the teacher zooms in on first, and puts the view back when the lesson is over; one under others is clicked by its Layers row instead) or {\"mm\": [x, y]}, any spot of the design in view (the points get_path and get_stitches give are such spots: a point is clicked or dragged there with the tool that edits it; with View › Smart Guides on, what's dragged snaps to the points and lines near it, as by hand, so turn it off first where the exact spot matters); or {\"layer\": \"leaf\"}, the object's row in the Layers panel (in the Sequence panel when that's the one in front; the list is scrolled to the row, and a group or color block it's under is opened); or {\"connection\": \"leaf\"}, the green line the thread is sewn to that object by (with Select: a click takes hold of it, then a drag from it pulls a point out of it to bend it). Where the thread is cut before an object there is no connection, and the step says so; an object a step names that the design doesn't have is answered as an error before any of the lesson is shown (as far as the lesson hasn't yet drawn or made objects of its own: after that a name is found when its step comes), so give the names as get_design has them; and the lesson is rehearsed out of sight before it's shown, by a ZigZag with no window, on a copy of the design with the panels as they are: if a step can't be shown there, the answer is an error that says which step and what was on screen, nothing has been shown to the person, and the lesson is given again whole, put right (a rehearsal takes a few seconds; it goes as far as the lesson's first command on files or documents, the Agent panel or a system dialog, and what comes after is found in the window); never aim at a connection by its mm, where a drag with Select moves whatever object lies under the pointer. To set a number, click its field and then type; to choose from a drop-down, click it and then click the choice. A setting's row is only there while an object it applies to is selected: select first. Stitch settings are set one object at a time: with several objects selected, the Stitch panel has their settings only when all of them share a stitch type (a value typed then sets them all); with different types it shows a Multiple tile and no settings at all. get_design's `selected` and gui_guide's screen say what is selected now (often everything, after a Select All), so a lesson that changes a setting starts by selecting the one object, alone (a plain click on it, or on its layer's row, takes it alone, whatever was selected), says in that step's `say` that it's selected alone, and gives several objects a step each unless they share a type. A control in a panel that's closed, folded or behind another's tab needs no step of its own: the teacher opens the panel on its way, in sight, and presses the panel's More for a row that's put away under it. A stitch type's tile in the Stitch panel is clicked to change the type: the one the object already has (a new closed shape is a Fill) is left alone, since a second click on it turns the object's stitching off and its settings go from the panel (the teacher leaves that press out and says so; Object › Stitch Type sets a type whatever it was). A thread in the picker goes by its name and number (\"Red (800)\", \"Dark Brown (058)\"): its name alone does where only one thread has it, and gui_guide's screen lists the picker's threads by name. What's just been drawn stays selected, so its stitch type, settings and thread can be set at once, with no click on it; and with a path selected, a Pen or Curvature click on its outline or on one of its points edits that path (adds a point, takes one out) and draws nothing new: before drawing the next shape let go of the selection, {\"menu\": \"Edit › Deselect All\"}. New objects are named as get_design then has them: drawing 1, drawing 2…, a copy \"drawing 1 (2)\", an outline \"drawing 1 (outline)\"; words typed with the Type tool are \"text Text\" whatever they say (get_design has what they say under lettering). Words go onto the canvas with {\"tool\": \"Type\"}, a click where they start, {\"type\": \"SUNNY\", \"enter\": false} (Return there would start a new line) and {\"key\": \"Escape\"} to finish: the text stays selected, and its Lettering panel (Height, Font) is there from then. The thread picker stays open after a thread is clicked in it: {\"key\": \"Escape\"} closes it where the next step needs what's under it. A shown lesson's answer says the steps were carried out, not that each value took: read the result back with get_design. A size or a position (the Transform panel, Lettering's Height) is typed in the window's unit, which may be inches (gui_guide's screen says): write the unit with the number, {\"type\": \"9 mm\"}; stitch settings are in mm and take a bare number. A drag takes the same modifiers as a click, beside it (\"alt\": true). A step holds 30 actions at most: one thing done, in a few actions, is a step a person can follow. A lesson in how to design, draw or make something shows it made with the app's own tools, as a person would build it up (shapes, Pen or Curvature, the brushes, Shape Builder, Type, then the Stitch panel): not a picture generated, placed or traced in its place, unless a picture is what they asked about (how to import, place or trace an image), when the lesson shows that and may use one you generate. Keep a lesson to what was asked, and give all of it as one lesson where you can (its bar says the lesson is whole only once you've stopped working). The teacher waits while the app works (an image being traced). What's under a window, a dialog or a list that's open (Issues, over the panels) can't be pressed until that's closed, and the step says so rather than press through it: close it in a step first (its own button, or Escape, which also lets go of the selection). gui_guide's windows topic says what each of the app's windows and dialogs holds before it's opened. The answer comes when it has played through (a lesson longer than about a minute and a half is answered while it's still playing, and says so; one whose window is covered, minimised or hidden waits for the person to look at it, and the answer says that), and names what the lesson left open (a window, a dialog, a list, the Edit Stitches mode) with what's in it, to teach on from; or it says which step couldn't be shown and what is on screen there, the steps before it done, so that step can be put right and the rest taught in another call (what the failed step had opened, a menu or the thread picker, may still be open, and the answer names it: the next lesson starts with it open, where a click on what opened it would close it); or that the person has taken to stepping through it themselves. A lesson plays through by itself, one step after another; with Autoplay unticked on its bar the teacher shows a step and waits for the person to ask for the next, and the answer says they're taking it a step at a time. With Split on (the lesson's bar) the lesson is given on a copy beside the person's design, which stays theirs to try each step on: the answer says so, and their design is then not changed by the lesson. A lesson stays with the document it was given in: if the person goes to another it waits there, paused, and the answer says so. The person can save a lesson as a video themselves (Video… on its bar, once it has played, in the window's shape or square, portrait or vertical for a phone): it's theirs to press, there's no tool for it. The video has each step's `say` in large words over the picture and is played fast enough to fit a minute, so a lesson someone means to share is better for short sentences and few steps. If the person presses End on the lesson's bar the lesson is over and they're back at what they were doing: the answer says so, and teach is refused from then until they ask for something again. {\"stop\": true} closes a lesson. Don't keep the person waiting for a long lesson to be written: nothing is on screen until the first call. For a lesson of more than three or four steps, call teach with the first two or three as soon as they're worked out, with `more` true: they start at once, the call answers straight away, and the person watches them while the next steps are written. Then call teach again with only the steps that follow (`more` true again while there are more to come, and left out with the last ones): they join the lesson where the others end, counted on as one lesson. Each part is rehearsed out of sight first, behind the steps before it; if a step in it can't be shown, the steps before that one are shown anyway and the answer says which step to put right and give again, with the ones after it. A step that fails in the window after a `more` call was answered is told to the next call. An answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it: look at it, and put right in the steps that follow whatever isn't where it belongs. A lesson that draws something out of several shapes (a truck, a cup, a logo: parts that must sit right against each other) is drafted first, not started at once: call teach with `draft` true and every step. It's carried out out of sight, nothing is shown, and the answer is the picture; if a part is wrong, correct the steps and draft once more, then {\"show_draft\": true} starts the lesson at once, as drafted. Only a drawing is drafted. The person has nothing on screen meanwhile: write a draft's steps without delay.",
+            "description": "Show the person how to do something by hand: a lesson carried out in the window by a teacher's pointer (blue), which glides to each tool, menu command, panel control or spot on the canvas, outlines it and really uses it, as the person watches, or takes it a step at a time (a bar over the canvas: play, pause, next step, back a step). The steps change the design as the person's own would, and they can undo them, so the lesson is also how the thing gets done: use it instead of the editing tools when teaching mode is on (get_design says so) or when they ask to be shown how. First work the steps out: gui_guide for which tool, command and panel row, its screen topic for the exact names of what's on screen now (a control is clicked by the name it has there: \"Thread color\", not a description of it), get_design for the objects. Each step has `say` (one short sentence shown in the bar: what's done, and why) and `do`, its actions in order, each one of: {\"tool\": \"Fill Angle\"} takes a tool in the tool strip (one behind another in its slot is taken from the slot's flyout; a shape is taken by its own name, \"Ellipse\", \"Rectangle\", \"Polygon\", \"Star\" or \"Line\", which are the Shapes tool's); {\"menu\": \"Object › Path › Add Outline\"} opens the menus to a command and chooses it (a path that ends at a menu or a submenu, \"Object › Path\", opens that and leaves it open, to point at what's in it; a command that asks for a file, File › Open…, File › Place… or File › Import Reference Image…, takes it as \"file\": \"/full/path.png\", since the dialog it opens is the system's, where the teacher's pointer and keys don't go: without `file` the dialog opens and the lesson waits for the person to choose in it); {\"panel\": \"Stitch\"} shows a panel, opening, unfolding or bringing it to the front of its tabs as a person would, and points at it; {\"click\": place} clicks (\"double\": true, \"right\": true, \"shift\" / \"alt\" / \"cmd\": true); {\"drag\": {\"from\": place, \"to\": place}} drags (\"via\": [place, …] passes through those, in order, the button held: a drag along a curve, as a Knife cut or a brush stroke is drawn); {\"type\": \"3.5\"} types into the field just clicked, in place of what it held, and enters it (with Enter; in a dialog or a window, where Enter would be its main button and close it, with Tab, so it stays open for the lesson: its OK or Done is clicked when the lesson gets there; \"enter\": false leaves the entering out); {\"key\": \"Escape\"} presses a key (with its modifiers, \"Shift+Tab\"; a command's own keys, \"Cmd+D\", run the command); {\"point\": place} only points at it (and shows what appears only under the pointer: the pencil beside a part of Settings); {\"zoom\": {\"object\": \"leaf\"}} or {\"zoom\": {\"mm\": [x, y], \"across_mm\": 10}} draws the view in on an object or a spot, the pointer over it, as a pinch or the wheel does (or out, when that's wider than the view): do it before working on points too close together to tell apart, and {\"menu\": \"View › Zoom to Fit\"} after. Any action may carry a `tip`, a note shown beside the control while it's used: what it is, or why this value, in a sentence or two. A place is a control's name as the window shows it, alone (\"Satin\") or as {\"label\": \"Angle\", \"panel\": \"Stitch\", \"kind\": \"field\"} (`panel` says where to look; `kind`, when one name is two controls: button, drop-down, field (a box a number or text is typed in), slider, checkbox, menu item, tab, row, text); or on the canvas {\"object\": \"leaf\"} (where a click takes that object; \"at\": [0.5, 0.1] for a spot across its box. As by hand, a click on an object in a group takes the whole group, and \"cmd\": true beside the click, {\"click\": {\"object\": \"leaf\"}, \"cmd\": true}, the one object; one too small to click as the view is, the teacher zooms in on first, and puts the view back when the lesson is over; one under others is clicked by its Layers row instead) or {\"mm\": [x, y]}, any spot of the design in view (the points get_path and get_stitches give are such spots: a point is clicked or dragged there with the tool that edits it; with View › Smart Guides on, what's dragged snaps to the points and lines near it, as by hand, so turn it off first where the exact spot matters); or {\"layer\": \"leaf\"}, the object's row in the Layers panel (in the Sequence panel when that's the one in front; the list is scrolled to the row, and a group or color block it's under is opened); or {\"connection\": \"leaf\"}, the green line the thread is sewn to that object by (with Select: a click takes hold of it, then a drag from it pulls a point out of it to bend it). Where the thread is cut before an object there is no connection, and the step says so; an object a step names that the design doesn't have is answered as an error before any of the lesson is shown (as far as the lesson hasn't yet drawn or made objects of its own: after that a name is found when its step comes), so give the names as get_design has them; and the lesson is rehearsed out of sight before it's shown, by a ZigZag with no window, on a copy of the design with the panels as they are: if a step can't be shown there, the answer is an error that says which step and what was on screen, nothing has been shown to the person, and the lesson is given again whole, put right (a rehearsal takes a few seconds; it goes as far as the lesson's first command on files or documents, the Agent panel or a system dialog, and what comes after is found in the window); never aim at a connection by its mm, where a drag with Select moves whatever object lies under the pointer. To set a number, click its field and then type; to choose from a drop-down, click it and then click the choice. A setting's row is only there while an object it applies to is selected: select first. Stitch settings are set one object at a time: with several objects selected, the Stitch panel has their settings only when all of them share a stitch type (a value typed then sets them all); with different types it shows a Multiple tile and no settings at all. get_design's `selected` and gui_guide's screen say what is selected now (often everything, after a Select All), so a lesson that changes a setting starts by selecting the one object, alone (a plain click on it, or on its layer's row, takes it alone, whatever was selected), says in that step's `say` that it's selected alone, and gives several objects a step each unless they share a type. A control in a panel that's closed, folded or behind another's tab needs no step of its own: the teacher opens the panel on its way, in sight, and presses the panel's More for a row that's put away under it. A stitch type's tile in the Stitch panel is clicked to change the type: the one the object already has (a new closed shape is a Fill) is left alone, since a second click on it turns the object's stitching off and its settings go from the panel (the teacher leaves that press out and says so; Object › Stitch Type sets a type whatever it was). A thread in the picker goes by its name and number (\"Red (800)\", \"Dark Brown (058)\"): its name alone does where only one thread has it, and gui_guide's screen lists the picker's threads by name. What's just been drawn stays selected, so its stitch type, settings and thread can be set at once, with no click on it; and with a path selected, a Pen or Curvature click on its outline or on one of its points edits that path (adds a point, takes one out) and draws nothing new: before drawing the next shape let go of the selection, {\"menu\": \"Edit › Deselect All\"}. New objects are named as get_design then has them, numbered on from the highest number the design has (a picture imported takes one: on an empty design, the first shape drawn after File › Import Reference Image… is drawing 2, not drawing 1; a draft's answer names every object it made, so name them as it does): drawing 1, drawing 2…, a copy \"drawing 1 (2)\", an outline \"drawing 1 (outline)\"; words typed with the Type tool are \"text Text\" whatever they say (get_design has what they say under lettering). Words go onto the canvas with {\"tool\": \"Type\"}, a click where they start, {\"type\": \"SUNNY\", \"enter\": false} (Return there would start a new line) and {\"key\": \"Escape\"} to finish: the text stays selected, and its Lettering panel (Height, Font) is there from then. The thread picker stays open after a thread is clicked in it: {\"key\": \"Escape\"} closes it where the next step needs what's under it. A shown lesson's answer says the steps were carried out, not that each value took: read the result back with get_design. A size or a position (the Transform panel, Lettering's Height) is typed in the window's unit, which may be inches (gui_guide's screen says): write the unit with the number, {\"type\": \"9 mm\"}; stitch settings are in mm and take a bare number. A drag takes the same modifiers as a click, beside it (\"alt\": true). A step holds 30 actions at most: one thing done, in a few actions, is a step a person can follow. A lesson in how to design, draw or make something shows it made with the app's own tools, as a person would build it up (shapes, Pen or Curvature, the brushes, Shape Builder, Type, then the Stitch panel): not a picture traced in its place; something pictorial drawn over a reference picture (reference_shapes, and File › Import Reference Image… as its first step); unless a picture is what they asked about (how to import, place or trace an image), when the lesson shows that and may use one you generate. Keep a lesson to what was asked, and give all of it as one lesson where you can (its bar says the lesson is whole only once you've stopped working). The teacher waits while the app works (an image being traced). What's under a window, a dialog or a list that's open (Issues, over the panels) can't be pressed until that's closed, and the step says so rather than press through it: close it in a step first (its own button, or Escape, which also lets go of the selection). gui_guide's windows topic says what each of the app's windows and dialogs holds before it's opened. The answer comes when it has played through (a lesson longer than about a minute and a half is answered while it's still playing, and says so; one whose window is covered, minimised or hidden waits for the person to look at it, and the answer says that), and names what the lesson left open (a window, a dialog, a list, the Edit Stitches mode) with what's in it, to teach on from; or it says which step couldn't be shown and what is on screen there, the steps before it done, so that step can be put right and the rest taught in another call (what the failed step had opened, a menu or the thread picker, may still be open, and the answer names it: the next lesson starts with it open, where a click on what opened it would close it); or that the person has taken to stepping through it themselves. A lesson plays through by itself, one step after another; paused from its bar, it waits after the step it's showing for the person to go on (Next, or Play), and the answer says they're taking it a step at a time. With Split on (the lesson's bar) the lesson is given on a copy beside the person's design, which stays theirs to try each step on: the answer says so, and their design is then not changed by the lesson. A lesson stays with the document it was given in: if the person goes to another it waits there, paused, and the answer says so. The person can save a lesson as a video themselves (Video… on its bar, once it has played, in the window's shape or square, portrait or vertical for a phone): it's theirs to press, there's no tool for it. The video has each step's `say` in large words over the picture and is played fast enough to fit a minute, so a lesson someone means to share is better for short sentences and few steps. If the person presses End on the lesson's bar the lesson is over and they're back at what they were doing: the answer says so, and teach is refused from then until they ask for something again. {\"stop\": true} closes a lesson. Don't keep the person waiting for a long lesson to be written: nothing is on screen until the first call. For a lesson of more than three or four steps, call teach with the first two or three as soon as they're worked out, with `more` true: they start at once, the call answers straight away, and the person watches them while the next steps are written. Then call teach again with only the steps that follow (`more` true again while there are more to come, and left out with the last ones): they join the lesson where the others end, counted on as one lesson. Each part is rehearsed out of sight first, behind the steps before it; if a step in it can't be shown, the steps before that one are shown anyway and the answer says which step to put right and give again, with the ones after it. A step that fails in the window after a `more` call was answered is told to the next call. An answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it: look at it, and put right in the steps that follow whatever isn't where it belongs. A lesson that draws something out of several shapes (a truck, a cup, a logo: parts that must sit right against each other) is drafted first, not started at once: call teach with `draft` true and every step. It's carried out out of sight, nothing is shown, and the answer is the picture; if a part is wrong, correct the steps and draft once more, then {\"show_draft\": true} starts the lesson at once, as drafted. Only a drawing is drafted. The person has nothing on screen meanwhile: write a draft's steps without delay.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -732,6 +738,7 @@ pub fn tool_specs() -> Value {
                     "more": { "type": "boolean", "description": "More steps follow in another call: these start now and the call answers at once, so the rest is written while they're shown. Leave it out with the last steps." },
                     "draft": { "type": "boolean", "description": "Carry the whole lesson out out of sight, on a copy of the design, and show the person nothing yet: the answer is a picture of what the steps leave on the canvas, to look at and correct. For a lesson that draws something. Give every step, without `more`." },
                     "show_draft": { "type": "boolean", "description": "Show the lesson last drafted, as it was drafted: nothing else is given with it." },
+                    "from": { "type": "integer", "description": "Change the lesson that's open from this step (its number, from 1): the design goes back to how it was before that step, and these steps replace it and the ones after it. It stays the same lesson. For when the person asks, during a lesson, for a step done another way. One more than the lesson's last step adds steps after it." },
                     "stop": { "type": "boolean", "description": "Close the lesson that's open." }
                 }
             }
@@ -888,8 +895,22 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "export",
-            "description": "Write a machine file: pes (Brother, Baby Lock), dst (Tajima, most commercial machines), exp (Melco, Bernina), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pec, or pen (raw Skitch stream). Or html: a printable production worksheet (picture, size, time, and each color stop with a picture of what it sews, its thread in the chosen chart, stitches, trims and time; a client proof page can be ticked on in the page). Without a format, the one the path ends in (.dst). The path always ends in its format.",
-            "inputSchema": { "type": "object", "properties": { "format": { "type": "string", "enum": ["pes", "dst", "exp", "jef", "vp3", "pec", "pen", "html"] }, "path": { "type": "string", "description": "Absolute output path." }, "objects": { "type": "boolean", "description": "Also write PATH.objects.json beside a machine file: which object each stitch, jump and trim in it is for (the objects, and the runs of commands for each, numbered as the file has them), so a checker can name the shape behind a stitch. Not for pen or html. Default false." } }, "required": ["path"] }
+            "description": "Write a machine file: pes (Brother, Baby Lock), dst (Tajima, most commercial machines), exp (Melco, Bernina), jef (Janome), vp3 (Husqvarna Viking, Pfaff), pec, or pen (raw Skitch stream). Or html: a printable production worksheet (picture, size, time, and each color stop with a picture of what it sews, its thread in the chosen chart, stitches, trims and time; a client proof page can be ticked on in the page). Or all: every machine file at once (pes, dst, exp with its .inf, jef, vp3, pec), named after the design, with a README.txt saying which machines read which, the worksheet and a preview PNG, into the folder the path names (made if it isn't there) or into a zip if the path ends in .zip (what a seller of embroidery files puts in a listing). Without a format, the one the path ends in (.dst). The path always ends in its format, but for all.",
+            "inputSchema": { "type": "object", "properties": { "format": { "type": "string", "enum": ["pes", "dst", "exp", "jef", "vp3", "pec", "pen", "html", "all"] }, "path": { "type": "string", "description": "Absolute output path." }, "extras": { "type": "boolean", "description": "For all: also the worksheet and preview PNG. Default true." }, "objects": { "type": "boolean", "description": "Also write PATH.objects.json beside a machine file: which object each stitch, jump and trim in it is for (the objects, and the runs of commands for each, numbered as the file has them), so a checker can name the shape behind a stitch. Not for pen or html. Default false." } }, "required": ["path"] }
+        }),
+        json!({
+            "name": "export_names",
+            "description": "Personalised copies, as for an Etsy order with a name on each (File › Export Names…): set each name in turn in a text object of the design (its font, height and settings; centered across where the text is) and write one machine file per name into a folder, named after the name with only letters, numbers, - and _ (Brother machines don't list other names; Zoë → Zoe.pes, a name that comes twice once). Each name is checked: the design wider or taller than the hoop, letters under 5 mm tall, characters the font hasn't got; these are warnings, and the file is written anyway. Give the names as a list, or as text (a name a line, or a CSV with a header: a personalisation column, Etsy's Variations with Personalization:…, or a Name column), or as the path of such a file. dry_run sets and checks every name without writing anything. The open design isn't changed.",
+            "inputSchema": { "type": "object", "properties": {
+                "names": { "type": "array", "items": { "type": "string" }, "description": "The names, one per file (a line break makes a name of two lines)." },
+                "text": { "type": "string", "description": "The names as text: one a line, or a CSV export." },
+                "csv_path": { "type": "string", "description": "Absolute path of a CSV or text file of names (an Etsy orders export works)." },
+                "folder": { "type": "string", "description": "Absolute path of the folder the files go in (made if it isn't there). Required unless dry_run." },
+                "format": { "type": "string", "enum": ["pes", "dst", "exp", "jef", "vp3", "pec"], "description": "Default: the one the document's machine reads, else pes." },
+                "object": { "description": "The text object the names go in (name or index), when the design has more than one. Default: the selected one, else the first." },
+                "worksheet": { "type": "boolean", "description": "Also write a production worksheet (NAME.html) beside each file. Default false." },
+                "dry_run": { "type": "boolean", "description": "Only set and check each name: sizes and warnings, nothing written. Default false." }
+            } }
         }),
         json!({
             "name": "place_file",
@@ -903,6 +924,20 @@ pub fn tool_specs() -> Value {
                     "path": { "type": "string", "description": "Absolute path of the file." },
                     "x_mm": { "type": "number", "description": "Center of what's placed, mm right of the hoop center. Default 0." },
                     "y_mm": { "type": "number", "description": "Center of what's placed, mm below the hoop center. Default 0." }
+                },
+                "required": ["path"]
+            }
+        }),
+        crate::teach::picture::spec(),
+        json!({
+            "name": "reference_shapes",
+            "description": "What's in a picture, as the shapes a lesson draws over it by hand: for teaching how to draw something pictorial (an animal, a person, a scene) from a picture rather than from coordinates alone. It traces the picture out of sight and changes nothing. Its shapes come back to front, the largest first kept, each with its thread (by the name the picker has it), its box and either a tool to draw it with in one drag (`ellipse`, `rectangle`) or a few points to click round its edge (`path`, with Curvature) or along it (`line`, with the Pen), in mm where the picture lies once a lesson step imports it with File › Import Reference Image… (80 mm on its longer side, in the middle of the hoop, locked and faded under the drawing). Specks are left out. The answer says how to draw them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "The picture's absolute path (PNG, JPEG, WebP or GIF)." },
+                    "colors": { "type": "integer", "description": "How many colors to read it in, 2–10 (left out: found from the picture). Fewer colors, fewer shapes to draw." },
+                    "most": { "type": "integer", "description": "The most shapes to give, 1–40 (default 24): the largest, in their order back to front." }
                 },
                 "required": ["path"]
             }
@@ -952,6 +987,18 @@ pub fn tool_specs() -> Value {
                 "type": "object",
                 "properties": {
                     "objects": { "description": "The satin shapes to break up: one (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] }
+                },
+                "required": ["objects"]
+            }
+        }),
+        json!({
+            "name": "break_apart_applique",
+            "description": "Break appliqués into their three steps, each an object of its own (Object › Break Apart Appliqué): the placement line, the tack-down and the satin cover, sewn as before with the machine stopping after the first two, so each step can have its own thread and place in the order. With `together` and more than one appliqué (or steps broken apart before), sew like steps of all of them one after another instead (Object › Sew Appliqué Steps Together): every placement line, one stop, every tack-down, one stop, every cover, so the hoop comes off twice for all of them. Not for appliqués whose stitches were edited by hand.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "objects": { "description": "The appliqués (or their steps): one (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] },
+                    "together": { "type": "boolean", "description": "Sew like steps of all of them one after another (default false: each appliqué's steps in its own group, where it was)." }
                 },
                 "required": ["objects"]
             }
@@ -1173,8 +1220,8 @@ pub fn tool_specs() -> Value {
     for t in &mut tools {
         let name = t["name"].as_str().unwrap_or("").to_string();
         let read_only = only_reads(&name);
-        // Every tool that changes something can answer in a line.
-        if !read_only {
+        // Every tool that changes the design can answer in a line.
+        if !read_only && name != "make_picture" {
             t["inputSchema"]["properties"]["terse"] = json!({
                 "type": "boolean",
                 "description": if name == "batch" {
@@ -1186,7 +1233,7 @@ pub fn tool_specs() -> Value {
         }
         let destructive = matches!(
             name.as_str(),
-            "delete_object" | "open_file" | "export" | "save"
+            "delete_object" | "open_file" | "export" | "export_names" | "save"
         );
         if t.get("annotations").is_none() {
             t["annotations"] = if read_only {
@@ -1257,6 +1304,7 @@ fn only_reads(name: &str) -> bool {
             | "get_path"
             | "get_stitches"
             | "machine_status"
+            | "reference_shapes"
     )
 }
 
@@ -1573,6 +1621,7 @@ pub(crate) fn is_read_only_tool(name: &str) -> bool {
             | "check_design"
             | "get_svg"
             | "machine_status"
+            | "reference_shapes"
     )
 }
 
@@ -1771,16 +1820,29 @@ impl Studio {
                     json!(p.width.unwrap_or(zigzag::params::defaults::APPLIQUE_WIDTH)),
                 );
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
-                settings.insert(
-                    "steps".into(),
-                    json!([
-                        "placement line",
-                        "stop: lay fabric",
-                        "tack-down",
-                        "stop: trim fabric",
-                        "satin cover"
-                    ]),
-                );
+                match p.step {
+                    None => {
+                        settings.insert(
+                            "steps".into(),
+                            json!([
+                                "placement line",
+                                "stop: lay fabric",
+                                "tack-down",
+                                "stop: trim fabric",
+                                "satin cover"
+                            ]),
+                        );
+                    }
+                    // (Broken apart: this object sews one step alone.)
+                    Some(st) => {
+                        let what = match st {
+                            zigzag::params::AppliqueStep::Placement => "placement line",
+                            zigzag::params::AppliqueStep::TackDown => "tack-down",
+                            zigzag::params::AppliqueStep::Cover => "satin cover",
+                        };
+                        settings.insert("step".into(), json!(what));
+                    }
+                }
             }
             Kind::Meander => {
                 settings.insert("spacing_mm".into(), json!(p.meander_spacing()));
@@ -2515,16 +2577,20 @@ impl Studio {
         }
         // A short answer was asked for: what's wrong now, to tell what's new.
         let terse = args.get("terse").and_then(Value::as_bool) == Some(true);
-        let before = (terse && name != "batch").then(|| self.problems());
+        let before =
+            (terse && !matches!(name, "batch" | "make_picture" | "reference_shapes")).then(|| self.problems());
         if name == "set_object" && args.get("objects").is_some() {
             return self.set_objects(args);
         }
         let result = match name {
             "batch" => return self.tool_batch(args),
             "trace_image" => self.tool_trace_image(args),
+            "reference_shapes" => self.tool_reference_shapes(args),
+            "make_picture" => self.tool_make_picture(args),
             "place_file" => self.tool_place_file(args),
             "round_corners" => self.tool_round_corners(args),
             "break_into_columns" => self.tool_break_into_columns(args),
+            "break_apart_applique" => self.tool_break_apart_applique(args),
             "create_outlines" => self.tool_create_outlines(args),
             "measure_stitching" => self.tool_measure_stitching(args),
             "get_path" => self.tool_get_path(args),
@@ -2803,6 +2869,24 @@ impl Studio {
                     Err(self.status.clone())
                 }
             }
+            "export" if args.get("format").and_then(Value::as_str) == Some("all") => {
+                let extras = args.get("extras").and_then(Value::as_bool).unwrap_or(true);
+                match args.get("path").and_then(Value::as_str).map(PathBuf::from) {
+                    Some(p) if p.is_absolute() => self
+                        .export_all_to(&p, extras)
+                        .map(|n| {
+                            ToolResult::text(format!(
+                                "Wrote {n} files {} {} ({} stitches): {}.",
+                                if zigzag::formats::bundle::is_zip(&p) { "zipped as" } else { "into" },
+                                p.display(),
+                                self.design.stitch_count(),
+                                zigzag::formats::bundle::FORMATS.join(", "),
+                            ))
+                        })
+                        .map_err(|e| format!("{e:#}")),
+                    _ => Err("path must be absolute".into()),
+                }
+            }
             "export" => {
                 // No format: the one the path ends in, or else the one the
                 // document's machine reads.
@@ -2872,6 +2956,7 @@ impl Studio {
                     _ => Err("path must be absolute".into()),
                 }
             }
+            "export_names" => self.tool_export_names(args),
             "send_to_skitch" => self.tool_send_to_skitch(),
             "send_to_machine" => self.tool_send_to_machine(args),
             "machine_status" => Ok(ToolResult::json(
@@ -3149,6 +3234,7 @@ impl Studio {
                 tool,
                 "save"
                     | "export"
+                    | "export_names"
                     | "send_to_skitch"
                     | "send_to_machine"
                     | "resolve_note"
@@ -3577,6 +3663,22 @@ impl Studio {
         let mut new = Vec::new();
         self.structural(|d| {
             new = d.break_into_columns(&idx)?;
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        self.replan_soon();
+        self.set_selection(&new);
+        Ok(ToolResult::json(
+            &json!({ "made": new.iter().map(|&i| self.object_json(i)).collect::<Vec<_>>() }),
+        ))
+    }
+
+    fn tool_break_apart_applique(&mut self, args: &Value) -> Result<ToolResult, String> {
+        let idx = self.resolve_many(args.get("objects"))?;
+        let together = args.get("together").and_then(Value::as_bool).unwrap_or(false);
+        let mut new = Vec::new();
+        self.structural(|d| {
+            new = d.break_apart_applique(&idx, together)?;
             Ok(())
         })
         .map_err(|e| format!("{e:#}"))?;
@@ -4560,11 +4662,20 @@ impl Studio {
         };
         if let Some(k) = args.get("kind") {
             let k = k.as_str().and_then(Kind::parse).ok_or(
-                "`kind` must be fill, satin, run, contour, blanket, applique, meander, ripple, cross, tartan, motif, manual or skip",
+                "`kind` must be fill, satin, run, contour, blanket, applique, meander, ripple, cross, tartan, motif, manual, photo or skip",
             )?;
             if !allowed.contains(&k) {
+                let why = if matches!(self.doc.shapes[i].geometry, Geometry::Stroke { .. }) {
+                    "it's a stroke"
+                } else if self.doc.shapes[i].photo.is_some() {
+                    "it's a photo"
+                } else if k == Kind::Photo {
+                    "only a photo object can be sewn as photo"
+                } else {
+                    "that stitch type doesn't fit this shape"
+                };
                 return Err(format!(
-                    "{} can't be {} (it's a stroke; use {})",
+                    "{} can't be {} ({why}; use {})",
                     self.names[i],
                     k.name(),
                     allowed
@@ -4582,20 +4693,28 @@ impl Studio {
         if let Some(v) = num("spacing_mm")? {
             // (The open stitches are spaced wider than rows of fill: as
             // far as their panels go.)
-            let most = match p.kind {
-                Some(Kind::Meander) => 8.0,
-                Some(Kind::Blanket | Kind::Ripple) => 6.0,
-                _ => 2.0,
+            let (least, most) = match p.kind {
+                Some(Kind::Meander) => (0.1, 8.0),
+                Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
+                Some(Kind::Photo) => (
+                    *zigzag::photo::SPACING_MM.start(),
+                    *zigzag::photo::SPACING_MM.end(),
+                ),
+                _ => (0.1, 2.0),
             };
-            p.spacing = v.map(|x| x.clamp(0.1, most));
+            p.spacing = v.map(|x| x.clamp(least, most));
         } else if args.get("kind").is_some() {
             // (A wide meander made a fill keeps rows a fill can have.)
-            let most = match p.kind {
-                Some(Kind::Meander) => 8.0,
-                Some(Kind::Blanket | Kind::Ripple) => 6.0,
-                _ => 2.0,
+            let (least, most) = match p.kind {
+                Some(Kind::Meander) => (0.1, 8.0),
+                Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
+                Some(Kind::Photo) => (
+                    *zigzag::photo::SPACING_MM.start(),
+                    *zigzag::photo::SPACING_MM.end(),
+                ),
+                _ => (0.1, 2.0),
             };
-            p.spacing = p.spacing.map(|x: f64| x.min(most));
+            p.spacing = p.spacing.map(|x: f64| x.clamp(least, most));
         }
         if let Some(v) = num("length_mm")? {
             p.len = v.map(|x| x.clamp(0.5, 10.0));
@@ -5011,22 +5130,49 @@ impl Studio {
             .filter(|_| !self.batching)
             .map(|listed| self.block_pin(listed, &[i]));
         let angle_was = self.doc.shapes[i].params.fill_angle();
+        let photo_to_manual = self.doc.shapes[i].params.kind == Some(Kind::Photo)
+            && self.doc.shapes[i].photo.is_some()
+            && p.kind == Some(Kind::Manual);
         self.structural(|d| {
-            d.shapes[i].params = p;
-            d.shapes[i].color = color;
+            let idx = if photo_to_manual {
+                let k = d.photo_to_manual(i)?;
+                // Preserve photo_to_manual's converted stroke/manual shape and
+                // apply the non-photo settings requested in this call.
+                let mut merged = d.shapes[k].params.clone();
+                merged.thread = p.thread;
+                merged.order = p.order;
+                merged.via = p.via;
+                merged.trim = p.trim;
+                merged.trim_before = p.trim_before;
+                merged.stop = p.stop;
+                merged.join = p.join;
+                merged.keep = p.keep;
+                merged.agent_set = p.agent_set;
+                merged.hide = p.hide;
+                merged.lock = p.lock;
+                d.shapes[k].params = merged;
+                d.shapes[k].color = color;
+                k
+            } else {
+                d.shapes[i].params = p;
+                d.shapes[i].color = color;
+                i
+            };
             // (A line kept goes round with an angle set: see `turn_line`.)
-            if matches!(line, Line::Keep) && d.shapes[i].params.fill_angle() != angle_was {
-                d.turn_line(i, angle_was);
+            if !photo_to_manual && matches!(line, Line::Keep) && d.shapes[idx].params.fill_angle() != angle_was {
+                d.turn_line(idx, angle_was);
             }
-            match &line {
-                Line::Along(path) => zigzag::design::set_fill_line(&mut d.shapes[i], Some(path)),
-                Line::Follow => {
-                    d.follow_shape(&[i])?;
+            if !photo_to_manual {
+                match &line {
+                    Line::Along(path) => zigzag::design::set_fill_line(&mut d.shapes[idx], Some(path)),
+                    Line::Follow => {
+                        d.follow_shape(&[idx])?;
+                    }
+                    Line::Shape(shape) => {
+                        d.lay_rows(&[idx], *shape)?;
+                    }
+                    Line::Keep | Line::None => {}
                 }
-                Line::Shape(shape) => {
-                    d.lay_rows(&[i], *shape)?;
-                }
-                Line::Keep | Line::None => {}
             }
             if let Some(pin) = &pin {
                 pin.apply(d);
@@ -5034,7 +5180,12 @@ impl Studio {
             Ok(())
         })
         .map_err(|e| format!("{e:#}"))?;
-        let mut i = i;
+        let mut i = self
+            .doc
+            .shapes
+            .iter()
+            .position(|s| s.uid == uid)
+            .unwrap_or(i);
         if let Some(pin) = pin {
             i = pin.index_of(i);
             self.dock_ui.sequence_listed = pin.uids;
@@ -6158,7 +6309,7 @@ impl Studio {
     fn tool_offer_choices(&mut self, args: &Value) -> Result<ToolResult, String> {
         /// Steps a choice can't have: what reaches outside this document
         /// or its history.
-        const NOT: [&str; 15] = [
+        const NOT: [&str; 16] = [
             "teach",
             "ask_teach_or_do",
             "redo",
@@ -6167,6 +6318,7 @@ impl Studio {
             "switch_document",
             "save",
             "export",
+            "export_names",
             "send_to_skitch",
             "send_to_machine",
             "undo",
@@ -7181,7 +7333,7 @@ impl Studio {
 
     /// The document's shapes as drawn, for render_preview's artwork view:
     /// what's hidden or not sewn left out.
-    fn artwork(&self) -> Vec<Art> {
+    pub(crate) fn artwork(&self) -> Vec<Art> {
         self.doc
             .shapes
             .iter()
@@ -10293,7 +10445,7 @@ mod tests {
         let every = names(&all);
         // The teacher: what reads, the guide and teach. Nothing that edits.
         let teacher = names(&specs_for(&all, Some(Role::Teacher)));
-        assert!(teacher.iter().all(|n| teacher_tool(n)) && teacher.len() == 15, "{teacher:?}");
+        assert!(teacher.iter().all(|n| teacher_tool(n)) && teacher.len() == 17, "{teacher:?}");
         for n in ["teach", "gui_guide", "get_design", "render_preview"] {
             assert!(teacher.iter().any(|t| t == n), "{n}");
         }
@@ -10301,11 +10453,11 @@ mod tests {
             assert!(!teacher.iter().any(|t| t == n), "{n}");
             assert!(role_refuses(Role::Teacher, n).is_some(), "{n}");
         }
-        // The work agent: everything but teach, and a card that doesn't
+        // The work agent: everything but teach and make_picture, and a card that doesn't
         // send it to a tool it hasn't got.
         let work = specs_for(&all, Some(Role::Work));
         let listed = names(&work);
-        assert_eq!(listed.len(), every.len() - 1);
+        assert_eq!(listed.len(), every.len() - 2);
         assert!(!listed.iter().any(|n| n == "teach") && role_refuses(Role::Work, "teach").is_some());
         assert!(role_refuses(Role::Work, "set_object").is_none());
         let card = work.as_array().unwrap().iter().find(|t| t["name"] == "ask_teach_or_do").unwrap()["description"].as_str().unwrap();
@@ -10351,7 +10503,7 @@ mod tests {
         };
         let listed = |to: &str| names(&ask(to, "tools/list")["result"]["tools"]);
         assert_eq!(listed("/mcp?panel=1&role=teacher"), teacher);
-        assert_eq!(listed("/mcp?panel=1&role=work").len(), every.len() - 1);
+        assert_eq!(listed("/mcp?panel=1&role=work").len(), every.len() - 2);
         assert_eq!(listed("/mcp?panel=1"), every);
         assert_eq!(listed("/mcp"), every);
         assert_eq!(listed("/mcp?role=teacher"), every, "a role is the panel's agents' alone");

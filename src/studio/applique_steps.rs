@@ -1,0 +1,163 @@
+//! Object › Break Apart Appliqué and Object › Sew Appliqué Steps
+//! Together, on the selection (see `zigzag::document::applique`).
+
+use crate::app::Studio;
+use zigzag::params::Kind;
+use zigzag::{tr, trn};
+
+impl Studio {
+    /// The selected appliqués still whole, and the steps of ones broken
+    /// apart, how many of each.
+    fn selected_appliques(&self) -> (usize, usize) {
+        let mut out = (0, 0);
+        for i in self.sel_indices() {
+            let p = &self.doc.shapes[i].params;
+            if p.kind == Some(Kind::Applique) {
+                if p.step.is_some() {
+                    out.1 += 1;
+                } else {
+                    out.0 += 1;
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether Object › Break Apart Appliqué has something to break.
+    pub(crate) fn can_break_apart_applique(&self) -> bool {
+        self.selected_appliques().0 > 0
+    }
+
+    /// Whether Object › Sew Appliqué Steps Together has more than one
+    /// appliqué's steps to sew together.
+    pub(crate) fn can_sew_applique_together(&self) -> bool {
+        let (whole, steps) = self.selected_appliques();
+        whole + steps.div_ceil(3) > 1
+    }
+
+    /// Break the selected appliqués apart (`together`: and sew like steps
+    /// of all of them one after another). One undo step.
+    pub(crate) fn break_apart_applique_selected(&mut self, together: bool) {
+        let idx = self.sel_indices();
+        let mut new = Vec::new();
+        match self.structural(|d| {
+            new = d.break_apart_applique(&idx, together)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                self.set_selection(&new);
+                self.status = if together {
+                    trn!(
+                        "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
+                        "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
+                        n = new.len()
+                    )
+                } else {
+                    trn!(
+                        "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own.",
+                        "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own.",
+                        n = new.len() / 3
+                    )
+                };
+            }
+            Err(e) => {
+                self.status = tr!("Couldn't break the appliqué apart: {error}", error = format!("{e:#}"))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Studio;
+    use crate::commands::Action;
+    use eframe::egui::Vec2;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use serde_json::json;
+    use zigzag::params::AppliqueStep;
+
+    fn studio() -> Harness<'static, Studio> {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(2);
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30">
+            <rect id="leaf_applique" x="0" y="0" width="20" height="20" fill="#336699"/>
+            <rect id="moon_applique" x="30" y="0" width="20" height="20" fill="#336699"/></svg>"##;
+        assert!(!h.state_mut().run_tool("add_svg", &json!({ "svg": svg, "replace": true })).is_error);
+        h.state_mut().request_fit();
+        planned(&mut h);
+        h
+    }
+
+    fn planned(h: &mut Harness<'_, Studio>) {
+        for _ in 0..300 {
+            h.run_steps(1);
+            if h.state().plan_is_current() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(3);
+        assert!(h.state().plan_is_current());
+    }
+
+    fn named(h: &Harness<'_, Studio>, name: &str) -> usize {
+        h.state().names.iter().position(|n| n == name).unwrap_or_else(|| panic!("no {name}: {:?}", h.state().names))
+    }
+
+    #[test]
+    fn break_apart_applique_from_the_menu_makes_three_steps_sewn_as_before() {
+        let mut h = studio();
+        let before: Vec<usize> = h.state().design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
+        let leaf = named(&h, "leaf");
+        h.state_mut().set_selection(&[leaf]);
+        assert!(h.state().action_enabled(Action::BreakApartApplique));
+        assert!(!h.state().action_enabled(Action::SewAppliqueTogether), "one appliqué: nothing to sew together");
+        let undo = h.state().undo.len();
+        h.state_mut().run_action(Action::BreakApartApplique);
+        planned(&mut h);
+        assert_eq!(h.state().undo.len(), undo + 1, "one undo step");
+        assert_eq!(h.state().sel_indices().len(), 3, "{}", h.state().status);
+        let after: Vec<usize> = h.state().design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
+        assert_eq!(after, before, "sewn as before");
+        assert!(!h.state().action_enabled(Action::BreakApartApplique), "broken apart already");
+        // The tack-down's panel says what it sews.
+        let tack = named(&h, "leaf tack-down");
+        h.state_mut().set_selection(&[tack]);
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Sews the tack-down alone").is_some());
+        assert!(h.query_by_label("Cover").is_none(), "the cover's settings are the cover's");
+    }
+
+    #[test]
+    fn sewn_together_from_the_menu_the_machine_stops_twice() {
+        let mut h = studio();
+        let all: Vec<usize> = (0..h.state().doc.shapes.len()).collect();
+        h.state_mut().set_selection(&all);
+        assert!(h.state().action_enabled(Action::SewAppliqueTogether));
+        h.state_mut().run_action(Action::SewAppliqueTogether);
+        planned(&mut h);
+        assert_eq!(h.state().design.blocks.len(), 3, "{}", h.state().status);
+        let steps: Vec<_> = h.state().sel_indices().iter().map(|&i| h.state().doc.shapes[i].params.step).collect();
+        assert_eq!(
+            steps,
+            [AppliqueStep::Placement, AppliqueStep::Placement, AppliqueStep::TackDown, AppliqueStep::TackDown, AppliqueStep::Cover, AppliqueStep::Cover]
+                .map(Some)
+        );
+    }
+
+    #[test]
+    fn agents_break_appliques_apart_and_sew_them_together() {
+        let mut h = studio();
+        let s = h.state_mut();
+        let r = s.run_tool("break_apart_applique", &json!({ "objects": ["leaf", "moon"], "together": true }));
+        assert!(!r.is_error, "{r:?}");
+        let r = s.run_tool("get_design", &json!({}));
+        assert!(format!("{r:?}").contains("tack-down"), "steps are said");
+        let r = s.run_tool("break_apart_applique", &json!({ "objects": "leaf placement" }));
+        assert!(r.is_error, "broken apart already");
+    }
+}

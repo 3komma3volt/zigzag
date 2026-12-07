@@ -609,8 +609,9 @@ impl Document {
             // Touching shapes alike: one set each.
             let alike = |a: usize, b: usize| {
                 let (x, y) = (&self.shapes[inputs[a]], &self.shapes[inputs[b]]);
-                x.color == y.color
-                    && x.params.kind.unwrap_or(Kind::Fill) == y.params.kind.unwrap_or(Kind::Fill)
+                let kx = x.params.kind.unwrap_or(Kind::Fill);
+                let ky = y.params.kind.unwrap_or(Kind::Fill);
+                x.color == y.color && kx == ky && kx != Kind::Photo
             };
             let areas_now: Vec<Vec<Polyline>> = (0..n).map(|k| now(k, &left)).collect();
             // (Each shape grown once, when first asked about, and only

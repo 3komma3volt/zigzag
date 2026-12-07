@@ -25,8 +25,24 @@ pub const DATA_END: u16 = 0x05;
 const FEED_LENGTH: f64 = 50.0;
 const TARGET_LENGTH: f64 = 8.0;
 const MAX_POINTS: usize = 5;
-/// Lock stitch offset from the anchor point, units.
-const LOCK_SIZE: f64 = 2.0;
+/// How long a lock stitch is, units: 0.7 mm, sewn from the anchor point
+/// along the stitching and back. The size and the counts below are what
+/// a PP1 gets from Artspira for one of Brother's designs, read from
+/// Bluetooth recordings (2026-12-06): the design's own ties (once out
+/// and back at each start and end) plus the ones Artspira's converter
+/// adds (0.7-0.8 mm: twice after a cut and at the start, once before a
+/// change of thread, none before a cut or at the end). (Respira's are eight of 0.4 mm, 0.2 either side
+/// of the anchor, everywhere: a size its author came to by trial. On a
+/// knit both ends of a stitch that short are in one hole: the knot held
+/// nothing, a start came undone when its tail was pulled, and after a
+/// cut the thread wasn't caught at all.)
+const LOCK_SIZE: f64 = 7.0;
+/// Times out and back where a thread starts, or starts again after a cut.
+const TIE_IN: usize = 3;
+/// Before a cut, and at the end of the design.
+const TIE_OFF: usize = 1;
+/// Before a change of thread.
+const TIE_OFF_COLOR: usize = 2;
 
 /// Input stitch in Respira's representation: absolute position (units),
 /// command bits, color block index.
@@ -109,10 +125,14 @@ fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
     let mut seen = 0u32;
     for (bi, blk) in d.blocks.iter().enumerate() {
         for (ri, run) in blk.runs.iter().enumerate() {
-            let Some(&first) = run.pts.first() else {
+            let first_i = run.pts.iter().position(|p| p.x.is_finite() && p.y.is_finite());
+            let Some(first_i) = first_i else {
+                seen += run.pts.len() as u32;
                 continue;
             };
-            let mut rest = &run.pts[..];
+            seen += first_i as u32;
+            let first = run.pts[first_i];
+            let mut rest = &run.pts[first_i..];
             if !out.is_empty() {
                 let mut cmd = if ri > 0 && run.trim_before {
                     MOVE | TRIM
@@ -137,10 +157,13 @@ fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
                 });
                 seen += 1;
                 count.push(seen);
-                rest = &run.pts[1..];
+                rest = &run.pts[first_i + 1..];
             }
             for q in rest {
                 seen += 1;
+                if !q.x.is_finite() || !q.y.is_finite() {
+                    continue;
+                }
                 let (x, y) = (q.x.round(), q.y.round());
                 // Respira drops exact repeats of the previous position.
                 if out.last().is_some_and(|s| s.x == x && s.y == y) {
@@ -210,21 +233,29 @@ fn lock_direction(ss: &[InStitch], i: usize, ahead: bool) -> (f64, f64) {
 }
 
 fn push(out: &mut Vec<u8>, x: i32, y: i32, xflag: u16, yflag: u16) {
+    // 13-bit signed coordinate range (-409.6..409.5 mm) so out-of-range
+    // coordinates clamp rather than wrapping modulo 819.2 mm.
+    let x = x.clamp(-4096, 4095);
+    let y = y.clamp(-4096, 4095);
     let xe = (((x << 3) & 0xFFFF) as u16 & 0xFFF8) | xflag;
     let ye = ((y << 3) & 0xFFFF) as u16 | yflag;
     out.extend_from_slice(&xe.to_le_bytes());
     out.extend_from_slice(&ye.to_le_bytes());
 }
 
-fn locks(out: &mut Vec<u8>, x: i32, y: i32, dir: (f64, f64)) {
+/// Lock stitches at (x, y): out along `dir` and back, `times` over,
+/// ending on the point itself (the stitching goes on from there, over
+/// them). `end` is the X flag of the last one: Artspira marks the end of
+/// a thread, and of the design, on the tie-off's last stitch.
+fn locks(out: &mut Vec<u8>, x: i32, y: i32, dir: (f64, f64), times: usize, end: u16) {
     let (dx, dy) = (dir.0 * LOCK_SIZE / 8.0, dir.1 * LOCK_SIZE / 8.0);
-    for i in 0..8 {
-        let s = if i % 2 == 0 { 1.0 } else { -1.0 };
+    for i in 0..times * 2 {
+        let s = if i % 2 == 0 { 1.0 } else { 0.0 };
         push(
             out,
             js_round(x as f64 + dx * s),
             js_round(y as f64 + dy * s),
-            0,
+            if i + 1 == times * 2 { end } else { 0 },
             0,
         );
     }
@@ -241,9 +272,11 @@ pub fn encode(d: &Design) -> PenData {
     pen
 }
 
-/// Port of Respira's `encodeStitchesToPen`, kept structurally identical so the
-/// output matches it byte for byte, but for one thing: a short move the plan
-/// trims (or ties) is locked at both ends, and carried across uncut.
+/// Port of Respira's `encodeStitchesToPen`, kept structurally identical.
+/// The output differs from it in two things: a short move the plan trims
+/// (or ties) is locked at both ends, and carried across uncut; and the
+/// lock stitches, and the records round a change of thread and the end,
+/// are as Artspira sends them (see [`LOCK_SIZE`]).
 pub fn encode_stitches(ss: &[InStitch]) -> PenData {
     let mut out = Vec::with_capacity(ss.len() * 4 + 256);
     // Per record: the input stitch it came from, and its color.
@@ -270,13 +303,13 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
         let first = i == 0;
 
         if cmd & MOVE != 0 {
-            let dist = (((x - px) as f64).powi(2) + ((y - py) as f64).powi(2)).sqrt();
+            let dist = ((f64::from(x) - f64::from(px)).powi(2) + (f64::from(y) - f64::from(py)).powi(2)).sqrt();
             // A long jump is cut, locked on both sides.
             if !first && dist > FEED_LENGTH {
-                locks(&mut out, px, py, lock_direction(ss, i - 1, false));
+                locks(&mut out, px, py, lock_direction(ss, i - 1, false), TIE_OFF, 0);
                 tag(&out, i.saturating_sub(1), color);
                 push(&mut out, x, y, 0, FEED | CUT);
-                locks(&mut out, x, y, lock_direction(ss, i, true));
+                locks(&mut out, x, y, lock_direction(ss, i, true), TIE_IN, 0);
                 tag(&out, i, color);
                 px = x;
                 py = y;
@@ -292,10 +325,10 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
             // only, and a thread cut and started again within a few
             // millimetres is one more start for the machine to miss.)
             if !first && cmd & (TIE | TRIM) != 0 {
-                locks(&mut out, px, py, lock_direction(ss, i - 1, false));
+                locks(&mut out, px, py, lock_direction(ss, i - 1, false), TIE_OFF, 0);
                 tag(&out, i.saturating_sub(1), color);
                 push(&mut out, x, y, 0, FEED);
-                locks(&mut out, x, y, lock_direction(ss, i, true));
+                locks(&mut out, x, y, lock_direction(ss, i, true), TIE_IN, 0);
                 tag(&out, i, color);
                 px = x;
                 py = y;
@@ -314,12 +347,16 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
         let last = i == ss.len() - 1 || cmd & END != 0;
         let next = ss.get(i + 1);
         let color_change = !last && next.is_some_and(|n| n.color != color);
-        push(&mut out, x, y, if last { DATA_END } else { 0 }, yflag);
+        push(&mut out, x, y, 0, yflag);
         px = x;
         py = y;
 
         if first {
-            locks(&mut out, x, y, lock_direction(ss, i, true));
+            locks(&mut out, x, y, lock_direction(ss, i, true), TIE_IN, 0);
+        }
+        if last {
+            // (Respira ends on the last stitch, untied.)
+            locks(&mut out, x, y, lock_direction(ss, i, false), TIE_OFF, DATA_END);
         }
         tag(&out, i, color);
 
@@ -327,21 +364,27 @@ pub fn encode_stitches(ss: &[InStitch]) -> PenData {
             let n = *next.unwrap();
             let (nx, ny) = (js_round(n.x), js_round(n.y));
             let next_is_jump = n.cmd & MOVE != 0;
-            locks(&mut out, x, y, lock_direction(ss, i, true));
-            push(&mut out, x, y, COLOR_END, CUT);
+            // Back over what was sewn, the thread's end marked on the
+            // tie-off's last stitch; then the move to the next thread's
+            // start, cut when it's a long one. (Respira ties off toward
+            // the next thread's first stitch, adds a record for the end
+            // with a cut on it, and never cuts on the move.)
+            locks(&mut out, x, y, lock_direction(ss, i, false), TIE_OFF_COLOR, COLOR_END);
             tag(&out, i, color);
             if next_is_jump {
                 i += 1;
             }
             if nx != x || ny != y {
-                push(&mut out, nx, ny, 0, FEED);
+                let far = ((f64::from(nx) - f64::from(x)).powi(2) + (f64::from(ny) - f64::from(y)).powi(2)).sqrt()
+                    > FEED_LENGTH;
+                push(&mut out, nx, ny, 0, if far { FEED | CUT } else { FEED });
             }
             // Mirrors Respira: `i` was already advanced past the jump, so this
             // looks one stitch further ahead than the jump target. Harmless (it
             // only picks the tie-in direction), and it keeps the output identical.
             let next_idx = if next_is_jump { i + 2 } else { i + 1 };
             let dir_idx = if next_idx < ss.len() { next_idx } else { i };
-            locks(&mut out, nx, ny, lock_direction(ss, dir_idx, true));
+            locks(&mut out, nx, ny, lock_direction(ss, dir_idx, true), TIE_IN, 0);
             tag(&out, i, n.color);
             px = nx;
             py = ny;
@@ -402,9 +445,12 @@ mod tests {
         InStitch { x, y, cmd, color }
     }
 
-    /// Expected output worked out by hand from Respira's encodeStitchesToPen.
+    /// Expected output worked out by hand: Respira's encodeStitchesToPen,
+    /// with the lock stitches and end marks Artspira sends (0.7 mm out
+    /// along the stitching and back: three times at a start, twice
+    /// before a change of thread, once at the end).
     #[test]
-    fn matches_hand_computed_respira_sequence() {
+    fn matches_hand_computed_sequence() {
         let input = [
             st(0.0, 0.0, 0, 0),
             st(10.0, 0.0, 0, 0),
@@ -414,23 +460,41 @@ mod tests {
         let got = decode(&encode_stitches(&input).bytes);
         let mut want: Vec<(i32, i32, u16, u16)> = vec![(0, 0, 0, 0)];
         // Tie-in at the start, pointing toward the next stitch (+x).
-        for _ in 0..4 {
-            want.extend([(2, 0, 0, 0), (-2, 0, 0, 0)]);
+        for _ in 0..3 {
+            want.extend([(7, 0, 0, 0), (0, 0, 0, 0)]);
         }
         want.push((10, 0, 0, 0));
         want.push((20, 0, 0, 0));
-        // Color change: tie-off toward the next stitch (+y), stop+cut, move, tie-in.
-        for _ in 0..4 {
-            want.extend([(20, 2, 0, 0), (20, -2, 0, 0)]);
-        }
-        want.push((20, 0, COLOR_END, CUT));
+        // Color change: tie-off back over what was sewn (-x), its last
+        // stitch the thread's end; a short move, so no cut; tie-in.
+        want.extend([(13, 0, 0, 0), (20, 0, 0, 0), (13, 0, 0, 0)]);
+        want.push((20, 0, COLOR_END, 0));
         want.push((20, 10, 0, FEED));
-        // Nothing ahead to aim at: diagonal fallback (±1.41 → rounds to 21/19, 11/9).
-        for _ in 0..4 {
-            want.extend([(21, 11, 0, 0), (19, 9, 0, 0)]);
+        // Nothing ahead to aim at: diagonal fallback (4.95 each way).
+        for _ in 0..3 {
+            want.extend([(25, 15, 0, 0), (20, 10, 0, 0)]);
         }
-        want.push((20, 10, DATA_END, 0));
+        want.push((20, 10, 0, 0));
+        // Tie-off at the end, back the way it came.
+        want.extend([(20, 3, 0, 0), (20, 10, DATA_END, 0)]);
         assert_eq!(got, want);
+    }
+
+    /// A thread that starts more than 5 mm from where the last one ended
+    /// is cut on the way there, as Artspira does.
+    #[test]
+    fn a_long_move_to_the_next_thread_is_cut() {
+        let input = [
+            st(0.0, 0.0, 0, 0),
+            st(10.0, 0.0, 0, 0),
+            st(100.0, 0.0, MOVE, 1),
+            st(110.0, 0.0, 0, 1),
+        ];
+        let got = decode(&encode_stitches(&input).bytes);
+        let k = got.iter().position(|s| s.2 == COLOR_END).unwrap();
+        assert_eq!(got[k], (10, 0, COLOR_END, 0));
+        assert_eq!(got[k + 1], (100, 0, 0, FEED | CUT));
+        assert_eq!(got.last().unwrap(), &(110, 0, DATA_END, 0));
     }
 
     #[test]
@@ -453,19 +517,21 @@ mod tests {
         );
         // The short one is a feed with the thread in.
         assert!(got.contains(&(120, 0, 0, FEED)));
-        // 1 + 8 (start) + 1, then three times 8 (tie-off) + 1 (move) + 8 (tie-in) + 1.
-        assert_eq!(got.len(), 64);
-        assert_eq!(got.last().unwrap().2, DATA_END);
-        // Round each move: eight stitches where the thread ends (±0.2 mm
-        // back along what was sewn), eight where it starts again.
+        // 1 + 6 (start) + 1, three times 2 (tie-off) + 1 (move) + 6
+        // (tie-in) + 1, and 2 (tie-off at the end).
+        assert_eq!(got.len(), 40);
+        assert_eq!(got.last().unwrap(), &(200, 0, DATA_END, 0));
+        // Round each move: two stitches where the thread ends (0.7 mm
+        // back along what was sewn, and to the end again), six where
+        // it starts again (0.7 mm on, and back, three times).
         for k in (0..got.len()).filter(|&k| got[k].3 & FEED != 0) {
-            let (from, to) = (got[k - 9], got[k]);
-            for (j, s) in got[k - 8..k].iter().enumerate() {
-                let dx = if j % 2 == 0 { -2 } else { 2 };
+            let (from, to) = (got[k - 3], got[k]);
+            for (j, s) in got[k - 2..k].iter().enumerate() {
+                let dx = if j % 2 == 0 { -7 } else { 0 };
                 assert_eq!(*s, (from.0 + dx, from.1, 0, 0), "tie-off at {k}");
             }
-            for (j, s) in got[k + 1..k + 9].iter().enumerate() {
-                let dx = if j % 2 == 0 { 2 } else { -2 };
+            for (j, s) in got[k + 1..k + 7].iter().enumerate() {
+                let dx = if j % 2 == 0 { 7 } else { 0 };
                 assert_eq!(*s, (to.0 + dx, to.1, 0, 0), "tie-in at {k}");
             }
         }
@@ -500,9 +566,9 @@ mod tests {
         ];
         let got = decode(&encode_stitches(&input).bytes);
         assert!(got.iter().all(|s| s.3 & CUT == 0));
-        // 1 + 8 (start) + 1 + 1 (feed) + 1
+        // 1 + 6 (start) + 1 + 1 (feed) + 1 + 2 (end)
         assert_eq!(got.len(), 12);
-        assert_eq!(got[10], (40, 0, 0, FEED));
+        assert_eq!(got[8], (40, 0, 0, FEED));
     }
 
     #[test]
@@ -597,5 +663,13 @@ mod tests {
         assert_eq!(pen.thread_at(b1, true), Some(1));
         assert_eq!(pen.thread_at(b1 - 1, true), Some(1));
         assert_eq!(pen.thread_at(b1 - 1, false), Some(0));
+    }
+
+    #[test]
+    fn coordinates_clamp_to_13_bit() {
+        // Coordinates outside 13-bit signed range clamp instead of wrapping signs.
+        let extreme = [st(5000.0, -5000.0, 0, 0), st(5010.0, -5000.0, 0, 0)];
+        let dec = decode(&encode_stitches(&extreme).bytes);
+        assert_eq!((dec[0].0, dec[0].1), (4095, -4096));
     }
 }

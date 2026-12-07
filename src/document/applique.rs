@@ -1,0 +1,460 @@
+//! Object › Break Apart Appliqué: an appliqué's three steps (placement
+//! line, tack-down, satin cover) made three objects of their own, each
+//! with its own thread, settings and place in the sewing order, the
+//! machine stopping after the first two as before. As Hatch's Break Apart
+//! does for an appliqué.
+//!
+//! Object › Sew Appliqué Steps Together goes on from there for several
+//! appliqués at once, as Wilcom's Combine Appliqué Components does: every
+//! placement line, one stop, every tack-down, one stop, every cover. The
+//! hoop comes off twice, not twice for each piece.
+//!
+//! Each step is the appliqué it came from, copied, sewing that step alone
+//! (`step=` in its id: see [`AppliqueStep`]), so what's sewn is what was
+//! sewn before, stitch for stitch.
+
+use super::Document;
+use crate::params::{AppliqueStep, Kind};
+use crate::svg::{Geometry, Part};
+use anyhow::{Result, bail};
+use std::collections::HashMap;
+
+impl Document {
+    /// Break each appliqué of `indices` into its three steps, each in a
+    /// group of its own (see the module). With `together`, sew like steps
+    /// of all of them (steps broken apart before included) one after
+    /// another instead, in one group. Returns the steps' indices, in
+    /// sewing order.
+    pub fn break_apart_applique(&mut self, indices: &[usize], together: bool) -> Result<Vec<usize>> {
+        // All or nothing: a refusal part-way leaves the document as it was.
+        let mut next = self.clone();
+        let made = next.applique_steps(indices, together)?;
+        *self = next;
+        Ok(made)
+    }
+
+    fn applique_steps(&mut self, indices: &[usize], together: bool) -> Result<Vec<usize>> {
+        let mut uids: Vec<usize> = indices
+            .iter()
+            .filter_map(|&i| self.shapes.get(i))
+            .map(|s| s.uid)
+            .collect();
+        self.sync()?;
+        // (In the order they're sewn.)
+        uids.sort_by_key(|u| self.index_of_uid(*u));
+        uids.dedup();
+        let mut why = "select an appliqué";
+        // Whole appliqués to break, and steps broken apart before.
+        let mut whole: Vec<usize> = Vec::new();
+        let mut steps: Vec<(usize, AppliqueStep)> = Vec::new();
+        for &uid in &uids {
+            let Some(i) = self.index_of_uid(uid) else { continue };
+            let s = &self.shapes[i];
+            if s.params.kind != Some(Kind::Applique) || s.part != Part::Fill || !matches!(s.geometry, Geometry::Fill { .. })
+            {
+                continue;
+            }
+            if self.lettering(i).is_some() {
+                why = "turn the text into shapes first (Type › Create Outlines)";
+                continue;
+            }
+            if s.stitches.is_some() {
+                why = "its stitches were edited by hand: discard the edits first (Object › Discard Stitch Edits)";
+                continue;
+            }
+            match s.params.step {
+                None => whole.push(uid),
+                Some(st) => steps.push((uid, st)),
+            }
+        }
+        if whole.is_empty() && !(together && steps.len() > 1) {
+            if !steps.is_empty() {
+                why = "that appliqué is broken apart already";
+            }
+            bail!("{why}");
+        }
+        // Each whole one: itself the placement line, and two copies of it
+        // the tack-down and the cover, just after it in the sewing order.
+        let mut broken: Vec<[usize; 3]> = Vec::new();
+        for uid in whole {
+            let Some(i) = self.index_of_uid(uid) else { continue };
+            let name = self.name_of(i);
+            let mut copies = Vec::new();
+            for _ in 0..2 {
+                let i = self.index_of_uid(uid).expect("still there");
+                let made = self.copy_beside(i)?;
+                // (An outline the element has stays with the original only.)
+                let strokes: Vec<usize> =
+                    made.iter().copied().filter(|&k| self.shapes[k].part == Part::Stroke).collect();
+                let fill = made
+                    .iter()
+                    .copied()
+                    .find(|&k| self.shapes[k].part == Part::Fill)
+                    .map(|k| self.shapes[k].uid);
+                if !strokes.is_empty() {
+                    self.delete_many(&strokes)?;
+                }
+                copies.push(fill.ok_or_else(|| anyhow::anyhow!("couldn't copy {name}"))?);
+            }
+            let i = self.index_of_uid(uid).expect("still there");
+            let [tack, cover] = [copies[0], copies[1]];
+            // What's said of the appliqué as a whole goes with its last step.
+            let (trim, stop, join) = {
+                let p = &self.shapes[i].params;
+                (p.trim, p.stop, p.join)
+            };
+            for (u, st) in [(uid, AppliqueStep::Placement), (tack, AppliqueStep::TackDown), (cover, AppliqueStep::Cover)] {
+                let k = self.index_of_uid(u).expect("made");
+                let p = &mut self.shapes[k].params;
+                p.step = Some(st);
+                if st == AppliqueStep::Cover {
+                    (p.trim, p.stop, p.join) = (trim, stop, join);
+                    p.trim_before = None;
+                    p.via = None;
+                } else {
+                    (p.trim, p.stop, p.join) = (None, Some(true), None);
+                    if st == AppliqueStep::TackDown {
+                        p.trim_before = None;
+                        p.via = None;
+                    }
+                }
+            }
+            self.move_after(&[tack, cover], uid);
+            // Filter out words that `Document::rename` refuses (e.g. `tl-*` or
+            // stitch-setting tokens inside an imported SVG id).
+            let safe_words: Vec<&str> = name
+                .split(|c: char| c.is_whitespace() || matches!(c, '_' | ',' | ';' | '=' | '#' | '"'))
+                .filter(|w| !w.is_empty() && Document::name_words_typed(w).is_ok())
+                .collect();
+            let safe_name = if safe_words.is_empty() {
+                "shape".to_string()
+            } else {
+                safe_words.join(" ")
+            };
+            for (u, word) in [(uid, "placement"), (tack, "tack-down"), (cover, "cover")] {
+                let k = self.index_of_uid(u).expect("made");
+                self.rename(k, &format!("{safe_name} {word}"))?;
+            }
+            broken.push([uid, tack, cover]);
+            steps.extend([(uid, AppliqueStep::Placement), (tack, AppliqueStep::TackDown), (cover, AppliqueStep::Cover)]);
+        }
+        if !together {
+            for b in &broken {
+                let idx: Vec<usize> = b.iter().filter_map(|&u| self.index_of_uid(u)).collect();
+                let name = self.name_of(idx[0]);
+                let name = name.strip_suffix("_placement").unwrap_or(&name).to_string();
+                let g = self.group_in_place(&idx)?;
+                self.rename_group(&g, &format!("{name} appliqué"))?;
+            }
+            self.sync()?;
+            return Ok(broken.iter().flatten().filter_map(|&u| self.index_of_uid(u)).collect());
+        }
+        // Together: every placement line, then every tack-down, then every
+        // cover, where the first of them was sewn; a stop after the last
+        // of the first two kinds alone. Each is kept where it's put (the
+        // planner's shorter ways round would mix them up again).
+        let mut of: HashMap<AppliqueStep, Vec<usize>> = HashMap::new();
+        let mut in_order: Vec<(usize, AppliqueStep)> = steps;
+        in_order.sort_by_key(|(u, _)| self.index_of_uid(*u));
+        for (u, st) in &in_order {
+            of.entry(*st).or_default().push(*u);
+        }
+        let order: Vec<usize> = AppliqueStep::ALL
+            .iter()
+            .flat_map(|st| of.get(st).cloned().unwrap_or_default())
+            .collect();
+        for st in [AppliqueStep::Placement, AppliqueStep::TackDown] {
+            let list = of.get(&st).cloned().unwrap_or_default();
+            for (n, u) in list.iter().enumerate() {
+                let k = self.index_of_uid(*u).expect("there");
+                let p = &mut self.shapes[k].params;
+                p.stop = (n + 1 == list.len()).then_some(true);
+                (p.trim, p.join) = (None, None);
+            }
+        }
+        for u in &order {
+            let k = self.index_of_uid(*u).expect("there");
+            self.shapes[k].params.keep = Some(true);
+        }
+        // (Not moved into one group: moving an object between groups
+        // works its place out again, which can move it by a rounding error
+        // and change a stitch count. Each is sewn where the first of them
+        // originally sat.)
+        self.move_to(&order, in_order[0].0);
+        self.sync()?;
+        Ok(order.iter().filter_map(|&u| self.index_of_uid(u)).collect())
+    }
+
+    /// A copy of object `i`'s element just after it, in the same group,
+    /// exactly where it is (not through the clipboard's coordinates, which
+    /// could move it by a rounding error and change a stitch count).
+    /// Returns the copy's objects' indices.
+    fn copy_beside(&mut self, i: usize) -> Result<Vec<usize>> {
+        self.sync()?;
+        let id = self.shapes[i].id.clone();
+        let (range, id_range) = {
+            let doc = crate::svg::parse_xml(&self.xml)?;
+            let by_id = super::elements_by_id(&doc);
+            let Some(n) = by_id.get(id.as_str()) else { bail!("there's no element {id}") };
+            let a = n.attributes().find(|a| a.name() == "id").expect("has id").range_value();
+            (n.range(), a)
+        };
+        let mut used: std::collections::HashSet<String> = {
+            let doc = crate::svg::parse_xml(&self.xml)?;
+            doc.descendants().filter_map(|n| n.attribute("id").map(str::to_string)).collect()
+        };
+        let base = id.rsplit_once("_#").map_or(id.as_str(), |(b, _)| b).to_string();
+        let mut k = 2;
+        let mut new_id = format!("{base}_#{k}");
+        while used.contains(&new_id) {
+            k += 1;
+            new_id = format!("{base}_#{k}");
+        }
+        used.insert(new_id.clone());
+        let mut copy = self.xml[range.clone()].to_string();
+        copy.replace_range(id_range.start - range.start..id_range.end - range.start, &super::xml_escape(&new_id));
+        self.xml.insert_str(range.end, &format!("\n{copy}"));
+        let before: std::collections::HashSet<(String, Part)> =
+            self.shapes.iter().map(|s| (s.id.clone(), s.part)).collect();
+        let (xml, _) = super::prepare_ids(&self.xml, &mut self.next_group)?;
+        self.xml = xml;
+        let map = self.uid_map(&HashMap::new());
+        self.import(&map)?;
+        Ok((0..self.shapes.len())
+            .filter(|&k| !before.contains(&(self.shapes[k].id.clone(), self.shapes[k].part)))
+            .collect())
+    }
+
+    /// A group round the objects at `indices`, whose elements are next to
+    /// each other in one group: made where they are, so none of them moves
+    /// (as `group` would move them, working out where each is again).
+    /// Returns its id.
+    fn group_in_place(&mut self, indices: &[usize]) -> Result<String> {
+        self.sync()?;
+        let ids: std::collections::HashSet<String> = indices.iter().map(|&i| self.shapes[i].id.clone()).collect();
+        let (start, end) = {
+            let doc = crate::svg::parse_xml(&self.xml)?;
+            let by_id = super::elements_by_id(&doc);
+            let nodes: Vec<roxmltree::Node> = ids.iter().filter_map(|id| by_id.get(id.as_str()).copied()).collect();
+            if nodes.len() != ids.len() {
+                bail!("couldn't find the steps to group");
+            }
+            let parent = nodes[0].parent();
+            if nodes.iter().any(|n| n.parent() != parent) {
+                bail!("the steps aren't in one group");
+            }
+            let start = nodes.iter().map(|n| n.range().start).min().expect("some");
+            let end = nodes.iter().map(|n| n.range().end).max().expect("some");
+            // (Nothing else between them.)
+            let between = parent
+                .into_iter()
+                .flat_map(|p| p.children())
+                .filter(|c| c.is_element() && c.range().start >= start && c.range().end <= end)
+                .count();
+            if between != nodes.len() {
+                bail!("the steps aren't next to each other");
+            }
+            (start, end)
+        };
+        let id = loop {
+            self.next_group += 1;
+            let id = format!("tl-{}", self.next_group);
+            if !self.xml.contains(&format!("id=\"{id}\"")) {
+                break id;
+            }
+        };
+        self.xml.insert_str(end, "</g>");
+        self.xml.insert_str(start, &format!("<g id=\"{id}\">"));
+        let map = self.uid_map(&HashMap::new());
+        self.import(&map)?;
+        Ok(id)
+    }
+
+    /// Where the object with `uid` is among the objects now.
+    fn index_of_uid(&self, uid: usize) -> Option<usize> {
+        self.shapes.iter().position(|s| s.uid == uid)
+    }
+
+    /// The objects with `uids` moved to just after the one with uid
+    /// `after` in the sewing order, in the order given.
+    fn move_after(&mut self, uids: &[usize], after: usize) {
+        let mut moving: Vec<crate::svg::Shape> = Vec::with_capacity(uids.len());
+        for &u in uids {
+            if let Some(k) = self.index_of_uid(u) {
+                moving.push(self.shapes.remove(k));
+            }
+        }
+        let at = self.index_of_uid(after).map_or(self.shapes.len(), |k| k + 1);
+        let rest = self.shapes.split_off(at);
+        self.shapes.extend(moving);
+        self.shapes.extend(rest);
+    }
+
+    /// The objects with `uids` moved to the position currently occupied by
+    /// `earliest` (which must be the first among `uids` in `self.shapes`),
+    /// in the order given.
+    fn move_to(&mut self, uids: &[usize], earliest: usize) {
+        let at = self.index_of_uid(earliest).unwrap_or(self.shapes.len());
+        let mut moving: Vec<crate::svg::Shape> = Vec::with_capacity(uids.len());
+        for &u in uids {
+            if let Some(k) = self.index_of_uid(u) {
+                moving.push(self.shapes.remove(k));
+            }
+        }
+        let at = at.min(self.shapes.len());
+        let rest = self.shapes.split_off(at);
+        self.shapes.extend(moving);
+        self.shapes.extend(rest);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::design::Design;
+
+    const ART: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40">
+      <rect id="leaf_applique" x="2" y="2" width="20" height="20" fill="#336699"/>
+      <rect id="dot_fill" x="30" y="25" width="5" height="5" fill="#aa0000"/>
+      <rect id="moon_applique" x="50" y="2" width="20" height="20" fill="#336699"/>
+    </svg>"##;
+
+    fn doc() -> Document {
+        Document::from_svg(ART, "t", None).unwrap()
+    }
+
+    fn named(d: &Document, name: &str) -> usize {
+        (0..d.shapes.len()).find(|&i| d.name_of(i) == name).unwrap_or_else(|| {
+            panic!("no {name} among {:?}", (0..d.shapes.len()).map(|i| d.name_of(i)).collect::<Vec<_>>())
+        })
+    }
+
+    /// Every needle point, block by block.
+    fn sewn(d: &Design) -> Vec<Vec<crate::geom::P>> {
+        d.blocks.iter().map(|b| b.runs.iter().flat_map(|r| r.pts.clone()).collect()).collect()
+    }
+
+    #[test]
+    fn an_applique_broken_apart_sews_as_it_did_in_three_objects() {
+        let mut d = doc();
+        let before = d.plan();
+        let leaf = named(&d, "leaf");
+        let made = d.break_apart_applique(&[leaf], false).unwrap();
+        assert_eq!(made.len(), 3);
+        let steps: Vec<_> = made.iter().map(|&i| d.shapes[i].params.step).collect();
+        assert_eq!(steps, [Some(AppliqueStep::Placement), Some(AppliqueStep::TackDown), Some(AppliqueStep::Cover)]);
+        let names: Vec<String> = made.iter().map(|&i| d.name_of(i)).collect();
+        assert_eq!(names, ["leaf_placement", "leaf_tack-down", "leaf_cover"]);
+        assert!(made.windows(2).all(|w| w[1] == w[0] + 1), "one after another: {made:?}");
+        assert_eq!(
+            made.iter().map(|&i| d.shapes[i].params.stop).collect::<Vec<_>>(),
+            [Some(true), Some(true), None],
+            "a stop after the placement line and the tack-down"
+        );
+        assert!(d.shapes[made[0]].groups == d.shapes[made[2]].groups && !d.shapes[made[0]].groups.is_empty(), "in a group of their own");
+        // Stitch for stitch, stop for stop, as before.
+        let after = d.plan();
+        assert_eq!(sewn(&after), sewn(&before));
+        // And so once saved and read back.
+        let back = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        assert_eq!(sewn(&back.plan()), sewn(&before));
+        // A step's thread is its own.
+        let mut d2 = back;
+        let tack = named(&d2, "leaf_tack-down");
+        d2.shapes[tack].color = [200, 10, 10];
+        d2.sync().unwrap();
+        let p = d2.plan();
+        assert!(p.blocks.iter().any(|b| b.color == [200, 10, 10]));
+        assert!(p.blocks.iter().any(|b| b.color == [0x33, 0x66, 0x99]));
+    }
+
+    #[test]
+    fn appliques_sewn_together_stop_twice_for_all_of_them() {
+        let mut d = doc();
+        let (leaf, moon) = (named(&d, "leaf"), named(&d, "moon"));
+        let made = d.break_apart_applique(&[leaf, moon], true).unwrap();
+        let names: Vec<String> = made.iter().map(|&i| d.name_of(i)).collect();
+        assert_eq!(
+            names,
+            ["leaf_placement", "moon_placement", "leaf_tack-down", "moon_tack-down", "leaf_cover", "moon_cover"]
+        );
+        assert_eq!(
+            made.iter().map(|&i| d.shapes[i].params.stop).collect::<Vec<_>>(),
+            [None, Some(true), None, Some(true), None, None]
+        );
+        let plan = d.plan();
+        // Placements | tack-downs | covers (and the dot, in its own thread).
+        let blue: Vec<usize> = plan
+            .blocks
+            .iter()
+            .filter(|b| b.color == [0x33, 0x66, 0x99])
+            .map(|b| b.runs.iter().map(|r| r.pts.len()).sum())
+            .collect();
+        assert_eq!(blue.len(), 3, "two stops in all: {blue:?}");
+        // And so in a machine file: the stops are there for the machine.
+        for (bytes, ext) in [(crate::formats::pes::write_pes(&plan), "pes"), (crate::formats::dst::write_dst(&plan), "dst")] {
+            let back = crate::formats::read::read_stitch_file(&bytes, ext).unwrap();
+            assert_eq!(back.blocks.len(), plan.blocks.len(), "{ext}: every stop and thread change");
+        }
+        // Read back, the order holds.
+        let back = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        let again: Vec<String> = (0..back.shapes.len()).map(|i| back.name_of(i)).filter(|n| n != "dot").collect();
+        assert_eq!(again, names);
+        // Steps broken apart before go in with the rest.
+        let mut e = doc();
+        let leaf = named(&e, "leaf");
+        e.break_apart_applique(&[leaf], false).unwrap();
+        let all: Vec<usize> = (0..e.shapes.len()).filter(|&i| e.name_of(i) != "dot").collect();
+        let made = e.break_apart_applique(&all, true).unwrap();
+        assert_eq!(made.len(), 6);
+        assert_eq!(e.name_of(made[1]), "moon_placement");
+    }
+
+    #[test]
+    fn only_an_applique_is_broken_apart() {
+        let mut d = doc();
+        let dot = named(&d, "dot");
+        assert!(d.break_apart_applique(&[dot], false).is_err());
+        let leaf = named(&d, "leaf");
+        let made = d.break_apart_applique(&[leaf], false).unwrap();
+        let err = d.break_apart_applique(&made, false).unwrap_err();
+        assert!(format!("{err}").contains("already"), "{err}");
+    }
+
+    #[test]
+    fn appliques_sewn_together_hold_order_under_hat_order_and_sanitize_names() {
+        // Two appliqués separated horizontally; Cap order must still sew all
+        // placements before tack-downs before covers.
+        let mut d = doc();
+        let (leaf, moon) = (named(&d, "leaf"), named(&d, "moon"));
+        d.break_apart_applique(&[leaf, moon], true).unwrap();
+        let opt = crate::design::PlanOptions { hat_order: true, ..Default::default() };
+        let order = crate::design::plan("t", &d.shapes, &opt);
+        let step_blocks: Vec<_> = order
+            .block_shapes
+            .iter()
+            .filter_map(|bs| {
+                let first = *bs.first()?;
+                d.shapes[first].params.step
+            })
+            .collect();
+        assert_eq!(
+            step_blocks,
+            vec![AppliqueStep::Placement, AppliqueStep::TackDown, AppliqueStep::Cover],
+            "hat_order must not reorder across appliqué stops/keep barriers"
+        );
+
+        // An appliqué whose label contains a parameter keyword (`satin`) stays appliqué when broken apart.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+            <rect id="satin_applique" x="10" y="10" width="40" height="40" fill="#336699"/>
+        </svg>"##;
+        let mut named_doc = Document::from_svg(svg, "t", None).unwrap();
+        named_doc.shapes[0].params.kind = Some(Kind::Applique);
+        named_doc.sync().unwrap();
+        let made = named_doc.break_apart_applique(&[0], false).unwrap();
+        assert_eq!(made.len(), 3);
+        for i in made {
+            assert_eq!(named_doc.shapes[i].params.kind, Some(Kind::Applique));
+        }
+    }
+}

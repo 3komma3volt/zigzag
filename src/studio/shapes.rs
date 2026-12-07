@@ -106,6 +106,11 @@ impl Default for ShapeState {
 }
 
 impl ShapeState {
+    pub(crate) fn cancel(&mut self) {
+        self.drag = None;
+        self.dialog = None;
+    }
+
     /// The shape for a drag from `a` to `b` (design units).
     pub fn build(&self, a: P, b: P, shift: bool, alt: bool) -> BezPath {
         let up = -std::f64::consts::FRAC_PI_2;

@@ -472,6 +472,16 @@ impl Studio {
     /// Snap a drawn or dragged point: to the grid when it's showing, else to
     /// smart guides (when on). The guides are drawn by `draw_snap`.
     pub fn snap_point(&self, p: P, from: Option<P>, constrain: bool, extra: &[P]) -> P {
+        // A lesson's teacher drawing point by point clicks where it means
+        // to, to the hundredth of a millimetre: a pull to a point or line
+        // nearby (or the grid) would put its shape off the picture it's
+        // drawn over, and its closing click out of the first point's reach.
+        if self.teach.acting() && matches!(self.tool, crate::app::Tool::Curvature | crate::app::Tool::Pen) {
+            return match (constrain, from) {
+                (true, Some(a)) => bezier::constrain_45(a, p),
+                _ => p,
+            };
+        }
         if self.view_tools.grid {
             let q = self.snap_to_grid(p);
             return match (constrain, from) {

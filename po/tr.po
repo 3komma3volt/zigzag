@@ -35,7 +35,7 @@ msgstr "Yerleştir…"
 msgid "Import Reference Image…"
 msgstr "Referans görseli içe aktar…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
 msgid "Close"
 msgstr "Kapat"
 
@@ -59,7 +59,7 @@ msgstr "Buluta Kaydet"
 msgid "Share…"
 msgstr "Paylaş…"
 
-#: src/studio/commands.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "Dışa Aktar"
 
@@ -94,6 +94,14 @@ msgstr "PEN (Bluetooth ile Brother Skitch)"
 #: src/studio/commands.rs
 msgid "Production Worksheet (HTML)…"
 msgstr "Üretim Föyü (HTML)…"
+
+#: src/studio/commands.rs
+msgid "Export All Formats…"
+msgstr "Tüm Biçimleri Dışa Aktar…"
+
+#: src/studio/commands.rs
+msgid "Export Names…"
+msgstr "Adları Dışa Aktar…"
 
 #: src/studio/commands.rs
 msgid "Print Worksheet…"
@@ -286,6 +294,14 @@ msgstr "Dikiş Düzenlemelerini At"
 #: src/studio/commands.rs
 msgid "Break into Columns"
 msgstr "Sütunlara Böl"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "Aplikeyi Ayır"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "Aplike Adımlarını Birlikte Dik"
 
 #: src/studio/commands.rs
 msgid "Use as Motif"
@@ -543,9 +559,13 @@ msgstr "Yakınlaştır"
 msgid "Zoom Out"
 msgstr "Uzaklaştır"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Sığacak Şekilde Yakınlaştır"
+
+#: src/studio/commands.rs
+msgid "Actual Size"
+msgstr "Gerçek Boyut"
 
 #: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
@@ -1873,6 +1893,30 @@ msgstr "Tüm hakları saklıdır"
 msgid "Others may look and sew it for themselves, nothing more."
 msgstr "Başkaları bakabilir ve kendileri için dikebilir, o kadar."
 
+#: src/studio/share.rs
+msgid "Work in progress"
+msgstr "Devam ediyor"
+
+#: src/studio/share.rs
+msgid "Proof ready"
+msgstr "Prova hazır"
+
+#: src/studio/share.rs
+msgid "Approved"
+msgstr "Onaylandı"
+
+#: src/studio/share.rs
+msgid "Stitching"
+msgstr "İşleniyor"
+
+#: src/studio/share.rs
+msgid "Shipped"
+msgstr "Kargoda"
+
+#: src/studio/share.rs
+msgid "Completed"
+msgstr "Tamamlandı"
+
 #: src/studio/support.rs
 msgid "Bug"
 msgstr "Hata"
@@ -1920,6 +1964,14 @@ msgstr "Ekran ölçeği"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "Dikişleri çizen"
+
+#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Machine"
+msgstr "Makine"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "Dil"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -2036,6 +2088,40 @@ msgstr "Sen yap"
 #: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "Daha önce önerildi."
+
+#: src/studio/agent.rs
+msgid "Open the lesson"
+msgstr "Dersi aç"
+
+#: src/studio/agent.rs
+msgid "Tutorial: {title}"
+msgstr "Eğitim: {title}"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "“{prompt}”"
+msgstr "“{prompt}”"
+
+#: src/studio/agent.rs
+msgid "Showing now"
+msgstr "Gösteriliyor"
+
+#: src/studio/agent.rs
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} adım"
+msgstr[1] "{n} adım"
+
+#: src/studio/agent.rs
+msgid "No longer kept"
+msgstr "Artık saklanmıyor"
+
+#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+msgid "Open"
+msgstr "Aç"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "Video…"
+msgstr "Video…"
 
 #: src/studio/agent.rs
 msgid "Kept it as it is."
@@ -2411,12 +2497,6 @@ msgid "{n} failed"
 msgstr "{n} başarısız"
 
 #: src/studio/agent.rs
-msgid "{n} step"
-msgid_plural "{n} steps"
-msgstr[0] "{n} adım"
-msgstr[1] "{n} adım"
-
-#: src/studio/agent.rs
 msgid "Hide {steps}: {what}"
 msgstr "{steps} gizle: {what}"
 
@@ -2540,7 +2620,7 @@ msgstr "{agent} yüklü. Tarayıcınızda {account} hesabınızla oturum açın.
 msgid "Installing"
 msgstr "Yükleniyor"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "Gönder"
 
@@ -2748,7 +2828,7 @@ msgstr "Grup çözülemedi: {error}"
 msgid "Moved {what} in the sewing order."
 msgstr "{what} dikiş sırasında taşındı."
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
 msgstr "{file} okunamadı: {error}"
 
@@ -2854,6 +2934,22 @@ msgstr "Dikiş yönünü düzenlemek için çift tıklayın"
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} burada, “{document}” içindeki sohbetten çalışıyor."
 
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgstr[0] "{n} adım birlikte dikiliyor: tüm yerleştirme çizgileri, bir duruş, tüm teyeller, bir duruş, sonra tüm kaplamalar. Her adımın ipliği ve ayarları kendisinindir."
+msgstr[1] "{n} adım birlikte dikiliyor: tüm yerleştirme çizgileri, bir duruş, tüm teyeller, bir duruş, sonra tüm kaplamalar. Her adımın ipliği ve ayarları kendisinindir."
+
+#: src/studio/applique_steps.rs
+msgid "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own."
+msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
+msgstr[0] "Yerleştirme çizgisi, teyel ve kaplamaya ayrıldı; ilk ikisinden sonra duruşla eskisi gibi dikilir. Her adımın ipliği ve ayarları kendisinindir."
+msgstr[1] "{n} aplike yerleştirme çizgileri, teyeller ve kaplamalara ayrıldı; eskisi gibi dikilir. Her adımın ipliği ve ayarları kendisinindir."
+
+#: src/studio/applique_steps.rs
+msgid "Couldn't break the appliqué apart: {error}"
+msgstr "Aplike ayrılamadı: {error}"
+
 #: src/studio/attach.rs
 msgid "(image)"
 msgstr "(görsel)"
@@ -2875,8 +2971,8 @@ msgid "Couldn't attach that: {error}"
 msgstr "Bu eklenemedi: {error}"
 
 #: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Smoothness and width in the bar above"
-msgstr "Bir çizgi boyayın: düzgünleştirilir ve saten (ya da düz dikiş) olarak dikilir · kapatmak için başladığınız yerde bitirin · Düzgünlük ve genişlik yukarıdaki çubukta"
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "Bir çizgi boyayın: düzgünleştirilir ve saten (ya da düz dikiş) olarak dikilir · kapatmak için başladığınız yerde bitirin · Düz çizgi için Alt (Shift: 45°’lik adımlar)"
 
 #: src/studio/brush.rs
 msgid "Painted a satin line {width} mm wide ({n} points)."
@@ -3076,6 +3172,14 @@ msgstr "Makine dosyaları"
 msgid "Production worksheet"
 msgstr "Üretim föyü"
 
+#: src/studio/chrome.rs
+msgid "ALL"
+msgstr "TÜMÜ"
+
+#: src/studio/chrome.rs
+msgid "Every machine file, in a folder or .zip"
+msgstr "Tüm makine dosyaları, bir klasörde veya .zip içinde"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "Makineye Gönder"
@@ -3228,16 +3332,16 @@ msgid "Click one edge of the column, then the other: each pair is a stitch acros
 msgstr "Sütunun bir kenarına, sonra ötekine tıklayın: her çift, sütunu geçen bir dikiştir"
 
 #: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point"
-msgstr "Öteki kenara tıklayın: buradaki dikiş noktadan noktaya uzanır"
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "Öteki kenara tıklayın: buradaki dikiş noktadan noktaya uzanır · Shift: tam karşıya ya da 45°’lik adımlar"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "İleride bir sonraki çifte tıklayın (tıklama: köşe, sağ tıklama: eğri) · taşımak için bir noktayı sürükleyin · Backspace son noktayı geri alır · Enter sütunu bitirir"
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "İleride bir sonraki çifte tıklayın (tıklama: köşe, sağ tıklama: eğri, Shift: 45°’lik adımlar) · taşımak için bir noktayı sürükleyin · Backspace son noktayı geri alır · Enter sütunu bitirir"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "İleride bir sonraki çifte tıklayın (Alt-tıklama: köşe) · taşımak için bir noktayı sürükleyin · Backspace son noktayı geri alır · Enter sütunu bitirir"
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "İleride bir sonraki çifte tıklayın (Alt-tıklama: köşe, Shift: 45°’lik adımlar) · taşımak için bir noktayı sürükleyin · Backspace son noktayı geri alır · Enter sütunu bitirir"
 
 #: src/studio/column.rs
 msgid "A column needs two pairs of points: nothing drawn."
@@ -3348,8 +3452,8 @@ msgstr[0] "Yol uzatıldı ({n} nokta)."
 msgstr[1] "Yol uzatıldı ({n} nokta)."
 
 #: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner) · click the other end to close · Enter lets go of it"
-msgstr "Bu uçtan devam etmek için tıklayın (Alt-tıklama: köşe) · kapatmak için öteki uca tıklayın · Enter ucu bırakır"
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "Bu uçtan devam etmek için tıklayın (Alt-tıklama: köşe, Shift: 45°’lik adımlar) · kapatmak için öteki uca tıklayın · Enter ucu bırakır"
 
 #: src/studio/curvature.rs
 msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
@@ -3972,7 +4076,7 @@ msgstr "Yeni adı: {name}."
 msgid "Couldn't rename it: {error}."
 msgstr "Yeniden adlandırılamadı: {error}."
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
 msgid "Stop"
 msgstr "Dur"
 
@@ -4388,6 +4492,18 @@ msgid "Prong length"
 msgstr "Diş uzunluğu"
 
 #: src/studio/dock.rs
+msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
+msgstr "Yalnızca yerleştirme çizgisini diker, sonra makine durur (Aplikeyi Ayır)."
+
+#: src/studio/dock.rs
+msgid "Sews the tack-down alone, then the machine stops (Break Apart Appliqué)."
+msgstr "Yalnızca teyeli diker, sonra makine durur (Aplikeyi Ayır)."
+
+#: src/studio/dock.rs
+msgid "Sews the satin cover alone (Break Apart Appliqué)."
+msgstr "Yalnızca saten kaplamayı diker (Aplikeyi Ayır)."
+
+#: src/studio/dock.rs
 msgid "Cover"
 msgstr "Kaplama"
 
@@ -4627,7 +4743,7 @@ msgstr "Katman Seçenekleri"
 msgid "The last object in this thread: the thread ends here anyway"
 msgstr "Bu iplikteki son nesne: iplik zaten burada bitiyor"
 
-#: src/studio/dock.rs src/studio/settings.rs
+#: src/studio/dock.rs src/studio/settings.rs src/studio/share.rs
 msgid "None"
 msgstr "Yok"
 
@@ -4683,6 +4799,24 @@ msgstr "Kopyalar bitişik: döşeme motifin kendi boyutunda"
 msgid "Layout"
 msgstr "Yerleşim"
 
+#: src/studio/export_all.rs src/studio/file_dialog.rs
+msgid "Couldn't export {file}: {error}"
+msgstr "{file} dışa aktarılamadı: {error}"
+
+#: src/studio/export_all.rs
+msgid "Exporting every format to {file}…"
+msgstr "Tüm biçimler {file} konumuna aktarılıyor…"
+
+#: src/studio/export_all.rs
+msgid "it stopped before it was done"
+msgstr "bitmeden durdu"
+
+#: src/studio/export_all.rs
+msgid "Exported {n} file to {file}"
+msgid_plural "Exported {n} files to {file}"
+msgstr[0] "{n} dosya {file} konumuna aktarıldı"
+msgstr[1] "{n} dosya {file} konumuna aktarıldı"
+
 #: src/studio/eyedropper.rs
 msgid "Click an object first, to read its thread and settings."
 msgstr "Önce ipliğini ve ayarlarını okumak için bir nesneye tıklayın."
@@ -4715,10 +4849,6 @@ msgstr "Bir dosya iletişim kutusu açık. İptal etmek için burada Esc tuşuna
 msgid "Exported {file}"
 msgstr "Dışa aktarıldı: {file}"
 
-#: src/studio/file_dialog.rs
-msgid "Couldn't export {file}: {error}"
-msgstr "{file} dışa aktarılamadı: {error}"
-
 #: src/studio/flyout.rs
 msgid "Direct Selection Tools"
 msgstr "Doğrudan Seçim Araçları"
@@ -4747,7 +4877,7 @@ msgstr "Damlalık Araçları"
 msgid "Type Tools"
 msgstr "Yazı Araçları"
 
-#: src/studio/flyout.rs
+#: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
 msgstr "{tool} Aracı"
 
@@ -4845,11 +4975,11 @@ msgstr "{min} dk önce"
 msgid "{h} h ago"
 msgstr "{h} sa önce"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "yesterday"
 msgstr "dün"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
 msgstr[0] "{n} gün önce"
@@ -5219,7 +5349,7 @@ msgstr "Nakış için yapılmış. Seçildiğinde zigzag.diy’den indirilir"
 msgid "Downloads from zigzag.diy when picked"
 msgstr "Seçildiğinde zigzag.diy’den indirilir"
 
-#: src/studio/lettering.rs
+#: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "Metin"
 
@@ -5552,10 +5682,6 @@ msgstr "Burada henüz bir şey yok. Buluta Kaydet, tasarımı buraya, en öne ko
 msgid "Modified"
 msgstr "Değiştirilme"
 
-#: src/studio/library.rs src/studio/trace_ui.rs
-msgid "Open"
-msgstr "Aç"
-
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
 msgstr "Buluttan Sil…"
@@ -5769,10 +5895,6 @@ msgstr "{count} × {length} mm sabitleme"
 #: src/studio/machines.rs
 msgid "triangle locks"
 msgstr "üçgen sabitleme"
-
-#: src/studio/machines.rs src/studio/settings.rs src/studio/wlan.rs
-msgid "Machine"
-msgstr "Makine"
 
 #: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
@@ -6350,6 +6472,144 @@ msgstr[1] "Yollar birleştirildi ({n} nokta)."
 msgid "Couldn't join the paths: {error}"
 msgstr "Yollar birleştirilemedi: {error}"
 
+#: src/studio/personalise.rs
+msgid "Wrote {n} file"
+msgid_plural "Wrote {n} files"
+msgstr[0] "{n} dosya yazıldı"
+msgstr[1] "{n} dosya yazıldı"
+
+#: src/studio/personalise.rs
+msgid "{done} (stopped)"
+msgstr "{done} (durduruldu)"
+
+#: src/studio/personalise.rs
+msgid "{n} couldn't be written"
+msgid_plural "{n} couldn't be written"
+msgstr[0] "{n} yazılamadı"
+msgstr[1] "{n} yazılamadı"
+
+#: src/studio/personalise.rs
+msgid "{n} to look at"
+msgid_plural "{n} to look at"
+msgstr[0] "{n} bakılacak"
+msgstr[1] "{n} bakılacak"
+
+#: src/studio/personalise.rs
+msgid "{size} wide: wider than the hoop ({hoop})"
+msgstr "{size} genişlik: kasnaktan ({hoop}) geniş"
+
+#: src/studio/personalise.rs
+msgid "{size} tall: taller than the hoop ({hoop})"
+msgstr "{size} yükseklik: kasnaktan ({hoop}) yüksek"
+
+#: src/studio/personalise.rs
+msgid "Letters {size} tall: under {least}, hard to read"
+msgstr "Harfler {size}: {least} altında, zor okunur"
+
+#: src/studio/personalise.rs
+msgid "{n} letter left out: the path is too short for the name"
+msgid_plural "{n} letters left out: the path is too short for the name"
+msgstr[0] "{n} harf dışarıda kaldı: yol ad için çok kısa"
+msgstr[1] "{n} harf dışarıda kaldı: yol ad için çok kısa"
+
+#: src/studio/personalise.rs
+msgid "The font has no {letters}"
+msgstr "Yazı tipinde {letters} yok"
+
+#: src/studio/personalise.rs
+msgid "Export Names needs a text in the design to put the names in."
+msgstr "Adları Dışa Aktar için tasarımda adların yazılacağı bir metin gerekir."
+
+#: src/studio/personalise.rs
+msgid "Export Names"
+msgstr "Adları Dışa Aktar"
+
+#: src/studio/personalise.rs
+msgid "One machine file for each name, set in the design's text in its font, size and stitches. Paste the names, one a line, or open a CSV (an Etsy orders export works: its personalisation column is used)."
+msgstr "Her ad için bir makine dosyası; ad, tasarımın metnine onun yazı tipi, boyutu ve dikişleriyle yazılır. Adları her satıra bir tane yapıştırın ya da bir CSV açın (Etsy sipariş dışa aktarımı olur: kişiselleştirme sütunu kullanılır)."
+
+#: src/studio/personalise.rs
+msgid "Names"
+msgstr "Adlar"
+
+#: src/studio/personalise.rs
+msgid "Open CSV…"
+msgstr "CSV Aç…"
+
+#: src/studio/personalise.rs
+msgid "{n} name"
+msgid_plural "{n} names"
+msgstr[0] "{n} ad"
+msgstr[1] "{n} ad"
+
+#: src/studio/personalise.rs
+msgid "Format"
+msgstr "Biçim"
+
+#: src/studio/personalise.rs
+msgid "Worksheet for each"
+msgstr "Her biri için föy"
+
+#: src/studio/personalise.rs
+msgid "A production worksheet (HTML) beside each file, with the name as its title"
+msgstr "Her dosyanın yanında, başlığı ad olan bir üretim föyü (HTML)"
+
+#: src/studio/personalise.rs
+msgid "Folder"
+msgstr "Klasör"
+
+#: src/studio/personalise.rs
+msgid "Choose…"
+msgstr "Seç…"
+
+#: src/studio/personalise.rs
+msgid "None chosen"
+msgstr "Seçilmedi"
+
+#: src/studio/personalise.rs
+msgid "The files go here, each named after its name"
+msgstr "Dosyalar buraya, her biri kendi adıyla kaydedilir"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} of {total}"
+msgstr "{total} içinden {n} dışa aktarıldı"
+
+#: src/studio/personalise.rs
+msgid "Names (CSV or text)"
+msgstr "Adlar (CSV veya metin)"
+
+#: src/studio/personalise.rs
+msgid "Stitching the preview…"
+msgstr "Önizleme işleniyor…"
+
+#: src/studio/personalise.rs
+msgid "The widest name shows here"
+msgstr "En geniş ad burada görünür"
+
+#: src/studio/personalise.rs
+msgid "Couldn't stitch “{name}”: {error}"
+msgstr "“{name}” işlenemedi: {error}"
+
+#: src/studio/personalise.rs
+msgid "Widest: {name}"
+msgstr "En geniş: {name}"
+
+#: src/studio/personalise.rs
+msgid "Not written: {error}"
+msgstr "Yazılmadı: {error}"
+
+#: src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n} dikiş"
+msgstr[1] "{n} dikiş"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} name to {folder}"
+msgid_plural "Exported {n} names to {folder}"
+msgstr[0] "{n} ad {folder} içine aktarıldı"
+msgstr[1] "{n} ad {folder} içine aktarıldı"
+
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
 msgstr "Referans görüntüsü okunamadı. Dosyanın kullanılabilir olduğunu kontrol edin."
@@ -6793,10 +7053,6 @@ msgid "Connections"
 msgstr "Bağlantılar"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "Dil"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "Sistemle Eşle ({language})"
 
@@ -6867,6 +7123,22 @@ msgstr "Standart"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "Sıkışık"
+
+#: src/studio/settings.rs
+msgid "Zoom Keys"
+msgstr "Yakınlaştırma Tuşları"
+
+#: src/studio/settings.rs
+msgid "Key {key}"
+msgstr "Tuş {key}"
+
+#: src/studio/settings.rs
+msgid "The zoom this key goes to, in percent of your design's real size"
+msgstr "Bu tuşun yakınlaştırması, tasarımın gerçek boyutunun yüzdesi olarak"
+
+#: src/studio/settings.rs
+msgid "1 shows your design at its real size on this screen (View › Actual Size). 2 and 3 go to these zooms, about the pointer. The same key again goes back to where you were."
+msgstr "1, tasarımı bu ekranda gerçek boyutunda gösterir (Görüntü › Gerçek Boyut). 2 ve 3 işaretçinin çevresinde bu yakınlaştırmalara gider. Aynı tuşa yeniden basmak bulunduğunuz yere döner."
 
 #: src/studio/settings.rs
 msgid "AI"
@@ -7020,7 +7292,7 @@ msgstr "Bu bilgisayardaki Claude Code, Claude Desktop, Codex ve diğer ajanlar i
 msgid "Port"
 msgstr "Bağlantı noktası"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/share.rs
 msgid "Status"
 msgstr "Durum"
 
@@ -7632,6 +7904,26 @@ msgstr[1] "{n} saat içinde sona erer"
 msgid "Expires within the hour"
 msgstr "Bir saat içinde sona erer"
 
+#: src/studio/share.rs
+msgid "today"
+msgstr "bugün"
+
+#: src/studio/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "Prova · Müşteri bekleniyor"
+
+#: src/studio/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "Prova · Yanıttan sonra değişti: yeniden bekleniyor"
+
+#: src/studio/share.rs
+msgid "Proof · Approved {when}"
+msgstr "Prova · Onaylandı {when}"
+
+#: src/studio/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "Prova · Değişiklik istendi {when}"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "Tasarım yazılamadı: {error}"
@@ -7655,6 +7947,18 @@ msgstr "{name} artık paylaşılmıyor."
 #: src/studio/share.rs
 msgid "Deleted from zigzag.diy."
 msgstr "zigzag.diy’den silindi."
+
+#: src/studio/share.rs
+msgid "Status updated on its page."
+msgstr "Sayfadaki durum güncellendi."
+
+#: src/studio/share.rs
+msgid "Your customer approved {name}."
+msgstr "Müşterin {name} tasarımını onayladı."
+
+#: src/studio/share.rs
+msgid "Your customer asked for changes to {name}: {message}"
+msgstr "Müşterin {name} için değişiklik istiyor: {message}"
 
 #: src/studio/share.rs
 msgid "The design's page"
@@ -7720,7 +8024,7 @@ msgstr "Özel: sayfası ve bağlantıları kapalı"
 msgid "Saving…"
 msgstr "Kaydediliyor…"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
 msgstr "Güncelle"
 
@@ -7773,6 +8077,10 @@ msgid "Link works"
 msgstr "Bağlantı süresi"
 
 #: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "Prova için olmaz: yalnızca gönderdiğin müşteri görebilir."
+
+#: src/studio/share.rs
 msgid "Anyone can find it, and search engines list it."
 msgstr "Herkes bulabilir ve arama motorları listeler."
 
@@ -7801,6 +8109,10 @@ msgid "Downloads"
 msgstr "İndirmeler"
 
 #: src/studio/share.rs
+msgid "Nothing: a proof to approve"
+msgstr "Hiçbiri: onaylanacak prova"
+
+#: src/studio/share.rs
 msgid "Editable design and machine files"
 msgstr "Düzenlenebilir tasarım ve makine dosyaları"
 
@@ -7819,6 +8131,30 @@ msgstr "Önerilen. Başkaları onu ZigZag’da açıp değiştirebilir ve dikebi
 #: src/studio/share.rs
 msgid "Others can sew it, not change it."
 msgstr "Başkaları onu dikebilir, değiştiremez."
+
+#: src/studio/share.rs
+msgid "For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."
+msgstr "Bir müşteri için. Tasarımı, boyutunu ve ipliklerini görür; onaylar ya da değişiklik ister. Yalnızca bağlantıyla."
+
+#: src/studio/share.rs
+msgid "What its page says about the order. The link stays the same."
+msgstr "Sayfanın sipariş hakkında söyledikleri. Bağlantı aynı kalır."
+
+#: src/studio/share.rs
+msgid "Not on its page"
+msgstr "Sayfada gösterme"
+
+#: src/studio/share.rs
+msgid "Note"
+msgstr "Not"
+
+#: src/studio/share.rs
+msgid "A line for your customer"
+msgstr "Müşterin için bir satır"
+
+#: src/studio/share.rs
+msgid "Add a line for your customer"
+msgstr "Müşterin için bir satır ekle"
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8141,16 +8477,66 @@ msgstr[0] "{n} nesnenin dikiş düzenlemeleri gitti: dikişleri yeniden oluştur
 msgstr[1] "{n} nesnenin dikiş düzenlemeleri gitti: dikişleri yeniden oluşturuldu. Geri Al onları geri getirir."
 
 #: src/studio/stitch_edit.rs
-msgid "Leave this object's stitches (Esc)"
-msgstr "Bu nesnenin dikişlerinden çık (Esc)"
+msgid "Pick a needle point first."
+msgstr "Önce bir iğne noktası seçin."
 
 #: src/studio/stitch_edit.rs
-msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
-msgstr "Üstteki dikişlerin yanında alt dikişi ve nesnenin altından taşınan ipliği de düzenle"
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "Bu, çizgisinin son iğne noktası: önüne bir tane ekleyin, sonra sürükleyin."
+
+#: src/studio/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "Bu, çizgisinin ilk iğne noktası: arkasına bir tane ekleyin, sonra sürükleyin."
+
+#: src/studio/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "{n} iğne noktası eklendi."
+msgstr[1] "{n} iğne noktası eklendi."
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point Before"
+msgstr "Önüne Nokta Ekle"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch before the one picked"
+msgstr "Seçilenden önceki dikişin ortasına bir iğne noktası"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point After"
+msgstr "Arkasına Nokta Ekle"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch after the one picked"
+msgstr "Seçilenden sonraki dikişin ortasına bir iğne noktası"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Points"
+msgstr "Noktaları Sil"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Point"
+msgstr "Noktayı Sil"
 
 #: src/studio/stitch_edit.rs
 msgid "Discard Edits"
 msgstr "Düzenlemeleri At"
+
+#: src/studio/stitch_edit.rs
+msgid "Leave this object's stitches (Esc)"
+msgstr "Bu nesnenin dikişlerinden çık (Esc)"
+
+#: src/studio/stitch_edit.rs
+msgid "+ add · − remove · right-click for more"
+msgstr "+ ekle · − çıkar · daha fazlası için sağ tık"
+
+#: src/studio/stitch_edit.rs
+msgid "+ (Add Anchor Point): click on a stitch to put a needle point in. − or Delete: take the picked ones out. Right-click a point to add one before or after it."
+msgstr "+ (Bağlantı Noktası Ekle): iğne noktası eklemek için bir dikişe tıklayın. − veya Delete: seçilenleri çıkarır. Önüne veya arkasına eklemek için bir noktaya sağ tıklayın."
+
+#: src/studio/stitch_edit.rs
+msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
+msgstr "Üstteki dikişlerin yanında alt dikişi ve nesnenin altından taşınan ipliği de düzenle"
 
 #: src/studio/stitch_edit.rs
 msgid "Make this object's stitches from its shape and settings again"
@@ -8499,6 +8885,10 @@ msgstr "Anahat: açık (satırını açmak için tıklayın)"
 msgid "Move Task Bar"
 msgstr "Görev Çubuğunu Taşı"
 
+#: src/studio/teach.rs src/studio/teach/kept.rs
+msgid "Lesson"
+msgstr "Ders"
+
 #: src/studio/teach/rehearse.rs
 msgid "Preparing the lesson…"
 msgstr "Ders hazırlanıyor…"
@@ -8616,10 +9006,6 @@ msgid "Portrait"
 msgstr "Portre"
 
 #: src/studio/teach.rs
-msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
-msgstr "Burada sistemin dosya penceresi açılır ve dosyayı orada seçersiniz. Ders “{file}” dosyasını alır."
-
-#: src/studio/teach.rs
 msgid "Held for the click"
 msgstr "Tıklarken basılı"
 
@@ -8639,14 +9025,14 @@ msgstr "Öğretmen"
 msgid "Your design"
 msgstr "Tasarımınız"
 
+#: src/studio/teach.rs
+msgid "Make your design the teacher's, as it is now (Undo takes it back)"
+msgstr "Tasarımını öğretmeninkiyle şu anki haliyle aynı yap (Geri Al geri alır)"
+
 #: src/studio/teach.rs src/studio/theme.rs
 msgctxt "panel"
 msgid "More"
 msgstr "Daha fazla"
-
-#: src/studio/teach.rs
-msgid "Lesson"
-msgstr "Ders"
 
 #: src/studio/teach.rs
 msgid "Saving the lesson's video…"
@@ -8655,6 +9041,19 @@ msgstr "Dersin videosu kaydediliyor…"
 #: src/studio/teach.rs
 msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
 msgstr "Dikiş türü zaten {kind}. Yeniden tıklamak dikişini kapatır."
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "Bitir"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "Dersi bitir"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "Dersi bitir ve yaptığın işe geri dön"
 
 #: src/studio/teach.rs
 msgid "Recording the lesson as a video"
@@ -8689,25 +9088,32 @@ msgid "Step {n} of {count}"
 msgstr "Adım {n} / {count}"
 
 #: src/studio/teach.rs
-msgctxt "lesson"
-msgid "End"
-msgstr "Bitir"
-
-#: src/studio/teach.rs
-msgid "End the lesson and go back to what you were doing"
-msgstr "Dersi bitir ve yaptığın işe geri dön"
-
-#: src/studio/teach.rs
-msgid "End the lesson"
-msgstr "Dersi bitir"
+msgid "Expand the Lesson Bar"
+msgstr "Ders çubuğunu genişlet"
 
 #: src/studio/teach.rs
 msgid "Play it again"
 msgstr "Yeniden oynat"
 
 #: src/studio/teach.rs
+msgid "Save as video"
+msgstr "Video olarak kaydet"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "Dersi video olarak kaydet: arka planda hazırlanır, bu sırada çalışmaya devam edebilirsiniz"
+
+#: src/studio/teach.rs
+msgid "Collapse the Lesson Bar"
+msgstr "Ders çubuğunu daralt"
+
+#: src/studio/teach.rs
 msgid "Your turn: try it on your design, then go on to the next step."
 msgstr "Sıra sizde: tasarımınızda deneyin, sonra sonraki adıma geçin."
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "Dersin oynatma hızı (değiştirmek için basın)"
 
 #: src/studio/teach.rs
 msgid "Replay"
@@ -8730,24 +9136,12 @@ msgid "Next Step"
 msgstr "Sonraki adım"
 
 #: src/studio/teach.rs
-msgid "How fast the lesson plays (press to change)"
-msgstr "Dersin oynatma hızı (değiştirmek için basın)"
+msgid "Ask the Teacher"
+msgstr "Öğretmene sor"
 
 #: src/studio/teach.rs
-msgid "Autoplay"
-msgstr "Otomatik oynat"
-
-#: src/studio/teach.rs
-msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
-msgstr "Otomatik oynat: ders kendiliğinden sonuna kadar oynar. Kapalıyken öğretmen her adımdan sonra Sonraki adım’a basmanızı bekler"
-
-#: src/studio/teach.rs
-msgid "Video…"
-msgstr "Video…"
-
-#: src/studio/teach.rs
-msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
-msgstr "Dersi video olarak kaydet: arka planda hazırlanır, bu sırada çalışmaya devam edebilirsiniz"
+msgid "Ask the teacher about this step, or to show it another way"
+msgstr "Öğretmene bu adımı sorun ya da başka bir yolla göstermesini isteyin"
 
 #: src/studio/teach.rs
 msgid "Quick Cuts"
@@ -8764,6 +9158,34 @@ msgstr "Böl"
 #: src/studio/teach.rs
 msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
 msgstr "Görünümü böl: öğretmen her adımı tasarımınızın bir kopyasında gösterir, kendi tasarımınız denemeniz için sizde kalır"
+
+#: src/studio/teach.rs
+msgid "Sent: the teacher reads it when it's done with what it's doing."
+msgstr "Gönderildi: öğretmen şu anki işini bitirince okuyacak."
+
+#: src/studio/teach.rs
+msgid "Thinking…"
+msgstr "Düşünüyor…"
+
+#: src/studio/teach.rs
+msgid "Go on"
+msgstr "Devam"
+
+#: src/studio/teach.rs
+msgid "Next Answer"
+msgstr "Sonraki yanıt"
+
+#: src/studio/teach.rs
+msgid "Previous Answer"
+msgstr "Önceki yanıt"
+
+#: src/studio/teach.rs
+msgid "Ask the teacher about this step…"
+msgstr "Öğretmene bu adımı sorun…"
+
+#: src/studio/teach.rs
+msgid "Waiting for the teacher"
+msgstr "Öğretmen bekleniyor"
 
 #: src/studio/teach.rs
 msgid "Making the video"
@@ -8905,6 +9327,10 @@ msgstr "Çizgisi oluşturulamadı: {error}"
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Fotoğraf boyunca sıralar halinde tek iplik: koyu yerlerde geniş, açık yerlerde tek çizgi. Boyutunu veya bu ayarları Dikiş panelinde değiştirin, yeniden işlenir."
+
+#: src/studio/trace_ui.rs
+msgid "Pasted image"
+msgstr "Yapıştırılan görsel"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
@@ -9883,4 +10309,20 @@ msgstr "{host} yeniden sorulsun"
 #: src/studio/wlan.rs
 msgid "Connect {name}"
 msgstr "Bağlan: {name}"
+
+#: src/studio/zoom.rs
+msgid "Zoom: 100% is your design's real size on this screen"
+msgstr "Yakınlaştırma: %100, tasarımın bu ekrandaki gerçek boyutudur"
+
+#: src/studio/zoom.rs
+msgid "Zoom: this display doesn't say how large it is, so 100% is about the real size"
+msgstr "Yakınlaştırma: bu ekran boyutunu bildirmiyor, bu yüzden %100 yaklaşık gerçek boyuttur"
+
+#: src/studio/zoom.rs
+msgid "Zoom %"
+msgstr "Yakınlaştırma %"
+
+#: src/studio/zoom.rs
+msgid "Zoom level"
+msgstr "Yakınlaştırma düzeyi"
 

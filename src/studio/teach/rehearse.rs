@@ -47,7 +47,10 @@ const PICTURE: &str = "picture.png";
 /// A frame of the rehearsal, in the window's time; and how fast the lesson
 /// is played in it (a video's fastest: what a lesson has been played at).
 const DT: f64 = 1.0 / 60.0;
-pub(super) const SPEED: f64 = 4.0;
+/// (16: measured on a 14-step drawing, 2026-12-06, the same drawing in a
+/// third of the time 4 took; past 16 the frames saved are spent waiting
+/// for the app's work.)
+pub(super) const SPEED: f64 = 16.0;
 
 /// How long a rehearsal may take, by its own count; and when the ZigZag
 /// that asked for it stops waiting.
@@ -312,7 +315,6 @@ pub(crate) fn play(
         return report(0, None, cut.map(beyond), frames.count);
     }
     // Played through (and on the design itself, as every lesson starts).
-    s.prefs.teach_autoplay = true;
     s.teach.rehearsing = true;
     s.teach.asked_anew = true;
     s.teach_start(lesson);
@@ -352,8 +354,15 @@ pub(crate) fn play(
         // it in the time it stands for.)
         if busy {
             let due = Duration::from_secs_f64(DT * SPEED);
-            if let Some(left) = due.checked_sub(at.elapsed()) {
-                std::thread::sleep(left);
+            // (Only until the background work is done: drain completed plans
+            // immediately and break as soon as `frames.next()` has work to dispatch.)
+            while working(s) && at.elapsed() < due {
+                s.hurry_plan();
+                s.take_plan();
+                if !working(s) || s.dirty || s.planner.is_held() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(1));
             }
         }
     };
@@ -522,7 +531,9 @@ impl Studio {
         state["lesson"] = serde_json::json!({ "title": run.lesson.title, "steps": steps });
         let _ = std::fs::remove_file(dir.join(RESULT));
         let _ = std::fs::remove_file(dir.join(PICTURE));
-        std::fs::write(dir.join(STATE), state.to_string()).ok()?;
+        let part = dir.join(format!("{STATE}.{}.part", std::process::id()));
+        std::fs::write(&part, state.to_string()).ok()?;
+        std::fs::rename(&part, dir.join(STATE)).ok()?;
         Some(dir)
     }
 
@@ -599,8 +610,23 @@ impl Studio {
     /// it's one that is, its answer waiting on that. Else the call is
     /// handed back, to be answered as it always was.
     pub(crate) fn rehearse_start(&mut self, mut call: crate::mcp::Call, at: Instant) -> Result<(), crate::mcp::Call> {
+        // (A lesson from the panel's work agent, which gives none: refused
+        // before touching any Teacher draft or in-flight rehearsal.)
+        if call.panel
+            && self.agent_tab().is_some_and(|i| crate::tools::role_refuses(self.agent_role(i), "teach").is_some())
+        {
+            return Err(call);
+        }
         // A draft looked at and found right is shown as it was drafted.
+        // (Steps that change the open lesson from one of its steps are
+        // shown from the design as it was before that step: not one a
+        // rehearsal starts from.)
+        if call.args.get("from").is_some_and(|v| !v.is_null()) {
+            return Err(call);
+        }
         let drafted = self.teach.draft.take();
+        // (Its folder goes with it, unless it's shown now.)
+        let drafted_dir = self.teach.draft_dir.take();
         if flag(&call.args, "show_draft") {
             // (Rehearsed when it was drafted, and looked at then: it
             // starts at once.)
@@ -608,11 +634,13 @@ impl Studio {
                 call.args = args;
                 self.teach.told = None;
                 self.teach.drew = None;
+                self.teach.origin_next = drafted_dir;
             }
             return Err(call);
         }
         // (The drafted steps given again as they were, where `show_draft`
-        // was meant: shown as that would, at once.)
+        // was meant: shown as that would, at once — preserving `"more"` so
+        // follow-up steps can still stream in.)
         if let Some(args) = &drafted
             && !flag(&call.args, "draft")
         {
@@ -621,9 +649,9 @@ impl Studio {
                 o.remove("more");
             }
             if given == *args {
-                call.args = given;
                 self.teach.told = None;
                 self.teach.drew = None;
+                self.teach.origin_next = drafted_dir;
                 return Err(call);
             }
         }
@@ -634,13 +662,6 @@ impl Studio {
             && let Some(p) = old.parked.take()
         {
             self.rehearsal_said(p, crate::mcp::ToolResult::error("Asked again before the lesson was shown: that one wasn't."));
-        }
-        // (A lesson from the panel's work agent, which gives none: it's
-        // refused where calls are answered, with nothing rehearsed first.)
-        if call.panel
-            && self.agent_tab().is_some_and(|i| crate::tools::role_refuses(self.agent_role(i), "teach").is_some())
-        {
-            return Err(call);
         }
         // (A draft is of a lesson before it begins, where one can be
         // rehearsed: else `teach` says it can't be made.)
@@ -720,7 +741,16 @@ impl Studio {
         // Nor, a lesson of its own, into a step of the one being shown;
         // steps that join that one do, at its end.)
         let joining = r.join.is_some();
-        if self.mid_gesture_own() || (!joining && self.teach.busy()) {
+        // If the user switched tabs briefly while `more` steps were rehearsing
+        // for an open lesson, wait for them to return (until near deadline)
+        // instead of permanently aborting the rest of the lesson.
+        let away_waiting = joining
+            && self.teach.away
+            && self.teach.open.is_some()
+            && r.parked
+                .as_ref()
+                .is_some_and(|p| Instant::now() + Duration::from_secs(15) < p.call.deadline);
+        if self.mid_gesture_own() || away_waiting || (!joining && self.teach.busy()) {
             ctx.request_repaint_after(Duration::from_millis(100));
             return;
         }
@@ -739,6 +769,23 @@ impl Studio {
         if self.status == preparing() {
             self.status.clear();
         }
+        let drop_dir = |dir: Option<PathBuf>| {
+            if let Some(dir) = dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        };
+        if Instant::now() > p.call.deadline {
+            drop_dir(dir);
+            return;
+        }
+        if p.call.panel
+            && (self.agent_tab().is_none()
+                || crate::agent::run_ended_at().is_some_and(|ended| p.call.sent() <= ended))
+        {
+            let _ = p.call.reply.send(crate::mcp::ToolResult::error("That turn has ended."));
+            drop_dir(dir);
+            return;
+        }
         // The lesson these steps were to join is gone, or stopped, while
         // they were rehearsed.
         if join.is_some() && self.joins_from() != join {
@@ -756,15 +803,14 @@ impl Studio {
         }
         self.teach.rehearsed = report.clone();
         if draft {
-            if let Some(dir) = dir {
-                let _ = std::fs::remove_dir_all(dir);
-            }
+            // (Kept for the lesson if it's shown as drafted: how each step
+            // left the design is in it.)
+            self.teach.draft_dir = dir.map(|dir| Origin { dir });
             let result = self.draft_said(&p.call.args, report.as_ref(), look);
             self.rehearsal_said(p, result);
             ctx.request_repaint();
             return;
         }
-        self.teach.drew = look;
         let from = join.unwrap_or(0);
         let given = p.call.args.get("steps").and_then(Value::as_array).map_or(0, Vec::len);
         // (A step before the ones given that fails behind them isn't
@@ -774,6 +820,7 @@ impl Studio {
             // (The same step, for the same reason, a second time running:
             // the copy may be wrong about the window. Shown.)
             Some((why, good)) if self.teach.rehearsal_failed.as_deref() != Some(why.as_str()) && good < given => {
+                self.teach.drew = None;
                 self.teach.rehearsal_failed = Some(why.clone());
                 // The steps before it can be shown, and are, now: the
                 // person isn't kept waiting for the one that's wrong.
@@ -817,6 +864,7 @@ impl Studio {
                 self.rehearsal_said(p, result);
             }
             _ => {
+                self.teach.drew = look;
                 self.teach.rehearsal_failed = None;
                 self.teach_after_rehearsal(p, dir);
             }
@@ -859,6 +907,10 @@ impl Studio {
             }
             if let Some(dir) = dir {
                 self.teach.origin = Some(Origin { dir });
+            } else {
+                // Rehearsal timed out or failed before starting: don't
+                // immediately spawn a duplicate `Ahead` rehearsal for it.
+                self.teach.ahead_tried = true;
             }
             // (With more steps to come it's answered now: they're written
             // while these are shown.)
@@ -1000,6 +1052,12 @@ pub(crate) struct Rehearsal {
     draft: bool,
 }
 
+impl Rehearsal {
+    pub(super) fn is_joining(&self) -> bool {
+        self.join.is_some()
+    }
+}
+
 impl Drop for Rehearsal {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -1015,12 +1073,274 @@ impl Drop for Rehearsal {
     }
 }
 
+impl Studio {
+    /// In a rehearsing copy, at the end of step `k`: how it left the
+    /// design (`step-k.svg`), with the tool, the selection, the view and
+    /// what it left open (`step-k.json`).
+    pub(super) fn rehearsal_keep_step(&self, k: usize) {
+        let Some(dir) = DIR.get() else { return };
+        if crate::session::write_copy(&self.doc, &dir.join(format!("step-{k}.svg"))).is_err() {
+            return;
+        }
+        let state = serde_json::json!({
+            "tool": crate::glossary::tool(self.tool).name,
+            "selection": self.sel_indices(),
+            "view": [self.view.center.x, self.view.center.y, self.view.scale],
+            "open": self.teach_left_open(),
+        });
+        let part = dir.join(format!("step-{k}.json.{}.part", std::process::id()));
+        if std::fs::write(&part, state.to_string()).is_ok() {
+            let _ = std::fs::rename(&part, dir.join(format!("step-{k}.json")));
+        }
+    }
+
+    /// Next, pressed while the open lesson's step is shown: the design put
+    /// as its rehearsal left it at that step's end, at once, and on to
+    /// the step after. False where that can't be known to be how the step
+    /// ends here (it wasn't rehearsed, it was given otherwise, the design
+    /// it starts from isn't the one rehearsed, or it leaves something
+    /// open for the next step): the step is then hurried through instead.
+    pub(crate) fn teach_skip_step(&mut self) -> bool {
+        let Some(run) = &self.teach.open else { return false };
+        if self.teach.away || self.teach.film.is_some() || run.rec != self.session.rec || !matches!(run.state, State::Acting(_)) {
+            return false;
+        }
+        // Shown through in the window before (Back or Replay since), from
+        // the same design: as it ended then.
+        if let Some(e) = run.ended_from_here() {
+            let (after, view) = (e.after.clone(), e.view);
+            self.teach_jump_to_end(&after, Some(view));
+            return true;
+        }
+        // (The lesson's rehearsal; or the one going on behind it, once it's
+        // past this step: each step's end is written as it's reached.)
+        let Some(dir) = self.rehearsed_dir() else { return false };
+        let k = run.at;
+        let read = |name: &str| -> Option<Value> { serde_json::from_slice(&std::fs::read(dir.join(name)).ok()?).ok() };
+        // The step as it was rehearsed.
+        let Some(state) = read(STATE) else { return false };
+        let Some(given) = run.lesson.steps.get(k).map(|s| &s.given) else { return false };
+        if state["lesson"]["steps"].get(k) != Some(given) {
+            return false;
+        }
+        let Some(end) = read(&format!("step-{k}.json")) else { return false };
+        if end["open"].as_str().is_some_and(|o| !o.trim().is_empty()) {
+            return false;
+        }
+        // From the same design: the one before this step, read back as
+        // the copy read it, against the copy's own.
+        let Some(before) = run.before.iter().find(|(s, _)| *s == k).map(|(_, b)| b.doc.clone()) else { return false };
+        let name = before.name.clone();
+        let (here, there) = (dir.join("check.svg"), if k == 0 { dir.join(DESIGN) } else { dir.join(format!("step-{}.svg", k - 1)) });
+        let same = crate::session::write_copy(&before, &here).is_ok()
+            && match (crate::session::read_copy(&here, &name), crate::session::read_copy(&there, &name)) {
+                (Ok(a), Ok(b)) => alike(&a, &b),
+                _ => false,
+            };
+        let _ = std::fs::remove_file(&here);
+        if !same {
+            return false;
+        }
+        let Ok(doc) = crate::session::read_copy(&dir.join(format!("step-{k}.svg")), &name) else { return false };
+        let n = doc.shapes.len();
+        let selected: Vec<usize> = end["selection"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|i| Some(i.as_u64()? as usize)).filter(|&i| i < n).map(|i| doc.shapes[i].uid).collect())
+            .unwrap_or_default();
+        let tool = end["tool"].as_str().and_then(tool_named).unwrap_or(self.tool);
+        let after = Before { key: crate::review::doc_key(&doc), doc, tool, selected };
+        let view = end["view"].as_array().and_then(|v| {
+            let (x, y, scale) = (v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?);
+            (scale > 0.0).then(|| crate::canvas::View { center: P::new(x, y), scale: scale as f32 })
+        });
+        self.teach_jump_to_end(&after, view);
+        true
+    }
+
+    /// Where the open lesson's steps were rehearsed: its own rehearsal, or
+    /// the one still going on behind it.
+    fn rehearsed_dir(&self) -> Option<PathBuf> {
+        self.teach.origin.as_ref().map(|o| o.dir.clone()).or_else(|| self.teach.ahead.as_ref()?.dir.clone())
+    }
+
+    /// The step being shown put as it ends (`after`, the view `view`), at
+    /// once, and on to the step after it.
+    fn teach_jump_to_end(&mut self, after: &Before, view: Option<crate::canvas::View>) {
+        // What's half done let go of (a press, a menu down, the picker
+        // open), and the design as the step leaves it.
+        let Some(mut r) = self.teach.open.take() else { return };
+        let k = r.at;
+        let now = self.teach.clock;
+        r.let_go(now);
+        self.teach_side(true);
+        self.teach_restore(after);
+        if let Some(v) = view {
+            self.view = v;
+            self.fit_pending = false;
+        }
+        let steps = r.lesson.steps.len();
+        r.took.resize(steps, 0.0);
+        r.took[k] = now - r.began;
+        r.nothing.resize(steps, false);
+        r.at = k + 1;
+        r.rush = false;
+        r.frozen = false;
+        r.mark = None;
+        r.tip = None;
+        r.folds = None;
+        let done = r.at >= steps;
+        if done {
+            r.state = State::Done;
+            if let Some(to) = r.own_view.take()
+                && self.teach.split.is_none()
+            {
+                r.view_back = Some((self.view, to, now));
+            }
+        } else {
+            r.state = State::Gap(now);
+        }
+        let at = r.at;
+        self.teach.open = Some(r);
+        if done {
+            self.teach_on_shown(at, steps);
+        }
+    }
+}
+
+/// Whether two designs are the same one, but for where clicks put their
+/// points: the copy's view isn't the window's to the pixel, so a point a
+/// step clicks lands a little apart in each. Same shapes in the same
+/// order, threads and settings, each point within 0.3 mm.
+fn alike(a: &zigzag::document::Document, b: &zigzag::document::Document) -> bool {
+    use zigzag::svg::Geometry;
+    let near = |p: &[P], q: &[P]| p.len() == q.len() && p.iter().zip(q).all(|(p, q)| p.dist(*q) <= 3.0);
+    a.shapes.len() == b.shapes.len()
+        && a.shapes.iter().zip(&b.shapes).all(|(x, y)| {
+            x.color == y.color
+                && format!("{:?}", x.params) == format!("{:?}", y.params)
+                && match (&x.geometry, &y.geometry) {
+                    (Geometry::Fill { rings: r, .. }, Geometry::Fill { rings: s, .. }) => {
+                        r.len() == s.len() && r.iter().zip(s).all(|(r, s)| near(r, s))
+                    }
+                    (Geometry::Stroke { lines: l, .. }, Geometry::Stroke { lines: m, .. }) => {
+                        l.len() == m.len() && l.iter().zip(m).all(|((l, c), (m, d))| c == d && near(l, m))
+                    }
+                    _ => false,
+                }
+        })
+}
+
+/// A lesson that's open without a rehearsal of its own (opened again from
+/// its card, or shown at once), rehearsed out of sight while it plays: its
+/// folder becomes the lesson's own once it's done, so that Next can go
+/// straight to the end of each step.
+pub(crate) struct Ahead {
+    child: std::process::Child,
+    dir: Option<PathBuf>,
+    began: Instant,
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        if let Some(dir) = &self.dir
+            && std::env::var_os("ZIGZAG_REHEARSAL_KEEP").is_none()
+        {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+impl Studio {
+    /// Each tick: the open lesson rehearsed behind it where it had no
+    /// rehearsal (once), and that rehearsal taken as its own when it's
+    /// done.
+    pub(crate) fn rehearse_ahead(&mut self) {
+        let open = self.teach.is_open();
+        // A step hurried on by Next, that the rehearsal behind it has now
+        // reached: straight to its end, as Next does where it's known.
+        if let Some(run) = &self.teach.open
+            && run.rush
+            && matches!(run.state, State::Acting(_))
+            && self.teach.skip_tried != Some(run.at)
+            && self.rehearsed_dir().is_some_and(|d| d.join(format!("step-{}.json", run.at)).exists())
+        {
+            self.teach.skip_tried = Some(run.at);
+            self.teach_skip_step();
+        }
+        let open = open && self.teach.is_open();
+        if let Some(a) = &mut self.teach.ahead {
+            match a.child.try_wait() {
+                Ok(None) if open && a.began.elapsed() < GIVE_UP => {
+                    if let Some(ctx) = &self.egui_ctx {
+                        ctx.request_repaint_after(Duration::from_millis(200));
+                    }
+                }
+                Ok(Some(status)) if status.success() && open && self.teach.origin.is_none() => {
+                    let mut a = self.teach.ahead.take().unwrap();
+                    if let Some(dir) = a.dir.take() {
+                        self.teach.origin = Some(Origin { dir });
+                    }
+                }
+                _ => self.teach.ahead = None,
+            }
+            return;
+        }
+        if self.teach.ahead_tried || self.teach.origin.is_some() || self.teach.rehearsal.is_some() || self.teach.film.is_some() || on() {
+            return;
+        }
+        let Some(run) = &self.teach.open else { return };
+        #[cfg(test)]
+        let asked = self.teach.rehearse_with.is_some();
+        #[cfg(not(test))]
+        let asked = false;
+        if !asked
+            && (cfg!(test)
+                || !crate::platform::PROGRAMS
+                || self.egui_ctx.is_none()
+                || self.capture.is_some()
+                || std::env::var_os("ZIGZAG_NO_REHEARSAL").is_some())
+        {
+            return;
+        }
+        // Only rehearse ahead when every step has its original JSON and is rehearsable.
+        if run.lesson.steps.is_empty()
+            || run.lesson.steps.iter().any(|s| !s.given.is_object())
+            || rehearsable(run.lesson.clone()).0.steps.is_empty()
+        {
+            self.teach.ahead_tried = true;
+            return;
+        }
+        // (Once a lesson: what it gets, it gets.)
+        let Some(start) = run.before.iter().find(|(k, _)| *k == 0).map(|(_, b)| b.clone()).or_else(|| run.start.clone()) else {
+            return;
+        };
+        let lesson = serde_json::json!({
+            "title": run.lesson.title,
+            "steps": run.lesson.steps.iter().map(|s| s.given.clone()).collect::<Vec<_>>(),
+        });
+        self.teach.ahead_tried = true;
+        let selection: Vec<usize> =
+            start.selected.iter().filter_map(|u| start.doc.shapes.iter().position(|s| s.uid == *u)).collect();
+        let screen = self.egui_ctx.as_ref().map(|c| c.content_rect().size()).unwrap_or(Vec2::new(1400.0, 900.0));
+        let state = self.copy_state(&start.doc, start.tool, &selection, &lesson, screen);
+        let Ok(dir) = self.copy_folder("rehearsal", &start.doc, state) else { return };
+        match self.copy_spawn(FLAG, &dir) {
+            Ok(child) => self.teach.ahead = Some(Ahead { child, dir: Some(dir), began: Instant::now() }),
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(&dir);
+            }
+        }
+    }
+}
+
 /// What the open lesson was first rehearsed from: the folder with the
 /// design, the settings and the window as they were before its first
 /// step. Kept while the lesson is open, so that steps which join it are
 /// rehearsed as they'll be shown, after the steps before them.
 pub(crate) struct Origin {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
 }
 
 impl Drop for Origin {
@@ -1132,6 +1452,17 @@ pub(super) fn copy_in(dir: &Path) -> Result<Copy, String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The lesson played on to its end.
+    fn play_on(h: &mut egui_kittest::Harness<'_, Studio>) {
+        for _ in 0..8000 {
+            h.step();
+            let t = &h.state().teach;
+            if t.finished() || t.failure().is_some() || !t.is_open() {
+                break;
+            }
+        }
+    }
 
     fn studio(file: &str) -> (Studio, egui::Context) {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples").join(file);
@@ -1257,6 +1588,248 @@ mod tests {
         assert_eq!(Report::from_json(&serde_json::from_str(&r.to_json().to_string()).unwrap()), Some(r));
         assert!(!on() && config_dir().is_none() && !stops_at("anything"), "only in the copy that rehearses");
         assert_eq!((program("curl"), program_quiet("curl")), ("curl", "curl"));
+    }
+
+    /// Next pressed while a rehearsed step is drawing: the design is put
+    /// as the rehearsal left it at that step's end, at once (not hurried
+    /// through), and the step after it is the one shown. For a lesson
+    /// rehearsed as it starts, and one shown as drafted. Needs the app
+    /// built, as below, so it's run by hand.
+    #[test]
+    #[ignore]
+    fn next_goes_straight_to_the_end_of_a_rehearsed_step() {
+        use egui_kittest::Harness;
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/zigzag-studio");
+        assert!(app.is_file(), "build the app first: {}", app.display());
+        let shape = |pts: &[[f64; 2]]| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "click": "Thread Color" }));
+            acts.push(json!({ "click": "Red (800)" }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        let steps = json!([
+            { "say": "The first shape.", "do": shape(&[[-20.0, -20.0], [0.0, -25.0], [5.0, -10.0], [-15.0, -5.0]]) },
+            { "say": "The second shape.", "do": shape(&[[-20.0, 10.0], [10.0, 10.0], [15.0, 22.0], [-15.0, 22.0]]) },
+            { "say": "The third shape.", "do": shape(&[[20.0, -20.0], [30.0, -20.0], [30.0, -10.0]]) }
+        ]);
+        for drafted in [false, true] {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400.0, 1000.0))
+                .with_step_dt(1.0 / 60.0)
+                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+            h.state_mut().set_document(zigzag::document::Document::empty());
+            h.run_steps(6);
+            h.state_mut().egui_ctx = Some(h.ctx.clone());
+            h.state_mut().teach.rehearse_with = Some(app.clone());
+            let ask = |h: &mut Harness<'_, Studio>, lesson: Value| {
+                let (tx, _rx) = std::sync::mpsc::channel();
+                let call = crate::mcp::Call { name: "teach".into(), args: lesson, reply: tx, deadline: Instant::now() + Duration::from_secs(120), panel: false };
+                match h.state_mut().rehearse_start(call, Instant::now()) {
+                    Ok(()) => {
+                        let began = Instant::now();
+                        while h.state().teach.rehearsal.is_some() {
+                            assert!(began.elapsed() < Duration::from_secs(40), "the rehearsal never ended");
+                            h.step();
+                            let ctx = h.ctx.clone();
+                            h.state_mut().rehearse_poll(&ctx);
+                            std::thread::sleep(Duration::from_millis(10));
+                        }
+                    }
+                    Err(call) => {
+                        let r = h.state_mut().answer_call(&call.name, &call.args, false);
+                        assert!(!r.is_error, "{:?}", r.content);
+                    }
+                }
+            };
+            if drafted {
+                ask(&mut h, json!({ "steps": steps.clone(), "draft": true }));
+                assert!(h.state().teach.draft.is_some() && h.state().teach.draft_dir.is_some(), "drafted, its folder kept");
+                ask(&mut h, json!({ "show_draft": true }));
+            } else {
+                ask(&mut h, json!({ "steps": steps.clone() }));
+            }
+            assert!(h.state().teach.is_open() && h.state().teach.origin.is_some(), "shown, its rehearsal kept (drafted: {drafted})");
+            // Part way through the second shape's clicks: Next.
+            for _ in 0..8000 {
+                h.step();
+                let s = h.state();
+                if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+                    break;
+                }
+            }
+            assert!(h.state().view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
+            h.state_mut().teach_next();
+            h.step();
+            let s = h.state();
+            assert_eq!(s.teach.failure(), None);
+            assert_eq!(s.teach.open.as_ref().map(|r| r.at), Some(2), "on to the third step at once (drafted: {drafted})");
+            assert_eq!(s.doc.shapes.len(), 2, "the second shape there, whole");
+            let second = s.doc.edit_path(1).unwrap();
+            assert!(second[0].closed && second[0].anchors.len() == 4, "{second:?}");
+            assert_eq!(s.doc.shapes[1].color, s.doc.shapes[0].color, "with its thread");
+            play_on(&mut h);
+            let s = h.state();
+            assert_eq!(s.teach.failure(), None);
+            assert_eq!(s.doc.shapes.len(), 3);
+            h.state_mut().teach_end();
+        }
+    }
+
+    /// A lesson opened again from its card has no rehearsal of its own:
+    /// it's rehearsed behind it, and once that's in, Next goes straight to
+    /// the end of a step. Needs the app built, as below.
+    #[test]
+    #[ignore]
+    fn a_lesson_opened_from_its_card_is_rehearsed_behind_it() {
+        use egui_kittest::Harness;
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/zigzag-studio");
+        assert!(app.is_file(), "build the app first: {}", app.display());
+        let kept = std::env::temp_dir().join(format!("zigzag-ahead-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&kept);
+        let shape = |pts: &[[f64; 2]]| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().set_document(zigzag::document::Document::empty());
+        h.run_steps(6);
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.state_mut().teach.kept_at = Some(kept.clone());
+        h.state_mut().agent.log.push(crate::agent::Entry::You("two shapes".into()));
+        let r = h.state_mut().run_tool("teach", &json!({ "title": "Two", "steps": [
+            { "say": "The first shape.", "do": shape(&[[-20.0, -20.0], [0.0, -25.0], [5.0, -10.0], [-15.0, -5.0]]) },
+            { "say": "The second shape.", "do": shape(&[[-20.0, 10.0], [10.0, 10.0], [15.0, 22.0], [-15.0, 22.0]]) }
+        ] }));
+        assert!(!r.is_error);
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+        h.run_steps(3);
+        let id = h.state().teach.open.as_ref().unwrap().card.clone().unwrap();
+        h.state_mut().teach_end();
+        h.run_steps(2);
+        // Their design as it began: opened again on it, from its card.
+        h.state_mut().set_document(zigzag::document::Document::empty());
+        h.run_steps(3);
+        h.state_mut().teach.rehearse_with = Some(app);
+        assert!(h.state_mut().teach_reopen(&id, true));
+        h.state_mut().teach_play(false);
+        assert!(h.state().teach.origin.is_none());
+        let began = Instant::now();
+        while h.state().teach.origin.is_none() {
+            assert!(began.elapsed() < Duration::from_secs(40), "never rehearsed");
+            // (As the app's own tick does.)
+            h.state_mut().rehearse_ahead();
+            h.step();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        h.state_mut().teach_play(true);
+        for _ in 0..8000 {
+            h.step();
+            let s = h.state();
+            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+                break;
+            }
+        }
+        assert!(h.state().view_tools.curve.pts.len() >= 2);
+        h.state_mut().teach_next();
+        h.step();
+        let s = h.state();
+        assert!(s.teach.finished(), "at its end at once");
+        assert_eq!(s.doc.shapes.len(), 2);
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&kept);
+    }
+
+    /// Next in a step that the rehearsal behind the lesson has reached,
+    /// while it's still rehearsing the rest: straight to the step's end,
+    /// not hurried through. Needs the app built, as above.
+    #[test]
+    #[ignore]
+    fn next_goes_to_a_steps_end_while_the_rest_is_still_rehearsed() {
+        use egui_kittest::Harness;
+        let app = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/zigzag-studio");
+        assert!(app.is_file(), "build the app first: {}", app.display());
+        let kept = std::env::temp_dir().join(format!("zigzag-ahead-part-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&kept);
+        let shape = |x: f64, y: f64| {
+            let mut acts = vec![json!({ "menu": "Edit > Deselect All" }), json!({ "tool": "Curvature" })];
+            let pts = [[x, y], [x + 8.0, y - 2.0], [x + 10.0, y + 6.0], [x + 2.0, y + 8.0]];
+            for p in pts {
+                acts.push(json!({ "click": { "mm": p } }));
+            }
+            acts.push(json!({ "click": { "mm": pts[0] } }));
+            acts.push(json!({ "key": "Escape" }));
+            acts
+        };
+        // (Many steps: the rehearsal is still at it when the second is shown.)
+        let steps: Vec<Value> = (0..40)
+            .map(|i| json!({ "say": format!("Shape {}.", i + 1), "do": shape(-40.0 + (i % 7) as f64 * 12.0, -45.0 + (i / 7) as f64 * 15.0) }))
+            .collect();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().set_document(zigzag::document::Document::empty());
+        h.run_steps(6);
+        h.state_mut().egui_ctx = Some(h.ctx.clone());
+        h.state_mut().teach.kept_at = Some(kept.clone());
+        h.state_mut().agent.log.push(crate::agent::Entry::You("shapes".into()));
+        let r = h.state_mut().run_tool("teach", &json!({ "title": "Shapes", "steps": steps }));
+        assert!(!r.is_error);
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+        h.run_steps(3);
+        let id = h.state().teach.open.as_ref().unwrap().card.clone().unwrap();
+        h.state_mut().teach_end();
+        h.run_steps(2);
+        h.state_mut().set_document(zigzag::document::Document::empty());
+        h.run_steps(3);
+        h.state_mut().teach.rehearse_with = Some(app);
+        assert!(h.state_mut().teach_reopen(&id, true));
+        h.state_mut().teach_play(false);
+        // Held at the start until the rehearsal behind it is past the
+        // second step (and not yet done with them all)...
+        let began = Instant::now();
+        loop {
+            assert!(began.elapsed() < Duration::from_secs(60), "never rehearsed that far");
+            h.state_mut().rehearse_ahead();
+            h.step();
+            let s = h.state();
+            if s.teach.ahead.as_ref().and_then(|a| a.dir.as_ref()).is_some_and(|d| d.join("step-1.json").exists()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // ...then shown until the second shape is part drawn.
+        h.state_mut().teach_play(true);
+        for _ in 0..8000 {
+            h.step();
+            let s = h.state();
+            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+                break;
+            }
+        }
+        assert!(h.state().view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
+        assert!(h.state().teach.origin.is_none(), "the rehearsal is still going (else this tests nothing)");
+        h.state_mut().teach_next();
+        h.step();
+        let s = h.state();
+        assert_eq!(s.teach.failure(), None);
+        assert_eq!(s.teach.open.as_ref().map(|r| r.at), Some(2), "on to the third step at once");
+        assert_eq!(s.doc.shapes.len(), 2, "the second shape there, whole");
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_dir_all(&kept);
     }
 
     /// The whole of it, with the app itself for the copy: a teach call
@@ -1445,7 +2018,7 @@ mod tests {
         assert!(r.content.iter().any(|c| matches!(c, crate::mcp::Content::Image(_))));
         assert!(!h.state().teach.is_open() && h.state().teach.draft.is_some(), "nothing is shown");
         assert_eq!(h.state().doc.shapes[1].params.kind, kind, "and the design is as it was");
-        assert_eq!(folders(), 0);
+        assert_eq!(folders(), 1, "its folder kept, for Next to go to each step's end once it's shown");
         // (Rehearsed when it was drafted: it starts at once, not after
         // a second rehearsal.)
         let (tx, _rx) = std::sync::mpsc::channel();
@@ -1463,8 +2036,10 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.open.as_ref().map(|r| (r.lesson.title.clone(), r.lesson.steps.len())), Some(("A run".to_string(), 2)));
         assert!(s.teach.draft.is_none());
+        assert!(s.teach.origin.is_some(), "the draft's folder is the lesson's now");
         h.state_mut().teach_end();
         h.run_steps(3);
+        assert_eq!(folders(), 0, "and goes with it");
         // The drafted steps given again as they were, where `show_draft`
         // was meant: started at once too, with no second rehearsal.
         h.state_mut().teach.asked_anew = true;

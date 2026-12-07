@@ -895,6 +895,28 @@ impl LibraryUi {
         self.cache.clone().or_else(cache_dir)
     }
 
+    /// Another account (or none): what was known of the last one is
+    /// forgotten, and what its jobs still running say goes unheard.
+    pub(crate) fn clear_account_cache(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.tx = tx;
+        self.rx = rx;
+        self.busy = 0;
+        self.uploading.clear();
+        self.items = None;
+        self.thumbs.clear();
+        self.listed = false;
+        self.used = 0;
+        self.quota = 0;
+        self.order = std::rc::Rc::from([]);
+        self.order_for = None;
+        self.changes += 1;
+        self.error = None;
+        self.notice = None;
+        self.confirm_delete = None;
+        self.conflict = None;
+    }
+
     /// The designs' places in the order they're shown in.
     fn ordered(&mut self) -> std::rc::Rc<[usize]> {
         let items = self.items.as_deref().unwrap_or_default();
@@ -3030,6 +3052,7 @@ mod tests {
                 days: 0,
                 license: "CC-BY-4.0".into(),
                 editable: true,
+                proof: false,
             },
             url: None,
             expires: None,
@@ -3037,6 +3060,8 @@ mod tests {
             hidden: false,
             by: Some("kelly@example.com".into()),
             file: None,
+            answer: None,
+            status: None,
         });
         let ids = |s: &Studio| -> Vec<String> {
             s.library.items.iter().flatten().map(|i| i.id.clone()).collect()

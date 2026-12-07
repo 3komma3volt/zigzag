@@ -35,7 +35,7 @@ msgstr "置入…"
 msgid "Import Reference Image…"
 msgstr "导入参考图像…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
 msgid "Close"
 msgstr "关闭"
 
@@ -59,7 +59,7 @@ msgstr "存储到云端"
 msgid "Share…"
 msgstr "共享…"
 
-#: src/studio/commands.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "导出"
 
@@ -94,6 +94,14 @@ msgstr "PEN（Brother Skitch，经蓝牙）"
 #: src/studio/commands.rs
 msgid "Production Worksheet (HTML)…"
 msgstr "生产工单（HTML）…"
+
+#: src/studio/commands.rs
+msgid "Export All Formats…"
+msgstr "导出所有格式…"
+
+#: src/studio/commands.rs
+msgid "Export Names…"
+msgstr "导出姓名…"
 
 #: src/studio/commands.rs
 msgid "Print Worksheet…"
@@ -286,6 +294,14 @@ msgstr "放弃针迹编辑"
 #: src/studio/commands.rs
 msgid "Break into Columns"
 msgstr "拆分为列"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "拆分贴布绣"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "一起绣贴布绣步骤"
 
 #: src/studio/commands.rs
 msgid "Use as Motif"
@@ -543,9 +559,13 @@ msgstr "放大"
 msgid "Zoom Out"
 msgstr "缩小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "缩放以适合"
+
+#: src/studio/commands.rs
+msgid "Actual Size"
+msgstr "实际大小"
 
 #: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
@@ -1873,6 +1893,30 @@ msgstr "保留所有权利"
 msgid "Others may look and sew it for themselves, nothing more."
 msgstr "他人可以查看并自己绣，仅此而已。"
 
+#: src/studio/share.rs
+msgid "Work in progress"
+msgstr "进行中"
+
+#: src/studio/share.rs
+msgid "Proof ready"
+msgstr "校样已备好"
+
+#: src/studio/share.rs
+msgid "Approved"
+msgstr "已批准"
+
+#: src/studio/share.rs
+msgid "Stitching"
+msgstr "刺绣中"
+
+#: src/studio/share.rs
+msgid "Shipped"
+msgstr "已发货"
+
+#: src/studio/share.rs
+msgid "Completed"
+msgstr "已完成"
+
 #: src/studio/support.rs
 msgid "Bug"
 msgstr "错误"
@@ -1920,6 +1964,14 @@ msgstr "屏幕缩放"
 #: src/studio/support.rs
 msgid "Stitches drawn by"
 msgstr "针迹绘制方式"
+
+#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Machine"
+msgstr "机器"
+
+#: src/studio/settings.rs src/studio/support.rs
+msgid "Language"
+msgstr "语言"
 
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
@@ -2036,6 +2088,39 @@ msgstr "你来做"
 #: src/studio/agent.rs
 msgid "Offered earlier."
 msgstr "之前已提供。"
+
+#: src/studio/agent.rs
+msgid "Open the lesson"
+msgstr "打开课程"
+
+#: src/studio/agent.rs
+msgid "Tutorial: {title}"
+msgstr "教程：{title}"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "“{prompt}”"
+msgstr "“{prompt}”"
+
+#: src/studio/agent.rs
+msgid "Showing now"
+msgstr "正在显示"
+
+#: src/studio/agent.rs
+msgid "{n} step"
+msgid_plural "{n} steps"
+msgstr[0] "{n} 步"
+
+#: src/studio/agent.rs
+msgid "No longer kept"
+msgstr "已不再保存"
+
+#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+msgid "Open"
+msgstr "打开"
+
+#: src/studio/agent.rs src/studio/teach.rs
+msgid "Video…"
+msgstr "视频…"
 
 #: src/studio/agent.rs
 msgid "Kept it as it is."
@@ -2409,11 +2494,6 @@ msgid "{n} failed"
 msgstr "{n} 个失败"
 
 #: src/studio/agent.rs
-msgid "{n} step"
-msgid_plural "{n} steps"
-msgstr[0] "{n} 步"
-
-#: src/studio/agent.rs
 msgid "Hide {steps}: {what}"
 msgstr "隐藏 {steps}：{what}"
 
@@ -2537,7 +2617,7 @@ msgstr "{agent} 已安装。请在浏览器中用你的 {account} 账户登录�
 msgid "Installing"
 msgstr "正在安装"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "发送"
 
@@ -2739,7 +2819,7 @@ msgstr "无法取消编组：{error}"
 msgid "Moved {what} in the sewing order."
 msgstr "已在刺绣顺序中移动{what}。"
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
 msgstr "无法读取 {file}：{error}"
 
@@ -2844,6 +2924,20 @@ msgstr "双击以编辑针迹方向"
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} 正在这里工作，来自“{document}”中的对话。"
 
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
+msgstr[0] "一起绣 {n} 个步骤：所有定位线，停止，所有固定线，停止，然后所有包边。每个步骤的线色和设置各自独立。"
+
+#: src/studio/applique_steps.rs
+msgid "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own."
+msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
+msgstr[0] "已将 {n} 个贴布绣拆分为定位线、固定线和包边，绣法与之前相同，前两步之后停止。每个步骤的线色和设置各自独立。"
+
+#: src/studio/applique_steps.rs
+msgid "Couldn't break the appliqué apart: {error}"
+msgstr "无法拆分贴布绣：{error}"
+
 #: src/studio/attach.rs
 msgid "(image)"
 msgstr "（图片）"
@@ -2865,8 +2959,8 @@ msgid "Couldn't attach that: {error}"
 msgstr "无法附加：{error}"
 
 #: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Smoothness and width in the bar above"
-msgstr "画一条线：它会被平滑并以缎纹（或平针）绣出 · 在起点结束可将其闭合 · 平滑度和宽度在上方栏中"
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "画一条线：它会被平滑并以缎纹（或平针）绣出 · 在起点结束可将其闭合 · Alt 画直线（Shift：45° 步进）"
 
 #: src/studio/brush.rs
 msgid "Painted a satin line {width} mm wide ({n} points)."
@@ -3063,6 +3157,14 @@ msgstr "机器文件"
 msgid "Production worksheet"
 msgstr "生产工单"
 
+#: src/studio/chrome.rs
+msgid "ALL"
+msgstr "全部"
+
+#: src/studio/chrome.rs
+msgid "Every machine file, in a folder or .zip"
+msgstr "所有机器文件，放入文件夹或 .zip"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "发送到机器"
@@ -3212,16 +3314,16 @@ msgid "Click one edge of the column, then the other: each pair is a stitch acros
 msgstr "先点按柱的一条边，再点按另一条边：每一对点就是横跨它的一针"
 
 #: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point"
-msgstr "点按另一条边：这里的针迹从一点连到另一点"
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "点按另一条边：这里的针迹从一点连到另一点 · Shift：正对面或 45° 步进"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "继续向前点按下一对（点按：角点，右键点按：曲线点）· 拖移点可移动它 · Backspace 撤回最后一个点 · Enter 结束此柱"
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "继续向前点按下一对（点按：角点，右键点按：曲线点，Shift：45° 步进）· 拖移点可移动它 · Backspace 撤回最后一个点 · Enter 结束此柱"
 
 #: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "继续向前点按下一对（Alt 点按：角点）· 拖移点可移动它 · Backspace 撤回最后一个点 · Enter 结束此柱"
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "继续向前点按下一对（Alt 点按：角点，Shift：45° 步进）· 拖移点可移动它 · Backspace 撤回最后一个点 · Enter 结束此柱"
 
 #: src/studio/column.rs
 msgid "A column needs two pairs of points: nothing drawn."
@@ -3330,8 +3432,8 @@ msgid_plural "Extended the path ({n} points)."
 msgstr[0] "已延长路径（{n} 个点）。"
 
 #: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner) · click the other end to close · Enter lets go of it"
-msgstr "点按可从这一端继续（Alt 点按：角点）· 点按另一端可闭合 · Enter 放开这一端"
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "点按可从这一端继续（Alt 点按：角点，Shift：45° 步进）· 点按另一端可闭合 · Enter 放开这一端"
 
 #: src/studio/curvature.rs
 msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
@@ -3944,7 +4046,7 @@ msgstr "已重命名为 {name}。"
 msgid "Couldn't rename it: {error}."
 msgstr "无法重命名：{error}。"
 
-#: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
 msgid "Stop"
 msgstr "停止"
 
@@ -4357,6 +4459,18 @@ msgid "Prong length"
 msgstr "齿长"
 
 #: src/studio/dock.rs
+msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
+msgstr "只绣定位线，然后机器停止（拆分贴布绣）。"
+
+#: src/studio/dock.rs
+msgid "Sews the tack-down alone, then the machine stops (Break Apart Appliqué)."
+msgstr "只绣固定线，然后机器停止（拆分贴布绣）。"
+
+#: src/studio/dock.rs
+msgid "Sews the satin cover alone (Break Apart Appliqué)."
+msgstr "只绣缎纹包边（拆分贴布绣）。"
+
+#: src/studio/dock.rs
 msgid "Cover"
 msgstr "覆盖"
 
@@ -4593,7 +4707,7 @@ msgstr "图层选项"
 msgid "The last object in this thread: the thread ends here anyway"
 msgstr "此线的最后一个对象：线本来就在此处结束"
 
-#: src/studio/dock.rs src/studio/settings.rs
+#: src/studio/dock.rs src/studio/settings.rs src/studio/share.rs
 msgid "None"
 msgstr "无"
 
@@ -4649,6 +4763,23 @@ msgstr "副本相接：拼贴与花纹本身大小相同"
 msgid "Layout"
 msgstr "布局"
 
+#: src/studio/export_all.rs src/studio/file_dialog.rs
+msgid "Couldn't export {file}: {error}"
+msgstr "无法导出 {file}：{error}"
+
+#: src/studio/export_all.rs
+msgid "Exporting every format to {file}…"
+msgstr "正在将所有格式导出到 {file}…"
+
+#: src/studio/export_all.rs
+msgid "it stopped before it was done"
+msgstr "未完成就停止了"
+
+#: src/studio/export_all.rs
+msgid "Exported {n} file to {file}"
+msgid_plural "Exported {n} files to {file}"
+msgstr[0] "已将 {n} 个文件导出到 {file}"
+
 #: src/studio/eyedropper.rs
 msgid "Click an object first, to read its thread and settings."
 msgstr "先点按一个对象，读取它的线和设置。"
@@ -4679,10 +4810,6 @@ msgstr "文件对话框已打开。在此处按 Esc 可取消。"
 msgid "Exported {file}"
 msgstr "已导出 {file}"
 
-#: src/studio/file_dialog.rs
-msgid "Couldn't export {file}: {error}"
-msgstr "无法导出 {file}：{error}"
-
 #: src/studio/flyout.rs
 msgid "Direct Selection Tools"
 msgstr "直接选择工具"
@@ -4711,7 +4838,7 @@ msgstr "吸管工具"
 msgid "Type Tools"
 msgstr "文字工具"
 
-#: src/studio/flyout.rs
+#: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
 msgstr "{tool}工具"
 
@@ -4808,11 +4935,11 @@ msgstr "{min} 分钟前"
 msgid "{h} h ago"
 msgstr "{h} 小时前"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "yesterday"
 msgstr "昨天"
 
-#: src/studio/history.rs src/studio/library.rs
+#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
 msgid "{n} day ago"
 msgid_plural "{n} days ago"
 msgstr[0] "{n} 天前"
@@ -5165,7 +5292,7 @@ msgstr "专为刺绣设计。选择时从 zigzag.diy 下载"
 msgid "Downloads from zigzag.diy when picked"
 msgstr "选择时从 zigzag.diy 下载"
 
-#: src/studio/lettering.rs
+#: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "文字"
 
@@ -5496,10 +5623,6 @@ msgstr "这里还没有内容。“存储到云端”会把图案放在这里最
 msgid "Modified"
 msgstr "修改时间"
 
-#: src/studio/library.rs src/studio/trace_ui.rs
-msgid "Open"
-msgstr "打开"
-
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
 msgstr "从云端删除…"
@@ -5713,10 +5836,6 @@ msgstr "{count} × {length} 毫米锁针"
 #: src/studio/machines.rs
 msgid "triangle locks"
 msgstr "三角锁针"
-
-#: src/studio/machines.rs src/studio/settings.rs src/studio/wlan.rs
-msgid "Machine"
-msgstr "机器"
 
 #: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
@@ -6276,6 +6395,137 @@ msgstr[0] "已连接路径（{n} 个点）。"
 msgid "Couldn't join the paths: {error}"
 msgstr "无法连接路径：{error}"
 
+#: src/studio/personalise.rs
+msgid "Wrote {n} file"
+msgid_plural "Wrote {n} files"
+msgstr[0] "已写入 {n} 个文件"
+
+#: src/studio/personalise.rs
+msgid "{done} (stopped)"
+msgstr "{done}（已停止）"
+
+#: src/studio/personalise.rs
+msgid "{n} couldn't be written"
+msgid_plural "{n} couldn't be written"
+msgstr[0] "{n} 个无法写入"
+
+#: src/studio/personalise.rs
+msgid "{n} to look at"
+msgid_plural "{n} to look at"
+msgstr[0] "{n} 个需查看"
+
+#: src/studio/personalise.rs
+msgid "{size} wide: wider than the hoop ({hoop})"
+msgstr "宽 {size}：超出绣框（{hoop}）"
+
+#: src/studio/personalise.rs
+msgid "{size} tall: taller than the hoop ({hoop})"
+msgstr "高 {size}：超出绣框（{hoop}）"
+
+#: src/studio/personalise.rs
+msgid "Letters {size} tall: under {least}, hard to read"
+msgstr "字高 {size}：小于 {least}，难以辨认"
+
+#: src/studio/personalise.rs
+msgid "{n} letter left out: the path is too short for the name"
+msgid_plural "{n} letters left out: the path is too short for the name"
+msgstr[0] "有 {n} 个字放不下：路径对这个姓名太短"
+
+#: src/studio/personalise.rs
+msgid "The font has no {letters}"
+msgstr "字体中没有 {letters}"
+
+#: src/studio/personalise.rs
+msgid "Export Names needs a text in the design to put the names in."
+msgstr "导出姓名需要设计中有一个放姓名的文字。"
+
+#: src/studio/personalise.rs
+msgid "Export Names"
+msgstr "导出姓名"
+
+#: src/studio/personalise.rs
+msgid "One machine file for each name, set in the design's text in its font, size and stitches. Paste the names, one a line, or open a CSV (an Etsy orders export works: its personalisation column is used)."
+msgstr "每个姓名一个机器文件，按设计中文字的字体、大小和针法排入。粘贴姓名，每行一个，或打开 CSV（Etsy 订单导出也可以：会使用其中的个性化一列）。"
+
+#: src/studio/personalise.rs
+msgid "Names"
+msgstr "姓名"
+
+#: src/studio/personalise.rs
+msgid "Open CSV…"
+msgstr "打开 CSV…"
+
+#: src/studio/personalise.rs
+msgid "{n} name"
+msgid_plural "{n} names"
+msgstr[0] "{n} 个姓名"
+
+#: src/studio/personalise.rs
+msgid "Format"
+msgstr "格式"
+
+#: src/studio/personalise.rs
+msgid "Worksheet for each"
+msgstr "每个附工单"
+
+#: src/studio/personalise.rs
+msgid "A production worksheet (HTML) beside each file, with the name as its title"
+msgstr "每个文件旁附一份生产工单（HTML），以姓名为标题"
+
+#: src/studio/personalise.rs
+msgid "Folder"
+msgstr "文件夹"
+
+#: src/studio/personalise.rs
+msgid "Choose…"
+msgstr "选择…"
+
+#: src/studio/personalise.rs
+msgid "None chosen"
+msgstr "未选择"
+
+#: src/studio/personalise.rs
+msgid "The files go here, each named after its name"
+msgstr "文件存放在这里，各以其姓名命名"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} of {total}"
+msgstr "已导出 {n}/{total}"
+
+#: src/studio/personalise.rs
+msgid "Names (CSV or text)"
+msgstr "姓名（CSV 或文本）"
+
+#: src/studio/personalise.rs
+msgid "Stitching the preview…"
+msgstr "正在绣制预览…"
+
+#: src/studio/personalise.rs
+msgid "The widest name shows here"
+msgstr "最宽的姓名显示在这里"
+
+#: src/studio/personalise.rs
+msgid "Couldn't stitch “{name}”: {error}"
+msgstr "无法绣制“{name}”：{error}"
+
+#: src/studio/personalise.rs
+msgid "Widest: {name}"
+msgstr "最宽：{name}"
+
+#: src/studio/personalise.rs
+msgid "Not written: {error}"
+msgstr "未写入：{error}"
+
+#: src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n} 针"
+
+#: src/studio/personalise.rs
+msgid "Exported {n} name to {folder}"
+msgid_plural "Exported {n} names to {folder}"
+msgstr[0] "已导出 {n} 个姓名到 {folder}"
+
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
 msgstr "无法读取参考图像。请检查文件是否可用。"
@@ -6712,10 +6962,6 @@ msgid "Connections"
 msgstr "连接"
 
 #: src/studio/settings.rs
-msgid "Language"
-msgstr "语言"
-
-#: src/studio/settings.rs
 msgid "Match System ({language})"
 msgstr "跟随系统（{language}）"
 
@@ -6786,6 +7032,22 @@ msgstr "标准"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "紧凑"
+
+#: src/studio/settings.rs
+msgid "Zoom Keys"
+msgstr "缩放键"
+
+#: src/studio/settings.rs
+msgid "Key {key}"
+msgstr "按键 {key}"
+
+#: src/studio/settings.rs
+msgid "The zoom this key goes to, in percent of your design's real size"
+msgstr "此键的缩放比例，以设计实际大小的百分比表示"
+
+#: src/studio/settings.rs
+msgid "1 shows your design at its real size on this screen (View › Actual Size). 2 and 3 go to these zooms, about the pointer. The same key again goes back to where you were."
+msgstr "1 在此屏幕上以实际大小显示设计（显示 › 实际大小）。2 和 3 以指针为中心切换到这些缩放比例。再按同一键即可返回。"
 
 #: src/studio/settings.rs
 msgid "AI"
@@ -6939,7 +7201,7 @@ msgstr "供这台电脑上的 Claude Code、Claude Desktop、Codex 和其他智�
 msgid "Port"
 msgstr "端口"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/share.rs
 msgid "Status"
 msgstr "状态"
 
@@ -7546,6 +7808,26 @@ msgstr[0] "{n} 小时后过期"
 msgid "Expires within the hour"
 msgstr "一小时内过期"
 
+#: src/studio/share.rs
+msgid "today"
+msgstr "今天"
+
+#: src/studio/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "校样 · 等待客户答复"
+
+#: src/studio/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "校样 · 答复后已更改：再次等待"
+
+#: src/studio/share.rs
+msgid "Proof · Approved {when}"
+msgstr "校样 · {when}已批准"
+
+#: src/studio/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "校样 · {when}要求修改"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "无法写入图案：{error}"
@@ -7569,6 +7851,18 @@ msgstr "{name} 现在未共享。"
 #: src/studio/share.rs
 msgid "Deleted from zigzag.diy."
 msgstr "已从 zigzag.diy 删除。"
+
+#: src/studio/share.rs
+msgid "Status updated on its page."
+msgstr "已更新页面上的状态。"
+
+#: src/studio/share.rs
+msgid "Your customer approved {name}."
+msgstr "客户批准了 {name}。"
+
+#: src/studio/share.rs
+msgid "Your customer asked for changes to {name}: {message}"
+msgstr "客户要求修改 {name}：{message}"
 
 #: src/studio/share.rs
 msgid "The design's page"
@@ -7634,7 +7928,7 @@ msgstr "私密：页面和链接已关闭"
 msgid "Saving…"
 msgstr "正在存储…"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
 msgstr "更新"
 
@@ -7687,6 +7981,10 @@ msgid "Link works"
 msgstr "链接有效期"
 
 #: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "不适用于校样：只有你发送给的客户能看到。"
+
+#: src/studio/share.rs
 msgid "Anyone can find it, and search engines list it."
 msgstr "任何人都能找到它，搜索引擎也会收录。"
 
@@ -7715,6 +8013,10 @@ msgid "Downloads"
 msgstr "下载"
 
 #: src/studio/share.rs
+msgid "Nothing: a proof to approve"
+msgstr "无：待批准的校样"
+
+#: src/studio/share.rs
 msgid "Editable design and machine files"
 msgstr "可编辑的图案和机器文件"
 
@@ -7733,6 +8035,30 @@ msgstr "推荐。他人可以在 ZigZag 中打开并修改，也可以绣。"
 #: src/studio/share.rs
 msgid "Others can sew it, not change it."
 msgstr "他人可以绣，但不能修改。"
+
+#: src/studio/share.rs
+msgid "For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."
+msgstr "给客户用。客户能看到设计、尺寸和线色，可以批准或要求修改。仅限有链接的人。"
+
+#: src/studio/share.rs
+msgid "What its page says about the order. The link stays the same."
+msgstr "页面上显示的订单状态。链接保持不变。"
+
+#: src/studio/share.rs
+msgid "Not on its page"
+msgstr "不在页面上显示"
+
+#: src/studio/share.rs
+msgid "Note"
+msgstr "备注"
+
+#: src/studio/share.rs
+msgid "A line for your customer"
+msgstr "给客户的一句话"
+
+#: src/studio/share.rs
+msgid "Add a line for your customer"
+msgstr "添加给客户的一句话"
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8049,16 +8375,65 @@ msgid_plural "The stitch edits of {n} objects are gone: their stitches were made
 msgstr[0] "{n} 个对象的针迹编辑已丢失：其针迹已重新生成。撤销可恢复。"
 
 #: src/studio/stitch_edit.rs
-msgid "Leave this object's stitches (Esc)"
-msgstr "退出此对象的针迹（Esc）"
+msgid "Pick a needle point first."
+msgstr "请先选择一个针点。"
 
 #: src/studio/stitch_edit.rs
-msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
-msgstr "除表面针迹外，同时编辑打底和从对象下方带过的线"
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "这是该线的最后一个针点：先在它前面添加一个，再拖动。"
+
+#: src/studio/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "这是该线的第一个针点：先在它后面添加一个，再拖动。"
+
+#: src/studio/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "已添加 {n} 个针点。"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point Before"
+msgstr "在前面添加点"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch before the one picked"
+msgstr "在所选针点之前那一针的中点添加针点"
+
+#: src/studio/stitch_edit.rs
+msgid "Add Point After"
+msgstr "在后面添加点"
+
+#: src/studio/stitch_edit.rs
+msgid "A needle point halfway along the stitch after the one picked"
+msgstr "在所选针点之后那一针的中点添加针点"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Points"
+msgstr "删除点"
+
+#: src/studio/stitch_edit.rs
+msgid "Delete Point"
+msgstr "删除点"
 
 #: src/studio/stitch_edit.rs
 msgid "Discard Edits"
 msgstr "放弃编辑"
+
+#: src/studio/stitch_edit.rs
+msgid "Leave this object's stitches (Esc)"
+msgstr "退出此对象的针迹（Esc）"
+
+#: src/studio/stitch_edit.rs
+msgid "+ add · − remove · right-click for more"
+msgstr "+ 添加 · − 移除 · 右键查看更多"
+
+#: src/studio/stitch_edit.rs
+msgid "+ (Add Anchor Point): click on a stitch to put a needle point in. − or Delete: take the picked ones out. Right-click a point to add one before or after it."
+msgstr "+（添加锚点）：点击一针即可插入针点。− 或 Delete：移除所选针点。右键点击针点可在其前后添加。"
+
+#: src/studio/stitch_edit.rs
+msgid "Edit the underlay and the thread carried under the object as well as the stitching on top"
+msgstr "除表面针迹外，同时编辑打底和从对象下方带过的线"
 
 #: src/studio/stitch_edit.rs
 msgid "Make this object's stitches from its shape and settings again"
@@ -8404,6 +8779,10 @@ msgstr "轮廓：开（点按以打开其行）"
 msgid "Move Task Bar"
 msgstr "移动任务栏"
 
+#: src/studio/teach.rs src/studio/teach/kept.rs
+msgid "Lesson"
+msgstr "课程"
+
 #: src/studio/teach/rehearse.rs
 msgid "Preparing the lesson…"
 msgstr "正在准备课程…"
@@ -8521,10 +8900,6 @@ msgid "Portrait"
 msgstr "竖幅"
 
 #: src/studio/teach.rs
-msgid "Here the system's file dialog opens, and you choose the file in it. The lesson takes “{file}”."
-msgstr "这里会打开系统的文件对话框，你在其中选择文件。本课程使用“{file}”。"
-
-#: src/studio/teach.rs
 msgid "Held for the click"
 msgstr "点按时按住"
 
@@ -8544,14 +8919,14 @@ msgstr "老师"
 msgid "Your design"
 msgstr "你的设计"
 
+#: src/studio/teach.rs
+msgid "Make your design the teacher's, as it is now (Undo takes it back)"
+msgstr "把你的设计变成老师现在的设计（撤销可还原）"
+
 #: src/studio/teach.rs src/studio/theme.rs
 msgctxt "panel"
 msgid "More"
 msgstr "更多"
-
-#: src/studio/teach.rs
-msgid "Lesson"
-msgstr "课程"
 
 #: src/studio/teach.rs
 msgid "Saving the lesson's video…"
@@ -8560,6 +8935,19 @@ msgstr "正在保存课程视频…"
 #: src/studio/teach.rs
 msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
 msgstr "针迹类型已经是“{kind}”。再点一次会关闭它的针迹。"
+
+#: src/studio/teach.rs
+msgctxt "lesson"
+msgid "End"
+msgstr "结束"
+
+#: src/studio/teach.rs
+msgid "End the lesson"
+msgstr "结束课程"
+
+#: src/studio/teach.rs
+msgid "End the lesson and go back to what you were doing"
+msgstr "结束课程，回到你之前在做的事"
 
 #: src/studio/teach.rs
 msgid "Recording the lesson as a video"
@@ -8594,25 +8982,32 @@ msgid "Step {n} of {count}"
 msgstr "第 {n} 步，共 {count} 步"
 
 #: src/studio/teach.rs
-msgctxt "lesson"
-msgid "End"
-msgstr "结束"
-
-#: src/studio/teach.rs
-msgid "End the lesson and go back to what you were doing"
-msgstr "结束课程，回到你之前在做的事"
-
-#: src/studio/teach.rs
-msgid "End the lesson"
-msgstr "结束课程"
+msgid "Expand the Lesson Bar"
+msgstr "展开课程栏"
 
 #: src/studio/teach.rs
 msgid "Play it again"
 msgstr "再播放一次"
 
 #: src/studio/teach.rs
+msgid "Save as video"
+msgstr "存为视频"
+
+#: src/studio/teach.rs
+msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
+msgstr "将课程保存为视频：在后台制作，其间你可以继续操作"
+
+#: src/studio/teach.rs
+msgid "Collapse the Lesson Bar"
+msgstr "折叠课程栏"
+
+#: src/studio/teach.rs
 msgid "Your turn: try it on your design, then go on to the next step."
 msgstr "轮到你了：在你的设计上试一试，然后进入下一步。"
+
+#: src/studio/teach.rs
+msgid "How fast the lesson plays (press to change)"
+msgstr "课程的播放速度（按下可更改）"
 
 #: src/studio/teach.rs
 msgid "Replay"
@@ -8635,24 +9030,12 @@ msgid "Next Step"
 msgstr "下一步"
 
 #: src/studio/teach.rs
-msgid "How fast the lesson plays (press to change)"
-msgstr "课程的播放速度（按下可更改）"
+msgid "Ask the Teacher"
+msgstr "问老师"
 
 #: src/studio/teach.rs
-msgid "Autoplay"
-msgstr "自动播放"
-
-#: src/studio/teach.rs
-msgid "Autoplay: the lesson plays through by itself. Off, the teacher waits after each step for you to press Next Step"
-msgstr "自动播放：课程自动连续播放。关闭后，老师在每一步之后等待你按“下一步”"
-
-#: src/studio/teach.rs
-msgid "Video…"
-msgstr "视频…"
-
-#: src/studio/teach.rs
-msgid "Save the lesson as a video: it's made in the background, and you can carry on meanwhile"
-msgstr "将课程保存为视频：在后台制作，其间你可以继续操作"
+msgid "Ask the teacher about this step, or to show it another way"
+msgstr "向老师询问这一步，或请老师换一种方式演示"
 
 #: src/studio/teach.rs
 msgid "Quick Cuts"
@@ -8669,6 +9052,34 @@ msgstr "分屏"
 #: src/studio/teach.rs
 msgid "Split the canvas: the teacher shows each step on a copy of your design, and your own stays yours to try it on"
 msgstr "分屏显示：老师在设计的副本上演示每一步，你自己的设计留给你动手尝试"
+
+#: src/studio/teach.rs
+msgid "Sent: the teacher reads it when it's done with what it's doing."
+msgstr "已发送：老师完成手头的事后会阅读。"
+
+#: src/studio/teach.rs
+msgid "Thinking…"
+msgstr "思考中…"
+
+#: src/studio/teach.rs
+msgid "Go on"
+msgstr "继续"
+
+#: src/studio/teach.rs
+msgid "Next Answer"
+msgstr "下一个回答"
+
+#: src/studio/teach.rs
+msgid "Previous Answer"
+msgstr "上一个回答"
+
+#: src/studio/teach.rs
+msgid "Ask the teacher about this step…"
+msgstr "向老师询问这一步…"
+
+#: src/studio/teach.rs
+msgid "Waiting for the teacher"
+msgstr "正在等待老师"
 
 #: src/studio/teach.rs
 msgid "Making the video"
@@ -8806,6 +9217,10 @@ msgstr "无法创建它的线条：{error}"
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。调整它的大小，或在“针迹”面板中更改这些设置，它就会重新绣。"
+
+#: src/studio/trace_ui.rs
+msgid "Pasted image"
+msgstr "粘贴的图片"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
@@ -9781,4 +10196,20 @@ msgstr "再次询问 {host}"
 #: src/studio/wlan.rs
 msgid "Connect {name}"
 msgstr "连接 {name}"
+
+#: src/studio/zoom.rs
+msgid "Zoom: 100% is your design's real size on this screen"
+msgstr "缩放：100% 是设计在此屏幕上的实际大小"
+
+#: src/studio/zoom.rs
+msgid "Zoom: this display doesn't say how large it is, so 100% is about the real size"
+msgstr "缩放：此显示器未报告其尺寸，因此 100% 约为实际大小"
+
+#: src/studio/zoom.rs
+msgid "Zoom %"
+msgstr "缩放 %"
+
+#: src/studio/zoom.rs
+msgid "Zoom level"
+msgstr "缩放比例"
 

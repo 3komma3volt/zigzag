@@ -395,6 +395,8 @@ impl Studio {
                 // Bring this account's settings here (then send ours up).
                 self.sync.pulled = false;
                 self.sync.want_pull = true;
+                self.share.reset_answers();
+                self.library.clear_account_cache();
             }
             Msg::Me(me) | Msg::Saved(me) => {
                 let saved = self.account.me.is_some();
@@ -427,6 +429,8 @@ impl Studio {
                 // The next account starts from what's on this computer.
                 self.sync.file().clear();
                 self.sync.pulled = false;
+                self.share.reset_answers();
+                self.library.clear_account_cache();
                 self.account.notice = Some("Signed out.".into());
                 self.status = tr("Signed out of zigzag.diy.").into();
             }
