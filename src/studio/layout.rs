@@ -15,7 +15,6 @@ use zigzag::geom::{
     Affine, Bounds, IDENTITY, P, affine_mul, rotate_about, scale_about, translation,
 };
 use zigzag::i18n::tr;
-use zigzag::svg::Geometry;
 use zigzag::{tr, trn};
 
 /// Stable object identity. Stitch-only tools continue to ask for shape indices;
@@ -963,10 +962,7 @@ impl Studio {
             if sb.is_empty() {
                 continue;
             }
-            let r = match &s.geometry {
-                Geometry::Stroke { width, .. } => width / 2.0,
-                Geometry::Fill { .. } => 0.0,
-            };
+            let r = zigzag::design::line_reach(s);
             b.add(sb.min - P::new(r, r));
             b.add(sb.max + P::new(r, r));
         }

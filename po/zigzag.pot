@@ -4379,6 +4379,14 @@ msgstr ""
 msgid "one"
 msgstr ""
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr ""
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr ""
@@ -5248,10 +5256,6 @@ msgstr ""
 
 #: src/studio/layout.rs
 msgid "{angle}° copy"
-msgstr ""
-
-#: src/studio/layout.rs
-msgid "Position"
 msgstr ""
 
 #: src/studio/layout.rs

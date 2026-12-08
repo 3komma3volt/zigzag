@@ -325,6 +325,10 @@ pub struct Params {
     /// and zigzag, fill rows and edge walk); None: [`defaults::UNDERLAY_INSET_MM`].
     /// `ui=0.8` in an id.
     pub underlay_inset: Option<f64>,
+    /// Where a satin stroke or border sits on its line, percent: 0 all
+    /// outside (right of the way an open line runs), 50 centered, 100 all
+    /// inside (left); None: 50. `pos=80` in an id.
+    pub satin_position: Option<f64>,
     pub repeats: Option<u32>,
     pub width: Option<f64>,
     pub border: Option<bool>,
@@ -608,6 +612,8 @@ pub mod defaults {
     /// How far inside the edge an underlay runs, mm (the satin's; a fill's
     /// rows too, its edge walk 0.5).
     pub const UNDERLAY_INSET_MM: f64 = 0.4;
+    /// A satin stroke or border centered on its line, percent.
+    pub const SATIN_POSITION_PCT: f64 = 50.0;
     pub const FILL_ANGLE: f64 = 0.0;
     /// Width of a satin border that follows a filled shape's outline.
     pub const OUTLINE_SATIN_WIDTH: f64 = 2.0;
@@ -718,6 +724,11 @@ impl Params {
     /// The underlay's inset in mm: what's said, or the stock 0.4.
     pub fn underlay_inset_mm(&self) -> f64 {
         self.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET_MM)
+    }
+    /// A satin stroke or border's position on its line, percent: what's
+    /// said, or 50 (centered).
+    pub fn satin_position_pct(&self) -> f64 {
+        self.satin_position.unwrap_or(defaults::SATIN_POSITION_PCT)
     }
     pub fn underlay_on(&self) -> bool {
         self.underlay.unwrap_or(defaults::UNDERLAY)
@@ -834,6 +845,7 @@ impl Params {
             fill_underlay: child.fill_underlay.or(self.fill_underlay),
             pull: child.pull.or(self.pull),
             underlay_inset: child.underlay_inset.or(self.underlay_inset),
+            satin_position: child.satin_position.or(self.satin_position),
             repeats: child.repeats.or(self.repeats),
             width: child.width.or(self.width),
             border: child.border.or(self.border),
@@ -974,6 +986,7 @@ impl Params {
             "fu" => self.fill_underlay = fill_underlay::parse(v),
             "pc" | "pull" => self.pull = num.filter(|v| *v >= 0.0),
             "ui" => self.underlay_inset = num.map(|v| v.clamp(0.0, MAX_UNDERLAY_INSET_MM)),
+            "pos" => self.satin_position = num.map(|v| v.clamp(0.0, 100.0)),
             "r" | "repeats" => self.repeats = num.map(|v| v.clamp(1.0, 9.0) as u32),
             "w" | "width" => self.width = num.filter(|v| *v > 0.0),
             "border" => self.border = flag,
@@ -1122,6 +1135,7 @@ impl Params {
         num("l", self.len);
         num("pc", self.pull);
         num("ui", self.underlay_inset);
+        num("pos", self.satin_position);
         num("w", self.width);
         num("r", self.repeats.map(|r| r as f64));
         num("split", self.split);
@@ -1675,6 +1689,24 @@ mod tests {
         let own = Params { underlay_inset: Some(0.2), ..Params::default() };
         assert_eq!(parent.merged(&own).underlay_inset, Some(0.2));
         assert_eq!(Params::default().underlay_inset_mm(), 0.4);
+    }
+
+    #[test]
+    fn satin_position_round_trips_defaults_to_none_clamps_and_merges() {
+        assert_eq!(Params::parse("satin").satin_position, None);
+        assert!(!Params::parse("satin").tokens().iter().any(|t| t.starts_with("pos=")));
+        assert_eq!(Params::default().satin_position_pct(), 50.0);
+        let p = Params::parse("satin_pos=80");
+        assert_eq!(p.satin_position, Some(80.0));
+        assert!(p.tokens().contains(&"pos=80".to_string()), "{:?}", p.tokens());
+        assert_eq!(Params::parse("pos=0").satin_position, Some(0.0));
+        assert_eq!(Params::parse("pos=150").satin_position, Some(100.0));
+        assert_eq!(Params::parse("pos=-20").satin_position, Some(0.0));
+        assert_eq!(Params::parse("pos=x").satin_position, None);
+        let parent = Params { satin_position: Some(20.0), ..Params::default() };
+        assert_eq!(parent.merged(&Params::default()).satin_position, Some(20.0));
+        let own = Params { satin_position: Some(70.0), ..Params::default() };
+        assert_eq!(parent.merged(&own).satin_position, Some(70.0));
     }
 
     #[test]

@@ -837,9 +837,9 @@ pub fn hit_test_where(
             // rungs is hit between them, where no one line's box is.)
             let near = match &s.geometry {
                 Geometry::Fill { rings, .. } => rings.iter().any(|r| near_box(&mut r.iter(), tol)),
-                Geometry::Stroke { lines, width } => near_box(
+                Geometry::Stroke { lines, .. } => near_box(
                     &mut lines.iter().flat_map(|(l, _)| l),
-                    (width / 2.0).max(tol),
+                    zigzag::design::line_reach(s).max(tol),
                 ),
             };
             if !near {
@@ -850,9 +850,9 @@ pub fn hit_test_where(
                     point_inside(rings, *rule, p)
                         || rings.iter().any(|r| dist_to_polyline(r, true, p) <= tol)
                 }
-                Geometry::Stroke { lines, width } => {
+                Geometry::Stroke { lines, .. } => {
                     lines.iter().any(|(l, closed)| {
-                        dist_to_polyline(l, *closed, p) <= (width / 2.0).max(tol)
+                        dist_to_polyline(l, *closed, p) <= zigzag::design::line_reach(s).max(tol)
                     }) || column_of(s).is_some_and(|ring| point_inside(&ring, FillRule::EvenOdd, p))
                 }
             };
@@ -899,8 +899,9 @@ pub fn outline_hit_where(
     };
     (0..shapes.len()).rev().filter(|&i| keep(i)).find(|&i| match &shapes[i].geometry {
         Geometry::Fill { rings, .. } => rings.iter().any(|r| on(r, true, tol)),
-        Geometry::Stroke { lines, width } => {
-            lines.iter().any(|(l, closed)| on(l, *closed, (width / 2.0).max(tol)))
+        Geometry::Stroke { lines, .. } => {
+            let reach = zigzag::design::line_reach(&shapes[i]).max(tol);
+            lines.iter().any(|(l, closed)| on(l, *closed, reach))
         }
     })
 }

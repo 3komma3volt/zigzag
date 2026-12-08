@@ -4382,6 +4382,14 @@ msgstr "Das letzte Garn entfernen"
 msgid "one"
 msgstr "eines"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Position"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Wo der Satin auf dem Rand liegt: 0 ganz außen, 50 mittig, 100 ganz innen. Bei einer offenen Linie liegt 100 links von der Zeichenrichtung"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "Dichte"
@@ -5252,10 +5260,6 @@ msgstr "Löschen fehlgeschlagen: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "{angle}° Kopie"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "Position"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

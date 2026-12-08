@@ -4785,6 +4785,17 @@ pub(crate) fn give_settings(shape: &mut Shape, src: &Params) {
     };
 }
 
+/// Whether a satin's column is laid along its line, where its position on
+/// the line (see [`Params::satin_position`]) moves it: a stroke or a border,
+/// not a filled shape's columns, a column between two rails or one joined
+/// from strokes.
+pub(crate) fn satin_on_its_line(s: &Shape) -> bool {
+    match s.geometry {
+        Geometry::Fill { .. } => s.params.is_border(),
+        Geometry::Stroke { .. } => s.joined.is_empty() && !crate::canvas::is_two_rails(s),
+    }
+}
+
 /// A setting of how an object is stitched, as the Stitch panel has it:
 /// what's one there can be kept in more than one field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -4810,6 +4821,7 @@ pub(crate) enum Setting {
     Overlap,
     Corners,
     Width,
+    Position,
     Motif,
     Tile,
     Layout,
@@ -4820,7 +4832,7 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 28] = [
+    pub(crate) const ALL: [Setting; 29] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -4842,6 +4854,7 @@ impl Setting {
         Setting::Overlap,
         Setting::Corners,
         Setting::Width,
+        Setting::Position,
         Setting::Motif,
         Setting::Tile,
         Setting::Layout,
@@ -4925,6 +4938,11 @@ impl Setting {
             Setting::Width => {
                 both(&|s| kind != Kind::Satin || !filled(s) || s.params.is_border())
                     && width(a) != width(b)
+            }
+            Setting::Position => {
+                kind == Kind::Satin
+                    && both(&satin_on_its_line)
+                    && p.satin_position_pct() != q.satin_position_pct()
             }
             Setting::Motif => p.motif != q.motif,
             Setting::Tile => both(&|s| s.params.motif.is_some()) && p.tile != q.tile,
@@ -5085,7 +5103,7 @@ pub(crate) fn share_changes_with(
     }
     // (A filled satin's columns are as wide as the shape.)
     if !satin || !filled || p.is_border() {
-        share!(width: Width);
+        share!(width: Width, satin_position: Position);
     }
     if now.motif.is_none() && (was.motif.is_some() || set == Some(Setting::Motif)) {
         p.motif = None;
@@ -5176,9 +5194,10 @@ pub fn touches_box(s: &Shape, lo: P, hi: P) -> bool {
                 .any(|r| (0..r.len()).any(|k| crosses(r[k], r[(k + 1) % r.len()], 0.0)))
                 || zigzag::geom::point_inside(rings, *rule, lo)
         }
-        Geometry::Stroke { lines, width } => lines
-            .iter()
-            .any(|(l, _)| l.windows(2).any(|w| crosses(w[0], w[1], width / 2.0))),
+        Geometry::Stroke { lines, .. } => {
+            let reach = design::line_reach(s);
+            lines.iter().any(|(l, _)| l.windows(2).any(|w| crosses(w[0], w[1], reach)))
+        }
     }
 }
 
@@ -5516,6 +5535,25 @@ fn changes_tabs(name: &str, args: &serde_json::Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_satins_position_is_offered_where_it_moves_the_column() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40">
+            <path id="line_satin" d="M5 5 L75 5" fill="none" stroke="#000" stroke-width="2"/>
+            <path id="rails_satin" d="M5 15 L75 15 M5 20 L75 20" fill="none" stroke="#000" stroke-width="0.3"/>
+            <rect id="block_satin" x="5" y="25" width="30" height="4" fill="#000"/>
+            <rect id="edge_satin_border" x="45" y="25" width="30" height="10" fill="#000"/>
+        </svg>"##;
+        let d = Document::from_svg(svg, "t", None).unwrap();
+        let on = |id: &str| {
+            let s = d.shapes.iter().find(|s| s.id.starts_with(id)).unwrap();
+            super::satin_on_its_line(s)
+        };
+        assert!(on("line"));
+        assert!(!on("rails"));
+        assert!(!on("block"));
+        assert!(on("edge"));
+    }
 
     /// Press at `from`, go to `to` in two moves, and let go there.
     #[cfg(test)]

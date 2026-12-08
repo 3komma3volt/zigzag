@@ -4382,6 +4382,14 @@ msgstr "Quitar el último hilo"
 msgid "one"
 msgstr "uno"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Posición"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Dónde queda el satén sobre el borde: 0 todo por fuera, 50 centrado, 100 todo por dentro. En una línea abierta, 100 queda a la izquierda del sentido en que se dibujó"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "Densidad"
@@ -5252,10 +5260,6 @@ msgstr "No se pudo eliminar: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "Copia a {angle}°"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "Posición"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

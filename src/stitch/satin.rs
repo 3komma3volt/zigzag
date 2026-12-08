@@ -1524,6 +1524,14 @@ pub fn strip(r: &Rails, t0: f64, t1: f64) -> Rails {
 
 /// Rails for a satin of `width` along a single centerline.
 pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
+    rails_from_centerline_at(line, closed, width, 0.5)
+}
+
+/// [`rails_from_centerline`], the column moved off the line: `position` 0
+/// puts it all on one side, 0.5 centered, 1 all on the other. A closed
+/// line's 1 is inside, whichever way it runs; an open line's is left of
+/// the way it runs (y down: up, for a line drawn left to right).
+pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: f64) -> Rails {
     let mut base: Polyline = line.to_vec();
     if closed && base.len() > 2 {
         base.push(base[0]);
@@ -1541,6 +1549,11 @@ pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
         };
     }
     let half = width * 0.5;
+    // (How far the column's middle is left of the line; `perp` is right.)
+    let mut left = (position - 0.5) * width;
+    if closed && c.windows(2).map(|w| crate::geom::cross(w[0], w[1])).sum::<f64>() > 0.0 {
+        left = -left;
+    }
     let tangent = |i: usize| -> P {
         let prev = if i > 0 {
             c[i] - c[i - 1]
@@ -1575,8 +1588,10 @@ pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
             (c[i] - c[i.saturating_sub(1)]).norm()
         };
         let miter = (1.0 / t.dot(seg).abs().max(0.5)).min(2.0);
-        let nrm = t.perp() * (half * miter);
-        let (pa, pb) = (c[i] + nrm, c[i] - nrm);
+        let (pa, pb) = (
+            c[i] + t.perp() * ((half - left) * miter),
+            c[i] - t.perp() * ((half + left) * miter),
+        );
         if let (Some(&qa), Some(&qb)) = (a.last(), b.last()) {
             la += pa.dist(qa);
             lb += pb.dist(qb);
@@ -2293,6 +2308,55 @@ mod tests {
             P::new(0.0, 21.0),
         ];
         assert!(tips_of(&ring, false).is_some());
+    }
+
+    fn circle(r: f64) -> Vec<P> {
+        (0..64)
+            .map(|k| {
+                let t = k as f64 / 64.0 * std::f64::consts::TAU;
+                P::new(100.0 + r * t.cos(), 100.0 + r * t.sin())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn centered_position_is_todays_rails() {
+        let line = [P::new(0.0, 0.0), P::new(80.0, 30.0), P::new(200.0, 0.0)];
+        let a = rails_from_centerline(&line, false, 30.0);
+        let b = rails_from_centerline_at(&line, false, 30.0, 0.5);
+        assert_eq!((a.a, a.b, a.sync), (b.a, b.b, b.sync));
+        let ring = circle(60.0);
+        let a = rails_from_centerline(&ring, true, 20.0);
+        let b = rails_from_centerline_at(&ring, true, 20.0, 0.5);
+        assert_eq!((a.a, a.b, a.sync), (b.a, b.b, b.sync));
+    }
+
+    #[test]
+    fn open_line_position_goes_left_of_travel() {
+        // Drawn left to right, y down: left of travel is up (smaller y).
+        let line = [P::new(0.0, 50.0), P::new(200.0, 50.0)];
+        let ys = |r: &Rails| r.a.iter().chain(&r.b).map(|q| q.y).collect::<Vec<_>>();
+        let up = ys(&rails_from_centerline_at(&line, false, 30.0, 1.0));
+        assert!(up.iter().all(|&y| (20.0 - 1e-6..=50.0 + 1e-6).contains(&y)), "{up:?}");
+        let down = ys(&rails_from_centerline_at(&line, false, 30.0, 0.0));
+        assert!(down.iter().all(|&y| (50.0 - 1e-6..=80.0 + 1e-6).contains(&y)), "{down:?}");
+        let back: Vec<P> = line.iter().rev().copied().collect();
+        let flipped = ys(&rails_from_centerline_at(&back, false, 30.0, 1.0));
+        assert!(flipped.iter().all(|&y| y >= 50.0 - 1e-6), "{flipped:?}");
+    }
+
+    #[test]
+    fn ring_position_is_inside_whichever_way_it_is_drawn() {
+        let ring = circle(60.0);
+        let back: Vec<P> = ring.iter().rev().copied().collect();
+        let c = P::new(100.0, 100.0);
+        for r in [&ring, &back] {
+            let inside = rails_from_centerline_at(r, true, 20.0, 1.0);
+            assert!(inside.a.iter().chain(&inside.b).all(|q| q.dist(c) <= 60.0 + 0.5));
+            assert!(inside.a.iter().chain(&inside.b).any(|q| q.dist(c) < 45.0));
+            let outside = rails_from_centerline_at(r, true, 20.0, 0.0);
+            assert!(outside.a.iter().chain(&outside.b).all(|q| q.dist(c) >= 60.0 - 0.5));
+        }
     }
 
     #[test]
