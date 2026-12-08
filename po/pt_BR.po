@@ -4382,6 +4382,14 @@ msgstr "Remover a última linha"
 msgid "one"
 msgstr "uma"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Posição"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Onde o cetim fica em relação à borda: 0 todo para fora, 50 centrado, 100 todo para dentro. Numa linha aberta, 100 fica à esquerda do sentido em que ela foi desenhada"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "Densidade"
@@ -5252,10 +5260,6 @@ msgstr "Não foi possível apagar: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "Cópia a {angle}°"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "Posição"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

@@ -4415,6 +4415,14 @@ msgstr "Usuń ostatnią nić"
 msgid "one"
 msgstr "jedna"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Pozycja"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Gdzie satyna leży względem krawędzi: 0 całkiem na zewnątrz, 50 na środku, 100 całkiem wewnątrz. Na otwartej linii 100 jest po lewej od kierunku, w którym ją narysowano"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "Gęstość"
@@ -5309,10 +5317,6 @@ msgstr "Nie można usunąć: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "Kopia {angle}°"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "Pozycja"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

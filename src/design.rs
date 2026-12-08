@@ -1069,7 +1069,7 @@ fn hidden_zone(
     let bounds = shape_bounds.get_or_insert_with(|| {
         shapes
             .iter()
-            .map(|s| geometry_bounds(&s.geometry))
+            .map(|s| geometry_bounds(s))
             .collect()
     });
     let mut b = match own {
@@ -1437,6 +1437,19 @@ fn untangled(rings: &[Polyline], rule: FillRule) -> Untangled<'_> {
     }
 }
 
+/// `at`, a satin's position on a closed line (see
+/// [`satin::rails_from_centerline_at`]), for `ring` among `rings`: the
+/// other way round on a hole, whose inside is outside the shape.
+fn ring_position(rings: &[&Polyline], ring: &Polyline, at: f64) -> f64 {
+    let Some(&q) = ring.first() else { return at };
+    let around = rings
+        .iter()
+        .filter(|r| !std::ptr::eq(**r, ring))
+        .filter(|r| crate::geom::point_inside(std::slice::from_ref(**r), FillRule::EvenOdd, q))
+        .count();
+    if around % 2 == 1 { 1.0 - at } else { at }
+}
+
 /// The satin rails a shape will be sewn with, or why a part couldn't be.
 /// Parts that fail fall back to fill (returned as `Err` with the component).
 pub fn satin_rails(shape: &Shape) -> Vec<Result<Rails, (Vec<Polyline>, String)>> {
@@ -1456,6 +1469,7 @@ type Sewn = (Rails, satin::Laps);
 fn satin_rails_sewn(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, String)>> {
     let alone = |r: Rails| Ok((r, satin::NO_LAPS));
     let p = &shape.params;
+    let at = p.satin_position_pct() / 100.0;
     match &shape.geometry {
         Geometry::Stroke { lines, width } => {
             // (Satin columns sewn as one satin: each its own subpaths',
@@ -1509,9 +1523,13 @@ fn satin_rails_sewn(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, String)>>
             }
             // (A subpath without length, a dot drawn as `M p L p`, has no
             // column to sew.)
+            let closed: Vec<&Polyline> = lines.iter().filter(|(_, c)| *c).map(|(l, _)| l).collect();
             lines
                 .iter()
-                .map(|(l, c)| satin::rails_from_centerline(l, *c, w))
+                .map(|(l, c)| {
+                    let at = if *c { ring_position(&closed, l, at) } else { at };
+                    satin::rails_from_centerline_at(l, *c, w, at)
+                })
                 .filter(|r| r.a.len() > 1)
                 .map(alone)
                 .collect()
@@ -1520,10 +1538,11 @@ fn satin_rails_sewn(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, String)>>
             let Untangled { plain, tangles } = untangled(rings, *rule);
             if p.is_border() {
                 let w = p.width.map(mm).unwrap_or(mm(defaults::OUTLINE_SATIN_WIDTH));
-                return plain
+                let all: Vec<&Polyline> =
+                    plain.iter().chain(tangles.iter().flat_map(|(_, whole)| whole)).collect();
+                return all
                     .iter()
-                    .chain(tangles.iter().flat_map(|(_, whole)| whole))
-                    .map(|r| satin::rails_from_centerline(r, true, w))
+                    .map(|r| satin::rails_from_centerline_at(r, true, w, ring_position(&all, r, at)))
                     .filter(|r| r.a.len() > 1)
                     .map(alone)
                     .collect();
@@ -2601,7 +2620,7 @@ fn spiral_runs(
     let p = &shape.params;
     let sp = mm(p.contour_spacing()).max(2.0);
     let len = mm(p.run_len(&opt.fabric)).max(5.0);
-    let b = geometry_bounds(&shape.geometry);
+    let b = geometry_bounds(shape);
     let center = p
         .start
         .and_then(|t| outline_at(&shape.geometry, t))
@@ -3655,17 +3674,33 @@ impl Kept {
     }
 }
 
-fn geometry_bounds(g: &Geometry) -> Bounds {
-    let mut b = Bounds::empty();
-    match g {
-        Geometry::Fill { rings, .. } => rings.iter().flatten().for_each(|&p| b.add(p)),
-        Geometry::Stroke { lines, width } => {
-            lines.iter().flat_map(|(l, _)| l).for_each(|&p| b.add(p));
-            if !b.is_empty() {
-                b.add(b.min - P::new(width / 2.0, width / 2.0));
-                b.add(b.max + P::new(width / 2.0, width / 2.0));
-            }
+/// How far a shape's stitches reach either side of its lines, units: half
+/// a stroke's width, and as far again as a satin is moved off its line (see
+/// [`Params::satin_position`]).
+pub fn line_reach(s: &Shape) -> f64 {
+    let p = &s.params;
+    let moved = |w: f64| {
+        if p.kind == Some(Kind::Satin) { w * (p.satin_position_pct() / 100.0 - 0.5).abs() } else { 0.0 }
+    };
+    match &s.geometry {
+        Geometry::Stroke { width, .. } => width / 2.0 + moved(p.width.map(mm).unwrap_or(*width)),
+        Geometry::Fill { .. } if p.is_border() => {
+            moved(p.width.map(mm).unwrap_or(mm(defaults::OUTLINE_SATIN_WIDTH)))
         }
+        Geometry::Fill { .. } => 0.0,
+    }
+}
+
+fn geometry_bounds(s: &Shape) -> Bounds {
+    let mut b = Bounds::empty();
+    match &s.geometry {
+        Geometry::Fill { rings, .. } => rings.iter().flatten().for_each(|&p| b.add(p)),
+        Geometry::Stroke { lines, .. } => lines.iter().flat_map(|(l, _)| l).for_each(|&p| b.add(p)),
+    }
+    let r = line_reach(s);
+    if !b.is_empty() && r > 0.0 {
+        b.add(b.min - P::new(r, r));
+        b.add(b.max + P::new(r, r));
     }
     b
 }
@@ -3787,7 +3822,7 @@ fn sew_order(shapes: &[Shape], opt: &PlanOptions) -> Vec<usize> {
     }
     let bounds: Vec<Bounds> = shapes
         .iter()
-        .map(|s| geometry_bounds(&s.geometry))
+        .map(|s| geometry_bounds(s))
         .collect();
     let mut all = Bounds::empty();
     for b in &bounds {
@@ -3868,9 +3903,9 @@ fn segment_gap((a, b): (P, P), (c, d): (P, P)) -> f64 {
         .min(dist_to_segment(d, a, b))
 }
 
-/// A geometry's edges: a fill's outlines, a stroke's lines; and how far
-/// its stitches reach either side of them (half a stroke's width).
-fn edges(g: &Geometry) -> (Vec<(P, P)>, f64) {
+/// A geometry's edges: a fill's outlines, a stroke's lines (how far its
+/// stitches reach either side of them is [`line_reach`]).
+fn edges(g: &Geometry) -> Vec<(P, P)> {
     let mut out = Vec::new();
     let mut add = |l: &[P], closed: bool| {
         out.extend(l.windows(2).map(|w| (w[0], w[1])));
@@ -3882,15 +3917,10 @@ fn edges(g: &Geometry) -> (Vec<(P, P)>, f64) {
         }
     };
     match g {
-        Geometry::Fill { rings, .. } => {
-            rings.iter().for_each(|r| add(r, true));
-            (out, 0.0)
-        }
-        Geometry::Stroke { lines, width } => {
-            lines.iter().for_each(|(l, closed)| add(l, *closed));
-            (out, width / 2.0)
-        }
+        Geometry::Fill { rings, .. } => rings.iter().for_each(|r| add(r, true)),
+        Geometry::Stroke { lines, .. } => lines.iter().for_each(|(l, closed)| add(l, *closed)),
     }
+    out
 }
 
 /// Pre-extracted edges of a geometry with per-edge AABBs for fast [`object_gap_edges`].
@@ -3900,8 +3930,9 @@ struct ShapeEdges {
 }
 
 impl ShapeEdges {
-    fn of(g: &Geometry) -> Self {
-        let (raw, half_width) = edges(g);
+    fn of(shape: &Shape) -> Self {
+        let raw = edges(&shape.geometry);
+        let half_width = line_reach(shape);
         let segs = raw
             .into_iter()
             .map(|(a, b)| ( (a, b), a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y) ))
@@ -3977,7 +4008,7 @@ const TOUR_MAX: usize = 300;
 fn shorten_travel(shapes: &[Shape], order: &mut [usize]) {
     let bounds: Vec<Bounds> = shapes
         .iter()
-        .map(|s| geometry_bounds(&s.geometry))
+        .map(|s| geometry_bounds(s))
         .collect();
     let movable = |i: usize| {
         let s = &shapes[i];
@@ -4039,10 +4070,10 @@ fn short_tour(shapes: &[Shape], bounds: &[Bounds], stretch: &mut [usize]) {
                 boxes
             } else {
                 if cached_edges[x].is_none() {
-                    cached_edges[x] = Some(ShapeEdges::of(&shapes[stretch[x]].geometry));
+                    cached_edges[x] = Some(ShapeEdges::of(&shapes[stretch[x]]));
                 }
                 if cached_edges[y].is_none() {
-                    cached_edges[y] = Some(ShapeEdges::of(&shapes[stretch[y]].geometry));
+                    cached_edges[y] = Some(ShapeEdges::of(&shapes[stretch[y]]));
                 }
                 object_gap_edges(
                     &shapes[stretch[x]].geometry,
@@ -4162,7 +4193,7 @@ fn effective_geometry_cached(
     }
     let bounds: Vec<Bounds> = shapes
         .iter()
-        .map(|s| geometry_bounds(&s.geometry))
+        .map(|s| geometry_bounds(s))
         .collect();
     // What each shape covers (a satin's coverage comes from its rails, so
     // it's worked out only for shapes that are actually on top of another),
@@ -7808,7 +7839,7 @@ pub fn grouped_by_color(shapes: &[Shape]) -> Vec<usize> {
     let n = shapes.len();
     let bounds: Vec<Bounds> = shapes
         .iter()
-        .map(|s| geometry_bounds(&s.geometry))
+        .map(|s| geometry_bounds(s))
         .collect();
     let deps: Vec<Vec<usize>> = (0..n)
         .map(|j| {
@@ -9885,6 +9916,87 @@ mod tests {
             kind,
             [0, 0, 0],
         )
+    }
+
+    #[test]
+    fn stroke_satin_takes_its_position() {
+        let mut line = stroke(&[(0.0, 50.0), (200.0, 50.0)], 30.0, Kind::Satin);
+        line.params.satin_position = Some(100.0);
+        let r = satin_rails(&line).remove(0).unwrap();
+        assert!(r.a.iter().chain(&r.b).all(|q| q.y <= 50.0 + 1e-6));
+        assert!(r.a.iter().chain(&r.b).any(|q| q.y < 21.0));
+    }
+
+    #[test]
+    fn border_position_is_inside_the_shape() {
+        // A circle of radius 60 as a filled shape sewn as a satin border.
+        let ring: Vec<P> = (0..64)
+            .map(|k| {
+                let t = k as f64 / 64.0 * std::f64::consts::TAU;
+                P::new(100.0 + 60.0 * t.cos(), 100.0 + 60.0 * t.sin())
+            })
+            .collect();
+        let mut s = shape(
+            Geometry::Fill { rings: vec![ring], rule: FillRule::NonZero },
+            Kind::Satin,
+            [0, 0, 0],
+        );
+        s.params.border = Some(true);
+        s.params.width = Some(2.0);
+        s.params.satin_position = Some(100.0);
+        let c = P::new(100.0, 100.0);
+        let rails = satin_rails(&s);
+        assert!(!rails.is_empty());
+        for r in rails {
+            let r = r.unwrap();
+            assert!(r.a.iter().chain(&r.b).all(|q| q.dist(c) <= 60.0 + 0.5));
+        }
+    }
+
+    #[test]
+    fn a_moved_satin_reaches_as_far_as_its_column() {
+        let mut line = stroke(&[(0.0, 50.0), (200.0, 50.0)], 30.0, Kind::Satin);
+        assert_eq!(line_reach(&line), 15.0);
+        line.params.satin_position = Some(100.0);
+        assert_eq!(line_reach(&line), 30.0);
+        assert!(geometry_bounds(&line).min.y <= 20.0);
+        line.params.kind = Some(Kind::Run);
+        assert_eq!(line_reach(&line), 15.0);
+    }
+
+    #[test]
+    fn a_border_holes_satin_stays_in_the_shape() {
+        // A ring between radii 30 and 60, its hole wound either way.
+        let circle = |r: f64| -> Vec<P> {
+            (0..64)
+                .map(|k| {
+                    let t = k as f64 / 64.0 * std::f64::consts::TAU;
+                    P::new(100.0 + r * t.cos(), 100.0 + r * t.sin())
+                })
+                .collect()
+        };
+        let c = P::new(100.0, 100.0);
+        for hole in [circle(30.0), circle(30.0).into_iter().rev().collect()] {
+            for (pos, inside) in [(100.0, true), (0.0, false)] {
+                let mut s = shape(
+                    Geometry::Fill { rings: vec![circle(60.0), hole.clone()], rule: FillRule::EvenOdd },
+                    Kind::Satin,
+                    [0, 0, 0],
+                );
+                s.params.border = Some(true);
+                s.params.width = Some(2.0);
+                s.params.satin_position = Some(pos);
+                let pts: Vec<f64> = satin_rails(&s)
+                    .into_iter()
+                    .flat_map(|r| {
+                        let r = r.unwrap();
+                        r.a.into_iter().chain(r.b).map(|q| q.dist(c)).collect::<Vec<_>>()
+                    })
+                    .collect();
+                let in_ink = |d: f64| (30.0 - 0.5..=60.0 + 0.5).contains(&d);
+                assert_eq!(pts.iter().all(|&d| in_ink(d)), inside, "pos {pos}: {pts:?}");
+            }
+        }
     }
 
     #[test]

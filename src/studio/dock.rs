@@ -6318,6 +6318,7 @@ impl Studio {
             _ => n_fills,
         };
         let filled = matches!(self.doc.shapes[i].geometry, Geometry::Fill { .. });
+        let on_its_line = crate::app::satin_on_its_line(&self.doc.shapes[i]);
         let mut kind_clicked = None;
         let how = self.advanced_rows("stitch");
         let fewer_kinds = self.prefs.compact && how == (Advanced::Folded { open: false });
@@ -7034,6 +7035,20 @@ impl Studio {
                             " mm",
                             0.1,
                             "",
+                        );
+                    }
+                    if on_its_line && !mixed.has(Setting::Border) {
+                        set_row(
+                            fm,
+                            &mixed,
+                            Setting::Position,
+                            tr("Position"),
+                            &mut pr.satin_position,
+                            zigzag::params::defaults::SATIN_POSITION_PCT,
+                            0.0..=100.0,
+                            " %",
+                            1.0,
+                            tr("Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"),
                         );
                     }
                     set_row(

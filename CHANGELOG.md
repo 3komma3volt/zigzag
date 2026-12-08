@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- New Position setting for a satin stroke or a satin border (the Stitch
+  panel's Position row under Width; `satin_position_pct` in the agent
+  tools): where the column sits on its line, 0 to 100%. At 0 it is all
+  outside the edge, at 50 centered on it, as before, and at 100 all
+  inside. On a closed shape, 100 is inside whichever way it was drawn,
+  and a hole's satin stays in the shape too. On an open line, 100 is left
+  of the way the line runs, so a line drawn left to right goes up.
+  Mirroring an open line keeps its satin on the mirrored side. Unset sews
+  as before.
+
 ## 0.1.19 — 2026-12-06
 
 - Sew a photo as a photo. Trace Image has a Photo side next to Shapes:

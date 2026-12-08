@@ -140,6 +140,7 @@ const SETTINGS: &[(&str, &str)] = &[
     ("length_mm", "**Stitch** panel, [[Length]]."),
     ("pull_mm", "**Stitch** panel, [[Pull comp.]]."),
     ("width_mm", "**Stitch** panel: [[Width]] on a satin stroke or border, [[Cover]] on an appliqué, [[Prong]] on a blanket stitch."),
+    ("satin_position_pct", "**Stitch** panel, [[Position]] row under [[Width]] (a satin stroke or border)."),
     ("split_mm", "**Stitch** panel, [[Auto split]] (satin)."),
     ("lean", "**Stitch** panel, [[Lean]] (satin)."),
     ("even", "**Stitch** panel, [[Stitches]] row: the [[Even]] box (satin)."),

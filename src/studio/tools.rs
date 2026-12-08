@@ -1543,6 +1543,7 @@ fn with_more_props(mut tool: Value) -> Value {
         "fill_underlay": { "description": "Fill underlay passes: \"walk\", a run just inside the edge, and \"rows\", sparse rows across the fill's. Or \"auto\": what the fabric needs, rows on standard and both on the others. An empty list is none.", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["walk", "rows"] } }, { "type": "string", "enum": ["auto"] }] },
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
         "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
+        "satin_position_pct": { "type": ["number", "null"], "description": "Where a satin stroke or border sits on its line, 0 to 100: 0 all outside the edge, 50 centered on it (the default; null puts it back), 100 all inside. On a closed shape or a border, 100 is always inside. On an open line, 100 is left of the way it runs from its start to its end (a line drawn left to right goes up), and 100 − x puts it on the other side. A satin between two rails, and the columns of a filled shape, aren't moved by it." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
         "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). \"arc\", \"peak\" or \"wave\": a line of that shape laid across the fill at its angle, from side to side through its middle, so its rows run in arcs (an arc of a circle, as far round as its rows follow, up to half a circle), chevrons or an S; the same again on that fill lays it the other way (the Stitch panel's Arc, Peak and Wave). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow", "arc", "peak", "wave"] }, { "type": "null" }] },
@@ -1779,6 +1780,7 @@ impl Studio {
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
                 settings.insert("pull_mm".into(), json!(p.satin_pull(&f)));
                 settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
+                settings.insert("satin_position_pct".into(), json!(p.satin_position_pct()));
                 settings.insert("satin_underlay".into(), json!(names));
                 settings.insert(
                     "satin_underlay_auto".into(),
@@ -4727,6 +4729,9 @@ impl Studio {
         }
         if let Some(v) = num("width_mm")? {
             p.width = v.map(|x| x.clamp(0.3, 15.0));
+        }
+        if let Some(v) = num("satin_position_pct")? {
+            p.satin_position = v.map(|x| x.clamp(0.0, 100.0));
         }
         if let Some(v) = flag("border")? {
             p.border = v;
@@ -9256,6 +9261,23 @@ mod tests {
         let lines = names("lines_on_ground");
         assert!(lines.iter().any(|n| n.starts_with("Road")), "{v}");
         assert!(!lines.iter().any(|n| n.starts_with("Eye")), "on the flower: {v}");
+    }
+
+    #[test]
+    fn satin_position_is_set_clamped_and_reported() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="30mm" viewBox="0 0 60 30"><path id="stem_satin" d="M5 15 L55 15" fill="none" stroke="#206020" stroke-width="2"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        assert_eq!(s.object_json(0)["settings"]["satin_position_pct"], json!(50.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": 100 })));
+        assert_eq!(s.doc.shapes[0].params.satin_position, Some(100.0));
+        assert_eq!(s.object_json(0)["settings"]["satin_position_pct"], json!(100.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": 150 })));
+        assert_eq!(s.doc.shapes[0].params.satin_position, Some(100.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": -5 })));
+        assert_eq!(s.doc.shapes[0].params.satin_position, Some(0.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": null })));
+        assert_eq!(s.doc.shapes[0].params.satin_position, None);
     }
 
     #[test]

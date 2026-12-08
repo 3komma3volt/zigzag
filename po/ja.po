@@ -4349,6 +4349,14 @@ msgstr "最後の糸を削除"
 msgid "one"
 msgstr "1 本"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "位置"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "サテンを縁のどこに置くか。0 で完全に外側、50 で中央、100 で完全に内側。開いた線では、100 は描いた向きの左側"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "密度"
@@ -5195,10 +5203,6 @@ msgstr "削除できませんでした：{error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "{angle}° のコピー"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "位置"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

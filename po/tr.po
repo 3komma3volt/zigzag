@@ -4382,6 +4382,14 @@ msgstr "Son ipliği kaldır"
 msgid "one"
 msgstr "bir"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Konum"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Satenin kenara göre nerede durduğu: 0 tamamen dışarıda, 50 ortada, 100 tamamen içeride. Açık bir çizgide 100, çiziliş yönünün solundadır"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "Yoğunluk"
@@ -5252,10 +5260,6 @@ msgstr "Silinemedi: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "{angle}° kopya"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "Konum"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"

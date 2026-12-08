@@ -4349,6 +4349,14 @@ msgstr "마지막 실 제거"
 msgid "one"
 msgstr "하나"
 
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "위치"
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "새틴이 가장자리의 어디에 놓이는지. 0이면 완전히 바깥, 50이면 가운데, 100이면 완전히 안쪽. 열린 선에서는 100이 그린 방향의 왼쪽"
+
 #: src/studio/dock.rs
 msgid "Density"
 msgstr "밀도"
@@ -5195,10 +5203,6 @@ msgstr "삭제할 수 없습니다: {error}"
 #: src/studio/layout.rs
 msgid "{angle}° copy"
 msgstr "{angle}° 복사본"
-
-#: src/studio/layout.rs
-msgid "Position"
-msgstr "위치"
 
 #: src/studio/layout.rs
 msgid "Proportions locked"
