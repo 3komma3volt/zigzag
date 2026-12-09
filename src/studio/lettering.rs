@@ -28,10 +28,10 @@ pub struct LetteringState {
     pub last: Option<TextSpec>,
     /// A bracket of text on a path being dragged, and the one it is, or
     /// that's under the pointer (see `path_text`).
-    pub bracket: Option<crate::path_text::BracketDrag>,
-    pub bracket_hot: Option<crate::path_text::Bracket>,
     /// A text field had the keyboard, the last time typing looked.
     pub in_field: bool,
+    /// Fonts added since ZigZag opened (Add Fonts): marked new in the menu.
+    pub added: std::collections::HashSet<String>,
 }
 
 /// Text being typed on the canvas with the Type tool.
@@ -375,6 +375,11 @@ pub(crate) fn font_list(
                 egui::vec2(side, side),
             )
         };
+        // (Added since ZigZag opened: a blue dot.)
+        if item.new {
+            ui.painter().circle_filled(mark(x).center(), 3.5, crate::teach::BLUE);
+            x -= side + 4.0;
+        }
         match item.have {
             Have::Here => {}
             Have::Download => {
@@ -389,7 +394,9 @@ pub(crate) fn font_list(
         if item.embroidery {
             crate::icons::paint(ui.painter(), mark(x), crate::icons::Icon::Stitch, p.secondary);
         }
+        let bx = here && item.bx;
         let r = match (here, item.embroidery) {
+            _ if bx => r.on_hover_text(tr("BX font: its letters are stitched as they were digitized")),
             (true, false) => r,
             (true, true) => r.on_hover_text(tr("Made for embroidery")),
             (false, true) => {
@@ -412,9 +419,58 @@ pub(crate) fn font_list(
     changed
 }
 
+/// Where the lettering form says Add Fonts was clicked (it has no studio
+/// to ask with: see [`add_font_asked`]).
+const ADD_FONT: &str = "lettering-add-font";
+
+/// Whether Add Fonts was clicked in a lettering form this frame (it's
+/// asked once).
+fn add_font_asked(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ADD_FONT))).unwrap_or(false)
+}
+
+/// How far a BX font's letters may be scaled from the size they were
+/// digitized at before their stitches are too long or too crowded.
+const BX_SCALE: std::ops::RangeInclusive<f64> = 0.8..=1.2;
+
+/// Lettering in a BX font scaled past [`BX_SCALE`]: what to say.
+pub(crate) fn bx_size_warning(spec: &TextSpec) -> Option<String> {
+    let font = zigzag::formats::bx::font(&spec.font)?;
+    let digitized = font.cap * zigzag::formats::bx::UNIT_MM;
+    let (scale, small) = if spec.path.is_some() {
+        let s = spec.size_mm / digitized;
+        (s, s)
+    } else {
+        (
+            spec.size_mm * spec.v_scale.max(spec.h_scale) / 100.0 / digitized,
+            spec.size_mm * spec.v_scale.min(spec.h_scale) / 100.0 / digitized,
+        )
+    };
+    (!BX_SCALE.contains(&scale) || !BX_SCALE.contains(&small)).then(|| {
+        tr!(
+            "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd.",
+            size = crate::units::fmt_mm(digitized)
+        )
+    })
+}
+
 /// A font was picked for `spec`: a single-line font made for embroidery
-/// is sewn as a run (its letters are lines, with nothing to fill).
+/// is sewn as a run (its letters are lines, with nothing to fill). A BX
+/// font's letters are set edge to edge, as its digitizer made them to be
+/// (a script's join), at the size they were digitized.
 pub(crate) fn picked_font(spec: &mut TextSpec, fonts: &[FontItem]) {
+    spec.like = None;
+    if let Some(font) = zigzag::formats::bx::font(&spec.font) {
+        spec.spacing_mm = 0.0;
+        // (Link Letters isn't offered for it: its stitches are as digitized.)
+        spec.link = None;
+        let digitized = font.cap * zigzag::formats::bx::UNIT_MM;
+        if bx_size_warning(spec).is_some() {
+            spec.size_mm = (digitized * 10.0).round() / 10.0;
+            (spec.h_scale, spec.v_scale) = (100.0, 100.0);
+        }
+        return;
+    }
     if fonts
         .iter()
         .any(|f| f.embroidery && f.name.eq_ignore_ascii_case(&spec.font))
@@ -433,6 +489,39 @@ fn caret_painter(ctx: &egui::Context, canvas: egui::Rect) -> egui::Painter {
 }
 
 impl Studio {
+    /// A font was just added (Add Fonts): the text in hand is set in it,
+    /// the Add Text window's or the selected lettering's (one undo step).
+    pub(crate) fn use_added_font(&mut self, font: &str) {
+        let fonts = self.fonts();
+        if let Some(spec) = self.lettering.new.as_mut() {
+            spec.font = font.to_string();
+            picked_font(spec, &fonts);
+            return;
+        }
+        let Some(i) = self.sel_index().filter(|&i| self.ed.doc.lettering(i).is_some()) else {
+            return;
+        };
+        let uid = self.ed.doc.shapes[i].uid;
+        let prev_edit = match self.lettering.edit.take() {
+            Some((u, s)) if u == uid => Some(s),
+            other => {
+                self.lettering.edit = other;
+                None
+            }
+        };
+        let mut spec = prev_edit
+            .clone()
+            .unwrap_or_else(|| self.ed.doc.lettering(i).unwrap_or_default());
+        spec.font = font.to_string();
+        picked_font(&mut spec, &fonts);
+        if let Err(e) = self.update_lettering(i, &spec) {
+            if let Some(prev) = prev_edit {
+                self.lettering.edit = Some((uid, prev));
+            }
+            self.ws.status = tr!("Couldn't update lettering: {error}", error = format!("{e:#}"));
+        }
+    }
+
     /// The font families on this computer (its own, the bundled ones, and
     /// those downloaded), read again whenever fonts were added.
     pub(crate) fn fonts_here(&mut self) -> Vec<String> {
@@ -459,8 +548,11 @@ impl Studio {
             self.lettering.fonts = font_families();
             self.lettering.fonts_faces = faces;
         }
-        let items: std::sync::Arc<[FontItem]> =
-            self.font_store.menu(&self.lettering.fonts).into();
+        let mut items = self.font_store.menu(&self.lettering.fonts);
+        for item in &mut items {
+            item.new = self.lettering.added.contains(&item.name);
+        }
+        let items: std::sync::Arc<[FontItem]> = items.into();
         self.lettering.font_menu = Some((key, std::sync::Arc::clone(&items)));
         items
     }
@@ -521,26 +613,30 @@ impl Studio {
         self.set_selection(&[idx]);
         // (Planned on the next frame: at once for a small design, on the
         // worker for a big one, so the UI never stalls here.)
-        self.dirty = true;
+        self.ed.dirty = true;
         Ok(idx)
     }
 
     pub fn update_lettering(&mut self, index: usize, spec: &TextSpec) -> anyhow::Result<()> {
-        let uid = self.doc.shapes[index].uid;
+        let uid = self.ed.doc.shapes[index].uid;
         self.structural(|d| d.set_lettering(index, spec))?;
         self.remember_text(spec);
         self.lettering_font_used(&spec.font);
-        if let Some(i) = self.doc.shapes.iter().position(|s| s.uid == uid) {
+        if let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == uid) {
             self.set_selection(&[i]);
         }
         // Planned on the next frame, and on the worker: new letters are new
         // outlines to find satin columns in, which is quick for most fonts
         // and seconds for some (there's no telling which from how long the
         // last font took), so the window never waits on it.
-        self.planner.expect_slow();
-        self.dirty = true;
+        self.ed.planner.expect_slow();
+        self.ed.dirty = true;
         Ok(())
     }
+
+    /// How far apart letters may be, mm, for Link Letters to join them, as
+    /// it is when first turned on.
+    const LINK_MM: f64 = 3.0;
 
     /// The Character and Paragraph settings (after VectorCraft's panels,
     /// the parts that matter for stitching), the baseline, and the stitch
@@ -597,6 +693,7 @@ impl Studio {
                     let r = ui
                         .add(
                             egui::TextEdit::multiline(&mut spec.text)
+                                .id(text_field_id(id))
                                 .hint_text(tr("Your text"))
                                 .desired_rows(1)
                                 .desired_width(f32::INFINITY),
@@ -605,32 +702,55 @@ impl Studio {
                     committed |= done(&r);
                 });
                 fm.row(tr("Font"), |ui, lid| {
-                    let r = egui::ComboBox::from_id_salt(format!("{id}-font"))
-                        .selected_text(crate::theme::value_text(ui, &spec.font))
-                        .width(ui.available_width().min(170.0))
-                        .truncate()
-                        .height(320.0)
-                        .show_value(ui, |ui| font_list(ui, &mut spec.font, fonts, filter));
+                    // (Room at its right for Add Fonts, on the same line: a
+                    // long name is cut short within the menu's width, not
+                    // let grow past it, as a combo box's text otherwise is.)
+                    let add = 22.0 + ui.spacing().item_spacing.x;
+                    let w = (ui.available_width() - add).clamp(40.0, 170.0);
+                    let r = ui
+                        .scope(|ui| {
+                            ui.set_max_width(w);
+                            egui::ComboBox::from_id_salt(format!("{id}-font"))
+                                .selected_text(crate::theme::value_text(ui, &spec.font))
+                                .width(w)
+                                .truncate()
+                                .height(320.0)
+                                .show_value(ui, |ui| font_list(ui, &mut spec.font, fonts, filter))
+                        })
+                        .inner;
                     if r.inner == Some(true) {
                         picked_font(spec, fonts);
                         committed = true;
                     }
                     let r = r.response.labelled_by(lid);
                     committed |= r.changed();
+                    // Add Fonts: a BX font (Embrilliance's), or an outline
+                    // font's file. (The studio asks which: see
+                    // `add_font_asked`.)
+                    if icon_button(ui, crate::icons::Icon::Plus, tr("Add Fonts"), false, 22.0)
+                        .on_hover_text(tr("Add a font file: BX, TTF or OTF"))
+                        .clicked()
+                    {
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(ADD_FONT), true));
+                    }
                 });
+                let bx_font = zigzag::formats::bx::font(&spec.font);
                 fm.row(tr("Style"), |ui, _| {
-                    // (By their first letters, in a narrow panel.)
-                    let narrow = crate::theme::narrow(ui);
-                    for (on, name) in [(&mut spec.bold, tr("Bold")), (&mut spec.italic, tr("Italic"))] {
-                        let short: String = name.chars().take(1).collect();
-                        let r = ui.toggle_value(on, if narrow { short.as_str() } else { name });
-                        committed |= r.changed();
-                        if narrow {
-                            let on = *on;
-                            r.widget_info(|| {
-                                egui::WidgetInfo::selected(egui::Role::Button, true, on, name)
-                            });
-                            r.on_hover_text(name);
+                    // (By their first letters, in a narrow panel. BX fonts are
+                    // pre-digitized stitch alphabets without bold/italic faces.)
+                    if bx_font.is_none() {
+                        let narrow = crate::theme::narrow(ui);
+                        for (on, name) in [(&mut spec.bold, tr("Bold")), (&mut spec.italic, tr("Italic"))] {
+                            let short: String = name.chars().take(1).collect();
+                            let r = ui.toggle_value(on, if narrow { short.as_str() } else { name });
+                            committed |= r.changed();
+                            if narrow {
+                                let on = *on;
+                                r.widget_info(|| {
+                                    egui::WidgetInfo::selected(egui::Role::Button, true, on, name)
+                                });
+                                r.on_hover_text(name);
+                            }
                         }
                     }
                     committed |= ui
@@ -638,13 +758,68 @@ impl Studio {
                         .on_hover_text(tr("Thread color"))
                         .changed();
                 });
-                fm.row(tr("Height"), |ui, _| {
-                    committed |= num(ui, &mut spec.size_mm, 3.0..=40.0, 0.5, tr("Letter height"))
+                let max_height = bx_font.as_ref().map_or(40.0, |f| {
+                    (f.cap * zigzag::formats::bx::UNIT_MM * 1.5).ceil().clamp(40.0, 200.0)
                 });
+                fm.row(tr("Height"), |ui, _| {
+                    committed |= num(ui, &mut spec.size_mm, 3.0..=max_height, 0.5, tr("Letter height"))
+                });
+                // A BX font's letters are stitches, digitized at one size:
+                // much bigger or smaller, they stretch or crowd.
+                if let Some(warn) = bx_size_warning(spec) {
+                    fm.row("", |ui, _| {
+                        let p = crate::theme::pal_ui(ui);
+                        ui.add(egui::Label::new(egui::RichText::new(warn).color(p.secondary)).wrap());
+                    });
+                }
             }
+            let is_bx = zigzag::formats::bx::is_stitch_font(&spec.font);
             if fm.rare(spec.spacing_mm != usual.spacing_mm) {
                 fm.row(tr("Tracking"), |ui, _| {
                     committed |= num(ui, &mut spec.spacing_mm, -1.0..=5.0, 0.1, tr("Letter spacing"))
+                });
+            }
+            // Link Letters: the thread on from one letter to the next,
+            // uncut, where they're this near (see `TextSpec::link`).
+            if !is_bx && fm.rare(spec.link.is_some()) {
+                fm.row(tr("Link"), |ui, lid| {
+                    use zigzag::params::Link;
+                    // (As Bold and Italic: the one that's on, clicked again,
+                    // turns it off.)
+                    let now = spec.link.map(|l| l.0);
+                    // (The marks the Layers panel's Jump to Next and Run
+                    // to Next wear: an arc, a line of stitches.)
+                    use crate::dock::Mark;
+                    let p = crate::theme::pal_ui(ui);
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (how, mark, name, tip) in [
+                        (
+                            Link::Jump,
+                            Mark::Jump,
+                            tr("Jump"),
+                            tr("Letters this near are joined by a jump, uncut: a loose thread to snip"),
+                        ),
+                        (
+                            Link::Run,
+                            Mark::Run,
+                            tr("Run"),
+                            tr("Letters this near are joined by running stitches, uncut"),
+                        ),
+                    ] {
+                        let on = now == Some(how);
+                        if crate::dock::mark_toggle(ui, &p, mark, &name, &tip, on) {
+                            let mm = spec.link.map_or(Self::LINK_MM, |l| l.1);
+                            spec.link = (!on).then_some((how, mm));
+                            committed = true;
+                        }
+                    }
+                    if let Some((_, mm)) = &mut spec.link {
+                        let field = crate::units::field_mm(ui, mm, 0.5..=Link::LINK_MAX, 0.5);
+                        let r = crate::theme::number(ui, field)
+                            .labelled_by(lid)
+                            .on_hover_text(tr("How far apart letters may be and still be joined"));
+                        committed |= done(&r);
+                    }
                 });
             }
             // Kerning, as VectorCraft's: of the pair of letters the caret's
@@ -849,8 +1024,8 @@ impl Studio {
                 }
             }
             // (Once it's there, its stitch type is the Stitch panel's, as
-            // any object's is.)
-            if panel.is_none() && fm.basic() {
+            // any object's is. BX fonts are already digitized as stitches.)
+            if panel.is_none() && !is_bx && fm.basic() {
                 fm.row(tr("Stitch"), |ui, _| {
                     // (The Stitch panel's icons. The first is the usual one:
                     // it's its box that lines up with the rows above.)
@@ -884,6 +1059,9 @@ impl Studio {
         spec.leading = r2(spec.leading);
         spec.h_scale = spec.h_scale.round();
         spec.v_scale = spec.v_scale.round();
+        if let Some((_, mm)) = &mut spec.link {
+            *mm = r2(*mm);
+        }
         (committed, more)
     }
 
@@ -895,8 +1073,8 @@ impl Studio {
         let uids: Vec<usize> = self
             .sel_indices()
             .into_iter()
-            .filter(|&i| self.doc.records_text(i))
-            .map(|i| self.doc.shapes[i].uid)
+            .filter(|&i| self.ed.doc.records_text(i))
+            .map(|i| self.ed.doc.shapes[i].uid)
             .collect();
         if uids.is_empty() {
             return;
@@ -916,7 +1094,7 @@ impl Studio {
         match r {
             Ok(()) => {
                 let sel: Vec<usize> = self
-                    .doc
+                    .ed.doc
                     .shapes
                     .iter()
                     .enumerate()
@@ -924,29 +1102,29 @@ impl Studio {
                     .map(|(i, _)| i)
                     .collect();
                 self.set_selection(&sel);
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Back to text: {n} object can be edited as text again (changes made to the outlines' points don't carry over).",
                     "Back to text: {n} objects can be edited as text again (changes made to the outlines' points don't carry over).",
                     n = sel.len()
                 );
             }
             Err(e) => {
-                self.status = tr!("Couldn't convert to text: {error}", error = format!("{e:#}"))
+                self.ws.status = tr!("Couldn't convert to text: {error}", error = format!("{e:#}"))
             }
         }
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     pub fn create_outlines(&mut self) {
         let idx: Vec<usize> = self
             .sel_indices()
             .into_iter()
-            .filter(|&i| self.doc.lettering(i).is_some())
+            .filter(|&i| self.ed.doc.lettering(i).is_some())
             .collect();
         if idx.is_empty() {
             return;
         }
-        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
+        let uids: Vec<usize> = idx.iter().map(|&i| self.ed.doc.shapes[i].uid).collect();
         let mut new = Vec::new();
         let r = self.structural(|d| {
             for uid in &uids {
@@ -961,7 +1139,7 @@ impl Studio {
         match r {
             Ok(()) => {
                 let sel: Vec<usize> = self
-                    .doc
+                    .ed.doc
                     .shapes
                     .iter()
                     .enumerate()
@@ -969,19 +1147,19 @@ impl Studio {
                     .map(|(i, _)| i)
                     .collect();
                 self.set_selection(&sel);
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Outlines made: {n} object can be edited point by point now, not as text.",
                     "Outlines made: {n} objects can be edited point by point now, not as text.",
                     n = sel.len()
                 );
             }
             Err(e) => {
-                self.status = tr!("Couldn't create outlines: {error}", error = format!("{e:#}"))
+                self.ws.status = tr!("Couldn't create outlines: {error}", error = format!("{e:#}"))
             }
         }
         // (Planned on the next frame: at once for a small design, on the
         // worker for a big one, so the UI never stalls here.)
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     /// Change one setting on every selected lettering object (one undo step).
@@ -989,12 +1167,12 @@ impl Studio {
         let idx: Vec<usize> = self
             .sel_indices()
             .into_iter()
-            .filter(|&i| self.doc.lettering(i).is_some())
+            .filter(|&i| self.ed.doc.lettering(i).is_some())
             .collect();
         if idx.is_empty() {
             return;
         }
-        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
+        let uids: Vec<usize> = idx.iter().map(|&i| self.ed.doc.shapes[i].uid).collect();
         let mut edited: Option<TextSpec> = None;
         let r = self.structural(|d| {
             for uid in &uids {
@@ -1014,38 +1192,39 @@ impl Studio {
             self.remember_text(&spec);
         }
         if let Err(e) = r {
-            self.status = tr!("Couldn't change the text: {error}", error = format!("{e:#}"));
+            self.ws.status = tr!("Couldn't change the text: {error}", error = format!("{e:#}"));
         }
         // (Planned on the next frame: at once for a small design, on the
         // worker for a big one, so the UI never stalls here.)
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     /// Type › Type on a Path: with one lettering object and one path
     /// selected, the text follows the path (which is then not sewn).
     pub fn type_on_selected_path(&mut self) {
         let sel = self.sel_indices();
-        let Some(&t) = sel.iter().find(|&&i| self.doc.lettering(i).is_some()) else {
-            self.status = tr("Select a text object and a path.").into();
+        let Some(&t) = sel.iter().find(|&&i| self.ed.doc.lettering(i).is_some()) else {
+            self.ws.status = tr("Select a text object and a path.").into();
             return;
         };
-        let Some(&p) = sel.iter().find(|&&i| self.doc.lettering(i).is_none()) else {
-            self.status = tr("Select the path the text should follow too.").into();
+        let Some(&p) = sel.iter().find(|&&i| self.ed.doc.lettering(i).is_none()) else {
+            self.ws.status = tr("Select the path the text should follow too.").into();
             return;
         };
-        let Ok(path) = self.doc.edit_path(p) else {
-            self.status = tr!("{name} can't be a baseline.", name = self.names[p]);
+        let Ok(path) = self.ed.doc.edit_path(p) else {
+            self.ws.status = tr!("{name} can't be a baseline.", name = self.ed.names[p]);
             return;
         };
         let c = zigzag::bezier::bounds(&path).center();
         let rel = zigzag::bezier::transform(&path, zigzag::geom::translation(P::default() - c));
-        let Some(mut spec) = self.doc.lettering(t) else {
+        let Some(mut spec) = self.ed.doc.lettering(t) else {
             return;
         };
         spec.path = Some(rel);
         spec.arc_mm = 0.0;
         spec.align = zigzag::document::Align::Left;
-        let (t_uid, p_uid) = (self.doc.shapes[t].uid, self.doc.shapes[p].uid);
+        let (t_uid, p_uid) = (self.ed.doc.shapes[t].uid, self.ed.doc.shapes[p].uid);
+        let mut new_uid = None;
         // The text is re-made at the path's center (its baseline is relative
         // to that), in the path's place in the order; the old one goes.
         let r = self.structural(|d| {
@@ -1054,7 +1233,7 @@ impl Studio {
             };
             d.delete(ti)?;
             let ni = d.add_lettering(&spec, (c.x / 10.0, c.y / 10.0))?;
-            let _ = ni;
+            new_uid = d.shapes.get(ni).map(|s| s.uid);
             if let Some(pi) = d.shapes.iter().position(|s| s.uid == p_uid) {
                 d.shapes[pi].params.kind = Some(Kind::Skip);
             }
@@ -1062,28 +1241,24 @@ impl Studio {
         });
         match r {
             Ok(()) => {
-                self.status = tr(
+                self.ws.status = tr(
                     "The text follows the path now. Offset and Flip are in the Lettering panel.",
                 )
                 .into();
-                let sel: Vec<usize> = self
-                    .doc
-                    .shapes
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| self.doc.lettering(*i).is_some())
-                    .map(|(i, _)| i)
-                    .collect();
-                self.set_selection(&sel);
+                if let Some(uid) = new_uid
+                    && let Some(idx) = self.ed.doc.shapes.iter().position(|s| s.uid == uid)
+                {
+                    self.set_selection(&[idx]);
+                }
             }
             Err(e) => {
-                self.status =
+                self.ws.status =
                     tr!("Couldn't put the text on the path: {error}", error = format!("{e:#}"))
             }
         }
         // (Planned on the next frame: at once for a small design, on the
         // worker for a big one, so the UI never stalls here.)
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     /// The Type tool (T) on the canvas, as in VectorCraft and Illustrator:
@@ -1091,29 +1266,29 @@ impl Studio {
     /// it; click an open line, or any path while it's selected, to put the
     /// text on it (with Option held, it's put there on its own). Enter
     /// makes a new line, Escape or a click elsewhere finishes.
-    pub fn type_canvas(&mut self, ui: &egui::Ui, resp: &egui::Response, rect: egui::Rect) {
+    pub fn type_canvas(&mut self, ui: &egui::Ui, input: &crate::canvas_input::CanvasInput, rect: egui::Rect) {
         let ctx = ui.ctx().clone();
         ctx.set_cursor_icon(egui::CursorIcon::Text);
         let tol = self.snap_tol();
-        let pressed = resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary);
+        let pressed = input.clicked() || input.drag_started_by(crate::canvas_input::Button::Primary);
         // Dragging across the text selects from where the press was.
         if !pressed
-            && resp.dragged_by(egui::PointerButton::Primary)
+            && input.dragged_by(crate::canvas_input::Button::Primary)
             && let Some(mut t) = self.lettering.typing.take()
         {
             if t.dragging
-                && let Some(i) = self.doc.shapes.iter().position(|s| s.uid == t.uid)
-                && let Some(pos) = resp.interact_pointer_pos()
+                && let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid)
+                && let Some(pos) = input.interact_pointer_pos()
             {
-                let p = self.view.to_design(rect, pos);
-                if let Some(k) = t.carets(&self.doc, i).nearest(p) {
+                let p = self.ws.view.to_design(rect, pos);
+                if let Some(k) = t.carets(&self.ed.doc, i).nearest(p) {
                     t.move_to(k, true);
                 }
             }
             self.lettering.typing = Some(t);
             return;
         }
-        if (resp.drag_stopped() || ctx.input(|i| i.pointer.any_released()))
+        if (input.drag_stopped() || input.any_released())
             && let Some(t) = &mut self.lettering.typing
         {
             t.dragging = false;
@@ -1122,30 +1297,29 @@ impl Studio {
             }
         }
         if pressed {
-            let Some(pos) = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(resp.interact_pointer_pos())
+            let Some(pos) = input.press_origin
+                .or(input.interact_pointer_pos())
             else {
                 return;
             };
-            let p = self.view.to_design(rect, pos);
-            let (shift, alt) = ctx.input(|i| (i.modifiers.shift, i.modifiers.alt));
+            let p = self.ws.view.to_design(rect, pos);
+            let (shift, alt) = (input.mods.shift, input.mods.alt);
             // Clicking the text being typed moves the caret there (Shift
             // extends the selection, double-click takes the word, triple the
             // lot); a click anywhere else just finishes it (a second click
             // starts new text, so ending an edit never leaves a stray box).
             if let Some(mut t) = self.lettering.typing.take() {
-                if let Some(i) = self.doc.shapes.iter().position(|s| s.uid == t.uid)
-                    && self.text_box_hit(i, p, tol)
+                if let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid)
+                    && self.ed.text_box_hit(i, p, tol)
                 {
-                    if let Some(k) = t.carets(&self.doc, i).nearest(p) {
-                        if resp.triple_clicked() {
+                    if let Some(k) = t.carets(&self.ed.doc, i).nearest(p) {
+                        if input.triple_clicked() {
                             t.select_all();
-                        } else if resp.double_clicked() {
+                        } else if input.double_clicked() {
                             t.select_word_at(k.min(t.len().saturating_sub(1)));
                         } else {
                             t.move_to(k, shift);
-                            t.dragging = !resp.clicked();
+                            t.dragging = !input.clicked();
                         }
                         // (Its letters are anyone's to edit now.)
                         t.placeholder = false;
@@ -1160,10 +1334,10 @@ impl Studio {
             // The path under the pointer, but for a letter there, which is
             // edited. (With the Type on a Path tool, only a letter: curved
             // text's box can have the path in it, and more besides.)
-            let along = self.tool == crate::app::Tool::TypeOnPath;
+            let along = self.ws.tool == crate::app::Tool::TypeOnPath;
             let plain = alt && !along;
             let hit = self.pick(p, tol);
-            let path = if hit.is_some_and(|i| self.doc.is_lettering(i)) {
+            let path = if hit.is_some_and(|i| self.ed.doc.is_lettering(i)) {
                 None
             } else {
                 self.path_to_type_on(p, tol, plain)
@@ -1183,13 +1357,13 @@ impl Studio {
             }
             // Text on a path: the clicked object was selected and is a path.
             let path = path.or(hit.filter(|&i| {
-                !plain && self.sel_indices().contains(&i) && self.doc.lettering(i).is_none()
+                !plain && self.sel_indices().contains(&i) && self.ed.doc.lettering(i).is_none()
             }));
             let mut spec = self.new_text_spec();
             // (The text sits on its path, where the path is.)
             let on_path = path.and_then(|i| {
                 let c = self.start_on_path(&mut spec, i, p)?;
-                Some((self.doc.shapes.get(i)?.uid, c))
+                Some((self.ed.doc.shapes.get(i)?.uid, c))
             });
             if along && on_path.is_none() {
                 self.no_path_there();
@@ -1213,26 +1387,26 @@ impl Studio {
                         // The path object itself is no longer sewn: it's the
                         // baseline now. (Found by what it is: adding the
                         // text read the document again.)
-                        if let Some(j) = self.doc.shapes.iter().position(|s| s.uid == src_uid) {
-                            self.doc.shapes[j].params.kind = Some(Kind::Skip);
+                        if let Some(j) = self.ed.doc.shapes.iter().position(|s| s.uid == src_uid) {
+                            self.ed.doc.shapes[j].params.kind = Some(Kind::Skip);
                             // (Part of adding the text, not a step of its
                             // own to undo.)
-                            self.stable = self.doc.clone();
+                            self.ed.stable = self.ed.doc.clone();
                         }
                     }
-                    let uid = self.doc.shapes[i].uid;
+                    let uid = self.ed.doc.shapes[i].uid;
                     let mut t = Typing::new(uid, spec.text.clone(), 0, true);
                     t.on_path = on_path.is_some();
                     t.select_all();
                     self.lettering.typing = Some(t);
-                    self.status = if on_path.is_some() {
+                    self.ws.status = if on_path.is_some() {
                         tr("Type your text, Esc when done. The path it's on is no longer sewn.")
                     } else {
                         tr("Type your text. Enter for a new line, Esc when done.")
                     }
                     .into();
                 }
-                Err(e) => self.status = tr!("Couldn't add text: {error}", error = format!("{e:#}")),
+                Err(e) => self.ws.status = tr!("Couldn't add text: {error}", error = format!("{e:#}")),
             }
         }
     }
@@ -1241,25 +1415,25 @@ impl Studio {
     /// `p` (design units): the whole edit is one undo step. Also what a
     /// double-click on text with the Selection tool does, as in Illustrator.
     pub fn edit_text_at(&mut self, i: usize, p: P) {
-        let Some(spec) = self.doc.lettering(i) else {
+        let Some(spec) = self.ed.doc.lettering(i) else {
             return;
         };
         if let Some(t) = &self.lettering.typing
-            && t.uid == self.doc.shapes[i].uid
+            && t.uid == self.ed.doc.shapes[i].uid
         {
             return;
         }
         self.finish_typing();
-        if !self.tool.types() {
+        if !self.ws.tool.types() {
             self.set_tool(crate::app::Tool::Text);
         }
         self.set_selection(&[i]);
-        self.push_undo(self.stable.clone());
-        self.redo.clear();
-        let uid = self.doc.shapes[i].uid;
+        self.push_undo(self.ed.stable.clone());
+        self.ed.redo.clear();
+        let uid = self.ed.doc.shapes[i].uid;
         let n = spec.text.chars().count();
         let mut t = Typing::new(uid, spec.text, n, false);
-        if let Some(k) = t.carets(&self.doc, i).nearest(p) {
+        if let Some(k) = t.carets(&self.ed.doc, i).nearest(p) {
             t.cursor = k.min(n);
         }
         self.lettering.typing = Some(t);
@@ -1268,9 +1442,7 @@ impl Studio {
     /// The topmost text whose box (gaps between the letters included)
     /// `p` is in: text is picked as a whole, not letter by letter.
     pub fn text_at(&self, p: P, tol: f64) -> Option<usize> {
-        (0..self.doc.shapes.len()).rev().find(|&i| {
-            self.free(i) && self.doc.lettering(i).is_some() && self.text_box_hit(i, p, tol)
-        })
+        self.ed.text_at(p, tol)
     }
 
     /// The text object being typed into, while every letter is deleted:
@@ -1282,7 +1454,7 @@ impl Studio {
         if !t.text.trim().is_empty() || t.placeholder {
             return None;
         }
-        self.doc.shapes.iter().position(|s| s.uid == t.uid)
+        self.ed.doc.shapes.iter().position(|s| s.uid == t.uid)
     }
 
     /// A plan just made still has the hidden text's stitches (its letters
@@ -1291,23 +1463,12 @@ impl Studio {
     /// with their neighbours).
     pub(crate) fn hide_planned_text(&mut self) {
         if let Some(i) = self.hidden_text()
-            && self.doc.shapes.len() == self.design.per_shape.len()
+            && self.ed.doc.shapes.len() == self.ed.design.per_shape.len()
         {
             self.drop_planned(&[i]);
             // (Planned again before it's sewn, or shown once there are
             // letters: see `plan_now`, and typing re-plans.)
         }
-    }
-
-    /// Is `p` on text object `i`: within its box (with a little margin),
-    /// gaps between the letters included.
-    fn text_box_hit(&self, i: usize, p: P, tol: f64) -> bool {
-        let b = crate::app::shape_bounds(&self.doc.shapes[i]);
-        if b.is_empty() {
-            return false;
-        }
-        let m = tol.max(10.0);
-        p.x >= b.min.x - m && p.x <= b.max.x + m && p.y >= b.min.y - m && p.y <= b.max.y + m
     }
 
     /// Typing with the Type tool goes straight into the lettering on the
@@ -1319,15 +1480,15 @@ impl Studio {
         let Some(mut t) = self.lettering.typing.take() else {
             return;
         };
-        let Some(i) = self.doc.shapes.iter().position(|s| s.uid == t.uid) else {
+        let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid) else {
             return;
         };
-        if !self.tool.types() {
+        if !self.ws.tool.types() {
             self.lettering.typing = Some(t);
             self.finish_typing();
             return;
         }
-        let one_line = self.doc.lettering(i).is_some_and(|l| l.path.is_some());
+        let one_line = self.ed.doc.lettering(i).is_some_and(|l| l.path.is_some());
         // Take the keys: text, Backspace, Enter, Escape (and paste).
         let mut done = false;
         let mut entered = false;
@@ -1520,21 +1681,20 @@ impl Studio {
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(500));
         if let Some(step) = kern_step
-            && let Some(mut spec) = self.doc.lettering(i)
+            && !t.placeholder
+            && let Some(mut spec) = self.ed.doc.lettering(i)
         {
             // At the end of the text (while typing along), the last pair.
-            let at = t.cursor.min(t.len().saturating_sub(1));
-            if at > 0 {
+            let cs: Vec<char> = t.text.chars().collect();
+            let at = t.cursor.min(cs.len().saturating_sub(1));
+            if at > 0 && at < cs.len() && cs[at - 1] != '\n' && cs[at] != '\n' {
                 let v = spec.kern_at(at) + step;
                 spec.set_kern(at, v);
-                let _ = self.doc.set_lettering(i, &spec);
-                self.dirty = true;
-                self.modified = true;
-                let (a, b) = {
-                    let cs: Vec<char> = t.text.chars().collect();
-                    (cs[at - 1], cs[at])
-                };
-                self.status = tr!(
+                let _ = self.ed.doc.set_lettering(i, &spec);
+                self.ed.dirty = true;
+                self.ed.modified = true;
+                let (a, b) = (cs[at - 1], cs[at]);
+                self.ws.status = tr!(
                     "Kerning {pair}: {value}",
                     pair = format!("{a}{b}"),
                     value = crate::units::fmt_mm(spec.kern_at(at))
@@ -1545,7 +1705,7 @@ impl Studio {
             // The caret one line up or down: the position nearest a point a
             // line's height above or below the caret.
             let cursor = t.cursor;
-            let carets = t.carets(&self.doc, i);
+            let carets = t.carets(&self.ed.doc, i);
             if let Some((top, bottom)) = carets.at.get(cursor).copied() {
                 let h = (bottom - top) * 1.2 * line_step as f64;
                 let target = (top + bottom) * 0.5 + h;
@@ -1556,9 +1716,9 @@ impl Studio {
         }
         if let Some(s) = copied {
             ctx.copy_text(s);
-            self.status = tr("Copied.").into();
+            self.ws.status = tr("Copied.").into();
         }
-        if changed && let Some(spec) = self.doc.lettering(i) {
+        if changed && let Some(spec) = self.ed.doc.lettering(i) {
             t.placeholder = false;
             // Everything deleted, or only spaces typed: the letters stay in
             // the document (a text element with no letters would have no
@@ -1570,22 +1730,22 @@ impl Studio {
                     ..spec
                 };
                 // Live: no undo step per keystroke (one at the end).
-                if self.doc.set_lettering(i, &new).is_ok() {
-                    self.dirty = true;
-                    self.modified = true;
+                if self.ed.doc.set_lettering(i, &new).is_ok() {
+                    self.ed.dirty = true;
+                    self.ed.modified = true;
                 }
             } else {
                 self.drop_planned(&[i]);
             }
         }
         // (Wherever it is now: setting its text read the document again.)
-        let Some(i) = self.doc.shapes.iter().position(|s| s.uid == t.uid) else {
+        let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid) else {
             self.lettering.typing = Some(t);
             return;
         };
         // The caret: after the last glyph of the last line, as tall as the
         // letters, blinking.
-        let b = crate::app::shape_bounds(&self.doc.shapes[i]);
+        let b = crate::app::shape_bounds(&self.ed.doc.shapes[i]);
         if !b.is_empty() && (!t.text.trim().is_empty() || t.placeholder) {
             t.empty_frame = Some((b.min.x, b.min.y, b.max.y));
         }
@@ -1596,8 +1756,8 @@ impl Studio {
                 let p = crate::theme::pal(ctx);
                 let painter = caret_painter(ctx, rect);
                 let (top, bottom) = (
-                    self.view.to_screen(rect, P::new(x0, y0)),
-                    self.view.to_screen(rect, P::new(x0, y1)),
+                    self.ws.view.to_screen(rect, P::new(x0, y0)),
+                    self.ws.view.to_screen(rect, P::new(x0, y1)),
                 );
                 if blink {
                     painter.line_segment([top, bottom], egui::Stroke::new(2.0, p.accent));
@@ -1618,7 +1778,7 @@ impl Studio {
             let cursor = t.cursor;
             let selection = t.selection();
             let at = {
-                let layout = t.layout(&self.doc, i);
+                let layout = t.layout(&self.ed.doc, i);
                 // The selected letters, highlighted glyph by glyph (so the
                 // highlight follows arcs and paths).
                 if let Some(r) = &selection {
@@ -1629,10 +1789,10 @@ impl Studio {
                         .filter(|g| g.chars.start < r.end && g.chars.end > r.start)
                     {
                         let quad = vec![
-                            self.view.to_screen(rect, g.left.0),
-                            self.view.to_screen(rect, g.right.0),
-                            self.view.to_screen(rect, g.right.1),
-                            self.view.to_screen(rect, g.left.1),
+                            self.ws.view.to_screen(rect, g.left.0),
+                            self.ws.view.to_screen(rect, g.right.0),
+                            self.ws.view.to_screen(rect, g.right.1),
+                            self.ws.view.to_screen(rect, g.left.1),
                         ];
                         painter.add(egui::Shape::convex_polygon(quad, fill, egui::Stroke::NONE));
                     }
@@ -1640,13 +1800,13 @@ impl Studio {
                 layout.carets.at.get(cursor).copied()
             };
             let (top, bottom) = match at {
-                Some((a, c)) => (self.view.to_screen(rect, a), self.view.to_screen(rect, c)),
+                Some((a, c)) => (self.ws.view.to_screen(rect, a), self.ws.view.to_screen(rect, c)),
                 None => {
-                    let scale = self.view.scale as f64 / 10.0;
+                    let scale = self.ws.view.scale as f64 / 10.0;
                     let x = (2.0 * scale) as f32 + 2.0;
                     (
-                        self.view.to_screen(rect, P::new(b.max.x, b.min.y)) + egui::vec2(x, 0.0),
-                        self.view.to_screen(rect, P::new(b.max.x, b.max.y)) + egui::vec2(x, 0.0),
+                        self.ws.view.to_screen(rect, P::new(b.max.x, b.min.y)) + egui::vec2(x, 0.0),
+                        self.ws.view.to_screen(rect, P::new(b.max.x, b.max.y)) + egui::vec2(x, 0.0),
                     )
                 }
             };
@@ -1654,14 +1814,14 @@ impl Studio {
                 painter.line_segment([top, bottom], egui::Stroke::new(2.0, p.accent));
             }
             let (top, bottom) = (
-                self.view.to_screen(rect, P::new(b.max.x, b.min.y)),
-                self.view.to_screen(rect, P::new(b.max.x, b.max.y)),
+                self.ws.view.to_screen(rect, P::new(b.max.x, b.min.y)),
+                self.ws.view.to_screen(rect, P::new(b.max.x, b.max.y)),
             );
             // A thin box round the text being edited.
             painter.rect_stroke(
                 egui::Rect::from_two_pos(top, bottom).union(egui::Rect::from_two_pos(
-                    self.view.to_screen(rect, b.min),
-                    self.view.to_screen(rect, b.max),
+                    self.ws.view.to_screen(rect, b.min),
+                    self.ws.view.to_screen(rect, b.max),
                 )),
                 0.0,
                 egui::Stroke::new(1.0, p.accent.gamma_multiply(0.6)),
@@ -1688,7 +1848,7 @@ impl Studio {
         let Some(t) = self.lettering.typing.take() else {
             return;
         };
-        let Some(i) = self.doc.shapes.iter().position(|s| s.uid == t.uid) else {
+        let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid) else {
             return;
         };
         let untouched = t.placeholder && t.fresh && (escaped || !t.on_path);
@@ -1698,42 +1858,42 @@ impl Studio {
             self.drop_planned(&[i]);
             if t.fresh {
                 // Back to before it was placed.
-                if let Some(doc) = self.undo.pop() {
-                    self.doc = doc;
-                    self.stable = self.doc.clone();
+                if let Some(doc) = self.ed.undo.pop() {
+                    self.ed.doc = doc;
+                    self.ed.stable = self.ed.doc.clone();
                 }
-                self.status = tr("Nothing typed.").into();
+                self.ws.status = tr("Nothing typed.").into();
             } else {
                 // Every letter deleted: the text goes (the edit's undo step
                 // brings it back), and the path that's left by it.
-                let mut gone = self.doc.paths_left_by(&[i]);
+                let mut gone = self.ed.doc.paths_left_by(&[i]);
                 gone.push(i);
-                match self.doc.delete_many(&gone) {
-                    Ok(()) => self.status = tr("Deleted the text.").into(),
+                match self.ed.doc.delete_many(&gone) {
+                    Ok(()) => self.ws.status = tr("Deleted the text.").into(),
                     Err(e) => {
-                        self.status =
+                        self.ws.status =
                             tr!("Couldn't delete the text: {error}", error = format!("{e:#}"))
                     }
                 }
-                self.stable = self.doc.clone();
-                self.modified = true;
+                self.ed.stable = self.ed.doc.clone();
+                self.ed.modified = true;
             }
             self.set_selection(&[]);
-            self.dirty = true;
+            self.ed.dirty = true;
             return;
         }
-        if let Some(spec) = self.doc.lettering(i) {
+        if let Some(spec) = self.ed.doc.lettering(i) {
             self.remember_text(&spec);
         }
         // Placing the text (or starting to edit it) recorded the undo step;
         // the typing since then joins it.
-        self.stable = self.doc.clone();
-        self.modified = true;
+        self.ed.stable = self.ed.doc.clone();
+        self.ed.modified = true;
         // (Planned on the next frame: at once for a small design, on the
         // worker for a big one, so the UI never stalls here.)
-        self.dirty = true;
+        self.ed.dirty = true;
         self.set_selection(&[i]);
-        self.status =
+        self.ws.status =
             tr("Done. Press T and click to add more text; V to go back to selecting.").into();
     }
 
@@ -1748,6 +1908,7 @@ impl Studio {
         let mut add = false;
         let mut cancel = false;
         let mut picked = false;
+        let mut add_font = false;
         let window = egui::Window::new(tr("Add Text"))
             .id(egui::Id::unique("add-text"))
             .title_frame(crate::theme::title_frame(ctx))
@@ -1758,6 +1919,7 @@ impl Studio {
             .default_width(360.0)
             .show(ctx, |ui| {
                 picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[]).0;
+                add_font |= add_font_asked(ui.ctx());
                 ui.add_space(crate::theme::space::XS);
                 ui.add_space(crate::theme::space::S);
                 // A button row (right-aligned), only as tall as its buttons.
@@ -1770,8 +1932,11 @@ impl Studio {
                             egui::RichText::new(tr("Add to Design")).color(egui::Color32::WHITE),
                         )
                         .fill(crate::theme::pal_ui(ui).accent);
+                        // (Enter in the text itself is a new line: there,
+                        // Cmd/Ctrl+Enter adds it.)
+                        let in_text = ui.memory(|m| m.has_focus(text_field_id("new-text")));
                         add = ui.add_enabled(ok, add_btn).clicked()
-                            || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                            || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter) && (i.modifiers.command || !in_text)));
                         cancel = ui.button(tr("Cancel")).clicked()
                             || ui.input(|i| i.key_pressed(egui::Key::Escape));
                     },
@@ -1779,6 +1944,9 @@ impl Studio {
             });
         if cancel {
             open = false;
+        }
+        if add_font {
+            self.ask_add_font();
         }
         self.lettering.font_filter = filter;
         // A font from the catalogue starts downloading as it's picked, not
@@ -1789,10 +1957,10 @@ impl Studio {
         if add {
             match self.add_lettering(&spec, (0.0, 0.0)) {
                 Ok(_) => {
-                    self.status = tr!("Added \"{text}\".", text = spec.text);
+                    self.ws.status = tr!("Added \"{text}\".", text = spec.text);
                     return;
                 }
-                Err(e) => self.status = tr!("Couldn't add text: {error}", error = format!("{e:#}")),
+                Err(e) => self.ws.status = tr!("Couldn't add text: {error}", error = format!("{e:#}")),
             }
         }
         if open {
@@ -1802,8 +1970,8 @@ impl Studio {
 
     /// Lettering settings for a selected lettering object.
     pub fn lettering_panel(&mut self, ui: &mut egui::Ui, index: usize) {
-        let uid = self.doc.shapes[index].uid;
-        let current = match self.doc.lettering(index) {
+        let uid = self.ed.doc.shapes[index].uid;
+        let current = match self.ed.doc.lettering(index) {
             Some(s) => s,
             None => return,
         };
@@ -1819,6 +1987,9 @@ impl Studio {
         let pairs = typing.map(|t| t.kern_pairs()).unwrap_or_default();
         let (commit, more) =
             Self::text_fields(ui, &mut spec, &fonts, &mut filter, "edit-text", Some((how, of)), &pairs);
+        if add_font_asked(ui.ctx()) {
+            self.ask_add_font();
+        }
         self.show_more(ui, "lettering", how, more);
         self.lettering.font_filter = filter;
         // Kerned while it's typed: part of that, as Option+←/→ is.
@@ -1826,16 +1997,16 @@ impl Studio {
             && spec.kern != current.kern
             && spec == TextSpec { kern: spec.kern.clone(), ..current.clone() };
         if kerned {
-            if self.doc.set_lettering(index, &spec).is_ok() {
-                self.planner.expect_slow();
-                self.dirty = true;
-                self.modified = true;
+            if self.ed.doc.set_lettering(index, &spec).is_ok() {
+                self.ed.planner.expect_slow();
+                self.ed.dirty = true;
+                self.ed.modified = true;
             }
         } else if commit && spec != current && !spec.text.trim().is_empty() {
             match self.update_lettering(index, &spec) {
-                Ok(()) => self.status = tr("Lettering updated.").into(),
+                Ok(()) => self.ws.status = tr("Lettering updated.").into(),
                 Err(e) => {
-                    self.status = tr!("Couldn't update lettering: {error}", error = format!("{e:#}"))
+                    self.ws.status = tr!("Couldn't update lettering: {error}", error = format!("{e:#}"))
                 }
             }
         } else if spec != current {
@@ -1849,6 +2020,34 @@ mod tests {
     use super::*;
     use eframe::egui::Vec2;
     use egui_kittest::Harness;
+
+    /// Embrilliance's free BX fonts, where `ZIGZAG_BX_SAMPLES` says
+    /// (see `zigzag::formats::bx`'s tests).
+    #[test]
+    fn picking_a_bx_font_sets_its_letters_edge_to_edge_at_their_size() {
+        let Some(dir) = std::env::var_os("ZIGZAG_BX_SAMPLES") else {
+            eprintln!("ZIGZAG_BX_SAMPLES not set: skipped");
+            return;
+        };
+        let f = zigzag::formats::bx::add_font(&std::path::Path::new(&dir).join("BlockishFont.bx")).unwrap();
+        let mut spec = TextSpec {
+            font: f.name.clone(),
+            size_mm: 8.0,
+            ..TextSpec::default()
+        };
+        assert!(bx_size_warning(&spec).is_some());
+        picked_font(&mut spec, &[]);
+        assert_eq!(spec.spacing_mm, 0.0);
+        assert!(bx_size_warning(&spec).is_none(), "{}", spec.size_mm);
+        assert!((spec.size_mm - f.cap * zigzag::formats::bx::UNIT_MM).abs() < 0.1);
+        spec.size_mm *= 1.5;
+        assert!(bx_size_warning(&spec).is_some());
+        // Its letters are its own, not edited by hand.
+        let mut d = zigzag::document::Document::empty();
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        assert!(d.shapes[i].stitches.is_some());
+        assert!(!d.edited_by_hand(i));
+    }
     use egui_kittest::kittest::Queryable;
 
     #[test]
@@ -1865,7 +2064,7 @@ mod tests {
         h.run_steps(2);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        let canvas = h.state().canvas_rect;
+        let canvas = h.state().ws.canvas_rect;
         let at = eframe::egui::Pos2::new(canvas.right() - 40.0, canvas.center().y);
         h.hover_at(at);
         h.run_steps(1);
@@ -1879,8 +2078,8 @@ mod tests {
         }
         h.run_steps(2);
         assert!(h.state().lettering.typing.is_some());
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[0]);
-        let right = h.state().view.to_screen(canvas, P::new(b.max.x, b.min.y)).x;
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]);
+        let right = h.state().ws.view.to_screen(canvas, P::new(b.max.x, b.min.y)).x;
         assert!(right > canvas.right() + 20.0, "the text runs past the edge");
         // Whatever reaches from the canvas over the dock beside it.
         let over: Vec<_> = h
@@ -1912,24 +2111,24 @@ mod tests {
         h.run_steps(2);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        assert_eq!(h.state().tool, crate::app::Tool::Text);
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, P::new(-200.0, 100.0));
+        assert_eq!(h.state().ws.tool, crate::app::Tool::Text);
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, P::new(-200.0, 100.0));
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
         h.run_steps(1);
         h.drop_at(at);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1, "{}", h.state().ws.status);
         assert!(h.state().lettering.typing.is_some());
         for ch in ["C", "A", "M", "P"] {
             h.event(eframe::egui::Event::Text(ch.into()));
             h.run_steps(1);
         }
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "CAMP");
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[0]);
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "CAMP");
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]);
         assert!(
             b.center().dist(P::new(-200.0, 100.0)) < 60.0,
             "near the click: {:?}",
@@ -1939,10 +2138,10 @@ mod tests {
         h.key_press(eframe::egui::Key::Escape);
         h.run_steps(3);
         assert!(h.state().lettering.typing.is_none());
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         assert_eq!(h.state().sel_indices(), vec![0]);
         // Clicking it again edits it.
-        let c = h.state().view.to_screen(rect, b.center());
+        let c = h.state().ws.view.to_screen(rect, b.center());
         h.hover_at(c);
         h.run_steps(1);
         h.drag_at(c);
@@ -1954,17 +2153,17 @@ mod tests {
         // Typing nothing into a new one removes it.
         h.key_press(eframe::egui::Key::Escape);
         h.run_steps(2);
-        let far = h.state().view.to_screen(rect, P::new(300.0, 300.0));
+        let far = h.state().ws.view.to_screen(rect, P::new(300.0, 300.0));
         h.hover_at(far);
         h.run_steps(1);
         h.drag_at(far);
         h.run_steps(1);
         h.drop_at(far);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), 2);
         h.key_press(eframe::egui::Key::Escape);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 1, "empty text removed");
+        assert_eq!(h.state().ed.doc.shapes.len(), 1, "empty text removed");
     }
 
     #[test]
@@ -1978,9 +2177,9 @@ mod tests {
         h.run_steps(2);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let click = |h: &mut Harness<Studio>, p: P| {
-            let at = h.state().view.to_screen(rect, p);
+            let at = h.state().ws.view.to_screen(rect, p);
             h.hover_at(at);
             h.run_steps(1);
             h.drag_at(at);
@@ -1997,16 +2196,16 @@ mod tests {
         assert_eq!(h.state().lettering.typing.as_ref().unwrap().cursor, 4);
         // Click in the gap between A and M: the caret goes there, and the
         // click doesn't start a new text.
-        let carets = h.state().doc.carets(0);
+        let carets = h.state().ed.doc.carets(0);
         assert_eq!(carets.at.len(), 5);
         let gap = (carets.at[2].0 + carets.at[2].1) * 0.5;
         click(&mut h, gap);
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
         let t = h.state().lettering.typing.as_ref().unwrap();
-        assert_eq!(t.cursor, 2, "{}", h.state().status);
+        assert_eq!(t.cursor, 2, "{}", h.state().ws.status);
         h.event(eframe::egui::Event::Text("R".into()));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "CARMP");
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "CARMP");
         // Left twice, Backspace removes the A; End then types at the end.
         h.key_press(eframe::egui::Key::ArrowLeft);
         h.key_press(eframe::egui::Key::ArrowLeft);
@@ -2014,20 +2213,20 @@ mod tests {
         assert_eq!(h.state().lettering.typing.as_ref().unwrap().cursor, 1);
         h.key_press(eframe::egui::Key::Delete);
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "CRMP");
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "CRMP");
         h.key_press(eframe::egui::Key::End);
         h.event(eframe::egui::Event::Text("S".into()));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "CRMPS");
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "CRMPS");
         // Clicking away ends typing without placing another text.
         click(&mut h, P::new(400.0, 400.0));
         assert!(h.state().lettering.typing.is_none());
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
         // Clicking between the letters of existing text edits it (no new box).
-        let carets = h.state().doc.carets(0);
+        let carets = h.state().ed.doc.carets(0);
         let gap = (carets.at[1].0 + carets.at[1].1) * 0.5;
         click(&mut h, gap);
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
         let t = h.state().lettering.typing.as_ref().unwrap();
         assert_eq!((t.text.as_str(), t.cursor), ("CRMPS", 1));
     }
@@ -2046,9 +2245,9 @@ mod tests {
         h.run_steps(2);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let click = |h: &mut Harness<Studio>, p: P| {
-            let at = h.state().view.to_screen(rect, p);
+            let at = h.state().ws.view.to_screen(rect, p);
             h.hover_at(at);
             h.run_steps(1);
             h.drag_at(at);
@@ -2082,7 +2281,7 @@ mod tests {
         assert_eq!(t.selected_text(), "CAMP");
         h.event(eframe::egui::Event::Text("SHOP".into()));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "HAT SHOP");
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "HAT SHOP");
         assert!(
             h.state()
                 .lettering
@@ -2101,16 +2300,16 @@ mod tests {
         key(&mut h, Key::Backspace, Modifiers::NONE);
         h.run_steps(2);
         assert_eq!(h.state().lettering.typing.as_ref().unwrap().text, "");
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
         for ch in "HAT CAMP".chars() {
             h.event(eframe::egui::Event::Text(ch.to_string()));
             h.run_steps(1);
         }
         h.run_steps(2);
         // Double-click on the A of HAT selects the word.
-        let boxes = h.state().doc.glyph_boxes(0);
+        let boxes = h.state().ed.doc.glyph_boxes(0);
         let a_mid = (boxes[1].left_mid() + boxes[1].right_mid()) * 0.5;
-        let at = h.state().view.to_screen(rect, a_mid);
+        let at = h.state().ws.view.to_screen(rect, a_mid);
         h.hover_at(at);
         h.run_steps(1);
         for _ in 0..2 {
@@ -2137,9 +2336,9 @@ mod tests {
         let t = h.state().lettering.typing.as_ref().unwrap();
         assert_eq!((t.cursor, t.selection()), (0, None));
         // Dragging from the H to the middle of CAMP selects across.
-        let boxes = h.state().doc.glyph_boxes(0);
-        let from = h.state().view.to_screen(rect, boxes[0].left_mid());
-        let to = h.state().view.to_screen(rect, boxes[6].left_mid());
+        let boxes = h.state().ed.doc.glyph_boxes(0);
+        let from = h.state().ws.view.to_screen(rect, boxes[0].left_mid());
+        let to = h.state().ws.view.to_screen(rect, boxes[6].left_mid());
         h.hover_at(from);
         h.run_steps(1);
         h.drag_at(from);
@@ -2159,7 +2358,7 @@ mod tests {
         key(&mut h, Key::End, Modifiers::NONE);
         h.event(eframe::egui::Event::Paste("HAT CA".into()));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "HAT CAMPHAT CA");
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "HAT CAMPHAT CA");
     }
 
     #[test]
@@ -2181,14 +2380,14 @@ mod tests {
         h.run_steps(2);
         h.state_mut().run_action(Action::ChangeCase(Case::Upper));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(t).unwrap().text, "CAMP FIRE");
+        assert_eq!(h.state().ed.doc.lettering(t).unwrap().text, "CAMP FIRE");
         assert_eq!(
             h.state().action_checked(Action::ChangeCase(Case::Upper)),
             Some(true)
         );
         h.state_mut().run_action(Action::AlignText(Align::Left));
         h.run_steps(2);
-        assert_eq!(h.state().doc.lettering(t).unwrap().align, Align::Left);
+        assert_eq!(h.state().ed.doc.lettering(t).unwrap().align, Align::Left);
         // A path to follow: an arc drawn below the text.
         let arc: Vec<P> = (0..=20)
             .map(|k| {
@@ -2199,7 +2398,7 @@ mod tests {
         let path = h
             .state_mut()
             .structural(|d| d.add_drawing(&arc, false, [0, 0, 0], Kind::Run).map(|_| ()))
-            .map(|_| h.state().doc.shapes.len() - 1)
+            .map(|_| h.state().ed.doc.shapes.len() - 1)
             .unwrap();
         h.run_steps(2);
         h.state_mut().set_selection(&[t, path]);
@@ -2207,12 +2406,12 @@ mod tests {
         assert!(h.state().action_enabled(Action::TypeOnPath));
         h.state_mut().run_action(Action::TypeOnPath);
         h.run_steps(3);
-        let ti = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.lettering(i).is_some())
-            .unwrap_or_else(|| panic!("{}", h.state().status));
-        let on = h.state().doc.lettering(ti).unwrap();
-        assert!(on.path.is_some(), "{}", h.state().status);
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[ti]);
+        let ti = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.lettering(i).is_some())
+            .unwrap_or_else(|| panic!("{}", h.state().ws.status));
+        let on = h.state().ed.doc.lettering(ti).unwrap();
+        assert!(on.path.is_some(), "{}", h.state().ws.status);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[ti]);
         assert!(
             b.center().y > 40.0,
             "moved down onto the arc: {:?}",
@@ -2220,13 +2419,13 @@ mod tests {
         );
         let pi = h
             .state()
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .position(|s| s.id.starts_with("drawing_"))
             .unwrap();
         assert_eq!(
-            h.state().doc.shapes[pi].params.kind,
+            h.state().ed.doc.shapes[pi].params.kind,
             Some(Kind::Skip),
             "the path isn't sewn"
         );
@@ -2236,15 +2435,15 @@ mod tests {
         h.state_mut().run_action(Action::CreateOutlines);
         h.run_steps(3);
         assert!(
-            h.state().doc.shapes.iter().enumerate().all(|(i, _)| h
+            h.state().ed.doc.shapes.iter().enumerate().all(|(i, _)| h
                 .state()
-                .doc
+                .ed.doc
                 .lettering(i)
                 .is_none())
         );
         let o = h.state().sel_index().unwrap();
-        assert_eq!(h.state().doc.shapes[o].params.kind, Some(Kind::Satin));
-        assert!(h.state().status.starts_with("Outlines made"));
+        assert_eq!(h.state().ed.doc.shapes[o].params.kind, Some(Kind::Satin));
+        assert!(h.state().ws.status.starts_with("Outlines made"));
     }
 
     #[test]
@@ -2259,8 +2458,8 @@ mod tests {
         h.run_steps(2);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, P::new(0.0, 0.0));
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, P::new(0.0, 0.0));
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
@@ -2271,7 +2470,7 @@ mod tests {
             h.event(eframe::egui::Event::Text(ch.into()));
             h.run_steps(1);
         }
-        let wide = crate::app::shape_bounds(&h.state().doc.shapes[0]).width();
+        let wide = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]).width();
         // Option+← twice: the AV pair 0.2 mm tighter.
         for _ in 0..2 {
             h.event(eframe::egui::Event::Key {
@@ -2283,14 +2482,14 @@ mod tests {
             });
             h.run_steps(2);
         }
-        let spec = h.state().doc.lettering(0).unwrap();
+        let spec = h.state().ed.doc.lettering(0).unwrap();
         assert!((spec.kern_at(1) + 0.2).abs() < 1e-9, "{:?}", spec.kern);
-        let narrow = crate::app::shape_bounds(&h.state().doc.shapes[0]).width();
+        let narrow = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]).width();
         assert!(wide - narrow > 1.5, "{wide} -> {narrow}");
         assert!(
-            h.state().status.starts_with("Kerning AV"),
+            h.state().ws.status.starts_with("Kerning AV"),
             "{}",
-            h.state().status
+            h.state().ws.status
         );
         // The panel's field is that pair's too, set as part of the typing.
         h.state_mut().dock.reveal(crate::dock::PanelId::Lettering);
@@ -2322,13 +2521,13 @@ mod tests {
             h.run_steps(3);
         };
         assert!(field(&h).1.starts_with("-0.2"), "{}", field(&h).1);
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         set(&mut h, "0.5");
-        let spec = |h: &Harness<'_, Studio>| h.state().doc.lettering(0).unwrap();
+        let spec = |h: &Harness<'_, Studio>| h.state().ed.doc.lettering(0).unwrap();
         assert!((spec(&h).kern_at(1) - 0.5).abs() < 1e-9, "{:?}", spec(&h).kern);
         assert_eq!(spec(&h).text, "AV", "Enter was the field's");
         assert!(h.state().lettering.typing.is_some());
-        assert_eq!(h.state().undo.len(), undo, "part of typing it");
+        assert_eq!(h.state().ed.undo.len(), undo, "part of typing it");
         // Several selected, with different spaces: a question mark, and
         // what's set is all of theirs.
         for ch in ["A", "X"] {
@@ -2381,8 +2580,8 @@ mod tests {
         h.run_steps(4);
         h.key_press(eframe::egui::Key::T);
         h.run_steps(1);
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, P::new(0.0, 300.0));
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, P::new(0.0, 300.0));
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
@@ -2409,10 +2608,10 @@ mod tests {
         // Drag the text.
         h.key_press(eframe::egui::Key::V);
         h.run_steps(1);
-        let i = h.state().doc.shapes.len() - 1;
-        let c = h.state().view.to_screen(
+        let i = h.state().ed.doc.shapes.len() - 1;
+        let c = h.state().ws.view.to_screen(
             rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[i]).center(),
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center(),
         );
         h.hover_at(c);
         h.run_steps(1);
@@ -2436,13 +2635,13 @@ mod tests {
         let mut s = Studio::with_file(None, None);
         let _ = s.run_tool("add_text", &serde_json::json!({ "text": "CAMP" }));
         let fonts = s.fonts_here();
-        let was = s.doc.lettering(0).unwrap().font;
+        let was = s.ed.doc.lettering(0).unwrap().font;
         let other = fonts
             .iter()
             .find(|f| **f != was)
             .expect("another font")
             .clone();
-        let mut spec = s.doc.lettering(0).unwrap();
+        let mut spec = s.ed.doc.lettering(0).unwrap();
         spec.font = other.clone();
         s.update_lettering(0, &spec).unwrap();
         assert_eq!(s.new_text_spec().font, other, "in this session");
@@ -2506,8 +2705,84 @@ mod tests {
             }
             h.key_press(egui::Key::Enter);
             h.run_steps(4);
-            let size = h.state().doc.lettering(0).unwrap().size_mm;
+            let size = h.state().ed.doc.lettering(0).unwrap().size_mm;
             assert!((size - 12.0).abs() < 1e-9, "box {which}: {size}");
+        }
+    }
+
+    #[test]
+    fn an_added_font_is_used_and_marked_new() {
+        let Some(dir) = std::env::var_os("ZIGZAG_BX_SAMPLES") else {
+            eprintln!("ZIGZAG_BX_SAMPLES not set: skipped");
+            return;
+        };
+        // (Registered as Add Fonts would, without keeping a copy in the
+        // settings folder.)
+        let f = zigzag::formats::bx::add_font(&std::path::Path::new(&dir).join("Almost Fancy Font.bx")).unwrap();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 860.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.run_steps(2);
+        // The selected lettering takes it, edge to edge, one undo step.
+        let i = h.state_mut().add_lettering(&TextSpec { text: "lace".into(), ..TextSpec::default() }, (0.0, 0.0)).unwrap();
+        h.run_steps(2);
+        h.state_mut().lettering.added.insert(f.name.clone());
+        h.state_mut().lettering.font_menu = None;
+        h.state_mut().use_added_font(&f.name);
+        h.run_steps(2);
+        let now = h.state().ed.doc.lettering(i).unwrap();
+        assert_eq!(now.font, f.name);
+        assert_eq!(now.spacing_mm, 0.0);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_some());
+        // Marked new in the menu; the others aren't.
+        let menu = h.state_mut().fonts();
+        assert!(menu.iter().any(|m| m.name == f.name && m.new));
+        assert!(menu.iter().filter(|m| m.new).count() == 1);
+        // With Add Text open, its text takes it instead.
+        h.state_mut().set_selection(&[]);
+        h.state_mut().run_action(crate::commands::Action::AddText);
+        h.run_steps(2);
+        h.state_mut().use_added_font(&f.name);
+        assert_eq!(h.state().lettering.new.as_ref().map(|s| s.font.clone()), Some(f.name.clone()));
+    }
+
+    #[test]
+    fn the_font_menu_has_add_fonts_beside_it() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 860.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.run_steps(2);
+        h.state_mut().run_action(crate::commands::Action::AddText);
+        h.run_steps(2);
+        // (Not clicked here: what it adds is kept in the settings folder.
+        // See `fonts`' tests for that.)
+        let add = h.get_by_label("Add Fonts").rect();
+        let font = h.get_by_label("Font").rect();
+        assert!(add.left() >= font.left(), "{add:?} {font:?}");
+        assert!((add.center().y - font.center().y).abs() < 12.0, "{add:?} {font:?}");
+        // In the Lettering panel too, on the line of a font with a long
+        // name (cut short, not pushing it to the next line).
+        let spec = TextSpec {
+            text: "Hello".into(),
+            font: "ChaletComprime-HongKongSixty-Regular".into(),
+            ..TextSpec::default()
+        };
+        h.state_mut().add_lettering(&spec, (0.0, 0.0)).unwrap();
+        h.run_steps(6);
+        let adds: Vec<_> = h.query_all_by_label("Add Fonts").map(|n| n.rect()).collect();
+        assert!(adds.len() >= 2, "{adds:?}");
+        for add in adds {
+            let beside = h
+                .query_all_by_label("Font")
+                .map(|n| n.rect())
+                .any(|f| f.right() <= add.left() && (add.center().y - f.center().y).abs() < 12.0);
+            assert!(beside, "{add:?}");
         }
     }
 
@@ -2528,24 +2803,29 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("Add to Design").click();
         h.run_steps(4);
-        assert_eq!(h.state().doc.shapes.len(), 1);
-        assert_eq!(h.state().doc.lettering(0).unwrap().text, "CAMP");
-        assert_eq!(h.state().doc.shapes[0].params.kind, Some(Kind::Satin));
-        assert!(h.state().design.stitch_count() > 100);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.lettering(0).unwrap().text, "CAMP");
+        assert_eq!(h.state().ed.doc.shapes[0].params.kind, Some(Kind::Satin));
+        assert!(h.state().ed.design.stitch_count() > 100);
 
         // Edit it through the API the panel uses; position stays.
-        let before = zigzag::svg::shapes_bounds(&h.state().doc.shapes);
+        let before = zigzag::svg::shapes_bounds(&h.state().ed.doc.shapes);
         let spec = TextSpec {
             text: "CAMPFIRE".into(),
-            ..h.state().doc.lettering(0).unwrap()
+            ..h.state().ed.doc.lettering(0).unwrap()
         };
         h.state_mut().update_lettering(0, &spec).unwrap();
         h.run_steps(2);
-        let after = zigzag::svg::shapes_bounds(&h.state().doc.shapes);
+        let after = zigzag::svg::shapes_bounds(&h.state().ed.doc.shapes);
         assert!(after.width() > before.width() * 1.5);
         assert!((after.center().y - before.center().y).abs() < 3.0);
-        assert_eq!(h.state().undo.len(), 2);
+        assert_eq!(h.state().ed.undo.len(), 2);
     }
+}
+
+/// The Text field of [`Studio::text_fields`] shown under `id`.
+fn text_field_id(id: &str) -> egui::Id {
+    egui::Id::unique((id, "text"))
 }
 
 #[cfg(test)]
@@ -2557,8 +2837,8 @@ mod editing_tests {
     use zigzag::geom::P;
 
     fn texts(h: &Harness<'_, Studio>) -> Vec<String> {
-        (0..h.state().doc.shapes.len())
-            .filter_map(|i| h.state().doc.lettering(i).map(|s| s.text))
+        (0..h.state().ed.doc.shapes.len())
+            .filter_map(|i| h.state().ed.doc.lettering(i).map(|s| s.text))
             .collect()
     }
 
@@ -2589,8 +2869,8 @@ mod editing_tests {
                 Studio::with_file(None, None),
             );
         h.run_steps(3);
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, P::new(0.0, 0.0));
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, P::new(0.0, 0.0));
         h.key_press(Key::T);
         h.run_steps(1);
         click(&mut h, at);
@@ -2598,9 +2878,9 @@ mod editing_tests {
         h.key_press(Key::Escape);
         h.run_steps(2);
         assert_eq!(texts(&h), ["Hello"]);
-        let c = h.state().view.to_screen(
+        let c = h.state().ws.view.to_screen(
             rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[0]).center(),
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[0]).center(),
         );
         (h, c)
     }
@@ -2612,8 +2892,8 @@ mod editing_tests {
             .with_step_dt(1.0 / 60.0)
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
         h.run_steps(3);
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, P::new(0.0, 0.0));
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, P::new(0.0, 0.0));
         h.key_press(Key::T);
         h.run_steps(1);
         click(&mut h, at);
@@ -2625,18 +2905,18 @@ mod editing_tests {
     fn picking_a_single_line_font_sews_the_letters_as_a_run() {
         let (mut h, _) = with_hello();
         let s = h.state_mut();
-        assert_eq!(s.doc.shapes[0].params.kind, Some(Kind::Satin));
+        assert_eq!(s.ed.doc.shapes[0].params.kind, Some(Kind::Satin));
         let fonts = s.fonts();
         assert!(fonts.iter().any(|f| f.name == "Hershey Sans" && f.embroidery));
-        let mut spec = s.doc.lettering(0).unwrap();
+        let mut spec = s.ed.doc.lettering(0).unwrap();
         spec.font = "Hershey Sans".into();
         picked_font(&mut spec, &fonts);
         s.update_lettering(0, &spec).unwrap();
         h.run_steps(2);
         let s = h.state();
-        assert!(s.doc.shapes[0].is_single_line());
-        assert_eq!(s.doc.lettering(0).unwrap().kind, Kind::Run);
-        assert_eq!(s.doc.shapes[0].params.kind, Some(Kind::Run));
+        assert!(s.ed.doc.shapes[0].is_single_line());
+        assert_eq!(s.ed.doc.lettering(0).unwrap().kind, Kind::Run);
+        assert_eq!(s.ed.doc.shapes[0].params.kind, Some(Kind::Run));
     }
 
     #[test]
@@ -2658,9 +2938,9 @@ mod editing_tests {
         assert_eq!(texts(&h), ["Hi"]);
         // ...a click puts the caret in it, to edit it like any text...
         let (mut h, at) = placed();
-        let c = h.state().view.to_screen(
-            h.state().canvas_rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[0]).max,
+        let c = h.state().ws.view.to_screen(
+            h.state().ws.canvas_rect,
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[0]).max,
         );
         click(&mut h, egui::pos2(c.x - 1.0, at.y));
         type_text(&mut h, "s");
@@ -2711,7 +2991,7 @@ mod editing_tests {
         h.key_press(Key::Escape);
         h.run_steps(2);
         assert_eq!(texts(&h), ["New"]);
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
     }
 
     #[test]
@@ -2724,7 +3004,7 @@ mod editing_tests {
         h.run_steps(2);
         h.key_press(Key::Escape);
         h.run_steps(2);
-        assert!(h.state().doc.shapes.is_empty(), "the text is gone");
+        assert!(h.state().ed.doc.shapes.is_empty(), "the text is gone");
         assert!(h.state().lettering.typing.is_none());
         // One undo step brings it back.
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
@@ -2743,25 +3023,25 @@ mod editing_tests {
                     .map(|_| ())
             })
             .unwrap();
-        h.state_mut().doc.settings.connect_mm = 3.6;
+        h.state_mut().ed.doc.settings.connect_mm = 3.6;
         // Filled letters: rows of stitches, which is where a grid that
         // stays put shows. (Satin letters are columns, and a column can
         // still begin on its other side after a move, the two being as
         // good as each other.)
         let spec = TextSpec {
             kind: Kind::Fill,
-            ..h.state().doc.lettering(0).unwrap()
+            ..h.state().ed.doc.lettering(0).unwrap()
         };
         h.state_mut().update_lettering(0, &spec).unwrap();
         h.run_steps(2);
         // Each object's stitches, from its own corner.
         let sewn = |h: &Harness<'_, Studio>, i: usize| -> Vec<Vec<(i64, i64)>> {
             let s = h.state();
-            let o = crate::app::shape_bounds(&s.doc.shapes[i]).min;
+            let o = crate::app::shape_bounds(&s.ed.doc.shapes[i]).min;
             let mut runs = Vec::new();
-            for (b, blk) in s.design.blocks.iter().enumerate() {
+            for (b, blk) in s.ed.design.blocks.iter().enumerate() {
                 for (r, run) in blk.runs.iter().enumerate() {
-                    let spans = &s.design.stitch_shapes[b][r];
+                    let spans = &s.ed.design.stitch_shapes[b][r];
                     for (k, &(from, of)) in spans.iter().enumerate() {
                         let to = spans.get(k + 1).map_or(run.pts.len(), |x| x.0);
                         if of == i {
@@ -2810,7 +3090,7 @@ mod editing_tests {
         };
         let (text, shape) = (sewn(&h, 0), sewn(&h, 1));
         assert!(text.iter().map(Vec::len).sum::<usize>() > 100);
-        let joins = h.state().design.bridges.len();
+        let joins = h.state().ed.design.bridges.len();
         // Dragged about, by amounts that are no multiple of anything.
         for d in [
             P::new(3.3, 0.0),
@@ -2832,7 +3112,7 @@ mod editing_tests {
                 Ok(()),
                 "the square, moved by {d:?}"
             );
-            assert_eq!(h.state().design.bridges.len(), joins, "joined as it was");
+            assert_eq!(h.state().ed.design.bridges.len(), joins, "joined as it was");
         }
         // The text alone, away from the square: its letters as they were.
         h.state_mut().set_selection(&[0]);
@@ -2845,7 +3125,7 @@ mod editing_tests {
             "all but how it's reached"
         );
         // And after a save and reopening.
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
         h.state_mut().set_document(again);
         h.run_steps(3);
@@ -2862,7 +3142,7 @@ mod editing_tests {
                 Studio::with_file(None, None),
             );
         // (As the app does it: by how long plans take.)
-        h.state_mut().planner.timed = true;
+        h.state_mut().ed.planner.timed = true;
         h.run_steps(2);
         let spec = TextSpec {
             text: "Hi".into(),
@@ -2873,7 +3153,7 @@ mod editing_tests {
         let wait = |h: &mut Harness<'_, Studio>| {
             for _ in 0..4000 {
                 h.run_steps(1);
-                if !h.state().planner.pending && !h.state().dirty {
+                if !h.state().ed.planner.pending && !h.state().ed.dirty {
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(2));
@@ -2884,7 +3164,7 @@ mod editing_tests {
         assert!(h.state().satin_info_shown(i).is_some());
         // The last plan was quick: the next would be made in the frame,
         // were it not that new letters may take any time at all.
-        h.state_mut().planner.slow = false;
+        h.state_mut().ed.planner.slow = false;
         let bold = TextSpec {
             bold: !spec.bold,
             ..spec.clone()
@@ -2894,7 +3174,7 @@ mod editing_tests {
         // panel's width, nor for the rails on the canvas.
         assert!(h.state().satin_info_shown(i).is_none());
         h.run_steps(1);
-        assert!(h.state().planner.pending, "planned by the worker");
+        assert!(h.state().ed.planner.pending, "planned by the worker");
         assert!(h.state().satin_info_shown(i).is_none());
         wait(&mut h);
         let i = h.state().sel_index().unwrap();
@@ -2908,6 +3188,8 @@ mod editing_tests {
             name: name.to_string(),
             have,
             embroidery: false,
+            bx: false,
+            new: false,
         };
         let fonts = vec![
             item("Alpha", Have::Here),
@@ -2942,6 +3224,8 @@ mod editing_tests {
                 name: s.to_string(),
                 have: Have::Here,
                 embroidery: false,
+                bx: false,
+                new: false,
             })
             .collect();
         // (font, what's typed in the search field, times it changed)
@@ -2992,7 +3276,7 @@ mod editing_tests {
     /// How many stitches of the plan on show are inside `b`.
     fn stitches_in(h: &Harness<'_, Studio>, b: zigzag::geom::Bounds) -> usize {
         h.state()
-            .design
+            .ed.design
             .blocks
             .iter()
             .flat_map(|blk| &blk.runs)
@@ -3006,15 +3290,15 @@ mod editing_tests {
         let (mut h, c) = with_hello();
         // A square in the text's thread, sewn right after it: one block
         // of stitches for the two.
-        let color = h.state().doc.shapes[0].color;
+        let color = h.state().ed.doc.shapes[0].color;
         let square = zigzag::bezier::rect(P::new(-100.0, 300.0), P::new(100.0, 450.0), 0.0);
         h.state_mut()
             .structural(|d| d.add_drawing_path(&square, color, Kind::Fill).map(|_| ()))
             .unwrap();
         h.run_steps(2);
-        assert_eq!(h.state().design.blocks.len(), 1, "one thread, one block");
-        let text = crate::app::shape_bounds(&h.state().doc.shapes[0]);
-        let below = crate::app::shape_bounds(&h.state().doc.shapes[1]);
+        assert_eq!(h.state().ed.design.blocks.len(), 1, "one thread, one block");
+        let text = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]);
+        let below = crate::app::shape_bounds(&h.state().ed.doc.shapes[1]);
         assert!(text.max.y < below.min.y);
         let (letters, rest) = (stitches_in(&h, text), stitches_in(&h, below));
         assert!(letters > 50 && rest > 50);
@@ -3030,7 +3314,7 @@ mod editing_tests {
         assert_eq!(stitches_in(&h, text), 0, "hidden, shared block or not");
         assert_eq!(stitches_in(&h, below), rest);
         // A plan made meanwhile doesn't bring them back.
-        h.state_mut().dirty = true;
+        h.state_mut().ed.dirty = true;
         h.run_steps(2);
         assert_eq!(stitches_in(&h, text), 0);
         assert_eq!(texts(&h), ["Hello"], "the letters are still the document's");
@@ -3053,7 +3337,7 @@ mod editing_tests {
         h.run_steps(1);
         h.key_press(Key::Backspace);
         h.run_steps(2);
-        h.state_mut().planner.slow = true;
+        h.state_mut().ed.planner.slow = true;
         h.state_mut().finish_typing();
         assert_eq!(texts(&h), [] as [&str; 0], "the text is deleted");
         assert_eq!(stitches_in(&h, text), 0, "and doesn't flash back");
@@ -3061,7 +3345,7 @@ mod editing_tests {
         h.step();
         assert_eq!(stitches_in(&h, text), 0);
         for _ in 0..200 {
-            if !h.state().planner.pending && !h.state().dirty {
+            if !h.state().ed.planner.pending && !h.state().ed.dirty {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -3070,7 +3354,7 @@ mod editing_tests {
         // (The square alone now: begun and ended where suits it.)
         assert!(stitches_in(&h, below) > 50, "the new plan");
         assert_eq!(stitches_in(&h, text), 0);
-        assert!(!h.state().plan_cut);
+        assert!(!h.state().ed.plan_cut);
 
         // Undo brings the text back; deleted with the Selection tool (the
         // worker planning again), it's off the canvas in that frame too.
@@ -3079,13 +3363,13 @@ mod editing_tests {
         assert_eq!(texts(&h).len(), 1);
         assert!(stitches_in(&h, text) > 20);
         h.state_mut().set_tool(crate::app::Tool::Select);
-        let t = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.lettering(i).is_some())
+        let t = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.lettering(i).is_some())
             .unwrap();
         h.state_mut().set_selection(&[t]);
-        h.state_mut().planner.slow = true;
+        h.state_mut().ed.planner.slow = true;
         h.state_mut().delete_selection();
-        assert!(h.state().dirty, "not planned yet");
+        assert!(h.state().ed.dirty, "not planned yet");
         assert_eq!(stitches_in(&h, text), 0);
         assert!(stitches_in(&h, below) > 50);
     }
@@ -3095,7 +3379,7 @@ mod editing_tests {
         let (mut h, c) = with_hello();
         h.key_press(Key::V);
         h.run_steps(1);
-        assert_eq!(h.state().tool, Tool::Select);
+        assert_eq!(h.state().ws.tool, Tool::Select);
         h.hover_at(c);
         // (egui counts clicks by its clock, a frame step at a time here:
         // long enough after the earlier click.)
@@ -3107,7 +3391,7 @@ mod editing_tests {
             h.run_steps(1);
         }
         h.run_steps(2);
-        assert_eq!(h.state().tool, Tool::Text, "double-click edits the text");
+        assert_eq!(h.state().ws.tool, Tool::Text, "double-click edits the text");
         let t = h.state().lettering.typing.as_ref().expect("typing");
         assert_eq!(t.text, "Hello");
         assert!(!t.fresh);
@@ -3134,7 +3418,7 @@ mod editing_tests {
             &serde_json::json!({ "text": "CAMP", "size_mm": 20.0 }),
         );
         h.run_steps(3);
-        let c = zigzag::svg::shapes_bounds(&h.state().doc.shapes[0..=0]).center();
+        let c = zigzag::svg::shapes_bounds(&h.state().ed.doc.shapes[0..=0]).center();
         let m = zigzag::geom::affine_mul(
             zigzag::geom::translation(c),
             zigzag::geom::affine_mul(
@@ -3145,20 +3429,20 @@ mod editing_tests {
         h.state_mut().structural(|d| d.transform(&[0], m)).unwrap();
         h.state_mut().set_selection(&[0]);
         h.run_steps(3);
-        let size = h.state().doc.lettering(0).unwrap().size_mm;
+        let size = h.state().ed.doc.lettering(0).unwrap().size_mm;
         assert!((size - 60.0).abs() < 0.1, "{size}");
         use egui_kittest::kittest::Queryable;
         // (The task bar's buttons and the panel's: each sets the text
         // again from the settings shown.)
         let mut taken = 0;
         for label in ["B", "Bold", "Italic", "I"] {
-            let was = h.state().doc.lettering(0).unwrap();
+            let was = h.state().ed.doc.lettering(0).unwrap();
             let found: Vec<egui::Rect> = h.query_all_by_label(label).map(|n| n.rect()).collect();
             for at in &found {
                 click(&mut h, at.center());
                 h.run_steps(4);
             }
-            let now = h.state().doc.lettering(0).unwrap();
+            let now = h.state().ed.doc.lettering(0).unwrap();
             taken += ((now.bold, now.italic) != (was.bold, was.italic)) as usize;
             assert!((now.size_mm - 60.0).abs() < 0.1, "{label}: {}", now.size_mm);
         }
@@ -3198,7 +3482,7 @@ mod editing_tests {
             let s = h.state();
             let t = s.lettering.typing.as_ref().unwrap();
             assert_eq!(t.cursor, 14);
-            let carets = s.doc.carets(0);
+            let carets = s.ed.doc.carets(0);
             assert_eq!(carets.at.len(), 15);
             assert!(carets.at[14].0.x > carets.at[13].0.x + 1.0);
             assert!(carets.at[13].0.x > carets.at[12].0.x + 1.0);

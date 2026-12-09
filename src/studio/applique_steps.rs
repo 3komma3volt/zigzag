@@ -11,7 +11,7 @@ impl Studio {
     fn selected_appliques(&self) -> (usize, usize) {
         let mut out = (0, 0);
         for i in self.sel_indices() {
-            let p = &self.doc.shapes[i].params;
+            let p = &self.ed.doc.shapes[i].params;
             if p.kind == Some(Kind::Applique) {
                 if p.step.is_some() {
                     out.1 += 1;
@@ -46,7 +46,7 @@ impl Studio {
         }) {
             Ok(()) => {
                 self.set_selection(&new);
-                self.status = if together {
+                self.ws.status = if together {
                     trn!(
                         "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
                         "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
@@ -61,7 +61,7 @@ impl Studio {
                 };
             }
             Err(e) => {
-                self.status = tr!("Couldn't break the appliqué apart: {error}", error = format!("{e:#}"))
+                self.ws.status = tr!("Couldn't break the appliqué apart: {error}", error = format!("{e:#}"))
             }
         }
     }
@@ -105,23 +105,23 @@ mod tests {
     }
 
     fn named(h: &Harness<'_, Studio>, name: &str) -> usize {
-        h.state().names.iter().position(|n| n == name).unwrap_or_else(|| panic!("no {name}: {:?}", h.state().names))
+        h.state().ed.names.iter().position(|n| n == name).unwrap_or_else(|| panic!("no {name}: {:?}", h.state().ed.names))
     }
 
     #[test]
     fn break_apart_applique_from_the_menu_makes_three_steps_sewn_as_before() {
         let mut h = studio();
-        let before: Vec<usize> = h.state().design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
+        let before: Vec<usize> = h.state().ed.design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
         let leaf = named(&h, "leaf");
         h.state_mut().set_selection(&[leaf]);
         assert!(h.state().action_enabled(Action::BreakApartApplique));
         assert!(!h.state().action_enabled(Action::SewAppliqueTogether), "one appliqué: nothing to sew together");
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.state_mut().run_action(Action::BreakApartApplique);
         planned(&mut h);
-        assert_eq!(h.state().undo.len(), undo + 1, "one undo step");
-        assert_eq!(h.state().sel_indices().len(), 3, "{}", h.state().status);
-        let after: Vec<usize> = h.state().design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
+        assert_eq!(h.state().ed.undo.len(), undo + 1, "one undo step");
+        assert_eq!(h.state().sel_indices().len(), 3, "{}", h.state().ws.status);
+        let after: Vec<usize> = h.state().ed.design.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum()).collect();
         assert_eq!(after, before, "sewn as before");
         assert!(!h.state().action_enabled(Action::BreakApartApplique), "broken apart already");
         // The tack-down's panel says what it sews.
@@ -135,13 +135,13 @@ mod tests {
     #[test]
     fn sewn_together_from_the_menu_the_machine_stops_twice() {
         let mut h = studio();
-        let all: Vec<usize> = (0..h.state().doc.shapes.len()).collect();
+        let all: Vec<usize> = (0..h.state().ed.doc.shapes.len()).collect();
         h.state_mut().set_selection(&all);
         assert!(h.state().action_enabled(Action::SewAppliqueTogether));
         h.state_mut().run_action(Action::SewAppliqueTogether);
         planned(&mut h);
-        assert_eq!(h.state().design.blocks.len(), 3, "{}", h.state().status);
-        let steps: Vec<_> = h.state().sel_indices().iter().map(|&i| h.state().doc.shapes[i].params.step).collect();
+        assert_eq!(h.state().ed.design.blocks.len(), 3, "{}", h.state().ws.status);
+        let steps: Vec<_> = h.state().sel_indices().iter().map(|&i| h.state().ed.doc.shapes[i].params.step).collect();
         assert_eq!(
             steps,
             [AppliqueStep::Placement, AppliqueStep::Placement, AppliqueStep::TackDown, AppliqueStep::TackDown, AppliqueStep::Cover, AppliqueStep::Cover]

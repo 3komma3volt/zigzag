@@ -4,32 +4,25 @@
 //! documents start with.
 
 use crate::app::{HOOPS, Studio, standard_hoop};
+pub use zigzag::editor::machines::{Machines, YOURS};
 use crate::theme::Form;
 use eframe::egui;
-use std::path::PathBuf;
-use zigzag::document::{DEFAULT_MIN_STITCH_MM, Document, Settings};
+use zigzag::document::{DEFAULT_MIN_STITCH_MM, Document};
+// (The tests' too.)
+#[allow(unused_imports)]
+use zigzag::document::Settings;
 use zigzag::formats::{Lock, LockStyle};
 use zigzag::machine::profile::{self, Profile};
 use zigzag::{i18n::tr, tr};
 
-#[derive(Clone, Debug, Default)]
-pub struct Machines {
-    /// Machines you've made, or changed from one of ZigZag's: yours.
-    pub mine: Vec<Profile>,
-    /// ZigZag's machines that you have (their ids, as added): yours too,
-    /// as they come (see [`Machines::yours`]).
-    pub added: Vec<String>,
-    /// The app's machine (an id), if any: every tab's, and new documents'
-    /// (see `Studio::follow_app_machine`).
-    pub current: Option<String>,
-    /// The machine ZigZag starts on (an id), chosen in Settings ›
-    /// Machines; none for Automatic (see [`Machines::default_machine`]).
-    pub default: Option<String>,
-    path: Option<PathBuf>,
-}
 
-/// The brand your own machines are listed under.
-pub const YOURS: &str = "Your machines";
+
+/// Your machines from last time; saved (and synced) from now on.
+pub fn load() -> Machines {
+    let mut m = Machines::load_from(crate::dock::config_file("machines.json"));
+    m.on_save = Some(crate::sync::touched);
+    m
+}
 
 /// The Machine menu's width, and how far a brand's models sit in from it.
 const MENU_W: f32 = 280.0;
@@ -85,339 +78,8 @@ pub fn brand_shown(brand: &str) -> &str {
     }
 }
 
-impl Machines {
-    /// Your machines from last time; saved from now on.
-    pub fn load() -> Machines {
-        Self::load_from(crate::dock::config_file("machines.json"))
-    }
 
-    pub(crate) fn load_from(path: Option<PathBuf>) -> Machines {
-        let mut m = Machines {
-            path: path.clone(),
-            ..Default::default()
-        };
-        let Some(v) = path
-            .and_then(|f| std::fs::read_to_string(f).ok())
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        else {
-            // Nothing kept yet (a new install): new documents start on the
-            // first of ZigZag's machines, the Skitch, until another is
-            // chosen.
-            m.current = profile::builtin().first().map(|p| p.id.clone());
-            m.added = m.current.iter().cloned().collect();
-            return m;
-        };
-        // (One of yours can't take a built-in machine's id.)
-        m.mine = profile::parse_list(&v)
-            .into_iter()
-            .filter(|p| profile::builtin().iter().all(|b| b.id != p.id))
-            .collect();
-        m.current = v["current"]
-            .as_str()
-            .filter(|id| m.find(id).is_some())
-            .map(str::to_string);
-        m.default = v["default"]
-            .as_str()
-            .filter(|id| m.find(id).is_some())
-            .map(str::to_string);
-        m.added = match v["added"].as_array() {
-            Some(list) => list
-                .iter()
-                .filter_map(|id| id.as_str())
-                .filter(|id| profile::builtin().iter().any(|b| b.id == *id))
-                .map(str::to_string)
-                .collect(),
-            // (Kept before there was a list of yours: the machines of
-            // ZigZag's it was set to start on, and was using.)
-            None => [&m.default, &m.current]
-                .into_iter()
-                .flatten()
-                .filter(|id| !m.is_mine(id))
-                .cloned()
-                .fold(Vec::new(), |mut v, id| {
-                    if !v.contains(&id) {
-                        v.push(id);
-                    }
-                    v
-                }),
-        };
-        // Starting on the default, where there is one. (On Automatic, not
-        // over Any machine: chosen, it was kept as no machine, and stays.)
-        let any_machine = v.get("current").is_some_and(|c| c.is_null());
-        if (m.default.is_some() || !any_machine)
-            && let Some(d) = m.default_machine()
-        {
-            m.current = Some(d.to_string());
-        }
-        m
-    }
 
-    /// The machine ZigZag starts on: the one chosen in Settings, else (on
-    /// Automatic) your machine if you've made just one, else none (it
-    /// starts on the one last used).
-    pub fn default_machine(&self) -> Option<&str> {
-        match &self.default {
-            Some(id) if self.find(id).is_some() => Some(id),
-            _ => match self.yours().as_slice() {
-                [only] => Some(&only.id),
-                _ => None,
-            },
-        }
-    }
-
-    /// Your machines: ZigZag's that you have, then those you've made.
-    pub fn yours(&self) -> Vec<&Profile> {
-        self.added
-            .iter()
-            .filter_map(|id| profile::builtin().iter().find(|b| b.id == *id))
-            .chain(&self.mine)
-            .collect()
-    }
-
-    pub fn is_yours(&self, id: &str) -> bool {
-        self.is_mine(id) || self.added.iter().any(|a| a == id)
-    }
-
-    /// Make machine `id` one of yours (one of ZigZag's, chosen or added
-    /// from the catalogue). True if it wasn't.
-    pub fn adopt(&mut self, id: &str) -> bool {
-        if self.is_yours(id) || self.find(id).is_none() {
-            return false;
-        }
-        self.added.push(id.to_string());
-        self.save();
-        true
-    }
-
-    /// Take machine `id` off your machines: one of ZigZag's goes back to
-    /// the catalogue, one you made is forgotten. The app's machine, if it
-    /// was this one, becomes your first.
-    pub fn let_go(&mut self, id: &str) {
-        self.added.retain(|a| a != id);
-        if self.is_mine(id) {
-            self.mine.retain(|p| p.id != id);
-        }
-        if self.default.as_deref() == Some(id) {
-            self.default = None;
-        }
-        if self.current.as_deref() == Some(id) {
-            self.current = self.yours().first().map(|p| p.id.clone());
-        }
-        self.save();
-    }
-
-    /// The model of ZigZag's that machine `p` is (or was made from), if
-    /// it's one.
-    pub fn model_of<'a>(&'a self, p: &'a Profile) -> Option<&'a Profile> {
-        let id = p.based_on.as_deref().unwrap_or(&p.id);
-        profile::builtin().iter().find(|b| b.id == id)
-    }
-
-    /// Model `id` of ZigZag's added to your machines: as it comes the
-    /// first time, then (another of the same machine) yours, named with a
-    /// number to tell it apart. Its id.
-    pub fn add_model(&mut self, id: &str) -> Option<String> {
-        // (One you've changed is still that model.)
-        let have = self
-            .yours()
-            .iter()
-            .any(|p| self.model_of(p).is_some_and(|m| m.id == id));
-        if !have {
-            return self.adopt(id).then(|| id.to_string());
-        }
-        let base = self.find(id)?.name.clone();
-        let mut n = 2;
-        let names: Vec<String> = self.yours().iter().map(|p| p.name.clone()).collect();
-        while names.contains(&format!("{base} {n}")) {
-            n += 1;
-        }
-        let new = self.duplicate(id)?;
-        if let Some(m) = self.mine_mut(&new) {
-            m.name = format!("{base} {n}");
-        }
-        self.save();
-        Some(new)
-    }
-
-    /// One of ZigZag's machines you have, made yours to change: a copy
-    /// under the same name, in its place (the app's machine and the
-    /// default follow). Its id; one already yours keeps its own.
-    pub fn make_own(&mut self, id: &str) -> Option<String> {
-        if self.is_mine(id) {
-            return Some(id.to_string());
-        }
-        let from = self.find(id)?.clone();
-        let new = self.duplicate(id)?;
-        if let Some(m) = self.mine_mut(&new) {
-            m.name = from.name.clone();
-        }
-        self.added.retain(|a| a != id);
-        for slot in [&mut self.current, &mut self.default] {
-            if slot.as_deref() == Some(id) {
-                *slot = Some(new.clone());
-            }
-        }
-        self.save();
-        Some(new)
-    }
-
-    /// Your machines and their hoops, as kept (synced as they are; the
-    /// machine new documents start with is synced on its own).
-    pub fn mine_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "machines": self.mine.iter().map(Profile::to_json).collect::<Vec<_>>(),
-            "added": self.added,
-        })
-    }
-
-    /// Your machines, from what `mine_json` wrote (another computer's).
-    pub fn set_mine_json(&mut self, v: &serde_json::Value) {
-        self.mine = profile::parse_list(v)
-            .into_iter()
-            .filter(|p| profile::builtin().iter().all(|b| b.id != p.id))
-            .collect();
-        if let Some(list) = v["added"].as_array() {
-            self.added = list
-                .iter()
-                .filter_map(|id| id.as_str())
-                .filter(|id| profile::builtin().iter().any(|b| b.id == *id))
-                .map(str::to_string)
-                .collect();
-        }
-        if self
-            .current
-            .as_deref()
-            .is_some_and(|id| self.find(id).is_none())
-        {
-            self.current = profile::builtin().first().map(|p| p.id.clone());
-        }
-    }
-
-    pub fn save(&self) {
-        crate::sync::touched();
-        let Some(path) = &self.path else { return };
-        let v = serde_json::json!({
-            "current": self.current,
-            "default": self.default,
-            "added": self.added,
-            "machines": self.mine.iter().map(Profile::to_json).collect::<Vec<_>>(),
-        });
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = zigzag::safe_write::write(path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
-    }
-
-    /// Every machine: ZigZag's, then yours.
-    pub fn all(&self) -> impl Iterator<Item = &Profile> {
-        profile::builtin().iter().chain(&self.mine)
-    }
-
-    /// The brand a machine is listed under: yours under [`YOURS`], ZigZag's
-    /// under its maker.
-    pub fn brand_of(&self, p: &Profile) -> String {
-        if self.is_mine(&p.id) {
-            YOURS.into()
-        } else if p.brand.is_empty() {
-            "Other".into()
-        } else {
-            p.brand.clone()
-        }
-    }
-
-    pub fn find(&self, id: &str) -> Option<&Profile> {
-        self.all().find(|p| p.id == id)
-    }
-
-    /// The machine with this id, or (any case) this name.
-    pub fn named(&self, name: &str) -> Option<&Profile> {
-        let n = name.trim();
-        self.find(n)
-            .or_else(|| self.all().find(|p| p.name.eq_ignore_ascii_case(n)))
-    }
-
-    pub fn is_mine(&self, id: &str) -> bool {
-        self.mine.iter().any(|p| p.id == id)
-    }
-
-    fn mine_mut(&mut self, id: &str) -> Option<&mut Profile> {
-        self.mine.iter_mut().find(|p| p.id == id)
-    }
-
-    /// Add a machine of your own called `name`, with one hoop. Returns its
-    /// id (the name's, numbered if another machine has it).
-    pub fn add(&mut self, name: &str, hoop: (f64, f64)) -> String {
-        let base = profile::slug(name);
-        let mut id = base.clone();
-        let mut n = 2;
-        while self.find(&id).is_some() {
-            id = format!("{base}-{n}");
-            n += 1;
-        }
-        self.mine.push(Profile::new(id.clone(), name, hoop));
-        self.save();
-        id
-    }
-
-    /// [`Machines::add`] from a document: its hoop, and its shortest
-    /// stitch and locks where they aren't the usual.
-    pub fn add_from(&mut self, name: &str, s: &Settings) -> String {
-        let id = self.add(name, s.hoop);
-        if let Some(m) = self.mine_mut(&id) {
-            take_stitch_rules(m, s);
-        }
-        self.save();
-        id
-    }
-
-}
-
-impl Machines {
-    /// Put one of your machines, changed, in place of what it was (by its
-    /// id). False if it isn't one of yours: ZigZag's own aren't changed.
-    pub fn replace(&mut self, p: Profile) -> bool {
-        match self.mine_mut(&p.id.clone()) {
-            Some(m) => {
-                *m = p;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// A machine of your own that starts as a copy of machine `id` (one of
-    /// ZigZag's or one of yours). Its id, or `None` if there's no such
-    /// machine.
-    pub fn duplicate(&mut self, id: &str) -> Option<String> {
-        let from = self.find(id)?.clone();
-        let name = format!("{} copy", from.name);
-        let new = self.add(&name, from.default_hoop);
-        let based_on = from.based_on.clone().or_else(|| {
-            profile::builtin().iter().any(|b| b.id == from.id).then(|| from.id.clone())
-        });
-        if let Some(m) = self.mine_mut(&new) {
-            *m = Profile {
-                id: new.clone(),
-                name,
-                // (Yours now: where its values came from, and whether
-                // they've been sewn with, is no longer ZigZag's to say.)
-                source: String::new(),
-                tested: false,
-                based_on,
-                ..from
-            };
-        }
-        self.save();
-        Some(new)
-    }
-}
-
-/// Make a document's shortest stitch and locks a machine's (none where
-/// they're the usual ones).
-fn take_stitch_rules(m: &mut Profile, s: &Settings) {
-    m.min_stitch_mm = (s.min_stitch_mm != DEFAULT_MIN_STITCH_MM).then_some(s.min_stitch_mm);
-    m.lock = (s.lock != Lock::default()).then_some(s.lock);
-}
 
 /// A hoop's name in menus: a standard hoop's, or its size.
 pub(crate) fn hoop_name((w, h): (f64, f64)) -> String {
@@ -433,9 +95,10 @@ pub(crate) fn window_link(link: Option<&str>) -> bool {
 }
 
 impl Studio {
-    /// The document's machine, if this computer knows it.
+    /// The document's machine, if this computer knows it (see
+    /// `Workspace::machine`).
     pub fn machine(&self) -> Option<&Profile> {
-        self.machines.find(self.doc.settings.machine.as_deref()?)
+        self.ws.machine(&self.ed)
     }
 
     /// Whether to offer sending the design straight to the machine (Send,
@@ -454,12 +117,12 @@ impl Studio {
             return None;
         }
         let id = self
-            .doc
+            .ed.doc
             .settings
             .machine
             .as_deref()
-            .or(self.machines.current.as_deref())?;
-        self.machines
+            .or(self.ws.machines.current.as_deref())?;
+        self.ws.machines
             .find(id)?
             .format
             .filter(|f| *f != "pen")
@@ -484,32 +147,26 @@ impl Studio {
             return Some("skitch");
         }
         match self
-            .doc
+            .ed.doc
             .settings
             .machine
             .as_deref()
-            .or(self.machines.current.as_deref())
+            .or(self.ws.machines.current.as_deref())
         {
             None => None,
-            Some(id) => self.machines.find(id).and_then(|p| p.link),
+            Some(id) => self.ws.machines.find(id).and_then(|p| p.link),
         }
     }
 
-    /// The document's machine by name: one this computer doesn't know is
-    /// named by the id the file has.
+    /// The document's machine by name (see `Workspace::machine_label`).
     pub fn machine_label(&self) -> Option<String> {
-        let id = self.doc.settings.machine.as_deref()?;
-        Some(
-            self.machines
-                .find(id)
-                .map_or_else(|| id.to_string(), |p| p.name.clone()),
-        )
+        self.ws.machine_label(&self.ed)
     }
 
     /// Read your machines (remembered from now on). A new document starts
     /// set up for the one you chose last.
     pub fn load_machines(&mut self) {
-        self.machines = Machines::load();
+        self.ws.machines = load();
         if self.tab_is_blank() {
             self.start_on_machine();
         }
@@ -519,10 +176,10 @@ impl Studio {
     pub(crate) fn blank_document(&self) -> Document {
         let mut d = Document::empty();
         if let Some(p) = self
-            .machines
+            .ws.machines
             .current
             .as_deref()
-            .and_then(|id| self.machines.find(id))
+            .and_then(|id| self.ws.machines.find(id))
         {
             p.apply(&mut d.settings, false);
         }
@@ -532,8 +189,8 @@ impl Studio {
     /// Set the empty document in front up for the machine new documents
     /// start with (not a change to it: nothing to undo or save).
     pub(crate) fn start_on_machine(&mut self) {
-        self.doc.settings = self.blank_document().settings;
-        self.stable.settings = self.doc.settings.clone();
+        self.ed.doc.settings = self.blank_document().settings;
+        self.ed.stable.settings = self.ed.doc.settings.clone();
     }
 
     /// Make `id` the app's machine (or none): the document's in front now,
@@ -541,17 +198,17 @@ impl Studio {
     /// machine's default hoop; a design stays in its hoop if the machine
     /// has it.
     pub fn choose_machine(&mut self, id: Option<&str>) {
-        match id.and_then(|id| self.machines.find(id)).cloned() {
-            Some(p) => p.apply(&mut self.doc.settings, !self.doc.shapes.is_empty()),
-            None => self.doc.settings.machine = None,
+        match id.and_then(|id| self.ws.machines.find(id)).cloned() {
+            Some(p) => p.apply(&mut self.ed.doc.settings, !self.ed.doc.shapes.is_empty()),
+            None => self.ed.doc.settings.machine = None,
         }
         self.hoop_custom = false;
-        self.machines.current = self.doc.settings.machine.clone();
+        self.ws.machines.current = self.ed.doc.settings.machine.clone();
         // (Chosen: a machine you have.)
         if let Some(id) = id {
-            self.machines.adopt(id);
+            self.ws.machines.adopt_unsaved(id);
         }
-        self.machines.save();
+        self.ws.machines.save();
     }
 
     /// Set the document in front up for the app's machine, if it was set
@@ -562,31 +219,31 @@ impl Studio {
     /// machine has it. (A machine this computer no longer has changes
     /// nothing.)
     pub(crate) fn follow_app_machine(&mut self) {
-        if self.doc.settings.machine == self.machines.current {
+        if self.ed.doc.settings.machine == self.ws.machines.current {
             return;
         }
-        let keep_hoop = !self.doc.shapes.is_empty();
-        match self.machines.current.as_deref() {
+        let keep_hoop = !self.ed.doc.shapes.is_empty();
+        match self.ws.machines.current.as_deref() {
             Some(id) => {
-                let Some(p) = self.machines.find(id).cloned() else {
+                let Some(p) = self.ws.machines.find(id).cloned() else {
                     return;
                 };
-                p.apply(&mut self.doc.settings, keep_hoop);
-                p.apply(&mut self.stable.settings, keep_hoop);
+                p.apply(&mut self.ed.doc.settings, keep_hoop);
+                p.apply(&mut self.ed.stable.settings, keep_hoop);
             }
             None => {
-                self.doc.settings.machine = None;
-                self.stable.settings.machine = None;
+                self.ed.doc.settings.machine = None;
+                self.ed.stable.settings.machine = None;
             }
         }
         self.hoop_custom = false;
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     /// What the document's machine asks of the stitches, in a few words:
     /// nothing, when it's the usual.
     pub(crate) fn stitch_rules_note(&self) -> Option<String> {
-        let s = &self.doc.settings;
+        let s = &self.ed.doc.settings;
         let mut parts: Vec<String> = Vec::new();
         if s.min_stitch_mm != DEFAULT_MIN_STITCH_MM {
             parts.push(tr!(
@@ -613,7 +270,7 @@ impl Studio {
     /// changed. Under it, what the machine asks of the stitches when that
     /// isn't the usual.
     pub(crate) fn machine_rows(&mut self, fm: &mut Form) {
-        let here = self.doc.settings.machine.clone();
+        let here = self.ed.doc.settings.machine.clone();
         let mut choose: Option<Option<String>> = None;
         let mut settings = false;
         use crate::theme::ShowValue as _;
@@ -697,7 +354,7 @@ impl Studio {
     ) -> Option<String> {
         let mut picked = None;
         let yours: Vec<(String, String)> = self
-            .machines
+            .ws.machines
             .yours()
             .iter()
             .filter(|p| !sends || p.link.is_some())
@@ -731,9 +388,9 @@ impl Studio {
         let listed = |p: &&Profile| !sends || p.link.is_some();
         let mut picked = None;
         let on_brand = on
-            .and_then(|id| self.machines.find(id))
-            .and_then(|p| self.machines.model_of(p))
-            .map(|m| self.machines.brand_of(m));
+            .and_then(|id| self.ws.machines.find(id))
+            .and_then(|p| self.ws.machines.model_of(p))
+            .map(|m| self.ws.machines.brand_of(m));
         let open_id = egui::Id::unique(("machine-brands-open", key));
         let mut open: Vec<String> = ui.data_mut(|d| {
             d.get_temp_mut_or_insert_with(open_id, || on_brand.iter().cloned().collect::<Vec<String>>())
@@ -741,7 +398,7 @@ impl Studio {
         });
         let mut brands: Vec<String> = Vec::new();
         for p in profile::builtin().iter().filter(listed) {
-            let b = self.machines.brand_of(p);
+            let b = self.ws.machines.brand_of(p);
             if !brands.contains(&b) {
                 brands.push(b);
             }
@@ -759,7 +416,7 @@ impl Studio {
                 continue;
             }
             for p in profile::builtin().iter().filter(listed) {
-                if self.machines.brand_of(p) != b {
+                if self.ws.machines.brand_of(p) != b {
                     continue;
                 }
                 let here = on == Some(p.id.as_str());
@@ -784,7 +441,7 @@ impl Studio {
         fm.row(tr("Narrow satin"), |ui, lid| {
             let field = crate::units::field_mm(
                 ui,
-                &mut self.doc.settings.narrow_satin_mm,
+                &mut self.ed.doc.settings.narrow_satin_mm,
                 zigzag::document::NARROW_SATIN_MM,
                 0.01,
             );
@@ -792,6 +449,23 @@ impl Studio {
             .labelled_by(lid)
             .on_hover_text(tr("Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."));
         });
+    }
+
+    /// The menu label for `here` if it matches the document's machine or a
+    /// standard hoop (without allocating the whole hoop menu every frame).
+    pub(crate) fn hoop_selected_label(&self, here: (f64, f64)) -> Option<String> {
+        let machine = self.machine();
+        if let Some(&h) = machine
+            .iter()
+            .flat_map(|p| &p.hoops)
+            .find(|&&h| zigzag::machine::profile::same_hoop(h, here))
+        {
+            return Some(hoop_name(h));
+        }
+        HOOPS
+            .iter()
+            .find(|h| zigzag::machine::profile::same_hoop((h.2, h.3), here))
+            .map(|h| h.1.to_string())
     }
 
     /// The Document panel's Hoop menu entries: the machine's hoops (if the
@@ -913,18 +587,18 @@ mod tests {
         assert!(h.state().sends_direct() && offered(&h));
         // A document set up for none goes by the machine new documents
         // start on.
-        h.state_mut().doc.settings.machine = None;
-        h.state_mut().machines.current = Some("janome-550e".into());
+        h.state_mut().ed.doc.settings.machine = None;
+        h.state_mut().ws.machines.current = Some("janome-550e".into());
         h.run_steps(3);
         assert!(!offered(&h));
         // One of your own that's a Skitch too (a copy of ZigZag's keeps
         // how it's sent to), and one of your own that isn't.
-        let copy = h.state_mut().machines.duplicate("brother-skitch").unwrap();
-        assert_eq!(h.state().machines.find(&copy).unwrap().link, Some("skitch"));
+        let copy = h.state_mut().ws.machines.duplicate("brother-skitch").unwrap();
+        assert_eq!(h.state().ws.machines.find(&copy).unwrap().link, Some("skitch"));
         h.state_mut().choose_machine(Some(&copy));
         h.run_steps(3);
         assert!(offered(&h));
-        let mut p = h.state().machines.find(&copy).unwrap().clone();
+        let mut p = h.state().ws.machines.find(&copy).unwrap().clone();
         p.link = None;
         h.state_mut().update_machine(p.clone());
         h.run_steps(3);
@@ -1012,9 +686,9 @@ mod tests {
         h.run_steps(2);
         h.key_press(egui::Key::Enter);
         h.run_steps(3);
-        let id = h.state().machines.current.clone().unwrap();
-        assert!(h.state().machines.is_mine(&id), "yours now");
-        assert_eq!(h.state().machines.find(&id).unwrap().name, format!("{named} upstairs"));
+        let id = h.state().ws.machines.current.clone().unwrap();
+        assert!(h.state().ws.machines.is_mine(&id), "yours now");
+        assert_eq!(h.state().ws.machines.find(&id).unwrap().name, format!("{named} upstairs"));
         assert!(h.state().settings_ui.renaming.is_none());
         // Escape: as it was.
         h.get_by_label(&format!("Rename {named} upstairs")).click();
@@ -1023,7 +697,7 @@ mod tests {
         h.run_steps(2);
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
-        assert_eq!(h.state().machines.find(&id).unwrap().name, format!("{named} upstairs"));
+        assert_eq!(h.state().ws.machines.find(&id).unwrap().name, format!("{named} upstairs"));
         assert!(h.state().settings_ui.open, "Escape ends the renaming, not Settings");
     }
 
@@ -1034,49 +708,49 @@ mod tests {
         // A design set up for another machine (as a file from someone
         // else's would be), in a tab of its own.
         s.new_tab();
-        s.doc.shapes = Studio::with_file(None, None).blank_document().shapes;
-        let janome = s.machines.find("janome-550e").unwrap().clone();
-        janome.apply(&mut s.doc.settings, false);
-        s.stable = s.doc.clone();
+        s.ed.doc.shapes = Studio::with_file(None, None).blank_document().shapes;
+        let janome = s.ws.machines.find("janome-550e").unwrap().clone();
+        janome.apply(&mut s.ed.doc.settings, false);
+        s.ed.stable = s.ed.doc.clone();
         s.follow_app_machine();
-        assert_eq!(s.doc.settings.machine.as_deref(), Some("brother-5x7"));
-        assert_eq!(s.doc.settings.hoop, (130.0, 180.0));
-        assert!(!s.modified, "set up for it, not changed");
+        assert_eq!(s.ed.doc.settings.machine.as_deref(), Some("brother-5x7"));
+        assert_eq!(s.ed.doc.settings.hoop, (130.0, 180.0));
+        assert!(!s.ed.modified, "set up for it, not changed");
         // Choosing another in one tab sets every tab up for it.
         s.choose_machine(Some("janome-550e"));
         s.switch_tab(0);
         s.follow_app_machine();
-        assert_eq!(s.doc.settings.machine.as_deref(), Some("janome-550e"));
+        assert_eq!(s.ed.doc.settings.machine.as_deref(), Some("janome-550e"));
         // Any machine, the same.
         s.choose_machine(None);
         s.switch_tab(1);
         s.follow_app_machine();
-        assert_eq!(s.doc.settings.machine, None);
+        assert_eq!(s.ed.doc.settings.machine, None);
         // An agent choosing one chooses the app's.
         s.run_mcp_call("set_document", &serde_json::json!({"machine": "brother-5x7"}));
-        assert_eq!(s.machines.current.as_deref(), Some("brother-5x7"));
+        assert_eq!(s.ws.machines.current.as_deref(), Some("brother-5x7"));
     }
 
     #[test]
     fn a_new_document_starts_on_the_machine_chosen() {
         let mut s = Studio::with_file(None, None);
         s.choose_machine(Some("brother-5x7"));
-        assert_eq!(s.doc.settings.hoop, (130.0, 180.0));
-        assert_eq!(s.machines.current.as_deref(), Some("brother-5x7"));
+        assert_eq!(s.ed.doc.settings.hoop, (130.0, 180.0));
+        assert_eq!(s.ws.machines.current.as_deref(), Some("brother-5x7"));
         s.new_tab();
         assert!(s.tab_is_blank(), "set up for the machine, not changed");
-        assert_eq!(s.doc.settings.machine.as_deref(), Some("brother-5x7"));
-        assert_eq!(s.doc.settings.hoop, (130.0, 180.0));
+        assert_eq!(s.ed.doc.settings.machine.as_deref(), Some("brother-5x7"));
+        assert_eq!(s.ed.doc.settings.hoop, (130.0, 180.0));
         // Closing the only tab leaves a new document, set up the same.
         s.switch_tab(0);
         s.close_tab(0);
         assert_eq!(s.tab_count(), 1);
         s.close_tab(0);
-        assert_eq!(s.doc.settings.machine.as_deref(), Some("brother-5x7"));
+        assert_eq!(s.ed.doc.settings.machine.as_deref(), Some("brother-5x7"));
         // Any machine: new documents are as they always were.
         s.choose_machine(None);
         s.new_tab();
-        assert_eq!(s.doc.settings, Settings::default());
+        assert_eq!(s.ed.doc.settings, Settings::default());
     }
 
     #[test]
@@ -1104,10 +778,10 @@ mod tests {
         h.get_by_label("Memory Craft 550E").click();
         h.run_steps(4);
         assert_eq!(
-            h.state().doc.settings.machine.as_deref(),
+            h.state().ed.doc.settings.machine.as_deref(),
             Some("janome-550e")
         );
-        assert!(h.state().machines.is_yours("janome-550e"), "chosen: yours now");
+        assert!(h.state().ws.machines.is_yours("janome-550e"), "chosen: yours now");
         assert_eq!(h.state().hoop_dims(), (200.0, 360.0));
         assert_eq!(
             h.state().hoop_label(),
@@ -1175,11 +849,11 @@ mod tests {
         h.get_by_label("Edit Machine").click();
         h.run_steps(4);
         let copy = h.state().settings_ui.machine.clone().unwrap();
-        assert!(h.state().machines.is_mine(&copy));
-        assert!(!h.state().machines.is_yours("janome-550e"), "in its place");
-        assert_eq!(h.state().machines.current.as_deref(), Some(copy.as_str()));
-        assert_eq!(h.state().machines.find(&copy).unwrap().name, "Janome Memory Craft 550E");
-        assert_eq!(h.state().machines.find(&copy).unwrap().hoops.len(), 4);
+        assert!(h.state().ws.machines.is_mine(&copy));
+        assert!(!h.state().ws.machines.is_yours("janome-550e"), "in its place");
+        assert_eq!(h.state().ws.machines.current.as_deref(), Some(copy.as_str()));
+        assert_eq!(h.state().ws.machines.find(&copy).unwrap().name, "Janome Memory Craft 550E");
+        assert_eq!(h.state().ws.machines.find(&copy).unwrap().hoops.len(), 4);
         assert!(h.query_by_label("Machine name").is_some());
         h.get_by_label("Done Editing Machine").click();
         h.run_steps(3);
@@ -1208,32 +882,32 @@ mod tests {
         h.run_steps(4);
         let second = h.state().settings_ui.machine.clone().unwrap();
         assert_ne!(second, copy);
-        let m = h.state().machines.find(&second).unwrap().clone();
+        let m = h.state().ws.machines.find(&second).unwrap().clone();
         assert_eq!(m.name, "Janome Memory Craft 550E 2");
-        assert_eq!(h.state().machines.model_of(&m).unwrap().id, "janome-550e");
-        assert_eq!(h.state().machines.yours().len(), 2);
+        assert_eq!(h.state().ws.machines.model_of(&m).unwrap().id, "janome-550e");
+        assert_eq!(h.state().ws.machines.yours().len(), 2);
         h.get_by_label("Add Machine…").click();
         h.run_steps(3);
         h.get_by_label("Custom Machine…").click();
         h.run_steps(4);
         let new = h.state().settings_ui.machine.clone().unwrap();
         assert!(h.query_by_label("Machine name").is_some());
-        let hoop = h.state().doc.settings.hoop;
+        let hoop = h.state().ed.doc.settings.hoop;
         assert_ne!(new, copy);
-        assert_eq!(h.state().machines.find(&new).unwrap().hoops, [hoop]);
+        assert_eq!(h.state().ws.machines.find(&new).unwrap().hoops, [hoop]);
         // The check on a machine's row makes it the default: ZigZag starts
         // on it, and it's the one in use now (new documents too). Again,
         // and it isn't (Automatic); and once more. Done closes the window.
         h.get_by_label("Default: New Machine").click();
         h.run_steps(3);
-        assert_eq!(h.state().machines.default.as_deref(), Some(new.as_str()));
-        assert_eq!(h.state().machines.current.as_deref(), Some(new.as_str()));
+        assert_eq!(h.state().ws.machines.default.as_deref(), Some(new.as_str()));
+        assert_eq!(h.state().ws.machines.current.as_deref(), Some(new.as_str()));
         h.get_by_label("Default: New Machine").click();
         h.run_steps(3);
-        assert_eq!(h.state().machines.default, None);
+        assert_eq!(h.state().ws.machines.default, None);
         h.get_by_label("Default: New Machine").click();
         h.run_steps(3);
-        assert_eq!(h.state().machines.default.as_deref(), Some(new.as_str()));
+        assert_eq!(h.state().ws.machines.default.as_deref(), Some(new.as_str()));
         h.get_by_label("Done Editing Machine").click();
         h.run_steps(2);
         h.get_by_label("Done").click();
@@ -1242,10 +916,10 @@ mod tests {
         h.state_mut().new_tab();
         h.run_steps(3);
         assert_eq!(
-            h.state().doc.settings.machine.as_deref(),
+            h.state().ed.doc.settings.machine.as_deref(),
             Some(new.as_str())
         );
-        assert_eq!(h.state().doc.settings.hoop, hoop);
+        assert_eq!(h.state().ed.doc.settings.hoop, hoop);
         // A machine that asks something of the stitches says so under the
         // Machine row; one that doesn't, doesn't.
         assert!(h.state().stitch_rules_note().is_none());

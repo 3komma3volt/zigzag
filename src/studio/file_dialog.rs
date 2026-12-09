@@ -48,6 +48,12 @@ pub(crate) enum Then {
     NamesList,
     /// A lesson's video: where it's saved.
     LessonVideo,
+    /// Settings › Agent › Exports: the folder agents' files go in.
+    ExportsFolder,
+    /// File › Browse…: the folder to look in.
+    BrowseFolder,
+    /// The font menu's Add Fonts: a font file.
+    AddFont,
 }
 
 /// How this system shows a panel.
@@ -217,8 +223,10 @@ impl Studio {
         }
         // A lesson's step, given its file: the panel is the system's, where
         // the teacher's pointer doesn't go, so the file is taken as chosen.
-        if then != Then::LessonVideo
-            && let Some(path) = self.teach.file.take()
+        if !matches!(
+            then,
+            Then::LessonVideo | Then::ExportsFolder | Then::BrowseFolder
+        ) && let Some(path) = self.teach.file.take()
         {
             return self.file_taken(then, Some(path), None);
         }
@@ -231,7 +239,7 @@ impl Studio {
             Shown::Sheet => Answer::Waiting(req.begin(None)),
             Shown::Blocking => Answer::Ready(req.run()),
             Shown::Apart => {
-                status = Some(std::mem::replace(&mut self.status, chooser_open().to_string()));
+                status = Some(std::mem::replace(&mut self.ws.status, chooser_open().to_string()));
                 if let Some(ctx) = &self.egui_ctx {
                     ctx.request_repaint();
                 }
@@ -305,9 +313,9 @@ impl Studio {
     /// (unless something else has been said since).
     fn chooser_closed(&mut self, status: Option<String>) {
         if let Some(was) = status
-            && self.status == chooser_open()
+            && self.ws.status == chooser_open()
         {
-            self.status = was;
+            self.ws.status = was;
         }
     }
 
@@ -315,9 +323,16 @@ impl Studio {
     pub(crate) fn file_chosen(&mut self, then: Then, path: Option<PathBuf>, status: Option<String>) {
         // (A file is opened, placed or saved in the person's own design;
         // one a lesson's step asked for, to place, in the lesson's.)
-        // (And where a lesson's video goes is no change of document.)
+        // (And where a lesson's video goes is no change of document, nor
+        // where agents' files go.)
         if !(self.teach.acting() && matches!(then, Then::Place | Then::ImportReference))
-            && then != Then::LessonVideo
+            && !matches!(
+                then,
+                Then::LessonVideo
+                    | Then::ExportsFolder
+                    | Then::BrowseFolder
+                    | Then::AddFont
+            )
         {
             self.teach_own_design();
         }
@@ -333,31 +348,47 @@ impl Studio {
         // top of the plan the export itself made, was for nothing.)
         let changes = !matches!(
             then,
-            Then::Export(_) | Then::LessonVideo | Then::NamesFolder | Then::NamesList
+            Then::Export(_)
+                | Then::LessonVideo
+                | Then::NamesFolder
+                | Then::NamesList
+                | Then::ExportsFolder
+                | Then::BrowseFolder
+                | Then::AddFont
         );
         match then {
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
             Then::ImportReference => self.import_reference(path),
+            Then::AddFont => self.add_font_file(&path),
             Then::SaveAs => {
                 self.save(Some(&path));
             }
-            Then::Export("all") => self.export_all_in_background(path),
+            Then::Export("all") => {
+                self.remember_export_folder(&path);
+                self.export_all_in_background(path)
+            }
             Then::Export(ext) => {
-                self.status = match self.export_to(ext, &path) {
+                self.remember_export_folder(&path);
+                self.ws.status = match self.export_to(ext, &path) {
                     Ok(()) => tr!("Exported {file}", file = path.display()),
                     Err(e) => tr!("Couldn't export {file}: {error}", file = path.display(), error = e),
                 };
             }
             Then::LessonVideo => self.teach_film(path),
             Then::NamesFolder => self.names_folder_chosen(path),
+            Then::BrowseFolder => self.browse_to(path),
+            Then::ExportsFolder => {
+                self.prefs.exports_folder = Some(path);
+                self.prefs.save();
+            }
             Then::NamesList => {
                 let now = self.egui_ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
                 self.names_list_chosen(path, now)
             }
         }
         if changes {
-            self.dirty = true;
+            self.ed.dirty = true;
         }
     }
 }
@@ -394,7 +425,7 @@ mod tests {
             answer: Answer::Waiting(Box::pin(std::future::pending())),
             status: Some("Before.".to_string()),
         });
-        s.status = chooser_open().to_string();
+        s.ws.status = chooser_open().to_string();
         s
     }
 
@@ -421,7 +452,7 @@ mod tests {
         // (Waiting on, frame after frame, changes nothing.)
         s.poll_file_dialog(None);
         assert!(s.file_dialog_open());
-        assert_eq!(s.status, chooser_open());
+        assert_eq!(s.ws.status, chooser_open());
     }
 
     /// Esc in the window lets go of a chooser that never came (or went
@@ -437,7 +468,7 @@ mod tests {
         s.file_dialog_holds_input(&mut input);
         assert!(input.events.is_empty());
         assert!(!s.file_dialog_open());
-        assert_eq!(s.status, "Before.");
+        assert_eq!(s.ws.status, "Before.");
     }
 
     /// A chooser closed without a file leaves the status line as it was;
@@ -448,7 +479,7 @@ mod tests {
         s.file_dialog.as_mut().unwrap().answer = Answer::Ready(None);
         s.poll_file_dialog(None);
         assert!(!s.file_dialog_open());
-        assert_eq!(s.status, "Before.");
+        assert_eq!(s.ws.status, "Before.");
 
         let mut s = choosing();
         s.file_dialog.as_mut().unwrap().answer = Answer::Asked(Request::open());

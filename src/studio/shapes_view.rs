@@ -381,12 +381,12 @@ impl Studio {
     /// part way through (it's of stitches: it shows them, and the shapes
     /// are back at its end).
     pub(crate) fn shows_shapes(&self) -> bool {
-        self.view_tools.stitch_view == StitchView::Shapes && self.player.is_none() && !self.playing
+        self.ws.view_tools.stitch_view == StitchView::Shapes && self.player.is_none() && !self.playing
     }
 
     /// The view the canvas is in now.
     pub(crate) fn view_shown(&self) -> StitchView {
-        match self.view_tools.stitch_view {
+        match self.ws.view_tools.stitch_view {
             StitchView::Shapes if !self.shows_shapes() => StitchView::Thread,
             v => v,
         }
@@ -394,21 +394,21 @@ impl Studio {
 
     /// Change the view. Shapes leaves a stitch-out that's part way through.
     pub(crate) fn set_stitch_view(&mut self, v: StitchView) {
-        let now = self.view_tools.stitch_view;
+        let now = self.ws.view_tools.stitch_view;
         if v == StitchView::Lines && now != v {
-            self.view_tools.before_lines = now;
+            self.ws.view_tools.before_lines = now;
         }
         if v == StitchView::Shapes {
             self.playing = false;
             self.player = None;
         }
-        self.view_tools.stitch_view = v;
+        self.ws.view_tools.stitch_view = v;
     }
 
     /// Nothing on show needs the stitches as they are now: an edit's can
     /// wait for a pause.
     pub(crate) fn stitches_can_wait(&self) -> bool {
-        let v = &self.view_tools;
+        let v = &self.ws.view_tools;
         self.shows_shapes()
             && !(v.density || v.points || v.order_labels || self.machine.open)
             // (Simplify Design counts the stitches of what it previews.)
@@ -416,7 +416,7 @@ impl Studio {
             && self.mcp_waiting.is_none()
             // (The first plan there is isn't held: until it's in, there
             // are no stitches to play or count.)
-            && !self.design.blocks.is_empty()
+            && !self.ed.design.blocks.is_empty()
     }
 
     /// Draw the document's shapes, the bottom layer first.
@@ -425,14 +425,14 @@ impl Studio {
         meshes.frame = meshes.frame.wrapping_add(1);
         let frame = meshes.frame;
         let hidden = self.hidden_text();
-        let drag = self.drag.as_ref().filter(|d| d.base.shapes.len() == self.doc.shapes.len());
-        let mut carried = vec![false; self.doc.shapes.len()];
+        let drag = self.ws.drag.as_ref().filter(|d| d.base.shapes.len() == self.ed.doc.shapes.len());
+        let mut carried = vec![false; self.ed.doc.shapes.len()];
         for &i in drag.iter().flat_map(|d| &d.carried) {
             if let Some(slot) = carried.get_mut(i) {
                 *slot = true;
             }
         }
-        for (i, s) in self.doc.shapes.iter().enumerate() {
+        for (i, s) in self.ed.doc.shapes.iter().enumerate() {
             let Some(look) = look(s).filter(|_| hidden != Some(i)) else {
                 continue;
             };
@@ -446,9 +446,9 @@ impl Studio {
                 Some((d, m)) if look != Look::Line || m[..4] == [1.0, 0.0, 0.0, 1.0] => {
                     let all = [None, Some(m)];
                     let through = if d.copy { &all[..] } else { &all[1..] };
-                    meshes.draw(painter, rect, &self.view, &d.base.shapes[i], look, picture, through);
+                    meshes.draw(painter, rect, &self.ws.view, &d.base.shapes[i], look, picture, through);
                 }
-                _ => meshes.draw(painter, rect, &self.view, s, look, picture, &[None]),
+                _ => meshes.draw(painter, rect, &self.ws.view, s, look, picture, &[None]),
             }
         }
         meshes.kept.retain(|_, d| d.used == frame);
@@ -579,10 +579,10 @@ mod tests {
     fn objects_are_drawn_as_they_sew() {
         let mut h = studio();
         let find = |h: &Harness<'static, Studio>, id: &str| {
-            h.state().doc.shapes.iter().position(|s| s.id.starts_with(id)).unwrap()
+            h.state().ed.doc.shapes.iter().position(|s| s.id.starts_with(id)).unwrap()
         };
         let (frame, line, band) = (find(&h, "frame"), find(&h, "line"), find(&h, "band"));
-        let d = &mut h.state_mut().doc.shapes;
+        let d = &mut h.state_mut().ed.doc.shapes;
         d[band].params.kind = Some(Kind::Satin);
         assert_eq!(look(&d[frame]), Some(Look::Area));
         assert_eq!(look(&d[line]), Some(Look::Line));
@@ -617,13 +617,13 @@ mod tests {
         .encode_png();
         let picture = format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png));
         let said = zigzag::photo::FlashOptions::default().params();
-        let photo = h.state_mut().doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
-        let uid = h.state().doc.shapes[photo].uid;
+        let photo = h.state_mut().ed.doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+        let uid = h.state().ed.doc.shapes[photo].uid;
         let texture = |h: &Harness<'static, Studio>| {
             h.state().shape_meshes.borrow().kept[&uid].mesh.as_ref().map(|(_, m)| m.texture())
         };
         shapes(&mut h);
-        let source = h.state().doc.shapes[photo].photo.clone().unwrap().source;
+        let source = h.state().ed.doc.shapes[photo].photo.clone().unwrap().source;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while h.state().images.ready(&source).is_none() {
             assert!(std::time::Instant::now() < until, "the picture wasn't read");
@@ -637,12 +637,12 @@ mod tests {
         // Each corner of its frame is that corner of the picture, however
         // it's been turned or flipped since.
         let corners = |h: &Harness<'static, Studio>| {
-            let s = &h.state().doc.shapes[photo];
+            let s = &h.state().ed.doc.shapes[photo];
             let Geometry::Fill { rings, .. } = &s.geometry else { panic!() };
             let ring = rings[0].clone();
             let at = Placed::over(rings, 1.0 / wide).unwrap();
-            let view = h.state().view;
-            let rect = h.state().canvas_rect;
+            let view = h.state().ws.view;
+            let rect = h.state().ws.canvas_rect;
             let mesh = Outline::of(s, Look::Area).pictured(rect, &view, read, at);
             assert_eq!(mesh.texture_id, read);
             assert_eq!(mesh.vertices.len(), 6, "its two triangles");
@@ -659,7 +659,7 @@ mod tests {
         };
         let (was, uv) = corners(&h);
         assert_eq!(uv, vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
-        let c = crate::app::shape_bounds(&h.state().doc.shapes[photo]).center();
+        let c = crate::app::shape_bounds(&h.state().ed.doc.shapes[photo]).center();
         h.state_mut().set_selection(&[photo]);
         h.state_mut().transform_selected(zigzag::geom::rotate_about(c, 90.0), "Rotated");
         h.run_steps(2);
@@ -668,10 +668,10 @@ mod tests {
         assert_eq!(uv, vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
         assert_eq!(texture(&h), Some(read), "the same picture, not read again");
         // Sewn as something else, it's that: a plain shape in its thread.
-        h.state_mut().doc.shapes[photo].params.kind = Some(Kind::Fill);
+        h.state_mut().ed.doc.shapes[photo].params.kind = Some(Kind::Fill);
         h.run_steps(2);
         assert_eq!(texture(&h), Some(egui::TextureId::default()));
-        h.state_mut().doc.shapes[photo].params.kind = Some(Kind::Photo);
+        h.state_mut().ed.doc.shapes[photo].params.kind = Some(Kind::Photo);
         h.run_steps(2);
         assert_eq!(texture(&h), Some(read));
         // An outline that's another shape: the picture upright over all of
@@ -692,32 +692,32 @@ mod tests {
     fn drawings_are_kept_until_they_change() {
         let mut h = studio();
         shapes(&mut h);
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let made = |h: &Harness<'static, Studio>| h.state().shape_meshes.borrow().made;
         assert_eq!(made(&h), (n, n));
         // Still, and panned: nothing's made again.
-        h.state_mut().view.center.x += 30.0;
+        h.state_mut().ws.view.center.x += 30.0;
         h.run_steps(3);
         assert_eq!(made(&h), (n, n));
         // Another color, or another zoom: the mesh alone.
-        h.state_mut().doc.shapes[0].color = [1, 2, 3];
+        h.state_mut().ed.doc.shapes[0].color = [1, 2, 3];
         h.run_steps(2);
         assert_eq!(made(&h), (n, n + 1));
-        h.state_mut().view.scale *= 1.01;
+        h.state_mut().ws.view.scale *= 1.01;
         h.run_steps(2);
         assert_eq!(made(&h), (n, 2 * n + 1));
         // Dragged: drawn through the gesture, so not at all.
-        let i = h.state().doc.shapes.iter().position(|s| s.id == "box").unwrap();
+        let i = h.state().ed.doc.shapes.iter().position(|s| s.id == "box").unwrap();
         h.state_mut().set_selection(&[i]);
         h.run_steps(2);
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         // (Not from its very middle: a point of its fill's direction
         // line is there, and a drag from that bends the line.)
-        let at = h.state().view.to_screen(
+        let at = h.state().ws.view.to_screen(
             rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[i]).center(),
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center(),
         ) + egui::Vec2::new(0.0, 14.0);
-        let (before, stitches) = (made(&h), h.state().replans);
+        let (before, stitches) = (made(&h), h.state().ed.replans);
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
@@ -726,9 +726,9 @@ mod tests {
             h.hover_at(at + Vec2::new(k as f32 * 4.0, 0.0));
             h.run_steps(1);
         }
-        assert!(h.state().drag.is_some());
+        assert!(h.state().ws.drag.is_some());
         assert_eq!(made(&h), before);
-        assert_eq!(h.state().replans, stitches, "the plan's left alone");
+        assert_eq!(h.state().ed.replans, stitches, "the plan's left alone");
         // Let go: its new outline, in that frame.
         h.drop_at(at + Vec2::new(36.0, 0.0));
         h.run_steps(3);
@@ -741,8 +741,8 @@ mod tests {
 
     /// Change the first object's spacing, as a slider's step would.
     fn edit(h: &mut Harness<'static, Studio>, spacing: f64) {
-        h.state_mut().doc.shapes[0].params.spacing = Some(spacing);
-        h.state_mut().dirty = true;
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(spacing);
+        h.state_mut().ed.dirty = true;
         h.run_steps(1);
     }
 
@@ -750,21 +750,21 @@ mod tests {
     fn stitches_wait_for_a_pause_in_editing() {
         let mut h = studio();
         shapes(&mut h);
-        let was = h.state().replans;
+        let was = h.state().ed.replans;
         // (A fiftieth of a second a frame.)
         let pause = (PAUSE / 0.02) as usize;
         for k in 0..4 {
             edit(&mut h, 0.5 + k as f64 * 0.1);
             h.run_steps(pause / 2);
-            assert_eq!(h.state().replans, was, "still editing");
+            assert_eq!(h.state().ed.replans, was, "still editing");
             assert!(!h.state().plan_is_current(), "and it's known");
             assert!(h.query_by_label_contains("Updating stitches").is_some());
         }
         h.run_steps(pause);
-        assert_eq!(h.state().replans, was + 1, "planned once");
+        assert_eq!(h.state().ed.replans, was + 1, "planned once");
         assert!(h.state().plan_is_current());
-        let fresh = h.state().doc.plan_cached(&mut Default::default());
-        assert_eq!(h.state().design.stitch_count(), fresh.stitch_count());
+        let fresh = h.state().ed.doc.plan_cached(&mut Default::default());
+        assert_eq!(h.state().ed.design.stitch_count(), fresh.stitch_count());
         // In the other views, at once.
         h.state_mut().set_stitch_view(StitchView::Thread);
         edit(&mut h, 0.5);
@@ -779,11 +779,11 @@ mod tests {
         let acts: [(&str, Act); 6] = [
             ("export", |s| s.plan_now()),
             ("view", |s| s.set_stitch_view(StitchView::Lines)),
-            ("density", |s| s.view_tools.density = true),
+            ("density", |s| s.ws.view_tools.density = true),
             ("play", |s| s.toggle_play()),
             ("step", |s| s.jump_stop(false)),
             ("worker", |s| {
-                s.planner.slow = true;
+                s.ed.planner.slow = true;
                 s.hurry_plan();
             }),
         ];
@@ -791,7 +791,7 @@ mod tests {
             let mut h = studio();
             shapes(&mut h);
             edit(&mut h, 0.9);
-            assert!(h.state().planner.pending, "{what}: held");
+            assert!(h.state().ed.planner.pending, "{what}: held");
             act(h.state_mut());
             h.run_steps(1);
             if what == "worker" {
@@ -804,8 +804,8 @@ mod tests {
                 }
             }
             assert!(h.state().plan_is_current(), "{what}");
-            let fresh = h.state().doc.plan_cached(&mut Default::default());
-            assert_eq!(h.state().design.stitch_count(), fresh.stitch_count(), "{what}");
+            let fresh = h.state().ed.doc.plan_cached(&mut Default::default());
+            assert_eq!(h.state().ed.design.stitch_count(), fresh.stitch_count(), "{what}");
         }
     }
 
@@ -814,16 +814,16 @@ mod tests {
         let mut h = studio();
         shapes(&mut h);
         edit(&mut h, 0.9);
-        assert!(h.state().planner.pending);
+        assert!(h.state().ed.planner.pending);
         h.state_mut().run_action(crate::commands::Action::New);
         h.run_steps(3);
         h.state_mut().run_action(crate::commands::Action::PreviousTab);
         h.run_steps((PAUSE / 0.02) as usize + 5);
         let s = h.state();
-        assert_eq!(s.doc.shapes[0].params.spacing, Some(0.9));
+        assert_eq!(s.ed.doc.shapes[0].params.spacing, Some(0.9));
         assert!(s.plan_is_current());
-        let fresh = s.doc.plan_cached(&mut Default::default());
-        assert_eq!(s.design.stitch_count(), fresh.stitch_count());
+        let fresh = s.ed.doc.plan_cached(&mut Default::default());
+        assert_eq!(s.ed.design.stitch_count(), fresh.stitch_count());
     }
 
     #[test]

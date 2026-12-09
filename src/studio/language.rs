@@ -163,6 +163,7 @@ mod tests {
                         add(RECENT_TITLE);
                         add(CLEAR_RECENT);
                     }
+                    Entry::Machine => add(crate::commands::MACHINE_LABEL),
                     Entry::Sep => {}
                 }
             }
@@ -1227,7 +1228,7 @@ mod fits {
                 );
                 // (Its background left out, so every row it has shows.)
                 let said = zigzag::photo::FlashOptions { remove_background: true, ..Default::default() }.params();
-                let photo = s.doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
+                let photo = s.ed.doc.add_photo(picture.into(), (60., 40.), (0., 0.), &said, [0x1d, 0x22, 0x38]).unwrap();
                 s.prefs.advanced = true;
                 s.select_index(Some(photo));
             }),

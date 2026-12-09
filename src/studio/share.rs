@@ -34,23 +34,25 @@
 //! own id (the one its chats are kept under), so sharing it again updates
 //! the same page and link.
 
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+#[cfg(test)]
+use std::process::Command;
 use std::sync::mpsc;
 
 use eframe::egui::{self, Vec2};
-use serde_json::{Value, json};
 
 use crate::app::Studio;
 use crate::icons::Icon;
 use crate::theme::space;
-use zigzag::{i18n::tr, tr, trn};
+use zigzag::{i18n::tr, tr};
 
-/// ZigZag's server. `ZIGZAG_SERVER` points the app at another one (the
-/// dev deployment, or one running locally).
-pub const SERVER: &str = "https://api.zigzag.diy";
+/// ZigZag's server, for its own releases ([`crate::about::OFFICIAL`]).
+/// `ZIGZAG_SERVER` points the app at another one (the dev deployment, or
+/// one running locally), in any build.
+pub use zigzag::cloud::SERVER;
 
-pub(crate) fn server() -> String {
+/// The server to talk to: none in a copy built from source, unless
+/// `ZIGZAG_SERVER` names one.
+pub(crate) fn server() -> Option<String> {
     std::env::var("ZIGZAG_SERVER")
         .ok()
         .filter(|s| {
@@ -62,1107 +64,28 @@ pub(crate) fn server() -> String {
             s.starts_with("https://") || local("http://localhost") || local("http://127.0.0.1")
         })
         .map(|s| s.trim_end_matches('/').to_string())
-        .unwrap_or_else(|| SERVER.into())
+        .or_else(|| crate::about::OFFICIAL.then(|| SERVER.into()))
 }
 
-/// Who can see a shared design.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
-    /// Anyone with the page's address; search engines list it.
-    Public,
-    /// Only with a link that stops working after a while.
-    Link,
-    /// Nobody but its owner: every link stops working.
-    Private,
+/// Said when something needs zigzag.diy in a copy that has no server.
+pub(crate) fn no_server() -> String {
+    tr("This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases.").into()
 }
 
-impl Access {
-    fn key(self) -> &'static str {
-        match self {
-            Access::Public => "public",
-            Access::Link => "link",
-            Access::Private => "private",
-        }
+pub use zigzag::cloud::share::*;
+pub use zigzag::cloud::{Api, Cred, Refused, UploadParts, fingerprint};
+#[allow(unused_imports)]
+pub use zigzag::cloud::Upload;
+
+/// `shares.json` in ZigZag's settings folder.
+pub fn store_in_config() -> Store {
+    // (Tests never touch this computer's shares.)
+    if cfg!(test) {
+        return Store::default();
     }
-    fn from_key(k: &str) -> Option<Access> {
-        Some(match k {
-            "public" => Access::Public,
-            "link" => Access::Link,
-            "private" => Access::Private,
-            _ => return None,
-        })
-    }
-}
-
-/// A link that lasts "forever": a hundred years, as long as the server
-/// lets a link to the share page last (it can still be revoked at once).
-pub const FOREVER: u32 = u32::MAX;
-
-/// How long a link lasts, longest first: forever unless chosen otherwise.
-/// (0 is an hour.) Its length as the menu has it, and as it reads after
-/// "Anyone with the link" (translated where they're shown).
-pub const LINK_DAYS: [(u32, &str, &str); 6] = [
-    (FOREVER, "Forever", "forever"),
-    (365, "1 year", "for 1 year"),
-    (30, "1 month", "for 1 month"),
-    (7, "1 week", "for 1 week"),
-    (1, "1 day", "for 1 day"),
-    (0, "1 hour", "for 1 hour"),
-];
-
-fn link_seconds(days: u32) -> u64 {
-    match days {
-        0 => 3600,
-        FOREVER => 100 * 365 * 86_400,
-        d => d as u64 * 86_400,
-    }
-}
-
-/// The licenses the server takes (`LICENSES` in its `config.ts`): id,
-/// name, and what it lets others do. The first is the default. (The names
-/// and what they mean are translated where they're shown; the id is what's
-/// sent.)
-pub const LICENSES: [(&str, &str, &str); 6] = [
-    (
-        "CC-BY-4.0",
-        "CC BY 4.0",
-        "Others may sew, change and share it, crediting you.",
-    ),
-    (
-        "CC-BY-SA-4.0",
-        "CC BY-SA 4.0",
-        "As CC BY, and what they make from it is shared the same way.",
-    ),
-    ("CC-BY-NC-4.0", "CC BY-NC 4.0", "As CC BY, but not to sell."),
-    (
-        "CC-BY-NC-SA-4.0",
-        "CC BY-NC-SA 4.0",
-        "Not to sell, and shared the same way.",
-    ),
-    (
-        "CC0-1.0",
-        "CC0 (public domain)",
-        "Anyone may do anything with it, no credit needed.",
-    ),
-    (
-        "all-rights-reserved",
-        "All rights reserved",
-        "Others may look and sew it for themselves, nothing more.",
-    ),
-];
-
-fn license_name(id: &str) -> &str {
-    LICENSES.iter().find(|l| l.0 == id).map_or(id, |l| l.1)
-}
-
-/// What the person chose in the dialog.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Settings {
-    pub name: String,
-    pub access: Access,
-    /// How long a link lasts (`LINK_DAYS`; 0 is an hour).
-    pub days: u32,
-    pub license: String,
-    pub editable: bool,
-    /// A customer proof: nothing to download; Approve and Ask for changes.
-    pub proof: bool,
-}
-
-impl Settings {
-    fn new(name: &str) -> Settings {
-        Settings {
-            name: name.to_string(),
-            access: Access::Public,
-            days: FOREVER,
-            license: LICENSES[0].0.into(),
-            editable: true,
-            proof: false,
-        }
-    }
-
-    /// A new share's settings: how the last one was shared (`Prefs::share_defaults`).
-    pub fn with_defaults(name: &str, d: Option<&Value>) -> Settings {
-        let mut s = Settings::new(name);
-        let Some(d) = d else { return s };
-        if let Some(a) = d["access"]
-            .as_str()
-            .and_then(Access::from_key)
-            .filter(|a| *a != Access::Private)
-        {
-            s.access = a;
-        }
-        if let Some(n) = d["days"]
-            .as_u64()
-            .filter(|n| LINK_DAYS.iter().any(|l| l.0 as u64 == *n))
-        {
-            s.days = n as u32;
-        }
-        if let Some(l) = d["license"]
-            .as_str()
-            .filter(|l| LICENSES.iter().any(|x| x.0 == *l))
-        {
-            s.license = l.to_string();
-        }
-        if let Some(e) = d["editable"].as_bool() {
-            s.editable = e;
-        }
-        // (A proof is never public.)
-        if d["proof"].as_bool() == Some(true) && s.access == Access::Link {
-            s.proof = true;
-        }
-        s
-    }
-
-    /// What's kept as the next share's defaults.
-    fn defaults(&self) -> Value {
-        json!({ "access": self.access.key(), "days": self.days, "license": self.license, "editable": self.editable, "proof": self.proof })
-    }
-}
-
-/// A design shared from this computer.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Record {
-    /// The design's id in ZigZag (`chats_id`), what it's remembered by.
-    pub design: String,
-    /// Its file on the server.
-    pub asset: String,
-    pub settings: Settings,
-    /// The page's address (None while private).
-    pub url: Option<String>,
-    /// When a link stops working (ms since 1970), for a link.
-    pub expires: Option<u64>,
-    /// A fingerprint of the design as uploaded: has it changed since?
-    pub uploaded: u64,
-    /// The server took it down after reports.
-    pub hidden: bool,
-    /// Shared from an account (its email), not this computer's guest:
-    /// only that account can change it.
-    pub by: Option<String>,
-    /// The file it was shared from, once it has one: a copy of that
-    /// file (Save As) is another design, with a page of its own.
-    pub file: Option<String>,
-    /// A proof's latest answer from the customer, as last heard.
-    pub answer: Option<Answer>,
-    /// The order's status on its page, as last known (None: none).
-    pub status: Option<OrderStatus>,
-}
-
-/// An order's statuses (zigzag-server's `STATUSES`, proofs.ts): the key
-/// sent, and its name (translated where it's shown).
-pub const STATUSES: [(&str, &str); 6] = [
-    ("wip", "Work in progress"),
-    ("proof", "Proof ready"),
-    ("approved", "Approved"),
-    ("stitching", "Stitching"),
-    ("shipped", "Shipped"),
-    ("completed", "Completed"),
-];
-
-/// A share's status, as its page shows it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct OrderStatus {
-    /// One of `STATUSES`' keys.
-    pub key: String,
-    /// A line for the customer (may be empty).
-    pub note: String,
-    /// When it was set (ms since 1970).
-    pub at: u64,
-}
-
-impl OrderStatus {
-    fn read(v: &Value) -> Option<OrderStatus> {
-        let key = v["status"].as_str().filter(|k| STATUSES.iter().any(|s| s.0 == *k))?;
-        Some(OrderStatus {
-            key: key.to_string(),
-            note: v["note"].as_str().unwrap_or_default().to_string(),
-            at: v["at"].as_u64().unwrap_or(0),
-        })
-    }
-
-    fn json(&self) -> Value {
-        json!({ "status": self.key, "note": self.note, "at": self.at })
-    }
-
-    /// Its name, as the menu has it.
-    pub fn name(key: Option<&str>) -> &'static str {
-        key.and_then(|k| STATUSES.iter().find(|s| s.0 == k)).map_or("None", |s| s.1)
-    }
-}
-
-/// A customer's answer to a proof.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Answer {
-    /// Approved; else they asked for changes.
-    pub approved: bool,
-    /// What they'd like changed.
-    pub message: String,
-    /// When (ms since 1970).
-    pub at: u64,
-    /// About the design as last uploaded (not an earlier version).
-    pub current: bool,
-}
-
-impl Answer {
-    fn read(v: &Value) -> Option<Answer> {
-        Some(Answer {
-            approved: match v["answer"].as_str()? {
-                "approved" => true,
-                "changes" => false,
-                _ => return None,
-            },
-            message: v["message"].as_str().unwrap_or_default().to_string(),
-            at: v["at"].as_u64()?,
-            current: v["current"].as_bool().unwrap_or(true),
-        })
-    }
-
-    fn json(&self) -> Value {
-        json!({
-            "answer": if self.approved { "approved" } else { "changes" },
-            "message": self.message, "at": self.at, "current": self.current,
-        })
-    }
-}
-
-/// `shares.json`: the guest's secret and what it shared.
-#[derive(Default, Debug)]
-pub struct Store {
-    path: Option<PathBuf>,
-    pub guest: Option<String>,
-    pub shares: Vec<Record>,
-    /// Shares in the file that this version can't read (written by a
-    /// newer one, say): kept as they are, and written back.
-    kept: Vec<Value>,
-}
-
-impl Store {
-    pub fn in_config() -> Store {
-        // (Tests never touch this computer's shares.)
-        if cfg!(test) {
-            return Store::default();
-        }
-        match crate::dock::config_file("shares.json") {
-            Some(p) => Store::at(p),
-            None => Store::default(),
-        }
-    }
-
-    pub fn at(path: PathBuf) -> Store {
-        let text = std::fs::read_to_string(&path).ok();
-        let v: Value = text
-            .as_deref()
-            .and_then(|t| serde_json::from_str(t).ok())
-            .unwrap_or(Value::Null);
-        // A file that can't be read as one is kept aside, not written
-        // over: it has the guest's secret, the only way to its shares.
-        if v.is_null() && text.is_some_and(|t| !t.trim().is_empty()) {
-            let _ = std::fs::rename(&path, path.with_extension("json.damaged"));
-        }
-        let s = |r: &Value, k: &str| r[k].as_str().map(String::from);
-        let mut kept = Vec::new();
-        let shares = v["shares"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|r| {
-                let read = (|| Some(Record {
-                    design: s(r, "design")?,
-                    asset: s(r, "asset")?,
-                    settings: Settings {
-                        name: s(r, "name").unwrap_or_default(),
-                        access: Access::from_key(r["access"].as_str()?)?,
-                        days: r["days"]
-                            .as_u64()
-                            .map_or(FOREVER, |d| d.min(FOREVER as u64) as u32),
-                        license: s(r, "license").unwrap_or_else(|| LICENSES[0].0.into()),
-                        editable: r["editable"].as_bool().unwrap_or(true),
-                        proof: r["proof"].as_bool().unwrap_or(false),
-                    },
-                    url: s(r, "url"),
-                    expires: r["expires"].as_u64(),
-                    uploaded: r["uploaded"].as_u64().unwrap_or(0),
-                    hidden: r["hidden"].as_bool().unwrap_or(false),
-                    by: s(r, "by"),
-                    file: s(r, "file"),
-                    answer: Answer::read(&r["answer"]),
-                    status: OrderStatus::read(&r["status"]),
-                }))();
-                if read.is_none() {
-                    kept.push(r.clone());
-                }
-                read
-            })
-            .collect();
-        Store {
-            guest: s(&v, "guest"),
-            shares,
-            kept,
-            path: Some(path),
-        }
-    }
-
-    pub fn save(&self) {
-        let Some(path) = &self.path else { return };
-        let mut shares: Vec<Value> = self
-            .shares
-            .iter()
-            .map(|r| {
-                json!({
-                    "design": r.design, "asset": r.asset, "name": r.settings.name,
-                    "access": r.settings.access.key(), "days": r.settings.days,
-                    "license": r.settings.license, "editable": r.settings.editable,
-                    "proof": r.settings.proof, "answer": r.answer.as_ref().map(Answer::json),
-                    "status": r.status.as_ref().map(OrderStatus::json),
-                    "url": r.url, "expires": r.expires, "uploaded": r.uploaded,
-                    "hidden": r.hidden, "by": r.by, "file": r.file,
-                })
-            })
-            .collect();
-        shares.extend(self.kept.iter().cloned());
-        let v = json!({ "guest": self.guest, "shares": shares });
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        // Only this user may read it: the secret is the guest.
-        let _ = crate::session::write_private(
-            path,
-            &serde_json::to_string_pretty(&v).unwrap_or_default(),
-        );
-    }
-
-    pub fn find(&self, design: &str) -> Option<&Record> {
-        self.shares.iter().find(|r| r.design == design)
-    }
-
-    fn put(&mut self, r: Record) {
-        self.shares.retain(|o| o.design != r.design);
-        self.shares.push(r);
-    }
-}
-
-/// A fingerprint of the design's text (FNV-1a): enough to tell it changed.
-pub fn fingerprint(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
-    })
-}
-
-// ── Talking to the server ──────────────────────────────────────────────────
-
-/// What a call to the server said when it refused (or never answered).
-#[derive(Debug)]
-pub struct Refused {
-    pub status: u16,
-    pub code: String,
-    pub message: String,
-}
-
-impl Refused {
-    pub(crate) fn say(&self) -> String {
-        if self.status == 0 {
-            tr!("Couldn't reach zigzag.diy ({error}).", error = self.message)
-        } else {
-            self.message.clone()
-        }
-    }
-}
-
-pub struct Api {
-    pub base: String,
-    token: Option<String>,
-}
-
-impl Api {
-    pub fn new(base: &str) -> Api {
-        Api {
-            base: base.trim_end_matches('/').into(),
-            token: None,
-        }
-    }
-
-    /// One call: JSON back, or why not.
-    pub(crate) fn call(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<(&str, &[u8])>,
-        headers: &[(&str, &str)],
-    ) -> Result<Value, Refused> {
-        let (status, reply) = self.raw(method, path, body, headers)?;
-        if (200..300).contains(&status) {
-            if reply.is_empty() {
-                return Ok(Value::Null);
-            }
-            serde_json::from_slice(&reply).map_err(|e| Refused {
-                status: 0,
-                code: "network".into(),
-                message: e.to_string(),
-            })
-        } else {
-            let v: Value = serde_json::from_slice(&reply).unwrap_or(Value::Null);
-            Err(Refused {
-                status,
-                code: v["error"]["code"].as_str().unwrap_or("").into(),
-                message: v["error"]["message"]
-                    .as_str()
-                    .map(String::from)
-                    .unwrap_or_else(|| tr!("zigzag.diy answered {status}.", status = status)),
-            })
-        }
-    }
-
-    /// A file's bytes (a design, a picture), or why not.
-    pub(crate) fn fetch(&self, path: &str) -> Result<Vec<u8>, Refused> {
-        let (status, reply) = self.raw("GET", path, None, &[])?;
-        if (200..300).contains(&status) {
-            return Ok(reply);
-        }
-        let v: Value = serde_json::from_slice(&reply).unwrap_or(Value::Null);
-        Err(Refused {
-            status,
-            code: v["error"]["code"].as_str().unwrap_or("").into(),
-            message: v["error"]["message"]
-                .as_str()
-                .map(String::from)
-                .unwrap_or_else(|| tr!("zigzag.diy answered {status}.", status = status)),
-        })
-    }
-
-    /// A POST of `v` whose answer is a file's bytes (a picture), or why not.
-    pub(crate) fn post_bytes(&self, path: &str, v: &Value) -> Result<Vec<u8>, Refused> {
-        let (status, reply) = self.raw("POST", path, Some(("application/json", v.to_string().as_bytes())), &[])?;
-        if (200..300).contains(&status) {
-            return Ok(reply);
-        }
-        let v: Value = serde_json::from_slice(&reply).unwrap_or(Value::Null);
-        Err(Refused {
-            status,
-            code: v["error"]["code"].as_str().unwrap_or("").into(),
-            message: v["error"]["message"]
-                .as_str()
-                .map(String::from)
-                .unwrap_or_else(|| tr!("zigzag.diy answered {status}.", status = status)),
-        })
-    }
-
-    /// One call: the status and the bytes of the answer. The session token
-    /// and the address go to curl on its standard input (`--config -`), not
-    /// its command line, where other users' programs could read them.
-    fn raw(
-        &self,
-        method: &str,
-        path: &str,
-        body: Option<(&str, &[u8])>,
-        headers: &[(&str, &str)],
-    ) -> Result<(u16, Vec<u8>), Refused> {
-        let gone = |m: String| Refused {
-            status: 0,
-            code: "network".into(),
-            message: m,
-        };
-        let mut config = String::new();
-        // (As curl reads a quoted value: a line break in one would start
-        // another option.)
-        let quote = |s: &str| {
-            s.replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('\n', "\\n")
-                .replace('\r', "\\r")
-                .replace('\t', "\\t")
-        };
-        config.push_str(&format!(
-            "url = \"{}\"\n",
-            quote(&format!("{}{}", self.base, path))
-        ));
-        if let Some(t) = &self.token {
-            config.push_str(&format!(
-                "header = \"Authorization: Bearer {}\"\n",
-                quote(t)
-            ));
-        }
-        for (k, v) in headers {
-            config.push_str(&format!("header = \"{}: {}\"\n", quote(k), quote(v)));
-        }
-        // The body from a file only this user can read (stdin has the config).
-        let body_file = match body {
-            Some((ctype, bytes)) => {
-                config.push_str(&format!("header = \"Content-Type: {}\"\n", quote(ctype)));
-                let f = temp_file();
-                write_private_bytes(&f, bytes).map_err(|e| gone(e.to_string()))?;
-                config.push_str(&format!(
-                    "data-binary = \"@{}\"\n",
-                    quote(&f.to_string_lossy())
-                ));
-                Some(f)
-            }
-            None => None,
-        };
-        // Two minutes, and longer for a big upload on a slow line (as if
-        // at 20 kB a second).
-        let max_time = (120 + body.map_or(0, |b| b.1.len()) / 20_000).to_string();
-        let mut cmd = Command::new(crate::teach::rehearse::program("curl"));
-        cmd.args(["--silent", "--show-error", "--request", method])
-            .args([
-                "--proto",
-                "=https,http",
-                "--connect-timeout",
-                "20",
-                "--max-time",
-                &max_time,
-                // (An answer is a little JSON, or a design or its
-                // picture: never more than this.)
-                "--max-filesize",
-                "64000000",
-            ])
-            .args([
-                "--user-agent",
-                concat!("ZigZag/", env!("CARGO_PKG_VERSION")),
-            ])
-            .args(["--write-out", "\n%{http_code}", "--config", "-"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        let result = (|| {
-            let mut child = cmd.spawn().map_err(|e| gone(format!("curl: {e}")))?;
-            {
-                use std::io::Write;
-                let mut stdin = child.stdin.take().ok_or_else(|| gone("curl".into()))?;
-                stdin
-                    .write_all(config.as_bytes())
-                    .map_err(|e| gone(e.to_string()))?;
-            }
-            let out = child.wait_with_output().map_err(|e| gone(e.to_string()))?;
-            // (The answer, then a line with the status: `--write-out`.)
-            let cut = out.stdout.iter().rposition(|&b| b == b'\n');
-            let (reply, code) = match cut {
-                Some(i) => (out.stdout[..i].to_vec(), &out.stdout[i + 1..]),
-                None => (Vec::new(), &out.stdout[..]),
-            };
-            let status: u16 = String::from_utf8_lossy(code).trim().parse().unwrap_or(0);
-            if !out.status.success() || status == 0 {
-                let why = String::from_utf8_lossy(&out.stderr)
-                    .trim()
-                    .trim_start_matches("curl: ")
-                    .to_string();
-                return Err(gone(if why.is_empty() {
-                    tr("no answer").into()
-                } else {
-                    why
-                }));
-            }
-            Ok((status, reply))
-        })();
-        if let Some(f) = body_file {
-            let _ = std::fs::remove_file(f);
-        }
-        result
-    }
-
-    pub(crate) fn json(&self, method: &str, path: &str, v: &Value) -> Result<Value, Refused> {
-        self.call(
-            method,
-            path,
-            Some(("application/json", v.to_string().as_bytes())),
-            &[],
-        )
-    }
-
-    /// The session it has, to use again; and one from before, to use.
-    pub(crate) fn session(&self) -> Option<String> {
-        self.token.clone()
-    }
-    pub(crate) fn set_session(&mut self, token: Option<String>) {
-        self.token = token;
-    }
-
-    /// A session: for this computer's account (its device token), for the
-    /// guest whose secret this is, or for a new guest (then its secret is
-    /// handed to `keep` before anything else happens).
-    pub(crate) fn sign_in(&mut self, cred: &Cred, keep: &dyn Fn(String)) -> Result<(), Refused> {
-        let v = match cred {
-            Cred::Device(device) => {
-                self.json("POST", "/v1/session", &json!({ "device": device }))?
-            }
-            Cred::Guest(Some(secret)) => {
-                self.json("POST", "/v1/session", &json!({ "guest": secret }))?
-            }
-            Cred::Guest(None) => {
-                let v = self.json("POST", "/v1/guest", &json!({}))?;
-                if let Some(s) = v["secret"].as_str() {
-                    keep(s.to_string());
-                }
-                v
-            }
-        };
-        self.token = v["token"].as_str().map(String::from);
-        if self.token.is_none() {
-            return Err(Refused {
-                status: 500,
-                code: "session".into(),
-                message: tr("zigzag.diy didn't sign this computer in.").into(),
-            });
-        }
-        Ok(())
-    }
-}
-
-/// Who the app is to the server: this computer's account, or its guest.
-#[derive(Clone, Debug)]
-pub enum Cred {
-    /// Signed in (Settings › Account): the device token that renews it.
-    Device(String),
-    /// Not signed in: the guest's secret, or none yet (one is made).
-    Guest(Option<String>),
-}
-
-fn temp_file() -> PathBuf {
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static N: AtomicU32 = AtomicU32::new(0);
-    std::env::temp_dir().join(format!(
-        "zigzag-share-{}-{}",
-        std::process::id(),
-        N.fetch_add(1, Ordering::Relaxed)
-    ))
-}
-
-fn write_private_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    o.open(path)?.write_all(bytes)
-}
-
-/// What an upload is made from: the design as saved and, when it has
-/// stitches, its plan, the cloth's color and what it's exported with.
-pub(crate) struct UploadParts {
-    svg: String,
-    stitched: Option<(
-        zigzag::design::Design,
-        [u8; 3],
-        zigzag::formats::ExportOptions,
-    )>,
-}
-
-impl UploadParts {
-    /// Tests: a design with no stitches.
-    #[cfg(test)]
-    pub(crate) fn for_test(svg: &str) -> UploadParts {
-        UploadParts {
-            svg: svg.to_string(),
-            stitched: None,
-        }
-    }
-
-    /// The design alone: no picture or stitch plan (they'd be of something
-    /// other than `svg`).
-    pub(crate) fn design_only(mut self) -> UploadParts {
-        self.stitched = None;
-        self
-    }
-
-    /// The upload: the picture drawn and the plan written (slow for a
-    /// big design, so on the job's thread).
-    pub(crate) fn make(self) -> Upload {
-        let (picture, plan) = match &self.stitched {
-            Some((design, cloth, export)) => {
-                let opt = zigzag::formats::preview::PreviewOptions {
-                    hoop_mm: None,
-                    background: *cloth,
-                    show_jumps: false,
-                    ..Default::default()
-                };
-                (
-                    zigzag::formats::preview::render_png(design, &opt, 1200).ok(),
-                    Some(zigzag::formats::plan::write(design, export)),
-                )
-            }
-            None => (None, None),
-        };
-        Upload {
-            svg: self.svg,
-            picture,
-            plan,
-        }
-    }
-}
-
-/// What's uploaded: the design and what's made from it.
-pub struct Upload {
-    /// The design as ZigZag saves it.
-    pub svg: String,
-    /// Its picture (PNG), when it has stitches.
-    pub picture: Option<Vec<u8>>,
-    /// Its stitch plan (`formats::plan`), when it has stitches.
-    pub plan: Option<Vec<u8>>,
-}
-
-/// What a job asks of the server.
-pub enum Job {
-    /// Share the design (again): upload it when it's new or changed, and
-    /// make the server's settings these.
-    #[cfg(test)]
-    Share {
-        design: String,
-        settings: Settings,
-        upload: Option<Upload>,
-        fingerprint: u64,
-        /// Shared before: its record.
-        before: Option<Record>,
-    },
-    /// Like [`Job::Share`], building preview/plan lazily only if an upload is
-    /// actually needed (design changed, or old asset returned 404).
-    ShareParts {
-        design: String,
-        settings: Settings,
-        parts: UploadParts,
-        fingerprint: u64,
-        before: Option<Record>,
-    },
-    /// Take it off the server altogether.
-    Delete(Record),
-    /// What customers answered these proofs: (design, its file on the server).
-    Answers(Vec<(String, String)>),
-    /// Set a share's status (a key of `STATUSES`, and a note), or clear it (None).
-    Status {
-        design: String,
-        asset: String,
-        status: Option<(String, String)>,
-    },
-}
-
-/// What a job sends back.
-pub enum Msg {
-    /// A new guest's secret: keep it now, whatever happens next.
-    Guest(String),
-    Shared(Record, Note),
-    Deleted(String),
-    /// Each proof's latest answer and its status (design, answer, status), for those the server told.
-    Answers(Vec<(String, Option<Answer>, Option<OrderStatus>)>),
-    /// A share's status, as set (design, status).
-    Status(String, Option<OrderStatus>),
-    Failed(String),
-}
-
-/// Something to say with a finished share.
-#[derive(Debug, PartialEq)]
-pub enum Note {
-    None,
-    /// The old file wasn't on the server any more: this is a new page.
-    NewPage,
-}
-
-/// Run a job against the server at `base`, as `cred`.
-pub fn run(base: &str, cred: Cred, job: Job, send: &dyn Fn(Msg)) {
-    let mut api = Api::new(base);
-    let keep = |s: String| send(Msg::Guest(s));
-    if let Err(e) = api.sign_in(&cred, &keep) {
-        let why = if e.code == "device" {
-            tr("You've been signed out. Sign in again in Settings › Account to change your shares.")
-                .to_string()
-        } else if e.code == "guest" {
-            tr("This computer's shares aren't known to zigzag.diy any more, so they can't be changed. Delete shares.json in ZigZag's settings folder to share as someone new.").to_string()
-        } else {
-            e.say()
-        };
-        return send(Msg::Failed(why));
-    }
-    match job {
-        #[cfg(test)]
-        Job::Share {
-            design,
-            settings,
-            upload,
-            fingerprint,
-            before,
-        } => {
-            match share(
-                &api,
-                &design,
-                &settings,
-                || upload,
-                fingerprint,
-                before.as_ref(),
-            ) {
-                Ok(out) => send(Msg::Shared(out.0, out.1)),
-                Err(e) => send(Msg::Failed(e.say())),
-            }
-        }
-        Job::ShareParts {
-            design,
-            settings,
-            parts,
-            fingerprint,
-            before,
-        } => {
-            match share(
-                &api,
-                &design,
-                &settings,
-                || Some(parts.make()),
-                fingerprint,
-                before.as_ref(),
-            ) {
-                Ok(out) => send(Msg::Shared(out.0, out.1)),
-                Err(e) => send(Msg::Failed(e.say())),
-            }
-        }
-        Job::Answers(proofs) => {
-            let got = proofs
-                .into_iter()
-                .filter_map(|(design, asset)| {
-                    let v = api.call("GET", &format!("/v1/assets/{asset}/answers"), None, &[]).ok()?;
-                    Some((
-                        design,
-                        v["answers"].get(0).and_then(Answer::read),
-                        OrderStatus::read(&v["status"]),
-                    ))
-                })
-                .collect();
-            send(Msg::Answers(got));
-        }
-        Job::Status {
-            design,
-            asset,
-            status,
-        } => {
-            let body = match &status {
-                Some((key, note)) => json!({ "status": key, "note": note }),
-                None => json!({ "status": null }),
-            };
-            match api.json("PUT", &format!("/v1/assets/{asset}/status"), &body) {
-                Ok(v) => send(Msg::Status(design, OrderStatus::read(&v["status"]))),
-                Err(e) => send(Msg::Failed(e.say())),
-            }
-        }
-        Job::Delete(r) => match api.call("DELETE", &format!("/v1/assets/{}", r.asset), None, &[]) {
-            Ok(_) => send(Msg::Deleted(r.design)),
-            Err(e) if e.status == 404 => send(Msg::Deleted(r.design)),
-            Err(e) => send(Msg::Failed(e.say())),
-        },
-    }
-}
-
-fn share(
-    api: &Api,
-    design: &str,
-    s: &Settings,
-    make_upload: impl FnOnce() -> Option<Upload>,
-    fingerprint: u64,
-    before: Option<&Record>,
-) -> Result<(Record, Note), Refused> {
-    let mut made = None;
-    let out = share_to(api, design, s, make_upload, fingerprint, before, &mut made);
-    // A file made for it and then not finished (an upload failed) isn't
-    // left on the server, where nothing here would remember it.
-    if out.is_err()
-        && let Some(id) = made
-    {
-        let _ = api.call("DELETE", &format!("/v1/assets/{id}"), None, &[]);
-    }
-    out
-}
-
-fn share_to(
-    api: &Api,
-    design: &str,
-    s: &Settings,
-    make_upload: impl FnOnce() -> Option<Upload>,
-    fingerprint: u64,
-    before: Option<&Record>,
-    made: &mut Option<String>,
-) -> Result<(Record, Note), Refused> {
-    let name = if s.name.trim().is_empty() {
-        "Design"
-    } else {
-        s.name.trim()
-    };
-    let mut note = Note::None;
-    // The file: the one shared before, if it's still there.
-    let mut asset = before.map(|b| b.asset.clone());
-    let mut fresh = false;
-    if let Some(id) = &asset
-        && let Err(e) = api.call("GET", &format!("/v1/assets/{id}/versions"), None, &[])
-    {
-        if e.status != 404 {
-            return Err(e);
-        }
-        asset = None;
-        note = Note::NewPage;
-    }
-    let id = match asset {
-        Some(id) => id,
-        None => {
-            fresh = true;
-            let v = api.json(
-                "POST",
-                "/v1/assets",
-                &json!({ "name": name, "format": "svg" }),
-            )?;
-            let id = v["id"].as_str().map(String::from).ok_or_else(|| Refused {
-                status: 500,
-                code: "id".into(),
-                message: tr("zigzag.diy didn't make a file for it.").into(),
-            })?;
-            *made = Some(id.clone());
-            id
-        }
-    };
-    let changed = fresh || before.is_none_or(|b| b.uploaded != fingerprint);
-    if changed {
-        let Some(u) = make_upload() else {
-            return Err(Refused {
-                status: 0,
-                code: "upload".into(),
-                message: tr("nothing to upload").into(),
-            });
-        };
-        let v = api.call(
-            "PUT",
-            &format!("/v1/assets/{id}"),
-            Some(("image/svg+xml", u.svg.as_bytes())),
-            &[],
-        )?;
-        let etag = v["etag"].as_str().unwrap_or("").to_string();
-        if let Some(png) = &u.picture {
-            api.call(
-                "PUT",
-                &format!("/v1/assets/{id}/preview"),
-                Some(("image/png", png)),
-                &[],
-            )?;
-        }
-        if let Some(plan) = &u.plan {
-            api.call(
-                "PUT",
-                &format!("/v1/assets/{id}/plan"),
-                Some(("application/octet-stream", plan)),
-                &[("X-Design-Etag", &etag)],
-            )?;
-        }
-    }
-    // A link is a signed link to the page, so the file itself is private.
-    let access = if s.access == Access::Public {
-        "public"
-    } else {
-        "private"
-    };
-    let v = api.json(
-        "PATCH",
-        &format!("/v1/assets/{id}"),
-        &json!({ "name": name, "access": access, "license": s.license, "editable": s.editable, "proof": s.proof }),
-    )?;
-    let hidden = v["hidden"].as_bool().unwrap_or(false);
-    let (url, expires) = match s.access {
-        Access::Public => (v["shareUrl"].as_str().map(String::from), None),
-        Access::Link => {
-            // The link already sent keeps working, unless it's run out or
-            // it's to last a different time.
-            let now = now_ms();
-            match before.filter(|b| {
-                !fresh
-                    && b.settings.access == Access::Link
-                    && b.settings.days == s.days
-                    && b.url.is_some()
-                    && b.expires.is_some_and(|e| e > now + 60_000)
-            }) {
-                Some(b) => (b.url.clone(), b.expires),
-                None => {
-                    let v = api.json(
-                        "POST",
-                        &format!("/v1/assets/{id}/signed"),
-                        &json!({ "page": true, "expiresIn": link_seconds(s.days) }),
-                    )?;
-                    (v["url"].as_str().map(String::from), v["expires"].as_u64())
-                }
-            }
-        }
-        Access::Private => {
-            api.call("POST", &format!("/v1/assets/{id}/signed/revoke"), None, &[])?;
-            (None, None)
-        }
-    };
-    let mut settings = s.clone();
-    settings.name = name.to_string();
-    // What the customer said, as known: about an earlier version once it's changed.
-    let answer = before
-        .filter(|b| s.proof && !fresh && b.asset == id)
-        .and_then(|b| b.answer.clone())
-        .map(|a| Answer {
-            current: a.current && !changed,
-            ..a
-        });
-    // (Kept on the server with the file: the same page, the same status.)
-    let status = before
-        .filter(|b| !fresh && b.asset == id)
-        .and_then(|b| b.status.clone());
-    Ok((
-        Record {
-            design: design.to_string(),
-            asset: id,
-            settings,
-            url,
-            expires,
-            uploaded: fingerprint,
-            hidden,
-            by: None,
-            file: None,
-            answer,
-            status,
-        },
-        note,
-    ))
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
-/// "Expires in 6 days": how long a link has left.
-fn time_left(expires: u64, now: u64) -> String {
-    // (A link made to last "forever" runs a hundred years.)
-    if expires > now + 50 * 365 * 86_400_000 {
-        return tr("Never expires").into();
-    }
-    if expires <= now {
-        return tr("Expired").into();
-    }
-    let h = (expires - now) / 3_600_000;
-    if h >= 48 {
-        trn!("Expires in {n} day", "Expires in {n} days", n = h / 24)
-    } else if h >= 1 {
-        trn!("Expires in {n} hour", "Expires in {n} hours", n = h)
-    } else {
-        tr("Expires within the hour").into()
-    }
-}
-
-/// A proof's state, after its link icon: what the customer said, if anything.
-fn proof_state(a: Option<&Answer>, now: u64) -> String {
-    let when = |at: u64| {
-        let days = now.saturating_sub(at) / 86_400_000;
-        match days {
-            0 => tr("today").to_string(),
-            1 => tr("yesterday").to_string(),
-            n => trn!("{n} day ago", "{n} days ago", n = n),
-        }
-    };
-    match a {
-        None => tr("Proof · Waiting for your customer").into(),
-        Some(a) if !a.current => tr("Proof · Changed since they answered: waiting again").into(),
-        Some(a) if a.approved => tr!("Proof · Approved {when}", when = when(a.at)),
-        Some(a) => tr!("Proof · Changes asked for {when}", when = when(a.at)),
+    match crate::dock::config_file("shares.json") {
+        Some(p) => Store::at(p),
+        None => Store::default(),
     }
 }
 
@@ -1244,7 +167,7 @@ const ANSWERS_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 6
 
 impl ShareUi {
     pub fn store(&mut self) -> &mut Store {
-        self.store.get_or_insert_with(Store::in_config)
+        self.store.get_or_insert_with(store_in_config)
     }
 
     pub(crate) fn reset_answers(&mut self) {
@@ -1495,7 +418,7 @@ impl Studio {
     /// renamed (the one remembered is gone) is still the same design.
     pub(crate) fn share_id(&mut self) -> String {
         let id = self.chats_id();
-        let path = self.doc.path.as_ref().map(|p| p.display().to_string());
+        let path = self.ed.doc.path.as_ref().map(|p| p.display().to_string());
         let copies = format!("{id}@");
         let store = self.share.store();
         let same = |r: &Record| r.design == id || r.design.starts_with(&copies);
@@ -1532,7 +455,7 @@ impl Studio {
     pub(crate) fn open_share(&mut self) {
         let id = self.share_id();
         let now = self
-            .doc
+            .ed.doc
             .to_svg_without_references()
             .map(|t| fingerprint(&t))
             .unwrap_or(0);
@@ -1543,7 +466,7 @@ impl Studio {
         }
         self.share.settings = Some(match &before {
             Some(r) => r.settings.clone(),
-            None => Settings::with_defaults(&self.doc.name, self.prefs.share_defaults.as_ref()),
+            None => Settings::with_defaults(&self.ed.doc.name, self.prefs.share_defaults.as_ref()),
         });
         self.share.now = now;
         self.share.fonts_only_here = self.fonts_only_here();
@@ -1570,7 +493,7 @@ impl Studio {
     fn share_upload(&mut self) -> Result<Upload, String> {
         self.plan_now();
         let svg = self
-            .doc
+            .ed.doc
             .to_svg_without_references()
             .map_err(|e| format!("Couldn't write the design: {e:#}"))?;
         Ok(self.upload_parts(svg).make())
@@ -1579,16 +502,16 @@ impl Studio {
     /// The design in front as saved (`svg`), with what its picture and
     /// plan are made from.
     pub(crate) fn upload_parts(&self, svg: String) -> UploadParts {
-        UploadParts {
+        UploadParts::new(
             svg,
-            stitched: (!self.design.blocks.is_empty()).then(|| {
+            (!self.ed.design.blocks.is_empty()).then(|| {
                 (
-                    self.design.clone(),
-                    self.doc.settings.cloth,
-                    self.doc.settings.export_options(),
+                    self.ed.design.clone(),
+                    self.ed.doc.settings.cloth,
+                    self.ed.doc.settings.export_options(),
                 )
             }),
-        }
+        )
     }
 
     /// Start a job on its own thread; `make` puts it together there
@@ -1605,10 +528,18 @@ impl Studio {
         };
         let (tx, rx) = mpsc::channel();
         let ctx = self.egui_ctx.clone();
-        let base = self.share.base.clone().unwrap_or_else(server);
+        let base = self.share.base.clone().or_else(server);
+        let no_server = no_server();
         let _ = std::thread::Builder::new()
             .name("zigzag-share".into())
             .spawn(move || {
+                let Some(base) = base else {
+                    let _ = tx.send(Msg::Failed(no_server));
+                    if let Some(c) = &ctx {
+                        c.request_repaint();
+                    }
+                    return;
+                };
                 run(&base, cred, make(), &|m| {
                     let _ = tx.send(m);
                     if let Some(c) = &ctx {
@@ -1619,7 +550,7 @@ impl Studio {
         self.share.busy = Some(rx);
         self.share.busy_as = who;
         self.share.busy_design = Some(design);
-        self.share.busy_file = self.doc.path.as_ref().map(|p| p.display().to_string());
+        self.share.busy_file = self.ed.doc.path.as_ref().map(|p| p.display().to_string());
         self.share.error = None;
         self.share.notice = None;
     }
@@ -1630,7 +561,7 @@ impl Studio {
         // The design as it is now (not as it was when the panel opened):
         // what's compared, uploaded and remembered are the same thing.
         self.plan_now();
-        let svg = match self.doc.to_svg_without_references() {
+        let svg = match self.ed.doc.to_svg_without_references() {
             Ok(svg) => svg,
             Err(e) => {
                 self.share.error = Some(tr!("Couldn't write the design: {error}", error = format!("{e:#}")));
@@ -1700,7 +631,7 @@ impl Studio {
                             Note::None => None,
                         };
                     }
-                    self.status = match &r.url {
+                    self.ws.status = match &r.url {
                         Some(u) => tr!("Shared {name} at {url}", name = r.settings.name, url = u),
                         None => tr!("{name} isn't shared now.", name = r.settings.name),
                     };
@@ -1756,8 +687,8 @@ impl Studio {
                     let s = self.share.store();
                     s.shares.retain(|r| r.design != design.as_str());
                     s.save();
-                    self.status = tr("Deleted from zigzag.diy.").into();
-                    let name = self.doc.name.clone();
+                    self.ws.status = tr("Deleted from zigzag.diy.").into();
+                    let name = self.ed.doc.name.clone();
                     if self.share.open.as_deref() == Some(design.as_str()) {
                         if let Some(st) = &mut self.share.settings {
                             *st = Settings::new(&name);
@@ -1835,9 +766,11 @@ impl Studio {
         if proofs.is_empty() {
             return;
         }
+        let Some(base) = self.share.base.clone().or_else(server) else {
+            return;
+        };
         let (tx, rx) = mpsc::channel();
         let ctx = self.egui_ctx.clone();
-        let base = self.share.base.clone().unwrap_or_else(server);
         let _ = std::thread::Builder::new()
             .name("zigzag-answers".into())
             .spawn(move || {
@@ -1887,7 +820,7 @@ impl Studio {
             store.save();
         }
         if let Some((name, a)) = news {
-            self.status = if a.approved {
+            self.ws.status = if a.approved {
                 tr!("Your customer approved {name}.", name = name)
             } else {
                 tr!(
@@ -1998,7 +931,7 @@ impl Studio {
                         ui,
                         Icon::Link,
                         tr("Get Share Link"),
-                        !busy && !self.doc.shapes.is_empty(),
+                        !busy && !self.ed.doc.shapes.is_empty(),
                     )
                     .on_hover_text(tr("Put it on zigzag.diy as set above, and copy its address"))
                     .clicked()
@@ -2509,6 +1442,12 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use serde_json::{Value, json};
+    #[allow(unused_imports)]
+    use std::path::PathBuf;
+    #[allow(unused_imports)]
+    use zigzag::trn;
     use std::sync::{Arc, Mutex};
 
     /// A pretend zigzag-server: the routes sharing uses, with what was
@@ -3115,16 +2054,16 @@ mod tests {
         assert!(h.query_by_label("Proof · Changes asked for today").is_some());
         assert!(h.query_by_label("“Greener leaves”").is_some());
         assert_eq!(
-            h.state().status,
+            h.state().ws.status,
             "Your customer asked for changes to badge: Greener leaves"
         );
         let kept = Store::at(dir.join("shares.json"));
         assert_eq!(kept.shares[0].answer.as_ref().map(|a| a.message.as_str()), Some("Greener leaves"));
-        h.state_mut().status.clear();
+        h.state_mut().ws.status.clear();
         h.state_mut().share.answers_asked = None;
         h.run_steps(1);
         wait(&mut h);
-        assert_eq!(h.state().status, "", "the same answer isn't news");
+        assert_eq!(h.state().ws.status, "", "the same answer isn't news");
 
         // Approved: no more asking.
         f.state.lock().unwrap()["assets"]["a1"]["answers"] =
@@ -3132,7 +2071,7 @@ mod tests {
         h.state_mut().share.answers_asked = None;
         h.run_steps(1);
         wait(&mut h);
-        assert_eq!(h.state().status, "Your customer approved badge.");
+        assert_eq!(h.state().ws.status, "Your customer approved badge.");
         assert!(h.query_by_label("Proof · Approved today").is_some());
         let asked = |f: &Fake| f.log.lock().unwrap().iter().filter(|l| l.ends_with("/answers")).count();
         let before = asked(&f);
@@ -3225,11 +2164,11 @@ mod tests {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><image width="50" height="50" href="{source}"/><path d="M0 0H10V10H0Z"/></svg>"#
         );
-        studio.doc = zigzag::document::Document::from_svg(&svg, "test", None).unwrap();
+        studio.ed.doc = zigzag::document::Document::from_svg(&svg, "test", None).unwrap();
         let upload = studio.share_upload().unwrap();
         assert!(!upload.svg.contains(source));
         assert!(!upload.svg.contains("<image"));
-        assert!(studio.doc.to_svg().unwrap().contains(source));
+        assert!(studio.ed.doc.to_svg().unwrap().contains(source));
     }
 
     /// Against a real zigzag-server (`wrangler dev`, say):
@@ -3330,9 +2269,9 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&design.stdout), svg);
         let pes = fetch(d["urls"]["exports"]["pes"].as_str().unwrap());
         let ours = zigzag::formats::write_format_with(
-            &studio.design,
+            &studio.ed.design,
             "pes",
-            &studio.doc.settings.export_options(),
+            &studio.ed.doc.settings.export_options(),
         )
         .unwrap();
         assert_eq!(
@@ -3540,25 +2479,25 @@ mod tests {
         // not shared yet, with a page of its own to come. And the panel,
         // which was the original's, goes when the copy is in front.
         let shared = h.state_mut().share_id();
-        let original = h.state().doc.path.clone();
+        let original = h.state().ed.doc.path.clone();
         assert_eq!(
             h.state_mut().share.store().shares[0].file,
             original.as_ref().map(|p| p.display().to_string())
         );
-        h.state_mut().doc.path = Some(dir.join("copy.svg"));
+        h.state_mut().ed.doc.path = Some(dir.join("copy.svg"));
         let copy = h.state_mut().share_id();
         assert_ne!(copy, shared);
         assert!(h.state_mut().share.store().find(&copy).is_none());
         h.run_steps(2);
         assert!(h.state().share.open.is_none());
         // The original is still its own.
-        h.state_mut().doc.path = original;
+        h.state_mut().ed.doc.path = original;
         assert_eq!(h.state_mut().share_id(), shared);
         // A file that was moved (the one remembered is gone) is the same
         // design, and is remembered where it is now.
         h.state_mut().share.store().shares[0].file =
             Some(dir.join("gone.svg").display().to_string());
-        h.state_mut().doc.path = Some(dir.join("moved.svg"));
+        h.state_mut().ed.doc.path = Some(dir.join("moved.svg"));
         assert_eq!(h.state_mut().share_id(), shared);
         assert_eq!(
             h.state_mut().share.store().shares[0].file,
@@ -3573,7 +2512,7 @@ mod tests {
     #[test]
     fn signing_in_brings_this_computers_shares_and_signing_out_locks_them() {
         use egui_kittest::Harness;
-        use egui_kittest::kittest::Queryable;
+        use egui_kittest::kittest::{NodeT, Queryable};
         let f = fake();
         let dir = std::env::temp_dir().join(format!("zigzag-account-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -3615,6 +2554,19 @@ mod tests {
         h.run_steps(1);
         h.get_by_label("Sign In").click();
         settle(&mut h);
+        assert!(
+            matches!(&h.state().account.step, crate::account::Step::Code(e) if e == "kelly@example.com")
+        );
+        // Another code: not straight away (the server's wait), then once
+        // the minute is up.
+        assert!(h.get_by_label("Send Again").accesskit_node().is_disabled());
+        h.state_mut().account.sent_at =
+            Some(std::time::Instant::now() - crate::account::RESEND_WAIT);
+        h.run_steps(2);
+        h.get_by_label("Send Again").click();
+        settle(&mut h);
+        assert_eq!(h.state().account.error, None);
+        assert!(h.state().account.notice.as_deref().unwrap().contains("new code"));
         assert!(
             matches!(&h.state().account.step, crate::account::Step::Code(e) if e == "kelly@example.com")
         );
@@ -3785,7 +2737,7 @@ mod tests {
         settle(&mut h);
         assert!(h.state().sync.pulled);
         assert_eq!(h.state().prefs.thread_chart, crate::threads::Brand::Janome);
-        assert_eq!(h.state().view_tools.brand, crate::threads::Brand::Janome);
+        assert_eq!(h.state().brand, crate::threads::Brand::Janome);
         assert_eq!(h.state().palettes.mine.len(), 1);
         assert_eq!(h.state().palettes.mine[0].name, "Spring");
         assert_eq!(

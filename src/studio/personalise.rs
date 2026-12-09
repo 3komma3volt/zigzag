@@ -369,16 +369,16 @@ impl Studio {
     /// Open File › Export Names…: for a design with a text in it (the one
     /// selected, if one is, else the first).
     pub fn open_names_window(&mut self) {
-        let texts = self.doc.text_objects();
+        let texts = self.ed.doc.text_objects();
         let Some(&first) = texts.first() else {
-            self.status = tr("Export Names needs a text in the design to put the names in.").into();
+            self.ws.status = tr("Export Names needs a text in the design to put the names in.").into();
             return;
         };
         let selected = self.sel_indices();
         let text = texts
             .iter()
             .copied()
-            .find(|&t| selected.iter().any(|&s| self.doc.shapes.get(s).is_some_and(|x| x.id == self.doc.shapes[t].id)))
+            .find(|&t| selected.iter().any(|&s| self.ed.doc.shapes.get(s).is_some_and(|x| x.id == self.ed.doc.shapes[t].id)))
             .unwrap_or(first);
         let format = self
             .machine()
@@ -389,10 +389,10 @@ impl Studio {
         let folder = self.doc_dir().map(|d| {
             d.join(format!(
                 "{} names",
-                if self.doc.name.is_empty() { "design" } else { &self.doc.name }
+                if self.ed.doc.name.is_empty() { "design" } else { &self.ed.doc.name }
             ))
         });
-        self.names_window = Some(NamesWindow::new(self.doc.clone(), text, format, folder));
+        self.names_window = Some(NamesWindow::new(self.ed.doc.clone(), text, format, folder));
     }
 
     /// The Export Names window, while it's open.
@@ -404,7 +404,7 @@ impl Studio {
         let now = ctx.input(|i| i.time);
         let (mut close, mut export, mut choose, mut open_list, mut stop) = (false, false, false, false, false);
         let object_names = if w.texts.len() > 1 {
-            self.names.clone()
+            self.ed.names.clone()
         } else {
             Vec::new()
         };
@@ -540,7 +540,7 @@ impl Studio {
         if !close {
             self.names_window = Some(w);
         } else if let Some(s) = &w.summary {
-            self.status = s.clone();
+            self.ws.status = s.clone();
         }
     }
 
@@ -556,7 +556,7 @@ impl Studio {
         let read = std::fs::read(&path).map(|b| String::from_utf8_lossy(&b).into_owned());
         match (read, &mut self.names_window) {
             (Ok(text), Some(w)) => w.set_list(text, now - SETTLE_S),
-            (Err(e), _) => self.status = tr!("Couldn't read {file}: {error}", file = path.display(), error = e),
+            (Err(e), _) => self.ws.status = tr!("Couldn't read {file}: {error}", file = path.display(), error = e),
             _ => {}
         }
     }
@@ -724,7 +724,7 @@ impl Studio {
         if names.is_empty() {
             return Err("no names: give names, text or csv_path".into());
         }
-        let texts = self.doc.text_objects();
+        let texts = self.ed.doc.text_objects();
         if texts.is_empty() {
             return Err("the design has no text to put the names in: add one with add_text first".into());
         }
@@ -733,15 +733,15 @@ impl Studio {
                 let i = self.resolve(Some(v))?;
                 *texts
                     .iter()
-                    .find(|&&t| self.doc.shapes[t].id == self.doc.shapes[i].id)
-                    .ok_or_else(|| format!("{} isn't text", self.names[i]))?
+                    .find(|&&t| self.ed.doc.shapes[t].id == self.ed.doc.shapes[i].id)
+                    .ok_or_else(|| format!("{} isn't text", self.ed.names[i]))?
             }
             None => {
                 let sel = self.sel_indices();
                 texts
                     .iter()
                     .copied()
-                    .find(|&t| sel.iter().any(|&s| self.doc.shapes.get(s).is_some_and(|x| x.id == self.doc.shapes[t].id)))
+                    .find(|&t| sel.iter().any(|&s| self.ed.doc.shapes.get(s).is_some_and(|x| x.id == self.ed.doc.shapes[t].id)))
                     .unwrap_or(texts[0])
             }
         };
@@ -749,12 +749,12 @@ impl Studio {
             Some(f) => formats().find(|e| *e == f).ok_or_else(|| format!("format must be one of {}", formats().collect::<Vec<_>>().join(", ")))?,
             None => self.machine().and_then(|p| p.format).and_then(|f| formats().find(|e| *e == f)).unwrap_or("pes"),
         };
-        let hoop = self.doc.settings.hoop;
+        let hoop = self.ed.doc.settings.hoop;
         let stems = personalise::file_stems(&names);
         let stop = AtomicBool::new(false);
         let warnings = |f: &Fit| f.warnings.iter().map(personalise::Warning::message).collect::<Vec<_>>();
         if args.get("dry_run").and_then(Value::as_bool) == Some(true) {
-            let fits = personalise::fit_names(&self.doc, text, &names, hoop, &stop, &|_, _| {});
+            let fits = personalise::fit_names(&self.ed.doc, text, &names, hoop, &stop, &|_, _| {});
             let rows: Vec<Value> = names.iter().zip(&stems).zip(fits).map(|((n, stem), f)| match f {
                 Some(Ok(f)) => json!({ "name": n, "file": format!("{stem}.{format}"), "text_mm": [round1(f.text_w_mm), round1(f.text_h_mm)], "design_mm": [round1(f.width_mm), round1(f.height_mm)], "warnings": warnings(&f) }),
                 Some(Err(e)) => json!({ "name": n, "error": e }),
@@ -763,9 +763,8 @@ impl Studio {
             let warned = rows.iter().filter(|r| r.get("error").is_some() || r["warnings"].as_array().is_some_and(|w| !w.is_empty())).count();
             return Ok(crate::mcp::ToolResult::json(&json!({ "names": names.len(), "with_warnings": warned, "hoop_mm": [hoop.0, hoop.1], "results": rows })));
         }
-        let folder = match args.get("folder").and_then(Value::as_str).map(PathBuf::from) {
-            Some(p) if p.is_absolute() => p,
-            Some(_) => return Err("folder must be absolute".into()),
+        let folder = match args.get("folder").and_then(Value::as_str) {
+            Some(p) => self.agent_path(p)?,
             None => return Err("folder is required (or dry_run)".into()),
         };
         personalise::ready_folder(&folder).map_err(|e| format!("{e:#}"))?;
@@ -777,7 +776,7 @@ impl Studio {
             hoop_mm: hoop,
             worksheet: worksheet.then(|| self.worksheet_info()),
         };
-        let out = personalise::export_names(&self.doc, &names, &batch, &stop, &|_, _| {});
+        let out = personalise::export_names(&self.ed.doc, &names, &batch, &stop, &|_, _| {});
         let rows: Vec<Value> = out.iter().flatten().map(|o| {
             let mut r = json!({ "name": o.name, "files": o.files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(), "stitches": o.stitches });
             if let Some(f) = &o.fit {
@@ -790,7 +789,7 @@ impl Studio {
             r
         }).collect();
         let written = out.iter().flatten().filter(|o| o.error.is_none()).count();
-        self.status = trn!("Exported {n} name to {folder}", "Exported {n} names to {folder}", n = written, folder = folder.display());
+        self.ws.status = trn!("Exported {n} name to {folder}", "Exported {n} names to {folder}", n = written, folder = folder.display());
         Ok(crate::mcp::ToolResult::json(&json!({ "written": written, "of": names.len(), "folder": folder.display().to_string(), "results": rows })))
     }
 }
@@ -830,7 +829,7 @@ mod tests {
         assert!(!r.is_error, "{}", text(&r));
         let r = s.run_tool("add_text", &json!({ "text": "NAME", "font": "Bebas Neue", "size_mm": 10, "color": "#ffffff" }));
         assert!(!r.is_error, "{}", text(&r));
-        s.doc.settings.hoop = (100.0, 100.0);
+        s.ed.doc.settings.hoop = (100.0, 100.0);
     }
 
     #[test]
@@ -840,7 +839,7 @@ mod tests {
         let r = s.run_tool("export_names", &json!({ "names": ["Ava"], "dry_run": true }));
         assert!(r.is_error && text(&r).contains("no text"), "{}", text(&r));
         badge(&mut s);
-        let before = s.doc.xml.clone();
+        let before = s.ed.doc.xml.clone();
 
         // Checked only: sizes and warnings, nothing written.
         let r = s.run_tool(
@@ -868,9 +867,13 @@ mod tests {
         }
         assert!(std::fs::read_to_string(dir.join("Leo.html")).unwrap().contains("Leo"));
         // The open design is as it was.
-        assert_eq!(s.doc.xml, before);
+        assert_eq!(s.ed.doc.xml, before);
         // Mistakes are said.
-        let r = s.run_tool("export_names", &json!({ "names": ["Ava"], "folder": "relative/dir" }));
+        // A folder name alone is made in the exports folder.
+        s.prefs.exports_folder = Some(dir.join("exports"));
+        let r = s.run_tool("export_names", &json!({ "names": ["Ava"], "folder": "Order 12", "format": "dst" }));
+        assert!(!r.is_error && dir.join("exports").join("Order 12").join("Ava.dst").is_file(), "{}", text(&r));
+        let r = s.run_tool("export_names", &json!({ "names": ["Ava"], "folder": "../up" }));
         assert!(r.is_error && text(&r).contains("absolute"));
         let r = s.run_tool("export_names", &json!({ "names": ["Ava"], "folder": dir.to_str().unwrap(), "format": "pen" }));
         assert!(r.is_error && text(&r).contains("format must be"));
@@ -941,7 +944,7 @@ mod tests {
         h.get_by_label("Close").click();
         h.run_steps(2);
         assert!(h.state().names_window.is_none());
-        assert!(h.state().status.contains("Wrote 2 files"));
+        assert!(h.state().ws.status.contains("Wrote 2 files"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

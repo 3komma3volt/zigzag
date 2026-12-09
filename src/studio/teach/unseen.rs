@@ -30,6 +30,7 @@ const LIMIT: Duration = Duration::from_secs(900);
 const SOON: Duration = Duration::from_secs(10);
 
 /// How a video made out of sight ended, if not well.
+#[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
 enum End {
     /// A step of the lesson couldn't be shown.
     Step(String),
@@ -161,7 +162,7 @@ impl Studio {
                     .collect(),
             ),
             Some(_) => return false,
-            None if run.at == 0 && !matches!(run.state, State::Acting(_)) => (&self.doc, self.tool, self.sel_indices()),
+            None if run.at == 0 && !matches!(run.state, State::Acting(_)) => (&self.ed.doc, self.ws.tool, self.sel_indices()),
             None => return false,
         };
         let Some(ctx) = self.egui_ctx.clone() else { return false };
@@ -177,7 +178,7 @@ impl Studio {
         let ext = to.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();
         let mut state = self.copy_state(doc, tool, &selection, &lesson, ctx.content_rect().size());
         // (The view as it was before the lesson drew in on anything.)
-        let view = run.own_view.unwrap_or(self.view);
+        let view = run.own_view.unwrap_or(self.ws.view);
         state["view"] = serde_json::json!([view.center.x, view.center.y, view.scale]);
         state["film"] = serde_json::json!({
             "ext": ext,
@@ -204,7 +205,7 @@ impl Studio {
             left: None,
             fixed,
         });
-        self.status = tr("Making the lesson's video…").to_string();
+        self.ws.status = tr("Making the lesson's video…").to_string();
         ctx.request_repaint();
         true
     }
@@ -212,7 +213,7 @@ impl Studio {
     /// The video being made out of sight is given up.
     pub(crate) fn film_unseen_cancel(&mut self) {
         if self.teach.making.take().is_some() {
-            self.status = tr("The lesson's video wasn't saved.").to_string();
+            self.ws.status = tr("The lesson's video wasn't saved.").to_string();
         }
     }
 
@@ -236,7 +237,7 @@ impl Studio {
             let to = m.to.clone();
             drop(m);
             if !self.film_unseen_of(&to, true) {
-                self.status = tr("A step couldn't be shown, so no video was saved.").to_string();
+                self.ws.status = tr("A step couldn't be shown, so no video was saved.").to_string();
             }
             return;
         }
@@ -253,12 +254,12 @@ impl Studio {
                 }
                 r
             });
-            self.status = match moved {
+            self.ws.status = match moved {
                 Ok(()) => tr!("Saved the lesson's video: {file}", file = m.to.display()),
                 Err(e) => failed(e.to_string()),
             };
         } else if said["step"].is_string() {
-            self.status = tr("A step couldn't be shown, so no video was saved.").to_string();
+            self.ws.status = tr("A step couldn't be shown, so no video was saved.").to_string();
         } else if let Some(why) = said["window"].as_str() {
             // It can't be made out of sight here: in the window, then,
             // if that's found out at once. Well into it, the window has
@@ -272,11 +273,11 @@ impl Studio {
                 self.teach_film_here(to);
             }
             if self.teach.film.is_none() {
-                self.status = failed(why.to_string());
+                self.ws.status = failed(why.to_string());
             }
         } else {
             let why = said["error"].as_str().unwrap_or("the copy of ZigZag making it stopped");
-            self.status = failed(why.to_string());
+            self.ws.status = failed(why.to_string());
         }
     }
 }
@@ -342,7 +343,7 @@ fn film_in(dir: &Path) -> Result<(), End> {
         }
     }
     if let Some(v) = c.view {
-        s.view = v;
+        s.ws.view = v;
         s.fit_pending = false;
         screen.frame(&mut s);
         screen.frame(&mut s);
@@ -695,14 +696,14 @@ mod tests {
         h.state_mut().egui_ctx = Some(h.ctx.clone());
         h.state_mut().teach.rehearse_with = Some(app);
         h.state_mut().teach.start_paused = true;
-        let name = h.state().names[0].clone();
+        let name = h.state().ed.names[0].clone();
         let lesson = json!({ "title": "A satin sun", "steps": [
             { "say": "Pick the sun with the Select tool.", "do": [{ "tool": "Select" }, { "click": { "object": name } }] },
             { "say": "Make it a satin, from the menus.", "do": [{ "menu": "Object > Stitch Type > Satin", "tip": "Every stitch type is here." }] },
         ] });
         let r = h.state_mut().run_tool("teach", &lesson);
         assert!(!r.is_error, "{:?}", r.content);
-        let design = h.state().doc.clone();
+        let design = h.state().ed.doc.clone();
         let to = match std::env::var_os("ZIGZAG_UNSEEN_TO") {
             Some(p) => PathBuf::from(p),
             None => std::env::temp_dir().join(format!("zigzag-unseen-{}.mp4", std::process::id())),
@@ -723,7 +724,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(30));
         }
-        let status = h.state().status.clone();
+        let status = h.state().ws.status.clone();
         assert!(status.starts_with("Saved the lesson's video"), "{status}");
         assert!(said, "the bar said it was being made");
         assert!(most > 0.5, "and how far along it was: {most}");
@@ -733,7 +734,7 @@ mod tests {
         // The window was the person's throughout: the lesson where it
         // was, the design untouched.
         assert!(h.state().teach.is_open());
-        assert_eq!(h.state().doc.shapes.len(), design.shapes.len());
+        assert_eq!(h.state().ed.doc.shapes.len(), design.shapes.len());
         if std::env::var_os("ZIGZAG_UNSEEN_TO").is_none() {
             let _ = std::fs::remove_file(&to);
         }

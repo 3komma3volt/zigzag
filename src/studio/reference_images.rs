@@ -45,7 +45,6 @@ pub(crate) struct Images {
     imported: Option<(u32, Result<(Arc<str>, Pixels), ImportError>)>,
     /// Their opacity being set (see [`Strength`]).
     pub(crate) strength: Option<Strength>,
-    pub(crate) geometry: std::cell::RefCell<Option<(u64, std::rc::Rc<[ImagePlacement]>)>>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -263,6 +262,15 @@ impl Images {
         self.deferred.retain(|e| e.strong_count() != 0);
     }
 
+    /// The sources that can't be shown now (deferred, or failed to read).
+    pub(crate) fn unavailable_sources(&self) -> Vec<Arc<str>> {
+        self.deferred
+            .iter()
+            .filter_map(|e| e.upgrade())
+            .chain(self.cache.iter().filter(|e| e.texture.is_none()).filter_map(|e| e.source.upgrade()))
+            .collect()
+    }
+
     fn unavailable(&self, source: &Arc<str>) -> bool {
         let weak = Arc::downgrade(source);
         self.deferred.iter().any(|e| e.ptr_eq(&weak))
@@ -439,7 +447,7 @@ impl Studio {
             return;
         }
         if let Err(e) = self.structural(|d| d.set_image_strength(&s.ids, s.to)) {
-            self.status = tr!("Couldn't change it: {error}", error = e);
+            self.ws.status = tr!("Couldn't change it: {error}", error = e);
         }
     }
 
@@ -473,9 +481,9 @@ impl Studio {
     /// Hide or lock images (`on`), or show or unlock them.
     pub(crate) fn flag_images(&mut self, ids: &[String], lock: bool, on: bool) {
         if let Err(e) = self.structural(|d| d.image_flag(ids, lock, on)) {
-            self.status = tr!("Couldn't change it: {error}", error = e);
+            self.ws.status = tr!("Couldn't change it: {error}", error = e);
         } else if on {
-            self.layout.images.retain(|id| !ids.contains(id));
+            self.ed.images.retain(|id| !ids.contains(id));
         }
     }
 
@@ -517,7 +525,7 @@ impl Studio {
 
     pub(crate) fn reject_busy_reference_import(&mut self) -> bool {
         if self.images.import_busy() {
-            self.status =
+            self.ws.status =
                 zigzag::tr!("A reference image is already being imported. Wait for it to finish.")
                     .to_owned();
             return true;
@@ -547,9 +555,9 @@ impl Studio {
             return;
         }
         if self.session.rec != *tab
-            || self.drag.is_some()
-            || self.path_edit.drag.is_some()
-            || self.editing
+            || self.ws.drag.is_some()
+            || self.ws.path_edit.drag.is_some()
+            || self.ed.editing
             || self.layout.fields.is_some()
             || self.layout.offset_dialog.is_some()
             || self.layout.cleanup_dialog.is_some()
@@ -576,64 +584,18 @@ impl Studio {
                 }) {
                     Ok(()) => {
                         self.images.insert(ctx, &source, Ok(p));
-                        self.status = tr("Reference image added and locked. Right-click it in Layers to unlock it or change its opacity.").into();
+                        self.ws.status = tr("Reference image added and locked. Right-click it in Layers to unlock it or change its opacity.").into();
                     }
-                    Err(_) => self.status = ImportError::Worker.message(),
+                    Err(_) => self.ws.status = ImportError::Worker.message(),
                 }
             }
-            Err(e) => self.status = e.message(),
+            Err(e) => self.ws.status = e.message(),
         }
     }
-    pub(crate) fn image_placements(&self) -> std::rc::Rc<[ImagePlacement]> {
-        let mut memo = self.images.geometry.borrow_mut();
-        if memo.as_ref().is_none_or(|(rev, _)| *rev != self.doc.rev()) {
-            let list: std::rc::Rc<[ImagePlacement]> =
-                self.doc.images().unwrap_or_default().into();
-            *memo = Some((self.doc.rev(), list));
-        }
-        memo.as_ref().unwrap().1.clone()
-    }
-    pub(crate) fn image_selectable_on_canvas(&self, i: &ImagePlacement) -> bool {
-        !i.hidden
-            && !i.locked
-            && i.source.embedded_raster
-            && !self.images.unavailable(&i.source.source)
+    pub(crate) fn image_placements(&self) -> std::sync::Arc<[ImagePlacement]> {
+        self.ed.image_placements()
     }
 
-    pub(crate) fn pick_image(&self, p: zigzag::geom::P) -> Option<String> {
-        self.image_placements()
-            .iter()
-            .rev()
-            .find(|i| {
-                if !self.image_selectable_on_canvas(i) {
-                    return false;
-                }
-                let a = i.corners[0];
-                let u = i.corners[1] - a;
-                let v = i.corners[3] - a;
-                let q = p - a;
-                let det = u.x * v.y - u.y * v.x;
-                let x = (q.x * v.y - q.y * v.x) / det;
-                let y = (u.x * q.y - u.y * q.x) / det;
-                (0. ..=1.).contains(&x) && (0. ..=1.).contains(&y)
-            })
-            .map(|i| i.id.clone())
-    }
-    pub(crate) fn select_image(&mut self, id: String, add: bool) {
-        use crate::layout::SelectionId;
-        let id = SelectionId::Image(id);
-        let mut selection = if add {
-            self.selection_ids()
-        } else {
-            Vec::new()
-        };
-        if let Some(at) = selection.iter().position(|i| i == &id) {
-            selection.remove(at);
-        } else {
-            selection.push(id);
-        }
-        self.set_selection_ids(&selection);
-    }
     /// Reuse the canvas texture for layer previews, including hidden images.
     pub(crate) fn paint_image_thumb(
         &mut self,
@@ -700,12 +662,12 @@ impl Studio {
                 continue;
             }
             let mut corners = image.corners;
-            if let Some(drag) = &self.drag
+            if let Some(drag) = &self.ws.drag
                 && drag.images.contains(&image.id)
             {
                 corners = corners.map(|p| zigzag::geom::affine_apply(drag.m, p));
             }
-            let screen = corners.map(|p| self.view.to_screen(rect, p));
+            let screen = corners.map(|p| self.ws.view.to_screen(rect, p));
             let bounds = screen
                 .iter()
                 .fold(Rect::NOTHING, |b, &p| b.union(Rect::from_min_max(p, p)));
@@ -732,7 +694,7 @@ impl Studio {
         // (And the photos the Shapes view shows as their pictures.)
         let photos: Vec<Arc<str>> = match self.shows_shapes() {
             true => self
-                .doc
+                .ed.doc
                 .shapes
                 .iter()
                 .filter_map(crate::shapes_view::pictured)
@@ -794,7 +756,7 @@ impl Studio {
                     .zip([lo, Pos2::new(hi.x, lo.y), hi, Pos2::new(lo.x, hi.y)])
             {
                 mesh.vertices.push(egui::epaint::Vertex {
-                    pos: self.view.to_screen(rect, p),
+                    pos: self.ws.view.to_screen(rect, p),
                     uv,
                     color,
                 });
@@ -814,8 +776,40 @@ impl Studio {
     }
 }
 
+impl Studio {
+    /// `Workspace::pick_image` (in `zigzag::editor::tools::select`), with the window told and answered.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn pick_image(&self, p: zigzag::geom::P) -> Option<String> {
+        self.tell_ws();
+        self.ws.pick_image(&self.ed, p)
+    }
+
+    /// `Workspace::select_image` (in `zigzag::editor::tools::select`), with the window told and answered.
+    pub(crate) fn select_image(&mut self, id: String, add: bool) {
+        self.tell_ws();
+        self.ws.select_image(&mut self.ed, id, add);
+        self.after_ws();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::app::Studio;
+    #[allow(unused_imports)]
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    #[allow(unused_imports)]
+    use eframe::egui::{self, Color32, Pos2, Rect};
+    #[allow(unused_imports)]
+    use std::path::PathBuf;
+    #[allow(unused_imports)]
+    use std::sync::{Arc, Weak, mpsc};
+    #[allow(unused_imports)]
+    use vectorcraft_trace::Raster;
+    #[allow(unused_imports)]
+    use zigzag::document::references::ImagePlacement;
+    #[allow(unused_imports)]
+    use zigzag::{i18n::tr, tr};
     use super::*;
     use crate::app::{History, Tool};
     use crate::layout::{DragMods, SelectionId};
@@ -833,7 +827,7 @@ mod tests {
         let mut s = Studio::with_file(None, None);
         s.set_document(Document::empty());
         s.egui_ctx = Some(egui::Context::default());
-        s.tool = Tool::Select;
+        s.ws.tool = Tool::Select;
         s
     }
     fn add(s: &mut Studio) -> String {
@@ -848,7 +842,7 @@ mod tests {
     }
     fn texture(s: &mut Studio) -> egui::TextureId {
         let ctx = s.egui_ctx.clone().unwrap();
-        let src = s.doc.references[0].source.clone();
+        let src = s.ed.doc.references[0].source.clone();
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             s.images.poll(&ctx);
@@ -874,9 +868,9 @@ mod tests {
             .collect::<String>();
         s.set_document(Document::from_svg(&format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">{circles}</svg>"#), "populated", None).unwrap());
         s.replan();
-        assert!(s.design.stitch_count() > 0);
-        let plans = s.replans;
-        let stitches = s.design.stitch_count();
+        assert!(s.ed.design.stitch_count() > 0);
+        let plans = s.ed.replans;
+        let stitches = s.ed.design.stitch_count();
         let a = add(&mut s);
         let b = add(&mut s);
         s.plan_now();
@@ -894,34 +888,34 @@ mod tests {
         s.update_drag(P::new(40., 20.), DragMods::default());
         s.end_drag();
         s.structural(|d| d.delete_images(&[a.clone()])).unwrap();
-        assert!(!s.dirty);
+        assert!(!s.ed.dirty);
         s.plan_now();
-        while !s.undo.is_empty() {
+        while !s.ed.undo.is_empty() {
             assert!(s.apply_history(History::Undo));
-            assert!(!s.dirty);
+            assert!(!s.ed.dirty);
             s.plan_now();
         }
-        while !s.redo.is_empty() {
+        while !s.ed.redo.is_empty() {
             assert!(s.apply_history(History::Redo));
-            assert!(!s.dirty);
+            assert!(!s.ed.dirty);
             s.plan_now();
         }
-        assert_eq!(s.replans, plans);
-        assert_eq!(s.design.stitch_count(), stitches);
+        assert_eq!(s.ed.replans, plans);
+        assert_eq!(s.ed.design.stitch_count(), stitches);
 
         // The same transform carrying embroidery still replans, including history.
-        let uid = s.doc.shapes[0].uid;
+        let uid = s.ed.doc.shapes[0].uid;
         s.set_selection_ids(&[SelectionId::Image(b.clone()), SelectionId::Shape(uid)]);
         assert!(s.transform_selected(translation(P::new(20., 30.)), "Moved"));
-        assert!(s.dirty);
+        assert!(s.ed.dirty);
         s.plan_now();
-        assert_eq!(s.replans, plans + 1);
+        assert_eq!(s.ed.replans, plans + 1);
         s.apply_history(History::Undo);
         s.plan_now();
-        assert_eq!(s.replans, plans + 2);
+        assert_eq!(s.ed.replans, plans + 2);
         s.apply_history(History::Redo);
         s.plan_now();
-        assert_eq!(s.replans, plans + 3);
+        assert_eq!(s.ed.replans, plans + 3);
         // Reference edits must not hide in-place embroidery or hoop settings.
         s.structural(|d| {
             d.shapes[0].params.kind = Some(zigzag::params::Kind::Skip);
@@ -929,9 +923,9 @@ mod tests {
             d.image_flag(&[b], true, true)
         })
         .unwrap();
-        assert!(s.dirty);
+        assert!(s.ed.dirty);
         s.plan_now();
-        assert_eq!(s.replans, plans + 4);
+        assert_eq!(s.ed.replans, plans + 4);
     }
 
     #[test]
@@ -943,13 +937,13 @@ mod tests {
         add(&mut s);
         s.structural(|d| d.rename(0, "renamed")).unwrap();
         s.plan_now();
-        assert_eq!(s.names[0], "renamed");
+        assert_eq!(s.ed.names[0], "renamed");
         assert!(s.apply_history(History::Undo));
         s.plan_now();
-        assert_eq!(s.names[0], "original");
+        assert_eq!(s.ed.names[0], "original");
         assert!(s.apply_history(History::Redo));
         s.plan_now();
-        assert_eq!(s.names[0], "renamed");
+        assert_eq!(s.ed.names[0], "renamed");
     }
 
     #[test]
@@ -958,24 +952,24 @@ mod tests {
         s.set_document(Document::from_svg(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="10" height="10"/></svg>"#, "art", None).unwrap());
         s.replan();
         let id = add(&mut s);
-        let plans = s.replans;
-        s.doc.shapes[0].params.kind = Some(zigzag::params::Kind::Run);
-        s.dirty = true;
-        s.planner.slow = true;
+        let plans = s.ed.replans;
+        s.ed.doc.shapes[0].params.kind = Some(zigzag::params::Kind::Run);
+        s.ed.dirty = true;
+        s.ed.planner.slow = true;
         let ctx = s.egui_ctx.clone().unwrap();
         s.plan_changes(&ctx);
-        assert!(s.planner.pending);
+        assert!(s.ed.planner.pending);
         s.structural(|d| d.image_flag(&[id], false, true)).unwrap();
-        assert!(!s.dirty);
-        assert!(s.planner.pending);
+        assert!(!s.ed.dirty);
+        assert!(s.ed.planner.pending);
         let until = Instant::now() + Duration::from_secs(5);
-        while s.planner.pending {
+        while s.ed.planner.pending {
             s.take_plan();
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(2));
         }
-        assert_eq!(s.replans, plans + 1);
-        assert_eq!(s.design.stitch_count(), s.doc.plan().stitch_count());
+        assert_eq!(s.ed.replans, plans + 1);
+        assert_eq!(s.ed.design.stitch_count(), s.ed.doc.plan().stitch_count());
     }
 
     #[test]
@@ -988,11 +982,11 @@ mod tests {
             PathBuf::from("first.png")
         );
         assert_eq!(
-            s.status,
+            s.ws.status,
             zigzag::tr!("A reference image is already being imported. Wait for it to finish.")
         );
         s.run_action(crate::commands::Action::ImportReference);
-        assert!(s.status.contains("already being imported"));
+        assert!(s.ws.status.contains("already being imported"));
         s.images.import_request = None;
         for error in [
             ImportError::Read,
@@ -1003,9 +997,9 @@ mod tests {
             let expected = error.message();
             s.images.imported = Some((s.session.rec, Err(error)));
             s.poll_images(&s.egui_ctx.clone().unwrap());
-            assert_eq!(s.status, expected);
-            assert!(s.doc.references.is_empty());
-            assert!(s.undo.is_empty());
+            assert_eq!(s.ws.status, expected);
+            assert!(s.ed.doc.references.is_empty());
+            assert!(s.ed.undo.is_empty());
         }
         assert_eq!(
             import(std::path::Path::new("/no/such/image.png")).err(),
@@ -1077,7 +1071,7 @@ mod tests {
         s.begin_drag(None, P::default());
         s.images.imported = Some((s.session.rec, reply()));
         s.poll_images(&ctx);
-        assert_eq!(s.doc.images().unwrap().len(), 1);
+        assert_eq!(s.ed.doc.images().unwrap().len(), 1);
         assert!(
             s.images.imported.is_some(),
             "import waits for the existing gesture"
@@ -1085,13 +1079,13 @@ mod tests {
         s.update_drag(P::new(50., 20.), DragMods::default());
         s.end_drag();
         s.poll_images(&ctx);
-        assert_eq!(s.doc.images().unwrap().len(), 2);
-        assert!(s.doc.images().unwrap().iter().any(|i| i.id == id));
+        assert_eq!(s.ed.doc.images().unwrap().len(), 2);
+        assert!(s.ed.doc.images().unwrap().iter().any(|i| i.id == id));
         s.images.imported = Some((s.session.rec, reply()));
         s.set_document(Document::empty());
         s.poll_images(&ctx);
         assert!(
-            s.doc.images().unwrap().is_empty(),
+            s.ed.doc.images().unwrap().is_empty(),
             "stale import cannot enter the replacement document"
         );
     }
@@ -1130,7 +1124,7 @@ mod tests {
         h.drop_at(to);
         h.run_steps(4);
         let order = |s: &Studio| {
-            s.doc
+            s.ed.doc
                 .images()
                 .unwrap()
                 .into_iter()
@@ -1138,7 +1132,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(order(h.state()), vec![b.clone(), a.clone()]);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         assert_eq!(h.state().selected_images(), vec![b.clone()]);
         assert!(
             h.query_by_label("X").is_some(),
@@ -1148,11 +1142,11 @@ mod tests {
             h.query_by_label("Rotation angle").is_some(),
             "native rotate field for reference"
         );
-        let before = h.state().doc.images().unwrap()[0].corners;
+        let before = h.state().ed.doc.images().unwrap()[0].corners;
         h.get_by_label("Flip Horizontal").click();
         h.run_steps(3);
-        assert_ne!(h.state().doc.images().unwrap()[0].corners, before);
-        assert_eq!(h.state().undo.len(), 2);
+        assert_ne!(h.state().ed.doc.images().unwrap()[0].corners, before);
+        assert_eq!(h.state().ed.undo.len(), 2);
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         h.run_steps(3);
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
@@ -1175,7 +1169,7 @@ mod tests {
         h.state_mut().dock.active[crate::dock::PanelId::Objects.index()] =
             Some(crate::dock::PanelId::Objects);
         h.state_mut().set_document(doc);
-        h.state_mut().tool = Tool::Select;
+        h.state_mut().ws.tool = Tool::Select;
         h.run_steps(4);
         let click = |h: &mut Harness<'_, Studio>, pos: Pos2| {
             h.hover_at(pos);
@@ -1188,11 +1182,11 @@ mod tests {
         let row = h.get_by_label("Image").rect();
         let center = h
             .state()
-            .view
-            .to_screen(h.state().canvas_rect, P::default());
+            .ws.view
+            .to_screen(h.state().ws.canvas_rect, P::default());
         click(&mut h, center);
         assert_eq!(h.state().selected_images(), vec![id.clone()]);
-        let before = h.state().doc.images().unwrap()[0].bounds();
+        let before = h.state().ed.doc.images().unwrap()[0].bounds();
         let end = center + egui::vec2(40., 20.);
         h.hover_at(center);
         h.drag_at(center);
@@ -1202,23 +1196,23 @@ mod tests {
         h.drop_at(end);
         h.run_steps(4);
         assert!(
-            (h.state().doc.images().unwrap()[0].bounds().center() - before.center()).len() > 1.
+            (h.state().ed.doc.images().unwrap()[0].bounds().center() - before.center()).len() > 1.
         );
-        assert_eq!(h.state().undo.len(), 1);
-        let moved = h.state().doc.images().unwrap()[0].corners;
+        assert_eq!(h.state().ed.undo.len(), 1);
+        let moved = h.state().ed.doc.images().unwrap()[0].corners;
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         h.run_steps(4);
         assert!(
-            (h.state().doc.images().unwrap()[0].bounds().center() - before.center()).len() < 0.01
+            (h.state().ed.doc.images().unwrap()[0].bounds().center() - before.center()).len() < 0.01
         );
         h.state_mut().apply_history(History::Redo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.images().unwrap()[0].corners, moved);
+        assert_eq!(h.state().ed.doc.images().unwrap()[0].corners, moved);
         h.state_mut().apply_history(History::Undo);
         h.run_steps(2);
         let handle = h
             .state()
-            .selection_screen_rect(h.state().canvas_rect)
+            .selection_screen_rect(h.state().ws.canvas_rect)
             .unwrap()
             .right_bottom();
         let target = handle + egui::vec2(30., 15.);
@@ -1229,19 +1223,19 @@ mod tests {
         h.run_steps(2);
         h.drop_at(target);
         h.run_steps(4);
-        assert!(h.state().doc.images().unwrap()[0].bounds().width() > before.width());
+        assert!(h.state().ed.doc.images().unwrap()[0].bounds().width() > before.width());
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         h.run_steps(4);
         // The eye and lock are the same columns as the regular Layers list.
         click(&mut h, Pos2::new(row.left() + 27., row.center().y));
-        assert!(h.state().doc.images().unwrap()[0].locked);
+        assert!(h.state().ed.doc.images().unwrap()[0].locked);
         assert!(!h.state().has_selection());
         click(&mut h, Pos2::new(row.left() + 27., row.center().y));
-        assert!(!h.state().doc.images().unwrap()[0].locked);
+        assert!(!h.state().ed.doc.images().unwrap()[0].locked);
         click(&mut h, Pos2::new(row.left() + 9., row.center().y));
-        assert!(h.state().doc.images().unwrap()[0].hidden);
+        assert!(h.state().ed.doc.images().unwrap()[0].hidden);
         click(&mut h, Pos2::new(row.left() + 9., row.center().y));
-        assert!(!h.state().doc.images().unwrap()[0].hidden);
+        assert!(!h.state().ed.doc.images().unwrap()[0].hidden);
     }
 
     #[test]
@@ -1252,21 +1246,21 @@ mod tests {
         );
         let mut s = studio();
         s.set_document(Document::from_svg(&xml, "fit", None).unwrap());
-        let before = s.doc.to_svg().unwrap();
+        let before = s.ed.doc.to_svg().unwrap();
         let scale = s.fit_to_hoop(true).unwrap();
         assert!(scale < 1.);
-        let image = s.doc.images().unwrap()[0].bounds();
-        let art = crate::app::shape_bounds(&s.doc.shapes[0]);
+        let image = s.ed.doc.images().unwrap()[0].bounds();
+        let art = crate::app::shape_bounds(&s.ed.doc.shapes[0]);
         assert!((image.width() - art.width()).abs() < 0.01);
         assert!((image.center() - art.center()).len() < 0.01);
-        assert_eq!(s.undo.len(), 1);
+        assert_eq!(s.ed.undo.len(), 1);
         s.apply_history(History::Undo);
-        assert_eq!(s.doc.to_svg().unwrap(), before);
-        s.doc.image_flag(&["ref".into()], true, false).unwrap();
+        assert_eq!(s.ed.doc.to_svg().unwrap(), before);
+        s.ed.doc.image_flag(&["ref".into()], true, false).unwrap();
         s.set_selection_ids(&[SelectionId::Image("ref".into())]);
-        let art = crate::app::shape_bounds(&s.doc.shapes[0]);
+        let art = crate::app::shape_bounds(&s.ed.doc.shapes[0]);
         assert!(s.fit_to_hoop(false).is_some());
-        let after = crate::app::shape_bounds(&s.doc.shapes[0]);
+        let after = crate::app::shape_bounds(&s.ed.doc.shapes[0]);
         assert!((after.width() - art.width()).abs() < 0.01);
         assert!((after.center() - art.center()).len() < 0.01);
     }
@@ -1276,30 +1270,30 @@ mod tests {
         let mut s = studio();
         s.set_document(Document::from_svg(r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect id="art" width="10" height="10" fill="red"/></svg>"#, "mixed", None).unwrap());
         let id = add(&mut s);
-        let uid = s.doc.shapes[0].uid;
+        let uid = s.ed.doc.shapes[0].uid;
         s.set_selection_ids(&[SelectionId::Shape(uid), SelectionId::Image(id)]);
-        let before = s.doc.to_svg().unwrap();
-        let shape = crate::app::shape_bounds(&s.doc.shapes[0]);
-        let image = s.doc.images().unwrap()[0].bounds();
-        let steps = s.undo.len();
+        let before = s.ed.doc.to_svg().unwrap();
+        let shape = crate::app::shape_bounds(&s.ed.doc.shapes[0]);
+        let image = s.ed.doc.images().unwrap()[0].bounds();
+        let steps = s.ed.undo.len();
         assert!(s.transform_selected(translation(P::new(30., 40.)), "Moved"));
-        assert_eq!(s.undo.len(), steps + 1);
+        assert_eq!(s.ed.undo.len(), steps + 1);
         assert_eq!(s.selection_ids().len(), 2);
         assert!(
-            (crate::app::shape_bounds(&s.doc.shapes[0]).center()
+            (crate::app::shape_bounds(&s.ed.doc.shapes[0]).center()
                 - shape.center()
                 - P::new(30., 40.))
             .len()
                 < 0.001
         );
         assert!(
-            (s.doc.images().unwrap()[0].bounds().center() - image.center() - P::new(30., 40.))
+            (s.ed.doc.images().unwrap()[0].bounds().center() - image.center() - P::new(30., 40.))
                 .len()
                 < 0.001
         );
-        assert_eq!(s.doc.shapes.len(), 1);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
         s.apply_history(History::Undo);
-        assert_eq!(s.doc.to_svg().unwrap(), before);
+        assert_eq!(s.ed.doc.to_svg().unwrap(), before);
     }
 
     #[test]
@@ -1316,7 +1310,7 @@ mod tests {
         .unwrap();
         s.import_reference(file.clone());
         s.poll_images(&s.egui_ctx.clone().unwrap());
-        assert!(s.doc.images().unwrap().is_empty());
+        assert!(s.ed.doc.images().unwrap().is_empty());
         s.new_tab();
         let until = Instant::now() + Duration::from_secs(5);
         while s.images.imported.is_none() {
@@ -1325,25 +1319,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(2));
         }
         assert!(
-            s.doc.images().unwrap().is_empty(),
+            s.ed.doc.images().unwrap().is_empty(),
             "worker can't import into another tab"
         );
         s.switch_tab(0);
         s.poll_images(&s.egui_ctx.clone().unwrap());
         let original = std::fs::read(&file).unwrap();
         std::fs::remove_file(file).unwrap();
-        assert_eq!(s.doc.images().unwrap().len(), 1);
-        let stored = s.doc.references[0].source.split_once(',').unwrap().1;
+        assert_eq!(s.ed.doc.images().unwrap().len(), 1);
+        let stored = s.ed.doc.references[0].source.split_once(',').unwrap().1;
         assert_eq!(STANDARD.decode(stored).unwrap(), original);
         assert_eq!(
             s.images.cache[0].texture.as_ref().unwrap().size(),
             [2048, 1]
         );
-        assert_eq!(s.undo.len(), 1);
+        assert_eq!(s.ed.undo.len(), 1);
         s.apply_history(History::Undo);
-        assert!(s.doc.images().unwrap().is_empty());
+        assert!(s.ed.doc.images().unwrap().is_empty());
         s.apply_history(History::Redo);
-        assert_eq!(s.doc.images().unwrap().len(), 1);
+        assert_eq!(s.ed.doc.images().unwrap().len(), 1);
     }
 
     #[test]
@@ -1357,28 +1351,28 @@ mod tests {
             .unwrap();
         s.import_reference(file.clone());
         let until = Instant::now() + Duration::from_secs(5);
-        while s.doc.images().unwrap().is_empty() {
+        while s.ed.doc.images().unwrap().is_empty() {
             s.poll_images(&s.egui_ctx.clone().unwrap());
             assert!(Instant::now() < until);
             std::thread::sleep(Duration::from_millis(2));
         }
         std::fs::remove_file(file).unwrap();
-        let image = s.doc.images().unwrap()[0].clone();
+        let image = s.ed.doc.images().unwrap()[0].clone();
         assert!(image.locked && !image.hidden);
         assert!(image.bounds().center().len() < 0.01, "in the middle of the hoop");
         assert_eq!(s.pick_image(P::default()), None, "a drag there is the artwork's");
         assert!(!s.has_selection());
-        assert!(s.status.contains("locked"), "{}", s.status);
-        assert_eq!(s.undo.len(), 1);
+        assert!(s.ws.status.contains("locked"), "{}", s.ws.status);
+        assert_eq!(s.ed.undo.len(), 1);
         s.apply_history(History::Undo);
-        assert!(s.doc.images().unwrap().is_empty());
+        assert!(s.ed.doc.images().unwrap().is_empty());
     }
 
     #[test]
     fn an_opacity_being_set_is_its_own_documents() {
         let mut s = studio();
         let id = add(&mut s);
-        let steps = s.undo.len();
+        let steps = s.ed.undo.len();
         let set = |s: &mut Studio, to| {
             s.images.strength = Some(Strength {
                 rec: s.session.rec,
@@ -1391,7 +1385,7 @@ mod tests {
         set(&mut s, 0.35);
         s.keep_image_strength(&ctx);
         assert!(s.images.strength.is_none());
-        assert_eq!(s.undo.len(), steps);
+        assert_eq!(s.ed.undo.len(), steps);
         // Another tab, whose image has the same id.
         set(&mut s, 0.8);
         s.new_tab();
@@ -1419,26 +1413,26 @@ mod tests {
         let id = add(&mut s);
         let center = s.selection_bounds().center();
         s.run_action(crate::commands::Action::Lock);
-        assert!(s.doc.images().unwrap()[0].locked);
+        assert!(s.ed.doc.images().unwrap()[0].locked);
         assert_eq!(s.pick_image(center), None);
         assert!(!s.has_selection());
         s.apply_history(History::Undo);
-        assert!(!s.doc.images().unwrap()[0].locked);
+        assert!(!s.ed.doc.images().unwrap()[0].locked);
         s.set_selection_ids(&[SelectionId::Image(id.clone())]);
         s.run_action(crate::commands::Action::Hide);
-        assert!(s.doc.images().unwrap()[0].hidden);
+        assert!(s.ed.doc.images().unwrap()[0].hidden);
         assert_eq!(s.pick_image(center), None);
         assert!(!s.transform_selected(translation(P::new(10., 0.)), "Moved"));
         s.apply_history(History::Undo);
         s.set_selection_ids(&[SelectionId::Image(id)]);
         s.delete_selection();
-        assert!(s.doc.images().unwrap().is_empty());
+        assert!(s.ed.doc.images().unwrap().is_empty());
         s.apply_history(History::Undo);
-        assert_eq!(s.doc.images().unwrap().len(), 1);
+        assert_eq!(s.ed.doc.images().unwrap().len(), 1);
         s.apply_history(History::Undo); // image insertion
-        assert!(s.doc.images().unwrap().is_empty());
+        assert!(s.ed.doc.images().unwrap().is_empty());
         s.apply_history(History::Redo);
-        assert_eq!(s.doc.images().unwrap().len(), 1);
+        assert_eq!(s.ed.doc.images().unwrap().len(), 1);
     }
 
     #[test]
@@ -1449,17 +1443,17 @@ mod tests {
             s.images.worker.is_none(),
             "inserting doesn't decode on UI thread"
         );
-        let source = s.doc.references[0].source.clone();
+        let source = s.ed.doc.references[0].source.clone();
         let id = texture(&mut s);
-        let snapshot = s.doc.clone();
+        let snapshot = s.ed.doc.clone();
         s.new_tab();
         s.images.poll(s.egui_ctx.as_ref().unwrap());
         assert_eq!(s.images.cache.len(), 1);
         s.switch_tab(0);
-        assert!(Arc::ptr_eq(&source, &s.doc.references[0].source));
+        assert!(Arc::ptr_eq(&source, &s.ed.doc.references[0].source));
         assert_eq!(texture(&mut s), id);
         assert!(s.images.pending.is_none());
-        assert!(Arc::ptr_eq(&snapshot.references, &s.doc.references));
+        assert!(Arc::ptr_eq(&snapshot.references, &s.ed.doc.references));
         drop(snapshot);
         drop(source);
         s.set_document(Document::empty());
@@ -1486,17 +1480,17 @@ mod tests {
         s.set_document(Document::from_svg(&input, "embedded", None).unwrap());
         s.egui_ctx = Some(ctx.clone());
         assert!(s.images.worker.is_none());
-        assert_eq!(s.doc.images().unwrap().len(), 2);
+        assert_eq!(s.ed.doc.images().unwrap().len(), 2);
         let painter = ctx.layer_painter(egui::LayerId::background());
         let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(400., 400.));
-        let image_id = s.doc.images().unwrap()[0].id.clone();
-        s.doc.image_flag(&[image_id.clone()], false, true).unwrap();
+        let image_id = s.ed.doc.images().unwrap()[0].id.clone();
+        s.ed.doc.image_flag(&[image_id.clone()], false, true).unwrap();
         s.paint_images(&painter, rect);
         assert!(
             s.images.worker.is_none(),
             "hidden and external images don't start a decoder"
         );
-        s.doc.image_flag(&[image_id], false, false).unwrap();
+        s.ed.doc.image_flag(&[image_id], false, false).unwrap();
         s.paint_images(&painter, rect);
         assert!(s.images.worker.is_some());
         let texture = texture(&mut s);

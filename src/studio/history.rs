@@ -518,11 +518,11 @@ impl Studio {
     /// on the document without counting as an edit, and again if undoing
     /// to before it was given took it away.
     pub(crate) fn chats_id(&mut self) -> String {
-        let id = match (self.doc.settings.chats.clone(), self.agent.doc_key.clone()) {
+        let id = match (self.ed.doc.settings.chats.clone(), self.agent.doc_key.clone()) {
             (Some(id), _) => id,
             (None, Some(id)) => id,
             (None, None) => {
-                let path = self.doc.path.as_ref().map(|p| p.display().to_string());
+                let path = self.ed.doc.path.as_ref().map(|p| p.display().to_string());
                 self.agent
                     .store
                     .for_doc(None, path.as_deref())
@@ -532,9 +532,9 @@ impl Studio {
             }
         };
         self.agent.doc_key = Some(id.clone());
-        if self.doc.settings.chats.as_deref() != Some(&id) {
-            self.doc.settings.chats = Some(id.clone());
-            self.stable.settings.chats = Some(id.clone());
+        if self.ed.doc.settings.chats.as_deref() != Some(&id) {
+            self.ed.doc.settings.chats = Some(id.clone());
+            self.ed.stable.settings.chats = Some(id.clone());
         }
         id
     }
@@ -595,7 +595,7 @@ impl Studio {
                 let m = Meta {
                     id: new_id(),
                     doc,
-                    path: self.doc.path.as_ref().map(|p| p.display().to_string()),
+                    path: self.ed.doc.path.as_ref().map(|p| p.display().to_string()),
                     title,
                     agent: a.kind,
                     model: a.model().map(str::to_string),
@@ -650,8 +650,8 @@ impl Studio {
         {
             return;
         }
-        let doc = self.doc.settings.chats.clone();
-        let path = self.doc.path.as_ref().map(|p| p.display().to_string());
+        let doc = self.ed.doc.settings.chats.clone();
+        let path = self.ed.doc.path.as_ref().map(|p| p.display().to_string());
         if doc.is_none() && path.is_none() {
             return;
         }
@@ -725,12 +725,12 @@ impl Studio {
     /// This document's kept chats, the latest first.
     pub(crate) fn doc_chats(&mut self) -> Vec<Meta> {
         let doc = self
-            .doc
+            .ed.doc
             .settings
             .chats
             .clone()
             .or_else(|| self.agent.doc_key.clone());
-        let path = self.doc.path.as_ref().map(|p| p.display().to_string());
+        let path = self.ed.doc.path.as_ref().map(|p| p.display().to_string());
         self.agent.store.for_doc(doc.as_deref(), path.as_deref())
     }
 }
@@ -780,8 +780,8 @@ mod tests {
             .push(Entry::Tool("trace_image".into(), String::new(), None));
         s.agent.session = Some("thread-1".into());
         s.keep_chat();
-        assert!(s.doc.settings.chats.is_some(), "the design got its id");
-        assert!(!s.modified, "and that isn't an edit");
+        assert!(s.ed.doc.settings.chats.is_some(), "the design got its id");
+        assert!(!s.ed.modified, "and that isn't an edit");
         if let Some(Entry::Tool(_, _, ok)) = s.agent.log.last_mut() {
             *ok = Some(true);
         }

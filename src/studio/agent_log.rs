@@ -185,10 +185,10 @@ impl crate::app::Studio {
             let a = server.activity.lock().ok()?;
             a.clients.last().map(|c| c.name.clone())
         });
-        let document = if self.doc.name.is_empty() {
+        let document = if self.ed.doc.name.is_empty() {
             "untitled"
         } else {
-            &self.doc.name
+            &self.ed.doc.name
         };
         self.agent_log.write(&entry(
             SystemTime::now(),

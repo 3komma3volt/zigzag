@@ -1108,7 +1108,7 @@ impl Studio {
         let (shapes, left_out, size) = read(&image, colors, most)?;
         // Each color by the thread the picker has nearest it, by the name
         // a lesson clicks it by.
-        let threads = self.palettes.colors(self.palettes.source, self.view_tools.brand);
+        let threads = self.palettes.colors(self.palettes.source, self.brand);
         let nearest = |c: [u8; 3]| -> Option<String> {
             threads
                 .iter()

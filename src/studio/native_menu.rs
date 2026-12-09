@@ -36,6 +36,20 @@ mod imp {
         /// File › Open Recent, and the files it lists now.
         recent: Option<Submenu>,
         recent_shown: Vec<std::path::PathBuf>,
+        /// File › Export's first row, the document's machine.
+        machine: Option<MachineRow>,
+    }
+
+    /// File › Export's machine row and the line under it: put in at the
+    /// top of Export while there's a machine whose file is known, and
+    /// taken out while there isn't.
+    struct MachineRow {
+        sub: Submenu,
+        item: MenuItem,
+        line: PredefinedMenuItem,
+        /// The label it has, while it's in the menu.
+        shown: Option<String>,
+        enabled: bool,
     }
 
     fn code(k: Key) -> Option<Code> {
@@ -82,6 +96,23 @@ mod imp {
             Key::CloseBracket => Code::BracketRight,
             Key::Quote => Code::Quote,
             Key::Comma => Code::Comma,
+            Key::Period => Code::Period,
+            Key::Backslash => Code::Backslash,
+            Key::Backtick => Code::Backquote,
+            Key::Semicolon => Code::Semicolon,
+            Key::Slash => Code::Slash,
+            Key::F1 => Code::F1,
+            Key::F2 => Code::F2,
+            Key::F3 => Code::F3,
+            Key::F4 => Code::F4,
+            Key::F5 => Code::F5,
+            Key::F6 => Code::F6,
+            Key::F7 => Code::F7,
+            Key::F8 => Code::F8,
+            Key::F9 => Code::F9,
+            Key::F10 => Code::F10,
+            Key::F11 => Code::F11,
+            Key::F12 => Code::F12,
             _ => return None,
         })
     }
@@ -93,6 +124,9 @@ mod imp {
         let mut m = CMD_OR_CTRL;
         if sc.shift {
             m |= Modifiers::SHIFT;
+        }
+        if sc.alt {
+            m |= Modifiers::ALT;
         }
         Some(Accelerator::new(m, code(sc.key)?))
     }
@@ -123,19 +157,39 @@ mod imp {
                         self.recent = Some(s);
                         self.fill_recent(studio);
                     }
+                    Entry::Machine => {
+                        let (a, sc) = crate::commands::MACHINE_ITEM;
+                        let sc = studio.shortcut_for_action(a, sc);
+                        self.by_id.insert(id(a), a);
+                        self.machine = Some(MachineRow {
+                            sub: sub.clone(),
+                            item: MenuItem::with_id(id(a), "", false, accel(sc)),
+                            line: PredefinedMenuItem::separator(),
+                            shown: None,
+                            enabled: false,
+                        });
+                        self.sync_machine(studio, ms);
+                    }
                     Entry::Item(a, label, sc) => {
-                        let enabled = studio.action_enabled_with(*a, ms);
+                        let enabled =
+                            studio.action_enabled_with(*a, ms) && studio.keys_dialog.is_none();
+                        let sc = studio.shortcut_for_action(*a, *sc);
                         let checked = studio.action_checked(*a);
                         self.by_id.insert(id(*a), *a);
                         let h = match checked {
                             Some(c) => {
-                                let item =
-                                    CheckMenuItem::with_id(id(*a), tr(label), enabled, c, accel(*sc));
+                                let item = CheckMenuItem::with_id(
+                                    id(*a),
+                                    tr(label),
+                                    enabled,
+                                    c,
+                                    accel(sc),
+                                );
                                 sub.append(&item)?;
                                 Handle::Check(item)
                             }
                             None => {
-                                let item = MenuItem::with_id(id(*a), tr(label), enabled, accel(*sc));
+                                let item = MenuItem::with_id(id(*a), tr(label), enabled, accel(sc));
                                 sub.append(&item)?;
                                 Handle::Plain(item)
                             }
@@ -146,6 +200,36 @@ mod imp {
                 }
             }
             Ok(())
+        }
+
+        /// The machine row as the document in front has it (it's the first
+        /// of Export's entries, so it goes in at the top).
+        fn sync_machine(&mut self, studio: &Studio, ms: &MenuState) {
+            let Some(row) = &mut self.machine else { return };
+            let label = studio.machine_export_label();
+            if label != row.shown {
+                match (&row.shown, &label) {
+                    (Some(_), None) => {
+                        let _ = row.sub.remove(&row.item);
+                        let _ = row.sub.remove(&row.line);
+                    }
+                    (None, Some(_)) => {
+                        let _ = row.sub.insert_items(&[&row.item, &row.line], 0);
+                    }
+                    _ => {}
+                }
+                if let Some(l) = &label {
+                    // (An & in a machine's name is the name's.)
+                    row.item.set_text(l.replace('&', "&&"));
+                }
+                row.shown = label;
+            }
+            let enabled = studio.action_enabled_with(crate::commands::MACHINE_ITEM.0, ms)
+                && studio.keys_dialog.is_none();
+            if enabled != row.enabled {
+                row.item.set_enabled(enabled);
+                row.enabled = enabled;
+            }
         }
 
         /// Open Recent's items, made again from the list as it is now.
@@ -200,6 +284,7 @@ mod imp {
                 state: HashMap::new(),
                 recent: None,
                 recent_shown: Vec::new(),
+                machine: None,
             };
             let ms = studio.menu_state();
             let app = Submenu::new("ZigZag", true);
@@ -264,6 +349,7 @@ mod imp {
                 self.fill_recent(studio);
             }
             let ms = studio.menu_state();
+            self.sync_machine(studio, &ms);
             for (a, h) in &self.items {
                 let edit = matches!(
                     a,
@@ -279,7 +365,9 @@ mod imp {
                         | Action::SelectAll
                         | Action::Deselect
                 );
-                let enabled = studio.action_enabled_with(*a, &ms) && !(typing && edit);
+                let enabled = studio.action_enabled_with(*a, &ms)
+                    && !(typing && edit)
+                    && studio.keys_dialog.is_none();
                 let checked = studio.action_checked(*a);
                 if self.state.get(a) == Some(&(enabled, checked)) {
                     continue;
@@ -309,7 +397,7 @@ mod imp {
         /// whose key it can't name would do nothing at all.
         #[test]
         fn every_command_shortcut_has_a_key_the_menu_knows() {
-            for (a, label, sc) in crate::commands::all_actions() {
+            for &(a, label, sc) in crate::commands::all_actions() {
                 if let Some(sc) = sc.filter(|s| s.cmd) {
                     assert!(super::accel(Some(sc)).is_some(), "{label} ({a:?}): {:?}", sc.key);
                 }

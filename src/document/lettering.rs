@@ -151,6 +151,12 @@ pub struct TextSpec {
     /// [`svg::FontLike`]): kept, so a computer without the font sets the
     /// text in one like it.
     pub like: Option<svg::FontLike>,
+    /// Link Letters: its letters sewn on from one to the next without a
+    /// cut, by a jump or a run, where the thread goes no further than this
+    /// (mm) between them; and each letter finished as near the next as it
+    /// can be. A letter set to cut or not by hand (the Sequence panel's
+    /// `letters`) is as it's set.
+    pub link: Option<(crate::params::Link, f64)>,
 }
 
 /// A path's shape, to know it by wherever it is: places evenly along each
@@ -210,6 +216,7 @@ impl Default for TextSpec {
             path_flip: false,
             kern: Vec::new(),
             like: None,
+            link: None,
         }
     }
 }
@@ -282,9 +289,11 @@ pub fn font_families() -> Vec<String> {
         .faces()
         .flat_map(|f| f.families.first().map(|(n, _)| n.clone()))
         .filter(|n| !n.starts_with('.'))
+        // (And BX fonts: see `formats::bx`.)
+        .chain(crate::formats::bx::names())
         .collect();
     v.sort_by_key(|s| s.to_lowercase());
-    v.dedup();
+    v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((faces, v.clone()));
     v
 }
@@ -320,12 +329,35 @@ pub fn default_font() -> String {
     chosen
 }
 
+fn quote_css_family(name: &str, force: bool) -> String {
+    let generic = matches!(
+        name.to_ascii_lowercase().as_str(),
+        "serif"
+            | "sans-serif"
+            | "monospace"
+            | "cursive"
+            | "fantasy"
+            | "system-ui"
+            | "emoji"
+            | "math"
+            | "fangsong"
+    );
+    if !force && !generic && !name.contains(['\'', '"', ',', '\\']) {
+        return name.to_string();
+    }
+    if name.contains('\'') && !name.contains('"') {
+        format!("\"{name}\"")
+    } else {
+        format!("'{}'", name.replace('\\', "\\\\").replace('\'', "\\'"))
+    }
+}
+
 fn font_attrs(spec: &TextSpec) -> String {
     // The font, then others like it for a computer that hasn't got it
     // (as CSS does it): the text is still in the font where it's here.
     let family = match spec.font_like() {
-        Some(like) => format!("'{}', {}", spec.font.replace('\'', ""), like.fallbacks()),
-        None => spec.font.clone(),
+        Some(like) => format!("{}, {}", quote_css_family(&spec.font, true), like.fallbacks()),
+        None => quote_css_family(&spec.font, false),
     };
     format!(
         "font-family=\"{}\" font-weight=\"{}\" font-style=\"{}\"",
@@ -335,8 +367,12 @@ fn font_attrs(spec: &TextSpec) -> String {
     )
 }
 
-/// Cap height ÷ font size for this font (measured from an "H").
+/// Cap height ÷ font size for this font (measured from an "H"). A BX
+/// font's size is its capitals' height (see `bx::lay_out`).
 fn cap_ratio(spec: &TextSpec) -> f64 {
+    if crate::formats::bx::is_stitch_font(&spec.font) {
+        return 1.0;
+    }
     type Ratios = HashMap<(String, bool, bool, usize), f64>;
     static CACHE: std::sync::Mutex<Option<Ratios>> = std::sync::Mutex::new(None);
     // (With the number of faces there are: a font that wasn't there when
@@ -510,6 +546,10 @@ impl TextSpec {
             s.push_str(";like=");
             s.push_str(like.name());
         }
+        if let Some(link) = self.link {
+            s.push_str(";link=");
+            s.push_str(&crate::params::Link::link_code(link));
+        }
         if !self.kern.is_empty() {
             s.push_str(";kern=");
             s.push_str(
@@ -546,6 +586,7 @@ impl TextSpec {
             path_flip: false,
             kern: Vec::new(),
             like: None,
+            link: None,
         };
         let mut has_font = false;
         for kv in v.split(';') {
@@ -572,6 +613,7 @@ impl TextSpec {
                 "end" => s.path_end = num.map(|n| n.clamp(0.0, 1.0)),
                 "flip" => s.path_flip = v == "1",
                 "like" => s.like = svg::FontLike::parse(v),
+                "link" => s.link = crate::params::Link::parse_link(v),
                 "kern" => {
                     s.kern = v
                         .split(',')
@@ -799,6 +841,10 @@ impl TextSpec {
     /// tracking: as the layout sets two of them between letters. Measured
     /// once for each font, size and tracking (typing asks at every key).
     fn space_advance(&self, font_size: f64) -> f64 {
+        // (A BX font's space is a share of its size: see `bx::lay_out`.)
+        if crate::formats::bx::is_stitch_font(&self.font) {
+            return crate::formats::bx::SPACE * font_size + self.spacing_mm;
+        }
         type Measured = (usize, HashMap<String, f64>);
         static CACHE: std::sync::Mutex<Option<Measured>> = std::sync::Mutex::new(None);
         let sample = format!(
@@ -1176,6 +1222,12 @@ impl Document {
         if spec.path.is_some() {
             return Ok(());
         }
+        // Saved BX lettering opened without its BX font installed keeps its
+        // original digitized stitches in `s.stitches`; folding the scale would
+        // re-set the text in a fallback outline font and discard them.
+        if self.shapes[index].stitches.is_some() && !crate::formats::bx::is_stitch_font(&spec.font) {
+            return Ok(());
+        }
         let s = &self.shapes[index];
         let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
         let Some(n) = doc.descendants().find(|n| {
@@ -1378,6 +1430,8 @@ impl Document {
         let s = &mut self.shapes[index];
         s.geometry = new_shape.geometry;
         s.origin = new_shape.origin;
+        // (A BX font's letters: see `formats::bx`. None for others.)
+        s.stitches = new_shape.stitches;
         s.params.kind = Some(spec.kind);
         s.color = spec.color;
         s.paint = spec.color;
@@ -1603,6 +1657,9 @@ impl Document {
         // refit would round the sharp corners of letters like A and V).
         let path = crate::bezier::from_rings(rings, 0.0);
         let (color, params) = (s.color, s.params.clone());
+        // (A BX font's letters are stitches: the outlines keep them, as
+        // stitches edited by hand would be.)
+        let stitched = s.stitches.as_ref().map(|st| st.placed(s.origin));
         // The text stays recorded in the name, for Convert to Text.
         let words = svg::name_words(&s.id);
         let base = words
@@ -1631,6 +1688,10 @@ impl Document {
         self.shapes[i].params = params;
         self.shapes[i].color = color;
         self.shapes[i].paint = color;
+        if let Some(runs) = stitched {
+            let at = crate::edited::Stitches::at_origin(&runs, self.shapes[i].origin);
+            self.set_stitches(i, at);
+        }
         Ok(i)
     }
 
@@ -2330,6 +2391,218 @@ mod tests {
         let d = Document::from_svg(&svg, "t", None).unwrap();
         let i = (0..d.shapes.len()).find(|&i| d.lettering(i).is_some()).expect("the text is text");
         assert_eq!(d.shapes[i].params.via, Some(vec![crate::params::LinePoint::corner(10.0, 20.0), crate::params::LinePoint::corner(20.0, 20.0)]));
+    }
+
+    /// Oswald "success", satin at 20 mm, with `link`, planned: its cuts,
+    /// and the hops between letters made without one (mm), and how many
+    /// stretches of travel show on top.
+    fn linked_success(link: Option<(crate::params::Link, f64)>) -> (usize, Vec<f64>, usize) {
+        let mut d = Document::empty();
+        let spec = TextSpec { text: "success".into(), font: "Oswald".into(), size_mm: 20.0, kind: Kind::Satin, link, ..TextSpec::default() };
+        d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let des = d.plan();
+        let hops = des
+            .blocks
+            .iter()
+            .flat_map(|b| b.runs.windows(2))
+            .filter(|w| !w[1].trim_before)
+            .filter_map(|w| Some(w[0].pts.last()?.dist(*w[1].pts.first()?) / 10.0))
+            .filter(|&mm| mm > 1.0)
+            .collect();
+        let shows = crate::checks::exposed_travel(&des)
+            .iter()
+            .filter(|e| e.rows >= crate::checks::EXPOSED_ROWS)
+            .count();
+        (des.trim_count(), hops, shows)
+    }
+
+    #[test]
+    fn linked_letters_go_on_from_one_to_the_next_uncut() {
+        // Oswald's "success" at 20 mm: a cut after each letter but the u
+        // (6), and the u's own. Linked at 3 mm with a jump, each letter is
+        // finished beside the next and jumps to it, no jump longer than the
+        // link; the u's own cut stays; nothing shows on top for it.
+        let (cuts, hops, shows) = linked_success(None);
+        assert_eq!((cuts, hops.len(), shows), (6, 0, 0));
+        let (cuts, hops, shows) = linked_success(Some((crate::params::Link::Jump, 3.0)));
+        assert!(cuts <= 1, "{cuts} cuts");
+        assert!(hops.len() >= 5 && hops.iter().all(|&h| h <= 3.0), "{hops:?}");
+        assert_eq!(shows, 0);
+        // A run sews the way across, with no jump.
+        let (cuts, hops, _) = linked_success(Some((crate::params::Link::Run, 3.0)));
+        assert!(cuts <= 1 && hops.is_empty(), "{cuts} cuts, {hops:?}");
+        // Linked no further than the letters come: as unlinked.
+        let (cuts, hops, _) = linked_success(Some((crate::params::Link::Jump, 0.5)));
+        assert_eq!((cuts, hops.len()), (6, 0));
+    }
+
+    #[test]
+    fn a_letter_set_to_cut_stays_cut_in_a_linked_text() {
+        // The Sequence panel's word wins: "success" linked, its first
+        // letter set to be cut after.
+        let mut d = Document::empty();
+        let spec = TextSpec {
+            text: "success".into(),
+            font: "Oswald".into(),
+            size_mm: 20.0,
+            kind: Kind::Satin,
+            link: Some((crate::params::Link::Jump, 3.0)),
+            ..TextSpec::default()
+        };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let linked = d.plan().trim_count();
+        d.shapes[i].params.letters = Some(vec![(0, crate::params::Link::Trim)]);
+        assert_eq!(d.plan().trim_count(), linked + 1);
+        // Setting an explicit Jump on a letter still allows Link Letters to split
+        // the preceding column to finish beside the next letter.
+        d.shapes[i].params.letters = Some(vec![(0, crate::params::Link::Jump)]);
+        assert!(d.plan().trim_count() <= linked);
+    }
+
+    #[test]
+    fn link_letters_split_underlay_stays_covered_with_bounded_travel_stitches() {
+        // Closed-ring + curved letters ("COLO" in Oswald at 22 mm) linked with
+        // a jump must link across letters without exposing visible travel or
+        // adding internal trims.
+        let mut unlinked = Document::empty();
+        let unlinked_spec = TextSpec {
+            text: "COLO".into(),
+            font: "Oswald".into(),
+            size_mm: 22.0,
+            kind: Kind::Satin,
+            link: None,
+            ..TextSpec::default()
+        };
+        unlinked.add_lettering(&unlinked_spec, (0.0, 0.0)).unwrap();
+        let unlinked_trims = unlinked.plan().trim_count();
+
+        let mut d = Document::empty();
+        let spec = TextSpec {
+            link: Some((crate::params::Link::Jump, 6.0)),
+            ..unlinked_spec
+        };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let plan = d.plan();
+        assert!(
+            plan.trim_count() == 0 && unlinked_trims >= 3,
+            "expected linked trims 0 (got {}), unlinked {unlinked_trims}",
+            plan.trim_count()
+        );
+        let (_, _, shows) = linked_success(Some((crate::params::Link::Jump, 3.0)));
+        assert_eq!(shows, 0);
+        // Personalising a template with per-letter overrides must clear stale letter overrides.
+        d.shapes[i].params.letters = Some(vec![(0, crate::params::Link::Trim)]);
+        let (named, ni) = d.with_name(i, "AMY").unwrap();
+        assert!(named.shapes[ni].params.letters.is_none());
+    }
+
+    #[test]
+    fn link_letters_is_kept_with_the_text() {
+        let mut d = Document::empty();
+        let spec = TextSpec { text: "Hi".into(), link: Some((crate::params::Link::Run, 2.5)), ..TextSpec::default() };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        assert_eq!(d.lettering(i).unwrap().link, Some((crate::params::Link::Run, 2.5)));
+        let back = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        let j = (0..back.shapes.len()).find(|&j| back.lettering(j).is_some()).unwrap();
+        assert_eq!(back.lettering(j).unwrap().link, Some((crate::params::Link::Run, 2.5)));
+        // Off is not written at all.
+        let plain = TextSpec { text: "Hi".into(), ..TextSpec::default() };
+        assert!(!plain.data_attr().contains("link="));
+        assert_eq!(crate::params::Link::parse_link("t3"), None);
+        assert_eq!(crate::params::Link::parse_link("j0"), None);
+        assert_eq!(crate::params::Link::parse_link("j99"), Some((crate::params::Link::Jump, 20.0)));
+    }
+
+    /// The `measured` totals of the letter `c` in `font`, satin at 20 mm.
+    fn measured_in(font: &str, c: char) -> crate::design::measure::Lettered {
+        let mut d = Document::empty();
+        let spec = TextSpec { text: c.to_string(), font: font.into(), size_mm: 20.0, kind: Kind::Satin, ..TextSpec::default() };
+        d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        crate::design::measure::measured(&d.shapes, &[], &d.plan_options())
+    }
+
+    #[test]
+    fn a_column_between_flat_edges_starts_square_across_them() {
+        // A t's stem and an N's stroke end on flat edges. They were sewn
+        // between points found a little way in from those edges, the rows
+        // fanning from them at a slant (Bebas Neue t: 2 pointed ends, lean
+        // 5, 8 skewed rows; Righteous N: 5 pointed, lean 10, 21 skewed).
+        let l = measured_in("Bebas Neue", 't');
+        assert!(l.pointed == 0 && l.skewed == 0 && l.lean <= 1, "t: {l:?}");
+        let l = measured_in("Righteous", 'N');
+        assert!(l.pointed <= 1 && l.skewed == 0 && l.lean <= 3, "N: {l:?}");
+        for l in [measured_in("Bebas Neue", 't'), measured_in("Righteous", 'N')] {
+            assert!(l.astray == 0 && l.outside == 0 && l.bare == 0, "{l:?}");
+        }
+    }
+
+    /// The `measured` totals of the letters in `letters` set one at a time
+    /// in `font`, satin at 20 mm: crowded needle points, stitches off the
+    /// shape, needle points outside it, cloth left bare (hundredths of a
+    /// square mm) and column ends that come to a point.
+    fn alphabet(font: &str, letters: &str) -> [usize; 5] {
+        let mut sum = [0; 5];
+        for c in letters.chars() {
+            let mut d = Document::empty();
+            let spec = TextSpec { text: c.to_string(), font: font.into(), size_mm: 20.0, kind: Kind::Satin, ..TextSpec::default() };
+            d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+            let l = crate::design::measure::measured(&d.shapes, &[], &d.plan_options());
+            for (s, v) in sum.iter_mut().zip([l.crowded, l.astray, l.outside, l.bare, l.pointed]) {
+                *s += v;
+            }
+        }
+        sum
+    }
+
+    #[test]
+    fn flat_ended_columns_leave_letters_no_worse() {
+        // Letters that end flat (an i, a j, a u, a t, an H, a V) in Bebas
+        // Neue, as they came out before columns could end flat where a
+        // letter has no cut to end at: 14 crowded needle points, none
+        // astray, outside or bare, 10 pointed ends. Nothing more of
+        // astray, outside or bare, fewer pointed ends, and the crowded
+        // points a couple more at most.
+        let [crowded, astray, outside, bare, pointed] = alphabet("Bebas Neue", "iujtHV");
+        assert!(crowded <= 14 + 3, "{crowded} crowded");
+        assert!(astray == 0 && outside == 0 && bare == 0, "astray {astray}, outside {outside}, bare {bare}");
+        assert!(pointed < 10, "{pointed} pointed ends");
+    }
+
+    #[test]
+    fn flat_ended_columns_are_kept_only_where_nothing_is_worse() {
+        // Where a piece could end flat but its columns then heap more
+        // needle points or lean more (Oswald's t and k, Righteous's n and
+        // y: ended flat, 12 crowded points become 24 and 2 become 10), the
+        // columns between points stand.
+        let [crowded, astray, outside, bare, _] = alphabet("Oswald", "tkc");
+        assert!(crowded <= 12, "Oswald t k c: {crowded} crowded");
+        assert!(astray == 0 && outside == 0 && bare == 0, "astray {astray}, outside {outside}, bare {bare}");
+        let [crowded, astray, outside, bare, _] = alphabet("Righteous", "ny");
+        assert!(crowded <= 2, "Righteous n y: {crowded} crowded");
+        assert!(astray == 0 && outside == 0 && bare == 0, "astray {astray}, outside {outside}, bare {bare}");
+    }
+
+    #[test]
+    fn a_stem_is_one_column_with_the_stroke_that_leaves_it_carried_into_it() {
+        // Where an arch or an arm leaves the side of a stem it's cut along
+        // the stem's side, the stem one straight column and the stroke
+        // ended against it, square and carried on into it: not at the
+        // neck of the arch, the stem's stitches fanning round the notch and
+        // the arch's last ones with them. Oswald's h: 10 crowded needle
+        // points before, 7 after; its r: stitches 25 degrees from square
+        // before, 13 after, a pointed end and 2 seams gone. (Righteous's m
+        // carried into its stems crowded less but seamed and skewed more:
+        // it stays as it was, 0 seams and a skewed stitch.)
+        let h = measured_in("Oswald", 'h');
+        assert!(h.crowded <= 7, "Oswald h: {} crowded", h.crowded);
+        let r = measured_in("Oswald", 'r');
+        assert!(r.lean <= 14, "Oswald r: {} lean", r.lean);
+        assert!(r.pointed == 0 && r.seams == 0, "Oswald r: {} pointed, {} seams", r.pointed, r.seams);
+        let m = measured_in("Righteous", 'm');
+        assert!(m.seams == 0 && m.skewed <= 1, "Righteous m: {} seams, {} skewed", m.seams, m.skewed);
+        for l in [&h, &r, &m] {
+            assert!(l.astray == 0 && l.outside == 0 && l.bare == 0, "{l:?}");
+        }
     }
 
     #[test]

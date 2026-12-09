@@ -416,7 +416,7 @@ fn shortcut_command(key: Key, shift: bool) -> Option<(Action, commands::Sc, Vec<
         }
         None
     }
-    let want = commands::Sc { key, cmd: true, shift };
+    let want = commands::Sc { key, cmd: true, shift, alt: false };
     commands::menus()
         .into_iter()
         .find_map(|(title, entries)| walk(&mut vec![tr(title)], &entries, want))
@@ -442,6 +442,7 @@ pub(crate) fn of_files(a: Action) -> bool {
             | ExportNames
             | Share
             | OpenFromCloud
+            | Browse
             | SaveToCloud
             | SendToMachine
             | Quit
@@ -1538,7 +1539,7 @@ struct Hand {
     tool: Tool,
     pen: Vec<zigzag::bezier::Anchor>,
     pen_base: Vec<zigzag::bezier::Anchor>,
-    pen_continue: Option<(usize, usize)>,
+    pen_continue: Option<(usize, usize, bool)>,
 }
 
 /// A lesson being saved as a video: played from its start again, with the
@@ -1606,6 +1607,7 @@ fn ending(which: usize) -> crate::film::Ending {
 }
 
 /// How a video made of the window ended.
+#[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
 enum Filmed {
     Saved,
     /// A step couldn't be shown, and why.
@@ -2914,8 +2916,8 @@ impl Studio {
         if self.teach_alt_click() {
             return p;
         }
-        let v = &self.view_tools;
-        let first = match self.tool {
+        let v = &self.ws.view_tools;
+        let first = match self.ws.tool {
             Tool::Curvature if v.curve.pts.len() >= 3 => v.curve.pts.first().map(|q| q.0),
             Tool::Pen if v.pen.len() >= 2 => v.pen.first().map(|a| a.p),
             _ => None,
@@ -2947,8 +2949,8 @@ impl Studio {
 
     fn teach_crowded_from(&self, canvas: Rect, at: Pos2, skip: usize) -> Option<usize> {
         const REACH: f32 = 6.0;
-        let v = &self.view_tools;
-        let pts: Vec<P> = match self.tool {
+        let v = &self.ws.view_tools;
+        let pts: Vec<P> = match self.ws.tool {
             Tool::Curvature => v.curve.pts.iter().map(|q| q.0).collect(),
             Tool::Pen => v.pen.iter().map(|a| a.p).collect(),
             _ => return None,
@@ -2956,7 +2958,7 @@ impl Studio {
         pts.iter()
             .enumerate()
             .skip(skip)
-            .find(|(_, p)| (self.view.to_screen(canvas, **p) - at).length() <= REACH)
+            .find(|(_, p)| (self.ws.view.to_screen(canvas, **p) - at).length() <= REACH)
             .map(|(k, _)| k + 1)
     }
 
@@ -2968,7 +2970,7 @@ impl Studio {
             Where::Mm(x, y) => P::new(x * 10.0, y * 10.0),
             Where::Object(name, _) | Where::Pick(name) => {
                 let v = name.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::String(name.clone()));
-                let b = shape_bounds(&self.doc.shapes[self.resolve(Some(&v)).ok()?]);
+                let b = shape_bounds(&self.ed.doc.shapes[self.resolve(Some(&v)).ok()?]);
                 let (fx, fy) = match w {
                     Where::Object(_, Some(at)) => *at,
                     _ => (0.5, 0.5),
@@ -2977,7 +2979,7 @@ impl Studio {
             }
             _ => return None,
         };
-        Some(self.view.to_screen(self.canvas_rect, at))
+        Some(self.ws.view.to_screen(self.ws.canvas_rect, at))
     }
 
     /// How far to slide the view so that `spots` on the canvas (all in
@@ -3242,7 +3244,7 @@ impl Studio {
     /// Where `w` is on screen now, or why it can't be shown.
     fn teach_locate(&mut self, ctx: &egui::Context, w: &Where, bar: Rect) -> Result<Spot, Miss> {
         let screen = ctx.content_rect();
-        let canvas = self.canvas_rect;
+        let canvas = self.ws.canvas_rect;
         match w {
             Where::Label { label, panel, role } => {
                 let within = match panel {
@@ -3330,11 +3332,11 @@ impl Studio {
                 // row may go by the same name). Further down the list, or
                 // under a group that's closed, it isn't: the teacher has
                 // the list brought to it, and looks again.
-                let row = self.dock_ui.layer_row(self.doc.shapes[i].uid, list == PanelId::Sequence, ctx.cumulative_frame_nr());
+                let row = self.dock_ui.layer_row(self.ed.doc.shapes[i].uid, list == PanelId::Sequence, ctx.cumulative_frame_nr());
                 let Some((row, on_name)) = row else {
                     return Err(Miss::No(format!(
                         "the row of \"{}\" isn't in the {} panel's list, even scrolled to and with its group opened: click the object on the canvas instead, {{\"object\": …}}",
-                        self.names[i],
+                        self.ed.names[i],
                         list.title()
                     )));
                 };
@@ -3342,7 +3344,7 @@ impl Studio {
                 // (Pressed on its name: the middle of a narrow row, or
                 // of one set in under its groups, is its Stitch Type
                 // button.)
-                self.teach_find(ctx, &self.names[i].clone(), Some(Kind::Row), within, screen, bar)
+                self.teach_find(ctx, &self.ed.names[i].clone(), Some(Kind::Row), within, screen, bar)
                     .map(|r| if r.contains(on_name) { Spot::At(r, on_name) } else { Spot::Control(r) })
             }
             Where::Strip(label, flyout) => {
@@ -3379,7 +3381,7 @@ impl Studio {
                 // leaves none bare: where the pointer is, or the canvas's
                 // middle. It's a place to show the click at, no more.)
                 let open = |s: Pos2| !bar.expand(8.0).contains(s) && over_at(ctx, s).is_none();
-                let tol = 6.0 * 10.0 / self.view.scale as f64;
+                let tol = 6.0 * 10.0 / self.ws.view.scale as f64;
                 let from = self.teach.pointer;
                 let room = canvas.shrink(canvas.width().min(canvas.height()) * 0.08);
                 const N: usize = 12;
@@ -3388,7 +3390,7 @@ impl Studio {
                     .collect();
                 spots.sort_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
                 let bare = spots.iter().copied().find(|s| {
-                    open(*s) && self.pick(self.view.to_design(canvas, *s), tol).is_none() && self.handle_at(canvas, *s).is_none()
+                    open(*s) && self.pick(self.ws.view.to_design(canvas, *s), tol).is_none() && self.handle_at(canvas, *s).is_none()
                 });
                 let at = bare
                     .or_else(|| canvas.contains(from).then_some(from))
@@ -3398,7 +3400,7 @@ impl Studio {
             }
             Where::Mm(x, y) => {
                 let given = P::new(x * 10.0, y * 10.0);
-                let at = self.view.to_screen(canvas, self.teach_closing_spot(given));
+                let at = self.ws.view.to_screen(canvas, self.teach_closing_spot(given));
                 if let Some(k) = self.teach_crowded(canvas, at, given) {
                     return Err(Miss::No(format!(
                         "({x}, {y}) mm is so close to point {k} of the shape being drawn, as the view is, that a click there takes that point instead of adding one: zoom in on the part first ({{\"zoom\": {{\"mm\": [{x}, {y}], \"across_mm\": 10}}}}), or leave this point out"
@@ -3425,7 +3427,7 @@ impl Studio {
             Where::Connection(name) => {
                 let v = name.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::String(name.clone()));
                 let i = self.resolve(Some(&v))?;
-                let (uid, name) = (self.doc.shapes[i].uid, self.names[i].clone());
+                let (uid, name) = (self.ed.doc.shapes[i].uid, self.ed.names[i].clone());
                 if !self.prefs.edit_connections {
                     return Err(Miss::No(
                         "connections can't be taken hold of with View › Editable Connections off: turn it on in a step before, {\"menu\": \"View › Editable Connections\"}".into(),
@@ -3434,7 +3436,7 @@ impl Studio {
                 if self.shows_shapes() {
                     return Err(Miss::No("the Shapes view shows no connections: {\"click\": \"Thread\"} at the foot of the window first".into()));
                 }
-                if !matches!(self.tool, Tool::Select | Tool::Direct) {
+                if !matches!(self.ws.tool, Tool::Select | Tool::Direct) {
                     return Err(Miss::No("a connection is clicked with the Select tool: {\"tool\": \"Select\"} first".into()));
                 }
                 let ways = self.connections();
@@ -3458,7 +3460,7 @@ impl Studio {
             Where::Object(name, at) => {
                 let v = name.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::String(name.clone()));
                 let i = self.resolve(Some(&v))?;
-                let b = shape_bounds(&self.doc.shapes[i]);
+                let b = shape_bounds(&self.ed.doc.shapes[i]);
                 let point = |fx: f64, fy: f64| {
                     P::new(b.min.x + (b.max.x - b.min.x) * fx, b.min.y + (b.max.y - b.min.y) * fy)
                 };
@@ -3469,18 +3471,18 @@ impl Studio {
                         && ctx.layer_id_at(s).is_none_or(|l| l.order == egui::Order::Background)
                 };
                 if let Some((fx, fy)) = at {
-                    let s = self.view.to_screen(canvas, point(*fx, *fy));
+                    let s = self.ws.view.to_screen(canvas, point(*fx, *fy));
                     return if open(s) {
                         Ok(Spot::Point(s))
                     } else {
-                        Err(Miss::No(format!("that spot on {} is out of view or under a panel", self.names[i])))
+                        Err(Miss::No(format!("that spot on {} is out of view or under a panel", self.ed.names[i])))
                     };
                 }
                 // Where a click takes this object and no other: the spot
                 // nearest the middle of its box that does.
                 // (As the canvas takes a click: its reach, and a handle
                 // of what's selected before what's under it.)
-                let tol = 6.0 * 10.0 / self.view.scale as f64;
+                let tol = 6.0 * 10.0 / self.ws.view.scale as f64;
                 // Tried in the order a hand would aim: the middle of its
                 // box and outward, for an area; along its own line, from
                 // the line's middle, for a stroke (a thin line crosses
@@ -3492,7 +3494,7 @@ impl Studio {
                     .collect();
                 grid.sort_by(|a, b| a.0.total_cmp(&b.0));
                 use zigzag::svg::Geometry;
-                let lines: Vec<&Vec<P>> = match &self.doc.shapes[i].geometry {
+                let lines: Vec<&Vec<P>> = match &self.ed.doc.shapes[i].geometry {
                     Geometry::Fill { rings, .. } => rings.iter().collect(),
                     Geometry::Stroke { lines, .. } => lines.iter().map(|(l, _)| l).collect(),
                 };
@@ -3510,16 +3512,16 @@ impl Studio {
                     }
                 }
                 on_line.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let stroke = matches!(self.doc.shapes[i].geometry, Geometry::Stroke { .. });
+                let stroke = matches!(self.ed.doc.shapes[i].geometry, Geometry::Stroke { .. });
                 let (first, then) = if stroke { (on_line, grid) } else { (grid, on_line) };
                 let found = first.into_iter().chain(then).map(|(_, p)| p).find_map(|p| {
-                    let s = self.view.to_screen(canvas, p);
+                    let s = self.ws.view.to_screen(canvas, p);
                     (open(s) && self.pick(p, tol) == Some(i) && self.handle_at(canvas, s).is_none()).then_some(s)
                 });
                 found.map(Spot::Point).ok_or_else(|| {
                     Miss::No(format!(
                         "{} can't be clicked on the canvas now: it's out of view, under a panel, covered by other objects, locked or hidden. Click \"Zoom to Fit\" first, or use its row in the Layers panel ({{\"layer\": …}})",
-                        self.names[i]
+                        self.ed.names[i]
                     ))
                 })
             }
@@ -3765,7 +3767,7 @@ impl Studio {
         // (What they had before any lesson: one given in another's place
         // goes back to the same.)
         let was = self.teach.was.take().unwrap_or_else(|| Was {
-            tool: self.tool,
+            tool: self.ws.tool,
             dock: self.dock.clone(),
             folds: self.prefs.folds.clone(),
         });
@@ -3777,7 +3779,7 @@ impl Studio {
             self.toggle_agent();
             self.teach.agent_away = true;
         }
-        let pointer = self.teach.left_at.unwrap_or(self.canvas_rect.center());
+        let pointer = self.teach.left_at.unwrap_or(self.ws.canvas_rect.center());
         // (A new lesson is what the teacher answered with.)
         self.teach.ask.waiting = None;
         self.teach.ask.reply = None;
@@ -3892,7 +3894,7 @@ impl Studio {
         let Some(was) = was else { return };
         // (Beside their own design the tool in hand is the one they took
         // there themselves.)
-        if !beside && self.tool != was.tool {
+        if !beside && self.ws.tool != was.tool {
             self.set_tool(was.tool);
         }
         self.dock = was.dock;
@@ -3919,12 +3921,12 @@ impl Studio {
             && self.teach.split.is_none()
             && self.session.rec == run.rec
         {
-            self.view = to;
+            self.ws.view = to;
         } else if let Some(to) = run.own_view.take()
             && self.teach.split.is_none()
             && self.session.rec == run.rec
         {
-            self.view = to;
+            self.ws.view = to;
         }
         // (Nothing of a step cut short is left for the next lesson, or
         // for the person's next file dialog.)
@@ -3950,10 +3952,9 @@ impl Studio {
         self.teach.menus = false;
         self.teach.was = None;
         // Stop any in-flight `join` rehearsal before dropping `self.teach.origin`
-        // so its child process doesn't lose its working directory mid-run.
-        if self.teach.rehearsal.as_ref().is_some_and(|r| r.is_joining()) {
-            self.teach.rehearsal = None;
-        }
+        // so its child process doesn't lose its working directory mid-run, and
+        // reply to any parked MCP caller instead of dropping its channel silently.
+        self.cancel_joining_rehearsal();
         self.teach.origin = None;
         self.teach.ahead = None;
         self.teach.ahead_tried = false;
@@ -4034,7 +4035,7 @@ impl Studio {
             Ok(())
         });
         self.replan_soon();
-        let key = crate::review::doc_key(&self.doc);
+        let key = crate::review::doc_key(&self.ed.doc);
         if let Some(s) = &mut self.teach.split {
             s.own_key = key;
         }
@@ -4042,12 +4043,12 @@ impl Studio {
 
     /// What the document in front has in hand, taken from the window.
     fn teach_hand_take(&mut self) -> Hand {
-        let v = &mut self.view_tools;
+        let v = &mut self.ws.view_tools;
         v.pen_press = None;
         v.pen_moved = false;
         v.pen_pointer = None;
         Hand {
-            tool: self.tool,
+            tool: self.ws.tool,
             pen: std::mem::take(&mut v.pen),
             pen_base: std::mem::take(&mut v.pen_base),
             pen_continue: v.pen_continue.take(),
@@ -4058,12 +4059,12 @@ impl Studio {
     /// it was left (nothing finished or let go by the change: that's what
     /// taking a tool by hand does), and its path as far as it was drawn.
     fn teach_hand_put(&mut self, h: Hand) {
-        if let Some(slot) = crate::flyout::Group::of(h.tool).and_then(|g| self.view_tools.slot(g)) {
+        if let Some(slot) = crate::flyout::Group::of(h.tool).and_then(|g| crate::flyout::slot(&mut self.ws.view_tools, g)) {
             *slot = h.tool;
         }
-        self.tool = h.tool;
-        self.borrowed = None;
-        let v = &mut self.view_tools;
+        self.ws.tool = h.tool;
+        self.ws.borrowed = None;
+        let v = &mut self.ws.view_tools;
         v.pen = h.pen;
         v.pen_base = h.pen_base;
         v.pen_continue = h.pen_continue;
@@ -4158,7 +4159,7 @@ impl Studio {
     /// Each frame of a split: see the side whose turn it is to the front.
     /// False while the teacher is to wait a frame more for that.
     fn teach_turn(&mut self, teacher: bool, now: f64) -> bool {
-        let planned = !self.dirty && !self.planner.pending;
+        let planned = !self.ed.dirty && !self.ed.planner.pending;
         let Some(s) = &mut self.teach.split else { return true };
         s.frames = s.frames.saturating_add(1);
         if s.teacher_live == teacher {
@@ -4184,9 +4185,9 @@ impl Studio {
         if on {
             // The copy is looked at as theirs is; both fitted to their
             // half, if theirs was all in view and wouldn't be in a half.
-            let (b, c) = (self.design_bounds(), self.canvas_rect);
+            let (b, c) = (self.design_bounds(), self.ws.canvas_rect);
             let half = Rect::from_center_size(c.center(), Vec2::new(c.width() / 2.0, c.height()));
-            let inside = |r: Rect| [b.min, b.max].iter().all(|p| r.contains(self.view.to_screen(r, *p)));
+            let inside = |r: Rect| [b.min, b.max].iter().all(|p| r.contains(self.ws.view.to_screen(r, *p)));
             let fit = !b.is_empty() && inside(c) && !inside(half);
             if fit {
                 self.request_fit();
@@ -4196,16 +4197,16 @@ impl Studio {
             // (The copy starts with the tool in hand, and the path being
             // drawn as far as it is: it's a copy of all of it.)
             let hand = Hand {
-                tool: self.tool,
-                pen: self.view_tools.pen.clone(),
-                pen_base: self.view_tools.pen_base.clone(),
-                pen_continue: self.view_tools.pen_continue,
+                tool: self.ws.tool,
+                pen: self.ws.view_tools.pen.clone(),
+                pen_base: self.ws.view_tools.pen_base.clone(),
+                pen_continue: self.ws.view_tools.pen_continue,
             };
-            let own_key = crate::review::doc_key(&self.doc);
+            let own_key = crate::review::doc_key(&self.ed.doc);
             self.teach.split = Some(Split { other, teacher_live: false, frames: 0, due: None, own_mixed: None, hand, own_key, update_own: false });
             // The teacher's pointer goes with its copy, into the left
             // half: as far across that as it was across the whole.
-            let all = self.teach.area.unwrap_or(self.canvas_rect);
+            let all = self.teach.area.unwrap_or(self.ws.canvas_rect);
             if let Some(run) = &mut self.teach.open
                 && all.contains(run.pointer)
                 && run.down.is_none()
@@ -4215,7 +4216,7 @@ impl Studio {
             }
         } else {
             // (And back out over the whole canvas with it.)
-            let all = self.teach.area.unwrap_or(self.canvas_rect);
+            let all = self.teach.area.unwrap_or(self.ws.canvas_rect);
             if let Some(run) = &mut self.teach.open
                 && all.contains(run.pointer)
                 && run.pointer.x <= all.center().x
@@ -4246,7 +4247,7 @@ impl Studio {
     /// teacher has selected and has in hand, for the lesson to go on from.
     /// False where theirs is kept as it is.
     fn teach_adopt(&mut self, s: Split) -> bool {
-        let theirs = crate::review::doc_key(&self.doc);
+        let theirs = crate::review::doc_key(&self.ed.doc);
         if theirs != s.own_key {
             return false;
         }
@@ -4263,7 +4264,7 @@ impl Studio {
             self.replan_soon();
         }
         let uids: Vec<usize> = other.selected.into_iter().chain(other.multi).collect();
-        let sel: Vec<usize> = (0..self.doc.shapes.len()).filter(|&i| uids.contains(&self.doc.shapes[i].uid)).collect();
+        let sel: Vec<usize> = (0..self.ed.doc.shapes.len()).filter(|&i| uids.contains(&self.ed.doc.shapes[i].uid)).collect();
         self.set_selection(&sel);
         let _ = self.teach_hand_take();
         self.teach_hand_put(hand);
@@ -4281,7 +4282,7 @@ impl Studio {
         let resp = ui
             .interact(pane, ui.scope_id().with("teach beside"), egui::Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Grab);
-        let live = self.view;
+        let live = self.ws.view;
         let Some(split) = &mut self.teach.split else {
             return;
         };
@@ -4343,7 +4344,7 @@ impl Studio {
         };
         let painter = ui.painter_at(all);
         painter.rect_filled(beside, 0.0, pal.desk);
-        let view = split.other.view_or(self.view);
+        let view = split.other.view_or(self.ws.view);
         self.draw_pane(&painter, beside, &view, split.other.design(), 2, (1 << 50) + self.teach.turns);
         // (Set back a little: it isn't the one being worked on.)
         painter.rect_filled(beside, 0.0, pal.desk.gamma_multiply(0.3));
@@ -4395,7 +4396,7 @@ impl Studio {
     /// popup, an open menu, a mode's bar), with its place and its layer.
     fn teach_windows(&self, ctx: Option<&egui::Context>) -> Vec<(String, Rect, Option<egui::LayerId>)> {
         // (Not the one everything is in.)
-        let canvas = self.canvas_rect;
+        let canvas = self.ws.canvas_rect;
         let seen = self.teach.seen();
         let mut out: Vec<(String, Rect, Option<egui::LayerId>)> = seen
             .iter()
@@ -4450,7 +4451,7 @@ impl Studio {
         let area = ctx.memory(|m| m.area_rect(over.id));
         let title = seen
             .iter()
-            .find(|s| s.role == accesskit::Role::Window && area.is_some_and(|r| r.intersects(s.rect)) && !s.rect.contains_rect(self.canvas_rect))
+            .find(|s| s.role == accesskit::Role::Window && area.is_some_and(|r| r.intersects(s.rect)) && !s.rect.contains_rect(self.ws.canvas_rect))
             .map(|s| s.label.clone());
         let what = match title {
             Some(t) => format!("the {t} window"),
@@ -4501,10 +4502,10 @@ impl Studio {
                 if more > 0 { format!(", and {more} more") } else { String::new() }
             ));
         }
-        if let Some(i) = self.view_tools.stitch_edit.as_ref().and_then(|e| self.doc.shapes.iter().position(|s| s.uid == e.uid)) {
+        if let Some(i) = self.ws.view_tools.stitch_edit.as_ref().and_then(|e| self.ed.doc.shapes.iter().position(|s| s.uid == e.uid)) {
             out.push_str(&format!(
                 " Edit Stitches is still on for {} (Done on its bar leaves it, or Escape: once to let go of the points picked, once more to leave).",
-                self.names.get(i).map(String::as_str).unwrap_or("the object")
+                self.ed.names.get(i).map(String::as_str).unwrap_or("the object")
             ));
         }
         out
@@ -4520,7 +4521,7 @@ impl Studio {
         let subjects = self.subjects();
         let mut kinds: Vec<zigzag::params::Kind> = Vec::new();
         for &i in &subjects {
-            let k = self.doc.shapes[i].params.kind.unwrap_or(zigzag::params::Kind::Fill);
+            let k = self.ed.doc.shapes[i].params.kind.unwrap_or(zigzag::params::Kind::Fill);
             if !kinds.contains(&k) {
                 kinds.push(k);
             }
@@ -4641,13 +4642,13 @@ impl Studio {
 
     fn teach_before(&self) -> Before {
         Before {
-            doc: self.doc.clone(),
-            key: crate::review::doc_key(&self.doc),
-            tool: self.tool,
+            doc: self.ed.doc.clone(),
+            key: crate::review::doc_key(&self.ed.doc),
+            tool: self.ws.tool,
             selected: self
                 .sel_indices()
                 .iter()
-                .filter_map(|&i| self.doc.shapes.get(i).map(|s| s.uid))
+                .filter_map(|&i| self.ed.doc.shapes.get(i).map(|s| s.uid))
                 .collect(),
         }
     }
@@ -4860,7 +4861,7 @@ impl Studio {
             "about".into(),
             json!("The window as it is now: each control by the name a lesson's click takes it by ({\"click\": name}, or {\"label\": name, \"panel\": …, \"kind\": …}). `on` is a choice that's the one chosen, or a switch that's on; `greyed` can't be pressed as things are. A number's box goes by its row's name with kind \"field\", and `value` is what it holds now (in the unit its row shows). What a step changes isn't here until it's done: a setting's rows are only there while an object they apply to is selected (select it with the select tool, then ask again), a menu's, drop-down's or dialog's contents only while it's open (gui_guide's menus and windows topics have those), and a thread's swatch only while the picker is open (its threads' names are under thread_picker here all the same)."),
         );
-        out.insert("tool".into(), json!(crate::glossary::tool(self.tool).name));
+        out.insert("tool".into(), json!(crate::glossary::tool(self.ws.tool).name));
         out.insert(
             "units".into(),
             json!(format!(
@@ -4872,8 +4873,12 @@ impl Studio {
         // clicked by there (open or not).
         {
             let source = self.palettes.source;
-            let mut names: Vec<String> =
-                self.palettes.colors(source, self.view_tools.brand).into_iter().map(|(_, n)| n).collect();
+            let mut names: Vec<String> = self
+                .palettes
+                .colors(source, self.brand)
+                .iter()
+                .map(|(_, n)| n.clone())
+                .collect();
             if let Some(f) = &find {
                 names.retain(|n| plain(n).contains(f.as_str()));
             }
@@ -4893,7 +4898,7 @@ impl Studio {
                 out.insert("thread_picker".into(), Value::Object(t));
             }
         }
-        let selected: Vec<&str> = self.sel_indices().iter().filter_map(|&i| self.names.get(i).map(String::as_str)).collect();
+        let selected: Vec<&str> = self.sel_indices().iter().filter_map(|&i| self.ed.names.get(i).map(String::as_str)).collect();
         out.insert("selected".into(), json!(selected));
         if let Some((n, kinds)) = self.teach_mixed() {
             out.insert(
@@ -4964,7 +4969,7 @@ impl Studio {
         let sel = self.sel_indices();
         !sel.is_empty()
             && sel.iter().all(|&i| {
-                self.doc.shapes.get(i).is_some_and(|s| s.params.kind.unwrap_or(zigzag::params::Kind::Fill) == kind)
+                self.ed.doc.shapes.get(i).is_some_and(|s| s.params.kind.unwrap_or(zigzag::params::Kind::Fill) == kind)
             })
     }
 
@@ -5023,7 +5028,7 @@ impl Studio {
         // (What the step had half done goes first: a path part way drawn
         // would otherwise be added by the change of tool below.)
         self.teach_close_popups();
-        if crate::review::doc_key(&self.doc) != b.key {
+        if crate::review::doc_key(&self.ed.doc) != b.key {
             let doc = b.doc.clone();
             let _ = self.structural(|d| {
                 let (path, name) = (d.path.take(), std::mem::take(&mut d.name));
@@ -5038,7 +5043,7 @@ impl Studio {
         let sel: Vec<usize> = b
             .selected
             .iter()
-            .filter_map(|u| self.doc.shapes.iter().position(|s| s.uid == *u))
+            .filter_map(|u| self.ed.doc.shapes.iter().position(|s| s.uid == *u))
             .collect();
         self.set_selection(&sel);
     }
@@ -5051,21 +5056,21 @@ impl Studio {
         if let Some(ctx) = self.teach.ctx.clone().or_else(|| self.egui_ctx.clone()) {
             egui::Popup::close_all(&ctx);
         }
-        self.drag = None;
-        self.marquee = None;
-        self.angle_drag = None;
-        self.gesture = Default::default();
-        self.shapes.cancel();
-        self.brush.call_off();
-        self.view_tools.curve = Default::default();
-        self.view_tools.pen.clear();
-        self.view_tools.pen_press = None;
-        self.view_tools.pen_continue = None;
-        self.view_tools.column = Default::default();
-        self.view_tools.build.cancel();
-        self.view_tools.lasso.clear();
-        self.view_tools.marker_drag = None;
-        self.view_tools.measuring = false;
+        self.ws.drag = None;
+        self.ws.marquee = None;
+        self.ws.angle_drag = None;
+        self.ws.gesture = Default::default();
+        self.ws.shapes.cancel();
+        self.ws.brush.call_off();
+        self.ws.view_tools.curve = Default::default();
+        self.ws.view_tools.pen.clear();
+        self.ws.view_tools.pen_press = None;
+        self.ws.view_tools.pen_continue = None;
+        self.ws.column = Default::default();
+        self.ws.view_tools.build.cancel();
+        self.ws.view_tools.lasso.clear();
+        self.ws.view_tools.marker_drag = None;
+        self.ws.view_tools.measuring = false;
         self.lettering.typing = None;
         self.cancel_point_drag();
         self.call_off_bracket();
@@ -5074,8 +5079,8 @@ impl Studio {
     /// What's said of an object a step names that the design hasn't got:
     /// the names it has (the newest last), to give it by.
     fn no_such_object(&self, name: &str) -> String {
-        let n = self.names.len();
-        let shown: Vec<&str> = self.names.iter().skip(n.saturating_sub(40)).map(String::as_str).collect();
+        let n = self.ed.names.len();
+        let shown: Vec<&str> = self.ed.names.iter().skip(n.saturating_sub(40)).map(String::as_str).collect();
         format!(
             "there's no object called {name}: the design's objects are {}{} (new ones are numbered on from the highest number the design has, and a picture imported takes one: get_design, or a draft's answer, has their names)",
             if n > shown.len() { "…, " } else { "" },
@@ -5248,7 +5253,7 @@ impl Studio {
         let (path, encoder) = crate::film::encoder_for(&path);
         // (What the status line last said, a file's whereabouts perhaps,
         // isn't for the video.)
-        self.status.clear();
+        self.ws.status.clear();
         let now = self.teach.ctx.as_ref().map_or(0.0, |c| c.input(|i| i.time));
         let shape = self.prefs.teach_shape;
         // (By the clock: see `closing`, and `ending`.)
@@ -5272,7 +5277,7 @@ impl Studio {
             },
             speed: FILM_PACE.max(self.prefs.teach_speed as f64).min(FILM_FASTEST),
             wait: false,
-            view: (shape != Shape::Window).then_some(self.view),
+            view: (shape != Shape::Window).then_some(self.ws.view),
             // (Any of them, no two videos in a row alike but by chance.)
             closing: chance / 7,
             card: card_words(&run.lesson).map(|w| (w, None)),
@@ -5285,7 +5290,7 @@ impl Studio {
         if shape != Shape::Window {
             self.fit_pending = true;
             if let (Some(ctx), Some(run)) = (&self.teach.ctx, &mut self.teach.open) {
-                let frame = shape.rest(ctx.content_rect(), self.canvas_rect);
+                let frame = shape.rest(ctx.content_rect(), self.ws.canvas_rect);
                 run.pointer = frame.shrink2(frame.size() * Vec2::new(0.16, 0.3)).clamp(run.pointer);
             }
         }
@@ -5298,7 +5303,7 @@ impl Studio {
     fn teach_film_take(&mut self) -> Option<Filming> {
         let f = self.teach.film.take()?;
         if let Some(view) = f.view {
-            self.view = view;
+            self.ws.view = view;
             self.fit_pending = false;
         }
         Some(f)
@@ -5309,7 +5314,7 @@ impl Studio {
         if let Some(f) = self.teach_film_take() {
             f.rec.cancel();
             self.teach.filmed = Some(Filmed::Failed("it was given up".into()));
-            self.status = tr("The lesson's video wasn't saved.").to_string();
+            self.ws.status = tr("The lesson's video wasn't saved.").to_string();
         }
     }
 
@@ -5356,12 +5361,12 @@ impl Studio {
                         Ok(_) => Filmed::Saved,
                         Err(e) => Filmed::Failed(e.clone()),
                     });
-                    self.status = match r {
+                    self.ws.status = match r {
                         Ok(_) => tr!("Saved the lesson's video: {file}", file = s.path.display()),
                         Err(e) => tr!("Couldn't save the lesson's video: {error}", error = e),
                     };
                     if self.capture.is_some() {
-                        eprintln!("capture: {}", self.status);
+                        eprintln!("capture: {}", self.ws.status);
                     }
                     self.teach.film_saving = None;
                 }
@@ -5584,7 +5589,7 @@ impl Studio {
                     if let Some(to) = run.own_view.take()
                     && self.teach.split.is_none()
                 {
-                    run.view_back = Some((self.view, to, now));
+                    run.view_back = Some((self.ws.view, to, now));
                 }
             } else if matches!(run.state, State::Idle) {
                 // (A step at a time: the rest is the person's to ask for.)
@@ -5593,8 +5598,8 @@ impl Studio {
         }
         if let Some((from, to, since)) = run.view_back {
             let t = ease((((now - since) / 0.6) as f32).clamp(0.0, 1.0)) as f64;
-            self.view.center = from.center + (to.center - from.center) * t;
-            self.view.scale = from.scale * (to.scale / from.scale).powf(t as f32);
+            self.ws.view.center = from.center + (to.center - from.center) * t;
+            self.ws.view.scale = from.scale * (to.scale / from.scale).powf(t as f32);
             if t >= 1.0 {
                 run.view_back = None;
             }
@@ -5611,7 +5616,7 @@ impl Studio {
             && run.bar.expand(12.0).contains(run.pointer)
         {
             let under = run.bar.bottom() + 34.0;
-            let to = if under < self.canvas_rect.bottom() - 24.0 { under } else { run.bar.top() - 64.0 };
+            let to = if under < self.ws.canvas_rect.bottom() - 24.0 { under } else { run.bar.top() - 64.0 };
             let dy = to - run.pointer.y;
             run.pointer.y += dy.signum() * (dy.abs() * 0.2).max(2.0).min(dy.abs());
             sliding = true;
@@ -5651,7 +5656,7 @@ impl Studio {
             && let Some(f) = self.teach_film_take()
         {
             f.rec.cancel();
-            self.status = tr!("Couldn't save the lesson's video: {error}", error = why.clone());
+            self.ws.status = tr!("Couldn't save the lesson's video: {error}", error = why.clone());
             self.teach.filmed = Some(Filmed::Failed(why));
         }
         if let Some(f) = &mut self.teach.film {
@@ -5682,7 +5687,7 @@ impl Studio {
             Some(true) => {
                 if let Some(f) = self.teach_film_take() {
                     self.teach.film_saving = Some(f.rec.stop());
-                    self.status = tr("Saving the lesson's video…").to_string();
+                    self.ws.status = tr("Saving the lesson's video…").to_string();
                 }
             }
             Some(false) => {
@@ -5693,7 +5698,7 @@ impl Studio {
                         _ => String::new(),
                     };
                     self.teach.filmed = Some(Filmed::Step(why));
-                    self.status = tr("A step couldn't be shown, so no video was saved.").to_string();
+                    self.ws.status = tr("A step couldn't be shown, so no video was saved.").to_string();
                 }
             }
             None => {}
@@ -5785,7 +5790,7 @@ impl Studio {
                 {
                     let k = run.at;
                     run.ended.retain(|e| e.step != k);
-                    run.ended.push(Ended { step: k, from, given: step.given.clone(), after: self.teach_before(), view: self.view });
+                    run.ended.push(Ended { step: k, from, given: step.given.clone(), after: self.teach_before(), view: self.ws.view });
                 }
                 run.at += 1;
                 // (Hurried to its end by Next: the step after it is what
@@ -5936,7 +5941,7 @@ impl Studio {
                                 // All of the design in view (it may be
                                 // off the canvas as the view is).
                                 1 => {
-                                    run.own_view.get_or_insert(self.view);
+                                    run.own_view.get_or_insert(self.ws.view);
                                     let fit = menu_command("View > Zoom to Fit").map(|(path, _, sc)| {
                                         let keys = sc.map(|sc| ctx.format_shortcut(&sc.egui())).unwrap_or_default();
                                         format!("{}    {keys}", path.join("  ›  "))
@@ -5968,7 +5973,7 @@ impl Studio {
                             && d.reveals < 2
                         {
                             let want = plain(label);
-                            let threads = self.palettes.colors(self.palettes.source, self.view_tools.brand);
+                            let threads = self.palettes.colors(self.palettes.source, self.brand);
                             let named = threads
                                 .iter()
                                 .find(|(_, n)| plain(n) == want)
@@ -6008,7 +6013,7 @@ impl Studio {
                             && let Ok(i) = self.resolve(Some(&Value::String(name.clone())))
                         {
                             let sequence = self.dock.showing(PanelId::Sequence);
-                            self.dock_ui.layers_reveal = Some((self.doc.shapes[i].uid, sequence, ctx.input(|i| i.time)));
+                            self.dock_ui.layers_reveal = Some((self.ed.doc.shapes[i].uid, sequence, ctx.input(|i| i.time)));
                             d.reveals += 1;
                             d.since = now;
                             d.glide = None;
@@ -6149,14 +6154,14 @@ impl Studio {
                     frame = true;
                 }
                 Op::Zoom(to, part) => {
-                    let canvas = self.canvas_rect;
+                    let canvas = self.ws.canvas_rect;
                     // Its middle, and how big it is (design units).
                     let target = match &to {
                         ZoomTo::Object(name) => {
                             let v = name.parse::<u64>().map(Value::from).unwrap_or_else(|_| Value::String(name.clone()));
                             match (self.resolve(Some(&v)), part) {
                                 (Ok(i), _) => {
-                                    let b = shape_bounds(&self.doc.shapes[i]);
+                                    let b = shape_bounds(&self.ed.doc.shapes[i]);
                                     Some((b.center(), b.width().max(b.height()).max(1.0), 0.3))
                                 }
                                 (Err(e), Part::Reach | Part::Asked) if part != Part::Reach || run.own_view.is_none() => {
@@ -6168,7 +6173,7 @@ impl Studio {
                         ZoomTo::Spot(x, y, across) => Some((P::new(x * 10.0, y * 10.0), across * 10.0, 1.0)),
                     };
                     if let Some((middle, size, part_of)) = target {
-                        let at = self.view.to_screen(canvas, middle);
+                        let at = self.ws.view.to_screen(canvas, middle);
                         let small = canvas.width().min(canvas.height());
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         // (At the lesson's pace: a view drawn in, or the
@@ -6206,13 +6211,13 @@ impl Studio {
                             // the pointer.
                             Part::Own | Part::Asked => {
                                 let asked = part == Part::Asked;
-                                let now_px = (size / 10.0) as f32 * self.view.scale;
+                                let now_px = (size / 10.0) as f32 * self.ws.view.scale;
                                 let goal = if asked && part_of < 1.0 { 0.5 } else { part_of } * small;
                                 let ratio = goal / now_px.max(0.01);
                                 let (speed, long) = if asked { (2.4, 6.0) } else { (1.6, 1.5) };
                                 let step = 1.0 + speed * dt;
                                 let wanted = if asked { (ratio.ln()).abs() > 0.04 } else { ratio > 1.0 };
-                                let stuck = (ratio > 1.0 && self.view.scale >= 119.5) || (ratio < 1.0 && self.view.scale <= 1.01);
+                                let stuck = (ratio > 1.0 && self.ws.view.scale >= 119.5) || (ratio < 1.0 && self.ws.view.scale <= 1.01);
                                 if canvas.shrink(4.0).contains(run.pointer)
                                     && wanted
                                     && !stuck
@@ -6249,7 +6254,7 @@ impl Studio {
                     frame = true;
                 }
                 Op::InView(places) => {
-                    let canvas = self.canvas_rect;
+                    let canvas = self.ws.canvas_rect;
                     let room = canvas.shrink(12.0);
                     let spots: Vec<Pos2> = places.iter().filter_map(|w| self.teach_canvas_spot(w)).collect();
                     // (Out of view by less than the view is wide: the
@@ -6270,7 +6275,7 @@ impl Studio {
                         );
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         d.cleared += 1;
-                        run.own_view.get_or_insert(self.view);
+                        run.own_view.get_or_insert(self.ws.view);
                         d.ops.push_front(Op::Hold(0.15));
                         d.ops.push_front(Op::Slide(by));
                         d.slid = Vec2::ZERO;
@@ -6279,7 +6284,7 @@ impl Studio {
                     }
                     if spots.iter().any(|s| !room.contains(*s)) {
                         let State::Acting(d) = &mut run.state else { unreachable!() };
-                        run.own_view.get_or_insert(self.view);
+                        run.own_view.get_or_insert(self.ws.view);
                         if d.sight == 0 {
                             // All of the design in view, said as it's
                             // done; then looked at again.
@@ -6302,7 +6307,7 @@ impl Studio {
                             .map(|s| ((s.x - mid.x).abs() / (room.width() / 2.0)).max((s.y - mid.y).abs() / (room.height() / 2.0)))
                             .fold(1.0f32, f32::max);
                         // (No further out than the canvas itself goes.)
-                        self.view.scale = (self.view.scale / (most * 1.06)).clamp(1.0, 120.0);
+                        self.ws.view.scale = (self.ws.view.scale / (most * 1.06)).clamp(1.0, 120.0);
                         self.fit_pending = false;
                         // (Looked at again from there, for what may be
                         // over them where they've come to.)
@@ -6325,7 +6330,7 @@ impl Studio {
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         if down > 0.0 && foot + down <= room.bottom() && d.cleared < 3 {
                             d.cleared += 1;
-                            run.own_view.get_or_insert(self.view);
+                            run.own_view.get_or_insert(self.ws.view);
                             d.ops.push_front(Op::Hold(0.15));
                             d.ops.push_front(Op::Slide(Vec2::new(0.0, down)));
                             d.slid = Vec2::ZERO;
@@ -6333,7 +6338,7 @@ impl Studio {
                             return Ok(());
                         } else if d.cleared < 4 {
                             d.cleared += 1;
-                            run.own_view.get_or_insert(self.view);
+                            run.own_view.get_or_insert(self.ws.view);
                             let mid = canvas.center();
                             let up = (mid.y - bar.bottom() - 8.0).max(40.0);
                             let most = spots
@@ -6343,7 +6348,7 @@ impl Studio {
                                     ((s.x - mid.x).abs() / (room.width() / 2.0)).max(if dy < 0.0 { -dy / up } else { dy / (room.height() / 2.0) })
                                 })
                                 .fold(1.0f32, f32::max);
-                            self.view.scale = (self.view.scale / (most * 1.06)).clamp(1.0, 120.0);
+                            self.ws.view.scale = (self.ws.view.scale / (most * 1.06)).clamp(1.0, 120.0);
                             self.fit_pending = false;
                             return Ok(());
                         }
@@ -6356,7 +6361,7 @@ impl Studio {
                         let State::Acting(d) = &mut run.state else { unreachable!() };
                         if d.cleared < 2 {
                             d.cleared += 1;
-                            run.own_view.get_or_insert(self.view);
+                            run.own_view.get_or_insert(self.ws.view);
                             d.ops.push_front(Op::Hold(0.15));
                             d.ops.push_front(Op::Slide(by));
                             d.slid = Vec2::ZERO;
@@ -6372,7 +6377,7 @@ impl Studio {
                     let gone = by * (t * t * (3.0 - 2.0 * t));
                     let step = gone - d.slid;
                     d.slid = gone;
-                    self.view.center = self.view.center - P::new(step.x as f64, step.y as f64) * (10.0 / self.view.scale as f64);
+                    self.ws.view.center = self.ws.view.center - P::new(step.x as f64, step.y as f64) * (10.0 / self.ws.view.scale as f64);
                     self.fit_pending = false;
                     done = t >= 1.0;
                     if done {
@@ -6995,14 +7000,14 @@ impl Studio {
         let screen = ctx.content_rect();
         let beside = self.teach.split.is_some() && self.teach.film.is_none();
         // (Over both panes of a split, where it stays as they take turns.)
-        let canvas = self.teach.area.filter(|_| beside).unwrap_or(self.canvas_rect);
+        let canvas = self.teach.area.filter(|_| beside).unwrap_or(self.ws.canvas_rect);
         let acting = matches!(run.state, State::Acting(_));
         let teachers = acting || matches!(run.state, State::Gap(_)) || self.teach.copy_in_front();
         let p = crate::theme::pal(ctx);
 
         // The bar: over the canvas, at the middle of its top (under an
         // isolation bar, if there's one).
-        let lower = !self.layout.isolated.is_empty() || self.view_tools.stitch_edit.is_some();
+        let lower = !self.ed.isolated.is_empty() || self.ws.view_tools.stitch_edit.is_some();
         // A video of the lesson is being made: the bar is a caption, with
         // larger words and nothing to press (and before it begins, there's
         // only a notice that it's about to).
@@ -7091,11 +7096,11 @@ impl Studio {
         // sentence, while the lesson is under way.
         let in_hand = (!finished && !failed).then(|| {
             use zigzag::i18n::trc;
-            if self.tool == Tool::Shape {
-                let k = self.shapes.kind;
+            if self.ws.tool == Tool::Shape {
+                let k = self.ws.shapes.kind;
                 (k.icon(), tr!("{tool} Tool", tool = tr(k.name())))
             } else {
-                (crate::glossary::icon(self.tool), tr!("{tool} Tool", tool = trc("tool", crate::glossary::tool(self.tool).name)))
+                (crate::glossary::icon(self.ws.tool), tr!("{tool} Tool", tool = trc("tool", crate::glossary::tool(self.ws.tool).name)))
             }
         });
         let mut split = None;
@@ -7124,8 +7129,15 @@ impl Studio {
             let label = if finished { tr("Lesson").to_string() } else { tr!("Step {n} of {count}", n = k + 1, count = n) };
             let words = ctx.fonts_mut(|f| f.layout_no_wrap(say.clone(), egui::FontId::proportional(BAR_SAY), p.text)).size().x;
             let badge = ctx.fonts_mut(|f| f.layout_no_wrap(format!("{}/{}+", k + 1, n), crate::theme::semibold(11.5), p.text)).size().x + 16.0;
-            let most = (canvas.width() - 24.0).clamp(200.0, 600.0);
-            let want = (BAR_PAD * 2.0 + badge + 8.0 + words + 8.0 + CHIP_H + 2.0).min(most);
+            // (End, as on the open bar, beside the way back out.)
+            let end_w = ctx
+                .fonts_mut(|f| f.layout_no_wrap(zigzag::i18n::trc("lesson", "End").to_string(), egui::FontId::proportional(12.0), p.text))
+                .size()
+                .x;
+            let end_w = (end_w + 20.0).max(44.0);
+            let min_w = BAR_PAD * 2.0 + badge + 8.0 + 8.0 + end_w + 8.0 + CHIP_H + 2.0;
+            let most = (canvas.width() - 24.0).clamp(min_w.min(260.0), 600.0 + end_w + 8.0);
+            let want = (min_w + words).clamp(min_w.min(most), most);
             let wide = ctx.animate_value_with_time(egui::Id::unique("teach-bar-collapsed-width"), want, 0.2);
             let corner = Pos2::new(canvas.left() + 10.0, at.y);
             egui::Area::new(bar_layer())
@@ -7147,7 +7159,7 @@ impl Studio {
                                 ui.spacing_mut().item_spacing.x = 8.0;
                                 ui.set_min_height(CHIP_H);
                                 step_badge(ui, k + 1, n, run.more.is_some(), &label, failed && !more, None);
-                                let room = (ui.available_width() - CHIP_H - 8.0).max(0.0);
+                                let room = (ui.available_width() - CHIP_H - 8.0 - end_w - 8.0).max(0.0);
                                 let color = if failed { p.warning } else { p.text };
                                 ui.allocate_ui_with_layout(Vec2::new(room, CHIP_H), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                     ui.set_max_width(room);
@@ -7156,6 +7168,9 @@ impl Studio {
                                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                     if icon_button(ui, Icon::ChevronsRight, tr("Expand the Lesson Bar"), false, CHIP_H).clicked() {
                                         collapse = Some(false);
+                                    }
+                                    if end_button(ui, finished && !more).clicked() {
+                                        asked = Some(Asked::End);
                                     }
                                 });
                             });
@@ -7628,8 +7643,8 @@ impl Studio {
         // canvas, the work the step was about, to be looked at; and where
         // the person's own pointer is, which fades it.)
         let tip_avoid: Vec<Rect> = self
-            .selection_screen_rect(self.canvas_rect)
-            .map(|r| r.intersect(self.canvas_rect))
+            .selection_screen_rect(self.ws.canvas_rect)
+            .map(|r| r.intersect(self.ws.canvas_rect))
             .filter(|r| r.is_positive())
             .into_iter()
             .collect();
@@ -7931,7 +7946,7 @@ impl Studio {
             return Err("teach needs the window (this is ZigZag running without one): tell the person the steps instead, from gui_guide".into());
         }
         // (Its answer waits for the lesson: not a step of something else.)
-        if self.batching || self.person_choosing {
+        if self.ed.batching || self.ed.person_choosing {
             return Err("teach is called by itself, not as a step of batch or of a choice".into());
         }
         if self.teach.ended && self.agent.running() {
@@ -8064,14 +8079,14 @@ mod tests {
 
     fn kind_of(h: &Harness<'_, Studio>, name: &str) -> Option<zigzag::params::Kind> {
         let s = h.state();
-        let i = s.names.iter().position(|n| n == name).unwrap();
-        s.doc.shapes[i].params.kind
+        let i = s.ed.names.iter().position(|n| n == name).unwrap();
+        s.ed.doc.shapes[i].params.kind
     }
 
     #[test]
     fn a_lesson_takes_a_tool_selects_an_object_and_changes_its_stitch_type() {
         let mut h = harness();
-        assert_ne!(h.state().tool, Tool::Direct);
+        assert_ne!(h.state().ws.tool, Tool::Direct);
         let before = kind_of(&h, "sun");
         assert_ne!(before, Some(zigzag::params::Kind::Satin));
         teach(
@@ -8093,17 +8108,17 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(h.state().tool, Tool::Direct);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
         play(&mut h, 3000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.finished());
-        assert_eq!(s.tool, Tool::Select);
-        let sun = s.names.iter().position(|n| n == "sun").unwrap();
+        assert_eq!(s.ws.tool, Tool::Select);
+        let sun = s.ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(s.sel_indices(), [sun]);
         assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
         // The lesson's changes are the person's to undo.
-        assert!(!h.state().undo.is_empty());
+        assert!(!h.state().ed.undo.is_empty());
     }
 
     #[test]
@@ -8124,8 +8139,8 @@ mod tests {
         play(&mut h, 3000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        let disc = s.names.iter().position(|n| n == "disc").unwrap();
-        assert_eq!(s.doc.shapes[disc].params.angle, Some(30.0));
+        let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+        assert_eq!(s.ed.doc.shapes[disc].params.angle, Some(30.0));
     }
 
     #[test]
@@ -8137,8 +8152,8 @@ mod tests {
             let s = h.state_mut();
             s.prefs.compact = true;
             s.prefs.set_fold("more-stitch", false);
-            let disc = s.names.iter().position(|n| n == "disc").unwrap();
-            s.doc.shapes[disc].params.len = None;
+            let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+            s.ed.doc.shapes[disc].params.len = None;
         }
         h.run_steps(3);
         teach(
@@ -8156,8 +8171,8 @@ mod tests {
         play(&mut h, 3000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        let disc = s.names.iter().position(|n| n == "disc").unwrap();
-        assert_eq!(s.doc.shapes[disc].params.len, Some(5.0));
+        let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+        assert_eq!(s.ed.doc.shapes[disc].params.len, Some(5.0));
         assert!(s.prefs.fold_open("more-stitch", false), "More was pressed, and is left open");
         assert_eq!(s.teach.forced, 0);
     }
@@ -8193,8 +8208,8 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(said, "the note says why it wasn't pressed");
-        let disc = s.names.iter().position(|n| n == "disc").unwrap();
-        assert_eq!(s.doc.shapes[disc].params.angle, Some(30.0));
+        let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+        assert_eq!(s.ed.doc.shapes[disc].params.angle, Some(30.0));
         // (One that isn't the type in use is pressed as ever.)
         assert_eq!(kind_of(&h, "disc"), Some(zigzag::params::Kind::Satin));
     }
@@ -8267,8 +8282,8 @@ mod tests {
         let mut h = harness();
         let angle = |h: &Harness<'_, Studio>| {
             let s = h.state();
-            let disc = s.names.iter().position(|n| n == "disc").unwrap();
-            s.doc.shapes[disc].params.angle.unwrap_or(45.0)
+            let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+            s.ed.doc.shapes[disc].params.angle.unwrap_or(45.0)
         };
         let before = angle(&h);
         teach(&mut h, json!({ "steps": [{ "say": "Turn it back 10 degrees.", "do": [
@@ -8286,7 +8301,7 @@ mod tests {
         // picked out, not the design's objects).
         let turned = (angle(&h) - before).rem_euclid(180.0);
         assert!((turned - 170.0).abs() < 0.01, "{before} -> {}", angle(&h));
-        assert!(h.state().selected.is_some() && h.state_mut().run_tool("get_design", &json!({})).content.iter().any(|c| matches!(c, crate::mcp::Content::Text(t) if t.contains("\"selected\":[\"disc\"]"))));
+        assert!(h.state().ed.selected.is_some() && h.state_mut().run_tool("get_design", &json!({})).content.iter().any(|c| matches!(c, crate::mcp::Content::Text(t) if t.contains("\"selected\":[\"disc\"]"))));
     }
 
     #[test]
@@ -8303,7 +8318,7 @@ mod tests {
         h.run_steps(90);
         let run = h.state().teach.open.as_ref().unwrap();
         assert!(!run.bar.expand(10.0).contains(run.pointer), "{:?} in {:?}", run.pointer, run.bar);
-        assert!(h.state().canvas_rect.contains(run.pointer));
+        assert!(h.state().ws.canvas_rect.contains(run.pointer));
     }
 
     #[test]
@@ -8312,7 +8327,7 @@ mod tests {
         // No route is kept in the badge, and nothing sewn across in the
         // open: a drag from where a connection was hoped for would move
         // the object under it. The step says so, and nothing moves.
-        let before = h.state().doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
+        let before = h.state().ed.doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
         teach(&mut h, json!({ "steps": [{ "say": "Bend the way the thread comes.", "do": [
             { "tool": "Select" },
             { "click": { "object": "sun" } },
@@ -8322,7 +8337,7 @@ mod tests {
         play(&mut h, 4000);
         let why = h.state().teach.failure().expect("no connection");
         assert!(why.contains("no connection to sun") && why.contains("Route Thread Along Path"), "{why}");
-        let after = h.state().doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
+        let after = h.state().ed.doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
         assert_eq!(before, after);
         // A place it isn't.
         let r = h.state_mut().run_tool("teach", &json!({ "steps": [{ "say": "x", "do": [{ "click": { "connection": true } }] }] }));
@@ -8340,11 +8355,11 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let before = h.state().doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
+        let before = h.state().ed.doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
         let via = |h: &Harness<'_, Studio>| {
             let s = h.state();
-            let i = s.names.iter().position(|n| n == "sun").unwrap();
-            s.doc.shapes[i].params.via.clone()
+            let i = s.ed.names.iter().position(|n| n == "sun").unwrap();
+            s.ed.doc.shapes[i].params.via.clone()
         };
         let was = via(&h);
         teach(&mut h, json!({ "steps": [{ "say": "Bend the way the thread comes.", "do": [
@@ -8355,7 +8370,7 @@ mod tests {
         ] }] }));
         play(&mut h, 6000);
         assert_eq!(h.state().teach.failure(), None);
-        let after = h.state().doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
+        let after = h.state().ed.doc.shapes.iter().map(shape_bounds).map(|b| b.center()).collect::<Vec<_>>();
         assert_eq!(before, after);
         assert_ne!(via(&h), was);
     }
@@ -8366,13 +8381,13 @@ mod tests {
         h.state_mut().dock.reveal(PanelId::Agent);
         h.run_steps(3);
         assert!(h.state().agent_showing());
-        let wide = h.state().canvas_rect.width();
+        let wide = h.state().ws.canvas_rect.width();
         teach(&mut h, json!({ "steps": [{ "say": "The Hand.", "do": [{ "tool": "Hand" }] }] }));
         h.run_steps(3);
         // Away while the lesson is open (played, and finished too), the
         // canvas with the room it had.
         assert!(!h.state().agent_showing());
-        assert!(h.state().canvas_rect.width() > wide);
+        assert!(h.state().ws.canvas_rect.width() > wide);
         play(&mut h, 3000);
         assert!(h.state().teach.finished() && !h.state().agent_showing());
         // More of the same lesson doesn't bring it out, nor put away one
@@ -8458,7 +8473,7 @@ mod tests {
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
-        assert!(h.state().names.iter().any(|n| n.contains("outline")), "{:?}", h.state().names);
+        assert!(h.state().ed.names.iter().any(|n| n.contains("outline")), "{:?}", h.state().ed.names);
         // And with the submenu opened first, its row clicked as a menu
         // item (which it is to an agent, a button to the tree).
         let mut h = harness();
@@ -8472,7 +8487,7 @@ mod tests {
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
-        assert!(h.state().names.iter().any(|n| n.contains("outline")), "{:?}", h.state().names);
+        assert!(h.state().ed.names.iter().any(|n| n.contains("outline")), "{:?}", h.state().ed.names);
     }
 
     #[test]
@@ -8488,6 +8503,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         let long_ago = Instant::now() - Duration::from_secs(10);
         h.state_mut().teach.parked = Some(Parked { call, at: long_ago });
@@ -8527,6 +8543,7 @@ mod tests {
                 reply: tx,
                 deadline: Instant::now() + Duration::from_secs(120),
                 panel: false,
+                remote: None,
             };
             h.state_mut().teach.look = Some((Parked { call, at: Instant::now() - Duration::from_secs(ago) }, 0));
             h.state_mut().teach.drawn = Some(Instant::now() - Duration::from_secs(ago));
@@ -8553,7 +8570,7 @@ mod tests {
         use crate::threads::Brand;
         let mut h = harness();
         h.state_mut().palettes.source = Source::Chart(Brand::Madeira);
-        h.state_mut().view_tools.brand = Brand::Madeira;
+        h.state_mut().brand = Brand::Madeira;
         h.run_steps(2);
         // One near the chart's end: hundreds of swatches down, and so not
         // among the rows the picker draws when it opens.
@@ -8568,8 +8585,8 @@ mod tests {
         assert_eq!(h.state().teach.failure(), None);
         assert!(h.state().teach.finished());
         let s = h.state();
-        let disc = s.names.iter().position(|n| n == "disc").unwrap();
-        assert_eq!(s.doc.shapes[disc].color, color, "{name}");
+        let disc = s.ed.names.iter().position(|n| n == "disc").unwrap();
+        assert_eq!(s.ed.doc.shapes[disc].color, color, "{name}");
     }
 
     #[test]
@@ -8618,6 +8635,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         h.state_mut().teach.parked = Some(Parked { call, at: Instant::now() });
         play(&mut h, 4000);
@@ -8630,7 +8648,7 @@ mod tests {
     #[test]
     fn an_agent_can_read_whats_on_screen_by_name() {
         let mut h = harness();
-        let disc = h.state().names.iter().position(|n| n == "disc").unwrap();
+        let disc = h.state().ed.names.iter().position(|n| n == "disc").unwrap();
         h.state_mut().set_selection(&[disc]);
         h.run_steps(4);
         let ask = |h: &mut Harness<'_, Studio>, args: Value| {
@@ -8641,6 +8659,7 @@ mod tests {
                 reply: tx,
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(120),
                 panel: false,
+                remote: None,
             };
             h.state_mut().teach_look(call, std::time::Instant::now());
             assert!(rx.try_recv().is_err(), "the window is read first");
@@ -8708,7 +8727,7 @@ mod tests {
         play(&mut h, 3000);
         assert!(h.state().teach.failure().is_some());
         // The person turns Split on while the agent puts the step right.
-        let all = h.state().teach.area.unwrap_or(h.state().canvas_rect);
+        let all = h.state().teach.area.unwrap_or(h.state().ws.canvas_rect);
         h.state_mut().teach.open.as_mut().unwrap().pointer = Pos2::new(all.right() - 40.0, all.center().y);
         h.state_mut().teach_split(true);
         h.run_steps(5);
@@ -8839,7 +8858,7 @@ mod tests {
         play(&mut h, 4000);
         assert!(h.state().teach.finished());
         assert_eq!(kind_of(&h, "sun"), satin);
-        assert_eq!(h.state().tool, Tool::Hand);
+        assert_eq!(h.state().ws.tool, Tool::Hand);
         // All of it plays again from the start, and back a step works.
         h.get_by_label("Replay").click();
         h.run_steps(3);
@@ -8973,21 +8992,21 @@ mod tests {
         teach(&mut h, json!({ "steps": [{ "say": "Take the Satin Column tool.", "do": [{ "tool": "Satin Column" }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!(h.state().tool, Tool::Column);
+        assert_eq!(h.state().ws.tool, Tool::Column);
         // Now it's the one its slot shows: a press of the button takes it.
         h.state_mut().set_tool(Tool::Select);
         teach(&mut h, json!({ "steps": [{ "say": "Again.", "do": [{ "tool": "Satin Column Tool" }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!(h.state().tool, Tool::Column);
+        assert_eq!(h.state().ws.tool, Tool::Column);
     }
 
     #[test]
     fn a_shape_is_taken_by_its_own_name() {
         use crate::shapes::ShapeKind;
         let mut h = harness();
-        assert_eq!(h.state().shapes.kind, ShapeKind::Rect);
-        let n = h.state().doc.shapes.len();
+        assert_eq!(h.state().ws.shapes.kind, ShapeKind::Rect);
+        let n = h.state().ed.doc.shapes.len();
         // Behind the rectangle in the Shapes slot: from the slot's flyout.
         teach(
             &mut h,
@@ -8998,19 +9017,19 @@ mod tests {
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!((h.state().tool, h.state().shapes.kind), (Tool::Shape, ShapeKind::Ellipse));
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!((h.state().ws.tool, h.state().ws.shapes.kind), (Tool::Shape, ShapeKind::Ellipse));
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         // Now the slot shows it: a press of its button; and by the names
         // a person might use for one.
         h.state_mut().set_tool(Tool::Select);
         teach(&mut h, json!({ "steps": [{ "say": "Again.", "do": [{ "tool": "Ellipse Tool" }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!((h.state().tool, h.state().shapes.kind), (Tool::Shape, ShapeKind::Ellipse));
+        assert_eq!((h.state().ws.tool, h.state().ws.shapes.kind), (Tool::Shape, ShapeKind::Ellipse));
         teach(&mut h, json!({ "steps": [{ "say": "A star.", "do": [{ "tool": "star" }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!((h.state().tool, h.state().shapes.kind), (Tool::Shape, ShapeKind::Star));
+        assert_eq!((h.state().ws.tool, h.state().ws.shapes.kind), (Tool::Shape, ShapeKind::Star));
         assert_eq!(shape_named("Circle"), Some(ShapeKind::Ellipse));
         assert_eq!(shape_named("square"), Some(ShapeKind::Rect));
         // ("Shapes" is still the tool with whichever shape its slot shows.)
@@ -9021,7 +9040,7 @@ mod tests {
     #[test]
     fn a_drag_on_the_canvas_draws_and_a_menu_command_runs() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({
@@ -9036,7 +9055,7 @@ mod tests {
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!(h.state().doc.shapes.len(), n + 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2);
     }
 
     #[test]
@@ -9111,11 +9130,11 @@ mod tests {
     fn a_spot_thats_out_of_view_is_brought_into_it_and_the_lesson_goes_on() {
         let mut h = harness();
         // Drawn far in on the design's middle: its edge is out of view.
-        h.state_mut().view.scale *= 12.0;
+        h.state_mut().ws.view.scale *= 12.0;
         h.state_mut().fit_pending = false;
         h.run_steps(3);
-        let canvas = h.state().canvas_rect;
-        let edge = h.state().view.to_screen(canvas, P::new(-300.0, 200.0));
+        let canvas = h.state().ws.canvas_rect;
+        let edge = h.state().ws.view.to_screen(canvas, P::new(-300.0, 200.0));
         assert!(!canvas.contains(edge), "(-30, 20) mm is out of view to begin with");
         teach(
             &mut h,
@@ -9126,11 +9145,11 @@ mod tests {
                     { "tool": "Rectangle" }, { "drag": { "from": { "mm": [0, 0] }, "to": { "mm": [25, 15] } } }] }
             ] }),
         );
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         play(&mut h, 9000);
         assert_eq!(h.state().teach.failure(), None);
         assert!(h.state().teach.finished());
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "the rectangle was drawn, both its corners in view");
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "the rectangle was drawn, both its corners in view");
     }
 
     #[test]
@@ -9159,14 +9178,14 @@ mod tests {
         // no object under it.
         let s = h.state();
         let at = s.teach.open.as_ref().unwrap().pointer;
-        assert!(s.canvas_rect.contains(at), "{at:?}");
-        assert_eq!(s.pick(s.view.to_design(s.canvas_rect, at), 6.0 * 10.0 / s.view.scale as f64), None);
+        assert!(s.ws.canvas_rect.contains(at), "{at:?}");
+        assert_eq!(s.pick(s.ws.view.to_design(s.ws.canvas_rect, at), 6.0 * 10.0 / s.ws.view.scale as f64), None);
     }
 
     #[test]
     fn the_stitch_type_an_object_has_isnt_chosen_again_from_the_menu() {
         let mut h = harness();
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
         let had = kind_of(&h, "sun").unwrap_or(zigzag::params::Kind::Fill);
@@ -9190,7 +9209,7 @@ mod tests {
         assert_eq!(h.state().teach.failure(), None);
         assert!(!opened, "the Stitch Type menu was never opened");
         assert_eq!(kind_of(&h, "sun").unwrap_or(zigzag::params::Kind::Fill), had);
-        assert_eq!(h.state().tool, Tool::Hand, "and the step went on to what's after");
+        assert_eq!(h.state().ws.tool, Tool::Hand, "and the step went on to what's after");
     }
 
     #[test]
@@ -9209,7 +9228,7 @@ mod tests {
         assert!(h.state().teach.waiting());
         assert!(up(&h), "the step's last note stays up to be read");
         // They click on the canvas: they've moved on, and the note goes.
-        let at = h.state().canvas_rect.left_top() + Vec2::new(30.0, 30.0);
+        let at = h.state().ws.canvas_rect.left_top() + Vec2::new(30.0, 30.0);
         h.hover_at(at);
         h.run_steps(2);
         assert!(up(&h), "only looking doesn't take it down");
@@ -9300,7 +9319,7 @@ mod tests {
         );
         play(&mut h, 5000);
         assert_eq!(h.state().teach.failure(), None);
-        assert!(!h.state().doc.settings.remove_overlaps);
+        assert!(!h.state().ed.doc.settings.remove_overlaps);
         assert_eq!(h.state().teach.forced, 0);
     }
 
@@ -9321,8 +9340,8 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
-        let full = h.state().canvas_rect;
+        let n = h.state().ed.doc.shapes.len();
+        let full = h.state().ws.canvas_rect;
         teach(
             &mut h,
             json!({ "steps": [
@@ -9335,7 +9354,7 @@ mod tests {
         h.run_steps(20);
         let s = h.state();
         assert!(s.teach.copy_in_front());
-        assert!(s.canvas_rect.width() < full.width() * 0.51 && s.canvas_rect.left() == full.left());
+        assert!(s.ws.canvas_rect.width() < full.width() * 0.51 && s.ws.canvas_rect.left() == full.left());
         assert!(s.mid_gesture(), "no agent's call lands on the copy");
         // A step, then the person's turn: their own in front, at the right,
         // as it was (nothing selected by the lesson, nothing added).
@@ -9343,38 +9362,38 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.waiting() && s.teach.progress() == Some((2, 2)));
-        assert!(s.canvas_rect.right() == full.right() && s.canvas_rect.width() < full.width() * 0.51);
+        assert!(s.ws.canvas_rect.right() == full.right() && s.ws.canvas_rect.width() < full.width() * 0.51);
         assert_eq!(s.sel_indices().len(), 0, "the sun was clicked in the copy, not in theirs");
         // They do something of their own to theirs.
-        let sun = h.state().names.iter().position(|x| x == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|x| x == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);
         h.state_mut().run_action(Action::Delete);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1);
         // The next step: on the copy, where the sun is still there to copy.
         h.state_mut().teach_next();
         wait(&mut h);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.finished() && !s.teach.copy_in_front());
-        assert_eq!(s.doc.shapes.len(), n - 1, "theirs is as they left it");
+        assert_eq!(s.ed.doc.shapes.len(), n - 1, "theirs is as they left it");
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 1, "the copy has the lesson's");
         // Back a step: the copy's, undone on the copy.
         h.state_mut().teach_back();
         wait(&mut h);
         let s = h.state();
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n);
-        assert_eq!(s.doc.shapes.len(), n - 1);
+        assert_eq!(s.ed.doc.shapes.len(), n - 1);
         // Closed: their design, whole canvas, their undo.
         h.state_mut().teach_end();
         h.run_steps(3);
         let s = h.state();
         assert!(!s.teach.beside() && !s.teach.is_open());
-        assert_eq!(s.doc.shapes.len(), n - 1);
-        assert_eq!(s.canvas_rect, full);
+        assert_eq!(s.ed.doc.shapes.len(), n - 1);
+        assert_eq!(s.ws.canvas_rect, full);
         h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n, "their own undo, of their own change");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "their own undo, of their own change");
     }
 
     /// The teacher's side, on the person's turn: a picture of its copy,
@@ -9387,7 +9406,7 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9397,12 +9416,12 @@ mod tests {
         );
         wait(&mut h);
         assert!(h.state().teach.waiting() && !h.state().teach.copy_in_front());
-        let theirs = h.state().canvas_rect;
-        let own = h.state().view;
+        let theirs = h.state().ws.canvas_rect;
+        let own = h.state().ws.view;
         let at = Pos2::new(theirs.left() - theirs.width() / 2.0, theirs.center().y + 80.0);
         let seen = |h: &Harness<'_, Studio>| {
             let s = h.state();
-            s.teach.split.as_ref().unwrap().other.view_or(s.view)
+            s.teach.split.as_ref().unwrap().other.view_or(s.ws.view)
         };
         let was = seen(&h);
         h.event(Event::PointerMoved(at));
@@ -9440,8 +9459,8 @@ mod tests {
         // None of it is theirs: their own view, selection and design are
         // as they were.
         let s = h.state();
-        assert!(s.view.scale == own.scale && s.view.center.x == own.center.x && s.view.center.y == own.center.y);
-        assert_eq!((s.sel_indices().len(), s.doc.shapes.len()), (0, n));
+        assert!(s.ws.view.scale == own.scale && s.ws.view.center.x == own.center.x && s.ws.view.center.y == own.center.y);
+        assert_eq!((s.sel_indices().len(), s.ed.doc.shapes.len()), (0, n));
         // The lesson goes on from there, on the copy as it's now seen.
         h.state_mut().teach_next();
         wait(&mut h);
@@ -9451,7 +9470,7 @@ mod tests {
         let copy = &s.teach.split.as_ref().unwrap().other;
         let sun = copy.names.iter().position(|x| x == "sun").unwrap();
         assert_eq!(copy.doc.shapes[sun].params.kind, Some(zigzag::params::Kind::Satin));
-        assert_ne!(s.doc.shapes[sun].params.kind, Some(zigzag::params::Kind::Satin), "theirs is as it was");
+        assert_ne!(s.ed.doc.shapes[sun].params.kind, Some(zigzag::params::Kind::Satin), "theirs is as it was");
         h.state_mut().teach_end();
         h.run_steps(3);
     }
@@ -9459,7 +9478,7 @@ mod tests {
     #[test]
     fn a_split_is_turned_on_and_off_part_way_through_a_lesson() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9478,7 +9497,7 @@ mod tests {
         wait(&mut h);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), n);
+        assert_eq!(s.ed.doc.shapes.len(), n);
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 1);
         // Off: they haven't touched their own, so what the teacher did on
         // its copy is on the canvas still, in their design now, and the
@@ -9487,7 +9506,7 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert!(!s.teach.beside());
-        assert_eq!(s.doc.shapes.len(), n + 1, "the canvas keeps what the lesson drew");
+        assert_eq!(s.ed.doc.shapes.len(), n + 1, "the canvas keeps what the lesson drew");
         assert_eq!(s.sel_indices().len(), 1, "with what the teacher had selected");
         assert!(s.teach.open.as_ref().unwrap().can_go_back());
         h.state_mut().teach_next();
@@ -9495,14 +9514,14 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.finished());
-        assert_eq!(s.doc.shapes.len(), n + 2, "the last step, done on theirs");
+        assert_eq!(s.ed.doc.shapes.len(), n + 2, "the last step, done on theirs");
         // Back a step from there, and one more: undone in their design.
         h.state_mut().teach_back();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         h.state_mut().teach_back();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
     }
 
     #[test]
@@ -9510,7 +9529,7 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9524,11 +9543,11 @@ mod tests {
         h.state_mut().set_selection(&[0]);
         h.state_mut().run_action(Action::Delete);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1);
         h.state_mut().teach_split(false);
         h.run_steps(3);
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), n - 1, "theirs, as they made it");
+        assert_eq!(s.ed.doc.shapes.len(), n - 1, "theirs, as they made it");
         assert!(!s.teach.open.as_ref().unwrap().can_go_back(), "no going back to what the copy was");
     }
 
@@ -9542,7 +9561,7 @@ mod tests {
     #[test]
     fn a_lesson_given_in_parts_starts_with_its_first_steps_and_the_rest_joins() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         // The first steps, with more to come: answered at once, and shown.
         let r = h.state_mut().run_tool(
             "teach",
@@ -9573,13 +9592,13 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.finished());
-        assert_eq!(s.doc.shapes.len(), n + 2, "one lesson, all of it shown");
+        assert_eq!(s.ed.doc.shapes.len(), n + 2, "one lesson, all of it shown");
     }
 
     #[test]
     fn steps_that_come_after_the_first_are_shown_go_on_from_there() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let r = h.state_mut().run_tool(
             "teach",
             &json!({ "more": true, "steps": [
@@ -9588,7 +9607,7 @@ mod tests {
         );
         assert!(said(&r).starts_with("Step 1 is being shown"), "{}", said(&r));
         play(&mut h, 6000);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         // Shown, and the rest still to come: the bar says so, and there's
         // no "that's the whole lesson" yet.
         assert!(h.state().teach.open.as_ref().unwrap().more.is_some());
@@ -9602,7 +9621,7 @@ mod tests {
         play(&mut h, 6000);
         let s = h.state();
         assert!(s.teach.finished() && s.teach.open.as_ref().unwrap().more.is_none());
-        assert_eq!(s.doc.shapes.len(), n + 2);
+        assert_eq!(s.ed.doc.shapes.len(), n + 2);
         h.run_steps(3);
         assert!(h.query_by_label_contains("That's the whole lesson").is_some());
         // Steps that never come aren't waited for for ever.
@@ -9690,7 +9709,7 @@ mod tests {
             assert!(t.is_finished(), "it was left waiting");
             t.join().unwrap()["result"].clone()
         };
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "more": true, "steps": [
@@ -9708,7 +9727,7 @@ mod tests {
         let r = answer(&mut h, ask("delete_object", json!({ "object": "sun" })));
         assert_eq!(r["isError"], json!(true));
         assert!(r["content"][0]["text"].as_str().unwrap().contains("this wasn't done"));
-        assert!(h.state().teach.acting() && h.state().doc.shapes.len() == n, "the step is still being shown");
+        assert!(h.state().teach.acting() && h.state().ed.doc.shapes.len() == n, "the step is still being shown");
         // The lesson's own next steps: taken, while this one is shown.
         let r = answer(&mut h, ask("teach", json!({ "more": true, "steps": [{ "say": "And another.", "do": [{ "menu": "Edit > Duplicate" }] }] })));
         assert!(r["content"][0]["text"].as_str().unwrap().starts_with("Step 2 is being shown"), "{r}");
@@ -9745,7 +9764,7 @@ mod tests {
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
         assert!(h.state().teach.finished());
-        assert_eq!(h.state().tool, Tool::Hand);
+        assert_eq!(h.state().ws.tool, Tool::Hand);
     }
 
     #[test]
@@ -9774,7 +9793,7 @@ mod tests {
         use egui_kittest::kittest::NodeT;
         let mut h = harness();
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9785,7 +9804,7 @@ mod tests {
         );
         h.run_steps(20);
         assert!(h.state().teach.acting(), "the first step is being shown");
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
         // The bar's Next is there to press while it is.
         assert!(!h.get_by_label("Next Step").accesskit_node().is_disabled());
         h.get_by_label("Next Step").click();
@@ -9794,7 +9813,7 @@ mod tests {
         wait(&mut h);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), n + 2, "the step it was in, done, and the one after it shown");
+        assert_eq!(s.ed.doc.shapes.len(), n + 2, "the step it was in, done, and the one after it shown");
         assert!(s.teach.waiting() && !s.teach.finished());
         // Back is there from the middle of a step too.
         h.state_mut().teach_next();
@@ -9803,7 +9822,7 @@ mod tests {
         assert!(!h.get_by_label("Previous Step").accesskit_node().is_disabled());
         h.get_by_label("Previous Step").click();
         h.run_steps(4);
-        assert_eq!(h.state().doc.shapes.len(), n + 2, "the third step, taken back to its start");
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2, "the third step, taken back to its start");
         assert!(h.state().teach.waiting());
     }
 
@@ -9812,7 +9831,7 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9834,9 +9853,9 @@ mod tests {
         let s = h.state();
         assert!(!s.teach.is_open() && !s.teach.beside(), "the lesson ended there");
         assert_eq!(s.tab_count(), 2, "the new document is a tab of its own");
-        let theirs = if s.tabs.active == 0 { s.doc.shapes.len() } else { s.tabs.list[0].doc.shapes.len() };
+        let theirs = if s.tabs.active == 0 { s.ed.doc.shapes.len() } else { s.tabs.list[0].doc.shapes.len() };
         assert_eq!(theirs, n, "and the first tab is still their design, not the copy");
-        assert_ne!(s.tool, Tool::Hand);
+        assert_ne!(s.ws.tool, Tool::Hand);
     }
 
     /// (By its keys as by its menu: the command is run with the lesson in
@@ -9846,7 +9865,7 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9868,15 +9887,15 @@ mod tests {
         let s = h.state();
         assert!(!s.teach.is_open() && !s.teach.beside(), "the lesson ended there");
         assert_eq!(s.tab_count(), 2, "the new document is a tab of its own");
-        let theirs = if s.tabs.active == 0 { s.doc.shapes.len() } else { s.tabs.list[0].doc.shapes.len() };
+        let theirs = if s.tabs.active == 0 { s.ed.doc.shapes.len() } else { s.tabs.list[0].doc.shapes.len() };
         assert_eq!(theirs, n, "and the first tab is still their design, not the copy");
-        assert_ne!(s.tool, Tool::Hand);
+        assert_ne!(s.ws.tool, Tool::Hand);
     }
 
     #[test]
     fn a_lesson_waits_on_its_document_while_another_is_in_front() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9887,7 +9906,7 @@ mod tests {
         h.state_mut().teach_play(false);
         h.state_mut().teach_next();
         wait(&mut h);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         assert!(h.query_by_label("Next Step").is_some());
         h.state_mut().new_tab();
         h.run_steps(3);
@@ -9898,8 +9917,8 @@ mod tests {
         h.state_mut().teach_back();
         h.state_mut().teach_next();
         h.run_steps(30);
-        assert_eq!(h.state().doc.shapes.len(), 0);
-        assert_ne!(h.state().tool, Tool::Hand);
+        assert_eq!(h.state().ed.doc.shapes.len(), 0);
+        assert_ne!(h.state().ws.tool, Tool::Hand);
         // Back on its document, it's there to go on with.
         h.state_mut().switch_tab(0);
         h.run_steps(3);
@@ -9908,7 +9927,7 @@ mod tests {
         h.state_mut().teach_next();
         play(&mut h, 3000);
         assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
-        assert_eq!(h.state().tool, Tool::Hand);
+        assert_eq!(h.state().ws.tool, Tool::Hand);
         // It goes with its document when that's closed.
         h.state_mut().switch_tab(1);
         h.run_steps(3);
@@ -9921,7 +9940,7 @@ mod tests {
     #[test]
     fn a_step_broken_into_for_another_document_is_taken_back_and_waits() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9933,7 +9952,7 @@ mod tests {
         // taken), the person asks the system's menu for a new document.
         for _ in 0..4000 {
             h.step();
-            if h.state().doc.shapes.len() == n + 1 {
+            if h.state().ed.doc.shapes.len() == n + 1 {
                 break;
             }
         }
@@ -9944,7 +9963,7 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert!(s.teach.is_open() && s.teach.away());
-        assert_eq!((s.tab_count(), s.doc.shapes.len()), (2, 0));
+        assert_eq!((s.tab_count(), s.ed.doc.shapes.len()), (2, 0));
         assert_eq!(s.tabs.list[0].doc.shapes.len(), n, "what the step had done so far is undone");
         // Back there, the step is shown from its start.
         h.state_mut().switch_tab(0);
@@ -9954,8 +9973,8 @@ mod tests {
         play(&mut h, 6000);
         let s = h.state();
         assert!(s.teach.finished(), "{:?}", s.teach.failure());
-        assert_eq!(s.doc.shapes.len(), n + 1);
-        assert_eq!(s.tool, Tool::Pen);
+        assert_eq!(s.ed.doc.shapes.len(), n + 1);
+        assert_eq!(s.ws.tool, Tool::Pen);
     }
 
     #[test]
@@ -9963,7 +9982,7 @@ mod tests {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -9977,13 +9996,13 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert!(s.teach.is_open() && !s.teach.beside(), "one canvas, for the document in front");
-        assert_eq!(s.doc.shapes.len(), 0);
+        assert_eq!(s.ed.doc.shapes.len(), 0);
         assert_eq!(s.tabs.list[0].doc.shapes.len(), n, "their design is theirs, not the copy");
         h.state_mut().switch_tab(0);
         h.run_steps(3);
         let s = h.state();
         assert!(s.teach.beside(), "and the lesson is beside it again");
-        assert_eq!(s.doc.shapes.len(), n);
+        assert_eq!(s.ed.doc.shapes.len(), n);
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 1, "with what was shown");
         h.state_mut().teach_next();
         wait(&mut h);
@@ -10008,7 +10027,7 @@ mod tests {
                 n += 1;
             }
             assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
-            assert_eq!(h.state().tool, Tool::Hand);
+            assert_eq!(h.state().ws.tool, Tool::Hand);
             n as f32
         };
         let (slow, usual, fast) = (frames(0.5), frames(1.0), frames(2.0));
@@ -10052,7 +10071,7 @@ mod tests {
         teach(&mut h, json!({ "steps": [{ "say": "Everything.", "do": [{ "key": "Cmd+A" }] }] }));
         play(&mut h, 2000);
         let s = h.state();
-        assert_eq!(s.sel_indices().len(), s.doc.shapes.len());
+        assert_eq!(s.sel_indices().len(), s.ed.doc.shapes.len());
         // Keys that are no command's (a system dialog's, say) are refused
         // with where a file goes instead.
         let r = h.state_mut().run_tool("teach", &json!({ "steps": [{ "say": "x", "do": [{ "key": "Cmd+Alt+J" }] }] }));
@@ -10064,7 +10083,7 @@ mod tests {
     fn a_command_that_asks_for_a_file_is_given_it() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/groups.svg");
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -10076,8 +10095,8 @@ mod tests {
         let s = h.state();
         assert!(s.teach.finished(), "{:?}", s.teach.failure());
         assert!(!s.file_dialog_open(), "the system's dialog was never opened");
-        assert!(s.doc.shapes.len() > n, "the file was placed");
-        assert_eq!(s.tool, Tool::Hand);
+        assert!(s.ed.doc.shapes.len() > n, "the file was placed");
+        assert_eq!(s.ws.tool, Tool::Hand);
         // Only a command that opens a file takes one, and the file has to
         // be there.
         let bad = |h: &mut Harness<'_, Studio>, act: Value, why: &str| {
@@ -10092,7 +10111,7 @@ mod tests {
     fn a_lesson_that_opens_a_file_goes_on_in_it() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/groups.svg");
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [
@@ -10105,8 +10124,8 @@ mod tests {
         assert!(s.teach.finished(), "{:?}", s.teach.failure());
         assert_eq!((s.tab_count(), s.tabs.active), (2, 1));
         assert!(!s.teach.away(), "the lesson came along");
-        assert!(!s.doc.shapes.is_empty());
-        assert_eq!(s.sel_indices().len(), s.doc.shapes.len(), "and went on in what it opened");
+        assert!(!s.ed.doc.shapes.is_empty());
+        assert_eq!(s.sel_indices().len(), s.ed.doc.shapes.len(), "and went on in what it opened");
         assert_eq!(s.tabs.list[0].doc.shapes.len(), n);
     }
 
@@ -10114,9 +10133,9 @@ mod tests {
     fn what_the_person_holds_is_let_go_when_the_teacher_takes_the_window() {
         let mut h = harness();
         let s = h.state();
-        let sun = s.names.iter().position(|x| x == "sun").unwrap();
-        let before = shape_bounds(&s.doc.shapes[sun]);
-        let at = s.view.to_screen(s.canvas_rect, P::new((before.min.x + before.max.x) / 2.0, (before.min.y + before.max.y) / 2.0));
+        let sun = s.ed.names.iter().position(|x| x == "sun").unwrap();
+        let before = shape_bounds(&s.ed.doc.shapes[sun]);
+        let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new((before.min.x + before.max.x) / 2.0, (before.min.y + before.max.y) / 2.0));
         // They press on the sun, and hold.
         h.hover_at(at);
         h.run_steps(2);
@@ -10132,15 +10151,15 @@ mod tests {
         play(&mut h, 4000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        let after = shape_bounds(&s.doc.shapes[sun]);
+        let after = shape_bounds(&s.ed.doc.shapes[sun]);
         assert!((after.min.x - before.min.x).abs() < 1e-6 && (after.min.y - before.min.y).abs() < 1e-6, "not dragged along");
-        assert!(s.drag.is_none());
+        assert!(s.ws.drag.is_none());
     }
 
     #[test]
     fn a_commands_shortcut_runs_the_command() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(&mut h, json!({ "steps": [{ "say": "Everything, with its keys.", "do": [{ "key": "A", "cmd": true, "tip": "Select All." }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
@@ -10156,7 +10175,7 @@ mod tests {
             &mut h,
             json!({ "steps": [{ "say": "Click the sun and make a copy.", "do": [{ "click": { "object": "sun" } }, { "menu": "Edit > Duplicate" }] }] }),
         );
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         for k in 0..4000 {
             let bar = h.state().teach.open.as_ref().map(|r| r.bar);
             if let Some(bar) = bar.filter(|b| b.is_positive()) {
@@ -10169,7 +10188,7 @@ mod tests {
             }
         }
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
     }
 
     #[test]
@@ -10191,20 +10210,20 @@ mod tests {
     #[test]
     fn a_control_scrolled_out_of_its_dock_is_wheeled_into_sight() {
         let mut h = harness();
-        assert!(h.state().doc.settings.remove_overlaps);
+        assert!(h.state().ed.doc.settings.remove_overlaps);
         teach(
             &mut h,
             json!({ "steps": [{ "say": "Sew the overlaps too.", "do": [{ "click": { "label": "Remove overlaps", "panel": "Document" } }] }] }),
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
-        assert!(!h.state().doc.settings.remove_overlaps);
+        assert!(!h.state().ed.doc.settings.remove_overlaps);
     }
 
     #[test]
     fn back_undoes_a_step_and_next_does_it_again() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({
@@ -10216,24 +10235,24 @@ mod tests {
         );
         play(&mut h, 4000);
         assert!(h.state().teach.finished());
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         h.state_mut().teach_back();
         h.run_steps(4);
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), n, "the copy is gone");
+        assert_eq!(s.ed.doc.shapes.len(), n, "the copy is gone");
         assert_eq!(s.teach.progress(), Some((2, 2)));
         assert!(!s.teach.acting() && !s.teach.finished(), "and it waits there");
         assert_eq!(s.sel_indices().len(), 1, "the sun is still selected, as before the step");
         h.state_mut().teach_next();
         play(&mut h, 4000);
         assert!(h.state().teach.finished());
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         // From the start again.
         h.state_mut().teach_replay();
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
         play(&mut h, 4000);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
     }
 
     #[test]
@@ -10250,9 +10269,9 @@ mod tests {
         assert!(h.state().teach.acting());
         // The person clicks an object: nothing is selected.
         let s = h.state();
-        let sun = s.names.iter().position(|n| n == "sun").unwrap();
-        let b = shape_bounds(&s.doc.shapes[sun]);
-        let at = s.view.to_screen(s.canvas_rect, P::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0));
+        let sun = s.ed.names.iter().position(|n| n == "sun").unwrap();
+        let b = shape_bounds(&s.ed.doc.shapes[sun]);
+        let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0));
         h.hover_at(at);
         h.run_steps(1);
         h.drag_at(at);
@@ -10348,15 +10367,15 @@ mod tests {
     #[test]
     fn a_lesson_draws_the_view_in_on_a_spot_or_an_object() {
         let mut h = harness();
-        let small = |h: &Harness<'_, Studio>| h.state().canvas_rect.width().min(h.state().canvas_rect.height());
+        let small = |h: &Harness<'_, Studio>| h.state().ws.canvas_rect.width().min(h.state().ws.canvas_rect.height());
         teach(&mut h, json!({ "steps": [{ "say": "Look closer.", "do": [{ "zoom": { "mm": [3, 2], "across_mm": 12 } }] }] }));
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
         let s = h.state();
-        let across = small(&h) / s.view.scale;
+        let across = small(&h) / s.ws.view.scale;
         assert!((across - 12.0).abs() < 0.8, "the canvas shows about 12 mm across: {across}");
-        let at = s.view.to_screen(s.canvas_rect, P::new(30.0, 20.0));
-        assert!(s.canvas_rect.shrink(40.0).contains(at), "the spot is in view: {at:?}");
+        let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new(30.0, 20.0));
+        assert!(s.ws.canvas_rect.shrink(40.0).contains(at), "the spot is in view: {at:?}");
         // A spot out of the view is clicked once the teacher has brought
         // it in, by itself: the whole design in view.
         h.state_mut().teach_end();
@@ -10365,7 +10384,7 @@ mod tests {
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
         let s = h.state();
-        assert!(s.canvas_rect.contains(s.view.to_screen(s.canvas_rect, P::new(-150.0, -150.0))));
+        assert!(s.ws.canvas_rect.contains(s.ws.view.to_screen(s.ws.canvas_rect, P::new(-150.0, -150.0))));
         h.state_mut().teach_end();
         h.run_steps(2);
         // An object, in or out, until it's a fair part of the canvas.
@@ -10373,11 +10392,11 @@ mod tests {
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
         let s = h.state();
-        let sun = s.names.iter().position(|n| n == "sun").unwrap();
-        let b = shape_bounds(&s.doc.shapes[sun]);
-        let size = (b.width().max(b.height()) / 10.0) as f32 * s.view.scale;
+        let sun = s.ed.names.iter().position(|n| n == "sun").unwrap();
+        let b = shape_bounds(&s.ed.doc.shapes[sun]);
+        let size = (b.width().max(b.height()) / 10.0) as f32 * s.ws.view.scale;
         assert!((size / small(&h) - 0.5).abs() < 0.06, "{size} of {}", small(&h));
-        assert!(s.canvas_rect.contains(s.view.to_screen(s.canvas_rect, b.center())));
+        assert!(s.ws.canvas_rect.contains(s.ws.view.to_screen(s.ws.canvas_rect, b.center())));
         // Checked before it starts.
         let r = h.state_mut().run_tool("teach", &json!({ "steps": [{ "say": "x", "do": [{ "zoom": "closer" }] }] }));
         assert!(r.is_error);
@@ -10394,7 +10413,7 @@ mod tests {
         h.run_steps(3);
         let dock = h.state().dock.clone();
         let folds = h.state().prefs.folds.clone();
-        let wide = h.state().canvas_rect.width();
+        let wide = h.state().ws.canvas_rect.width();
         let satin = Some(zigzag::params::Kind::Satin);
         teach(&mut h, sun_lesson());
         let (tx, rx) = std::sync::mpsc::channel();
@@ -10404,13 +10423,14 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         h.state_mut().teach.parked = Some(Parked { call, at: Instant::now() });
         play(&mut h, 3000);
         assert!(h.state().teach.finished());
         // The lesson took Select and opened what it needed; the Agent
         // panel is away.
-        assert_eq!(h.state().tool, Tool::Select);
+        assert_eq!(h.state().ws.tool, Tool::Select);
         assert!(!h.state().agent_showing());
         // (The lesson's first answer was that it was shown; another call
         // waits on it now, as an agent giving more of it would.)
@@ -10422,6 +10442,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         h.state_mut().teach.parked = Some(Parked { call, at: Instant::now() });
         h.get_by_label("End the lesson").click();
@@ -10430,10 +10451,10 @@ mod tests {
         assert!(h.query_by_label("End the lesson").is_none() && h.query_by_label("Video…").is_none());
         // Their tool, their panels and the canvas's room are back; the
         // design keeps what the lesson did, theirs to undo.
-        assert_eq!(h.state().tool, Tool::Pen);
+        assert_eq!(h.state().ws.tool, Tool::Pen);
         assert!(h.state().dock == dock && h.state().prefs.folds == folds);
         assert!(h.state().agent_showing());
-        assert!((h.state().canvas_rect.width() - wide).abs() < 1.0);
+        assert!((h.state().ws.canvas_rect.width() - wide).abs() < 1.0);
         assert_eq!(kind_of(&h, "sun"), satin);
         assert!(!h.state().teach.shared.lock().unwrap().hold);
         // The agent is told it's over, and not to go on.
@@ -10458,7 +10479,7 @@ mod tests {
         h.run_steps(4);
         assert!(!h.state().teach.is_open());
         assert!(!h.state().teach.shared.lock().unwrap().hold);
-        assert_eq!(h.state().tool, Tool::Pen);
+        assert_eq!(h.state().ws.tool, Tool::Pen);
         assert!(h.state().agent_showing());
         // A lesson they ended is not given more of while its agent is
         // still at work; once they ask for something, lessons are shown
@@ -10479,6 +10500,7 @@ mod tests {
                 reply: tx,
                 deadline: Instant::now() + Duration::from_secs(120),
                 panel: false,
+                remote: None,
             };
             (Parked { call, at: Instant::now() }, rx)
         };
@@ -10649,7 +10671,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(h.state().status.contains("sun.gif"), "{}", h.state().status);
+        assert!(h.state().ws.status.contains("sun.gif"), "{}", h.state().ws.status);
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(&bytes[..4], b"GIF8");
         // The bar is itself again, at the speed the person had chosen.
@@ -10666,7 +10688,7 @@ mod tests {
         h.state_mut().teach.start_paused = true;
         h.state_mut().prefs.teach_speed = 2.0;
         let satin = Some(zigzag::params::Kind::Satin);
-        let full = h.state().canvas_rect;
+        let full = h.state().ws.canvas_rect;
         teach(&mut h, sun_lesson());
         // (Stepped through to its end, as it's taken there.)
         for _ in 0..12 {
@@ -10707,7 +10729,7 @@ mod tests {
             assert!(s.teach.split.is_some() && !s.teach.beside());
             if matches!(s.teach.film.as_ref().map(|f| f.stage), Some(Stage::Rolling)) {
                 assert!(s.teach.copy_in_front());
-                whole |= (s.canvas_rect.width() - full.width()).abs() < 2.0;
+                whole |= (s.ws.canvas_rect.width() - full.width()).abs() < 2.0;
             }
         }
         assert!(whole);
@@ -10719,7 +10741,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(path.exists(), "{}", h.state().status);
+        assert!(path.exists(), "{}", h.state().ws.status);
         // And then it's the split again: their design in front, as they
         // left it; the lesson done, its pointer gone.
         for _ in 0..600 {
@@ -10865,10 +10887,10 @@ mod tests {
     #[test]
     fn a_drag_from_under_the_bar_to_the_canvass_foot_is_shown() {
         let mut h = harness();
-        let (canvas, view) = (h.state().canvas_rect, h.state().view);
+        let (canvas, view) = (h.state().ws.canvas_rect, h.state().ws.view);
         let top = view.to_design(canvas, Pos2::new(canvas.center().x - 60.0, canvas.top() + 30.0)) * 0.1;
         let foot = view.to_design(canvas, Pos2::new(canvas.center().x + 60.0, canvas.bottom() - 30.0)) * 0.1;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [{ "say": "A tall box.", "do": [
@@ -10879,8 +10901,8 @@ mod tests {
         play(&mut h, 8000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), n + 1);
-        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert_eq!(s.ed.doc.shapes.len(), n + 1);
+        let b = shape_bounds(s.ed.doc.shapes.last().unwrap());
         assert!((b.min.y / 10.0 - top.y).abs() < 0.5 && (b.max.y / 10.0 - foot.y).abs() < 0.5, "{b:?}");
     }
 
@@ -10894,9 +10916,9 @@ mod tests {
         let bar = h.state().teach.open.as_ref().unwrap().bar;
         h.state_mut().teach_end();
         h.run_steps(3);
-        let (canvas, view) = (h.state().canvas_rect, h.state().view);
+        let (canvas, view) = (h.state().ws.canvas_rect, h.state().ws.view);
         let under = view.to_design(canvas, Pos2::new(bar.center().x, bar.center().y)) * 0.1;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [{ "say": "A box from under the bar.", "do": [
@@ -10919,8 +10941,8 @@ mod tests {
         }
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), n + 1);
-        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert_eq!(s.ed.doc.shapes.len(), n + 1);
+        let b = shape_bounds(s.ed.doc.shapes.last().unwrap());
         assert!((b.min.y / 10.0 - under.y).abs() < 0.5 && (b.min.x / 10.0 - under.x).abs() < 0.5, "{b:?} {under:?}");
         assert!(tops.iter().all(|t| (t - tops[0]).abs() < 0.5), "the bar never moved: {tops:?}");
         h.state_mut().teach_end();
@@ -10952,12 +10974,12 @@ mod tests {
         let mut h = harness();
         teach(&mut h, sun_lesson());
         play(&mut h, 3000);
-        let before = h.state().canvas_rect;
+        let before = h.state().ws.canvas_rect;
         h.state_mut().teach_film(scratch_video("sun-band.gif"));
         h.run_steps(3);
         let s = h.state();
         let tall = s.teach.film_band(h.ctx.content_rect()).expect("a band");
-        assert!(tall > 40.0 && (s.canvas_rect.top() - before.top() - tall).abs() < 1.0, "{tall} {:?} {before:?}", s.canvas_rect);
+        assert!(tall > 40.0 && (s.ws.canvas_rect.top() - before.top() - tall).abs() < 1.0, "{tall} {:?} {before:?}", s.ws.canvas_rect);
     }
 
     /// Drawn in close on the top of the design, a point of the Pen's
@@ -10966,14 +10988,14 @@ mod tests {
     #[test]
     fn a_pens_point_at_the_top_of_a_close_view_is_reached() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let steps: Value = serde_json::from_str(r##"[{"say": "Part 1.", "do": [{"tool": "Rectangle"}, {"drag": {"from": {"mm": [-4, 20]}, "to": {"mm": [4, 33]}}}, {"click": "Thread Color"}, {"click": "Dark Brown (058)"}, {"key": "Escape"}]}, {"say": "Part 2.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tip": "Click the first point again to close a filled shape.", "tool": "Pen"}, {"click": {"mm": [0, -9]}}, {"click": {"mm": [24, 22]}}, {"click": {"mm": [-24, 22]}}, {"click": {"mm": [0, -9]}}, {"click": "Thread Color"}, {"click": "Deep Green (808)"}, {"key": "Escape"}]}, {"say": "Part 3.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tool": "Pen"}, {"click": {"mm": [0, -22]}}, {"click": {"mm": [18, 7]}}, {"click": {"mm": [-18, 7]}}, {"click": {"mm": [0, -22]}}]}, {"say": "Part 4.", "do": [{"menu": "Edit \u203a Deselect All"}, {"tool": "Pen"}, {"click": {"mm": [0, -33]}}, {"click": {"mm": [12, -7]}}, {"click": {"mm": [-12, -7]}}, {"click": {"mm": [0, -33]}}]}, {"say": "Part 5.", "do": [{"menu": "Edit \u203a Deselect All"}, {"zoom": {"across_mm": 28, "mm": [0, -34]}}, {"tool": "Pen"}, {"click": {"mm": [0, -41]}}, {"click": {"mm": [1.5, -36.1]}}, {"click": {"mm": [6.7, -36.1]}}, {"click": {"mm": [2.5, -33]}}, {"click": {"mm": [4.1, -28.1]}}, {"click": {"mm": [0, -31.1]}}, {"click": {"mm": [-4.1, -28.1]}}, {"click": {"mm": [-2.5, -33]}}, {"click": {"mm": [-6.7, -36.1]}}, {"click": {"mm": [-1.5, -36.1]}}, {"click": {"mm": [0, -41]}}]}]"##).unwrap();
         teach(&mut h, json!({ "steps": steps }));
         play(&mut h, 60000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), n + 5);
-        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert_eq!(s.ed.doc.shapes.len(), n + 5);
+        let b = shape_bounds(s.ed.doc.shapes.last().unwrap());
         assert!((b.min.y / 10.0 + 41.0).abs() < 0.3 && (b.max.x / 10.0 - 6.7).abs() < 0.3, "{b:?}");
     }
 
@@ -10983,8 +11005,8 @@ mod tests {
     #[test]
     fn the_task_bar_is_put_away_for_a_lesson_and_back_after_it() {
         let mut h = harness();
-        let sun = h.state().names.iter().position(|x| x == "sun").unwrap();
-        h.state_mut().tool = Tool::Select;
+        let sun = h.state().ed.names.iter().position(|x| x == "sun").unwrap();
+        h.state_mut().ws.tool = Tool::Select;
         h.state_mut().set_selection(&[sun]);
         h.run_steps(3);
         assert!(h.state().dock.task_bar && h.state().task_bar_shown());
@@ -11002,7 +11024,7 @@ mod tests {
         assert!(h.state().teach.finished() && !h.state().task_bar_shown());
         h.state_mut().teach_end();
         h.run_steps(3);
-        h.state_mut().tool = Tool::Select;
+        h.state_mut().ws.tool = Tool::Select;
         h.state_mut().set_selection(&[sun]);
         assert!(h.state().dock.task_bar && h.state().task_bar_shown(), "as it was");
         // Turned off by the person, it stays off.
@@ -11036,13 +11058,13 @@ mod tests {
         assert_eq!(h.state().teach.failure(), None);
         h.state_mut().teach_split(true);
         h.state_mut().prefs.teaching = true;
-        let sun = h.state().names.iter().position(|x| x == "sun").unwrap();
-        h.state_mut().tool = Tool::Select;
+        let sun = h.state().ed.names.iter().position(|x| x == "sun").unwrap();
+        h.state_mut().ws.tool = Tool::Select;
         h.state_mut().set_selection(&[sun]);
         assert!(h.state().teach.beside() && !h.state().teach.copy_in_front());
         assert!(h.state().task_bar_shown(), "the person's own side keeps its task bar with teaching mode on");
         h.state_mut().teach_side(true);
-        h.state_mut().tool = Tool::Select;
+        h.state_mut().ws.tool = Tool::Select;
         h.state_mut().set_selection(&[sun]);
         assert!(!h.state().task_bar_shown(), "the teacher's copy keeps the work clear");
         h.state_mut().teach_side(false);
@@ -11092,7 +11114,7 @@ mod tests {
     #[test]
     fn a_lessons_card_opens_it_again_on_the_design_where_it_can() {
         let mut h = harness();
-        let first = h.state().doc.clone();
+        let first = h.state().ed.doc.clone();
         let id = carded_lesson(&mut h);
         assert_eq!(kind_of(&h, "sun"), Some(zigzag::params::Kind::Satin));
         h.state_mut().teach_end();
@@ -11193,11 +11215,11 @@ mod tests {
         let id = carded_lesson(&mut h);
         h.state_mut().teach_end();
         // Their own work since.
-        let gone = h.state().doc.shapes.len() - 1;
+        let gone = h.state().ed.doc.shapes.len() - 1;
         h.state_mut().set_selection(&[gone]);
         h.state_mut().run_action(Action::Delete);
         h.run_steps(2);
-        let theirs = crate::review::doc_key(&h.state().doc);
+        let theirs = crate::review::doc_key(&h.state().ed.doc);
         let (tabs, mine) = (h.state().tab_count(), h.state().active_tab());
         assert!(h.state_mut().teach_reopen(&id, true));
         h.run_steps(2);
@@ -11210,7 +11232,7 @@ mod tests {
         h.run_steps(2);
         h.state_mut().switch_tab(mine);
         h.run_steps(2);
-        assert_eq!(crate::review::doc_key(&h.state().doc), theirs, "theirs as they left it");
+        assert_eq!(crate::review::doc_key(&h.state().ed.doc), theirs, "theirs as they left it");
     }
 
     /// Kept from the moment its card is in the chat: a lesson the app was
@@ -11378,7 +11400,7 @@ mod tests {
     }
 
     /// Collapsed, the bar is in the canvas's corner with the step and its
-    /// words alone; expanded again, it's as it was.
+    /// words and End; expanded again, it's as it was.
     #[test]
     fn the_bar_collapses_into_the_corner_and_back() {
         let mut h = harness();
@@ -11392,14 +11414,29 @@ mod tests {
         let s = h.state();
         let small = s.teach.open.as_ref().unwrap().bar;
         assert!(s.teach.collapsed);
-        assert!(small.width() < wide.width() && (small.left() - (s.canvas_rect.left() + 10.0)).abs() < 1.5, "{small:?} {wide:?}");
+        assert!(small.width() < wide.width() && (small.left() - (s.ws.canvas_rect.left() + 10.0)).abs() < 1.5, "{small:?} {wide:?}");
         assert!(h.query_by_label("Take the Select tool and click the sun.").is_some());
-        assert!(h.query_by_label("End the lesson").is_none() && h.query_by_label("Next Step").is_none());
+        assert!(h.query_by_label("End the lesson").is_some() && h.query_by_label("Next Step").is_none());
         h.get_by_label("Expand the Lesson Bar").click();
         h.run_steps(3);
         assert!(!h.state().teach.collapsed);
         assert!(h.query_by_label("Next Step").is_some());
         h.state_mut().teach_end();
+    }
+
+    /// The collapsed bar's End ends the lesson, as the open bar's does.
+    #[test]
+    fn the_collapsed_bar_can_end_the_lesson() {
+        let mut h = harness();
+        teach(&mut h, sun_lesson());
+        h.run_steps(2);
+        h.state_mut().teach_play(false);
+        h.get_by_label("Collapse the Lesson Bar").click();
+        h.run_steps(30);
+        assert!(h.state().teach.collapsed);
+        h.get_by_label("End the lesson").click();
+        h.run_steps(5);
+        assert!(h.state().teach.open.is_none(), "the lesson ended");
     }
 
     /// The tool strip's agent button, in a lesson: the bar's field to the
@@ -11474,11 +11511,11 @@ mod tests {
         h.ctx.memory_mut(|m| m.surrender_focus(id));
         h.run_steps(2);
         assert!(h.state().teach.ask.open);
-        let tool = h.state().tool;
+        let tool = h.state().ws.tool;
         h.event(egui::Event::Text("p".into()));
         h.key_press(egui::Key::P);
         h.run_steps(2);
-        assert_eq!(h.state().tool, tool, "the person's key held off");
+        assert_eq!(h.state().ws.tool, tool, "the person's key held off");
         assert!(h.state().teach.ask.text.is_empty(), "nor typed anywhere");
         // Escape puts the field away; the lesson stays.
         h.key_press(egui::Key::Escape);
@@ -11499,7 +11536,7 @@ mod tests {
         h.state_mut().teach_play(false);
         let s = h.state_mut();
         s.agent.prompt = "half a thought".into();
-        s.planner.pending = true;
+        s.ed.planner.pending = true;
         s.teach.ask.open = true;
         s.teach.ask.text = "why satin?".into();
         let ctx = h.ctx.clone();
@@ -11515,7 +11552,7 @@ mod tests {
         s.agent.held = None;
         s.agent.set_aside = None;
         s.agent.prompt.clear();
-        s.planner.pending = false;
+        s.ed.planner.pending = false;
         s.teach_end();
     }
 
@@ -11583,7 +11620,7 @@ mod tests {
         let v: Value = serde_json::from_str(&text).unwrap();
         let shapes = v["shapes"].as_array().unwrap();
         assert_eq!(shapes.len(), 3, "{v}");
-        assert_eq!(h.state().doc.shapes.len(), 0, "reading the picture changes nothing");
+        assert_eq!(h.state().ed.doc.shapes.len(), 0, "reading the picture changes nothing");
         // The lesson, as the answer's `how` says.
         let mut steps = vec![json!({ "say": "The picture.", "do": [{ "menu": "File > Import Reference Image…", "file": png.to_str().unwrap() }] })];
         let n = |v: &Value| v.as_f64().unwrap();
@@ -11643,12 +11680,12 @@ mod tests {
         assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
         assert_eq!(h.state().image_placements().len(), 1, "the picture under the drawing");
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), 3);
+        assert_eq!(s.ed.doc.shapes.len(), 3);
         // Each part in the thread it was read in (the tail as a piece cut
         // off the body: their edge drawn once).
-        let threads = s.palettes.colors(s.palettes.source, s.view_tools.brand);
+        let threads = s.palettes.colors(s.palettes.source, s.brand);
         let mut want: Vec<[u8; 3]> = shapes.iter().map(|w| threads.iter().find(|(_, n)| n == w["thread"].as_str().unwrap()).unwrap().0).collect();
-        let mut have: Vec<[u8; 3]> = s.doc.shapes.iter().map(|sh| sh.color).collect();
+        let mut have: Vec<[u8; 3]> = s.ed.doc.shapes.iter().map(|sh| sh.color).collect();
         want.sort();
         have.sort();
         assert_eq!(have, want);
@@ -11722,10 +11759,10 @@ mod tests {
         play(&mut h, 40000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), 1, "one shape: {:?}", s.names);
+        assert_eq!(s.ed.doc.shapes.len(), 1, "one shape: {:?}", s.ed.names);
         // As tall as the ornament with its loop (about 80 mm across its
         // 460 px: top of the loop to the foot of the oval).
-        let bb = shape_bounds(&s.doc.shapes[0]);
+        let bb = shape_bounds(&s.ed.doc.shapes[0]);
         let tall = (bb.max.y - bb.min.y) / 10.0;
         let want = 80.0 * (440.0 - 8.0) / 460.0;
         assert!((tall - want).abs() < 3.0, "{tall} mm, wanted about {want}");
@@ -11803,10 +11840,10 @@ mod tests {
         play(&mut h, 40000);
         assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), 4, "{:?}", s.doc.object_names());
+        assert_eq!(s.ed.doc.shapes.len(), 4, "{:?}", s.ed.doc.object_names());
         // Each copy where the picture has it (within a mm), in its part's thread.
         for (k, want) in shapes.iter().enumerate() {
-            let b = shape_bounds(&s.doc.shapes[k]);
+            let b = shape_bounds(&s.ed.doc.shapes[k]);
             let got = [b.min.x / 10.0, b.min.y / 10.0, b.max.x / 10.0, b.max.y / 10.0];
             for (g, w) in got.iter().zip(want["box_mm"].as_array().unwrap()) {
                 assert!((g - n(w)).abs() < 1.0, "part {}: {got:?} vs {}", k + 1, want["box_mm"]);
@@ -11842,8 +11879,8 @@ mod tests {
         play(&mut h, 6000);
         assert!(h.state().teach.finished(), "{:?}", h.state().teach.failure());
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), 2);
-        let path = s.doc.edit_path(1).unwrap();
+        assert_eq!(s.ed.doc.shapes.len(), 2);
+        let path = s.ed.doc.edit_path(1).unwrap();
         assert!(path.len() == 1 && path[0].closed && path[0].anchors.len() == 3, "{path:?}");
         let first = path[0].anchors.iter().map(|a| a.p).min_by(|a, b| a.dist(P::new(1.0, 1.0)).total_cmp(&b.dist(P::new(1.0, 1.0)))).unwrap();
         assert!(first.dist(P::new(1.0, 1.0)) < 0.05, "pulled onto the square's corner: {first:?}");
@@ -11889,8 +11926,8 @@ mod tests {
             if let Some(r) = &s.teach.open
                 && r.at == 1
                 && matches!(r.state, State::Acting(_))
-                && s.doc.shapes.len() == 1
-                && s.view_tools.curve.pts.len() >= 2
+                && s.ed.doc.shapes.len() == 1
+                && s.ws.view_tools.curve.pts.len() >= 2
             {
                 pressed = true;
                 break;
@@ -11901,12 +11938,12 @@ mod tests {
         play(&mut h, 6000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), 3, "a shape a step");
+        assert_eq!(s.ed.doc.shapes.len(), 3, "a shape a step");
         for i in 0..3 {
-            let path = s.doc.edit_path(i).unwrap();
+            let path = s.ed.doc.edit_path(i).unwrap();
             assert!(path.len() == 1 && path[0].closed, "shape {i}: {path:?}");
         }
-        assert_eq!(s.doc.edit_path(0).unwrap()[0].anchors.len(), 4, "the first shape left as it was drawn");
+        assert_eq!(s.ed.doc.edit_path(0).unwrap()[0].anchors.len(), 4, "the first shape left as it was drawn");
         h.state_mut().teach_end();
     }
 
@@ -11927,11 +11964,11 @@ mod tests {
         play(&mut h, 12000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        eprintln!("NAMES {:?} selected {:?}", s.names, s.sel_indices());
-        assert_eq!(s.doc.shapes.len(), 2, "cut in two");
+        eprintln!("NAMES {:?} selected {:?}", s.ed.names, s.sel_indices());
+        assert_eq!(s.ed.doc.shapes.len(), 2, "cut in two");
         // Along the wave: the top piece reaches down to y = 6 mm near x = -10,
         // which a straight cut along y = 0 wouldn't.
-        let lows: Vec<f64> = s.doc.shapes.iter().map(|sh| shape_bounds(sh).max.y / 10.0).collect();
+        let lows: Vec<f64> = s.ed.doc.shapes.iter().map(|sh| shape_bounds(sh).max.y / 10.0).collect();
         let top = lows.iter().cloned().fold(f64::MAX, f64::min);
         assert!(top > 3.0, "the cut followed the wave: {lows:?}");
         h.state_mut().teach_end();
@@ -11959,8 +11996,8 @@ mod tests {
         play(&mut h, 15000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), 3, "the body in two, the other left whole: {:?}", s.names);
-        let red = s.doc.shapes.iter().filter(|sh| sh.color == [237, 23, 31] || sh.color[0] > 200 && sh.color[1] < 60).count();
+        assert_eq!(s.ed.doc.shapes.len(), 3, "the body in two, the other left whole: {:?}", s.ed.names);
+        let red = s.ed.doc.shapes.iter().filter(|sh| sh.color == [237, 23, 31] || sh.color[0] > 200 && sh.color[1] < 60).count();
         assert_eq!(red, 1, "the body's piece red, the belly's its own thread");
         h.state_mut().teach_end();
     }
@@ -11982,7 +12019,7 @@ mod tests {
             { "say": "The box.", "do": [{ "tool": "Select" }, { "click": { "object": "drawing 1" } }] }
         ] }));
         play(&mut h, 12000);
-        assert_eq!(h.state().names, ["drawing 2"]);
+        assert_eq!(h.state().ed.names, ["drawing 2"]);
         let why = h.state().teach.failure().unwrap_or_default().to_string();
         assert!(why.contains("no object called drawing 1") && why.contains("drawing 2"), "{why}");
         h.state_mut().teach_end();
@@ -12048,17 +12085,17 @@ mod tests {
         h.state_mut().teach_play(true);
         for _ in 0..6000 {
             h.step();
-            if h.state().view_tools.curve.pts.len() >= 2 {
+            if h.state().ws.view_tools.curve.pts.len() >= 2 {
                 break;
             }
         }
-        assert!(h.state().teach.acting() && h.state().view_tools.curve.pts.len() >= 2);
+        assert!(h.state().teach.acting() && h.state().ws.view_tools.curve.pts.len() >= 2);
         h.state_mut().teach_next();
         h.step();
         let s = h.state();
         assert!(s.teach.finished(), "at its end at once");
-        assert_eq!(s.doc.shapes.len(), 2);
-        assert!(s.doc.edit_path(1).unwrap()[0].closed && s.view_tools.curve.pts.is_empty());
+        assert_eq!(s.ed.doc.shapes.len(), 2);
+        assert!(s.ed.doc.edit_path(1).unwrap()[0].closed && s.ws.view_tools.curve.pts.is_empty());
         h.state_mut().teach_end();
     }
 
@@ -12085,21 +12122,21 @@ mod tests {
         // Part way through the first shape's clicks: Back.
         for _ in 0..6000 {
             h.step();
-            if h.state().view_tools.curve.pts.len() >= 2 {
+            if h.state().ws.view_tools.curve.pts.len() >= 2 {
                 break;
             }
         }
-        assert!(h.state().view_tools.curve.pts.len() >= 2);
+        assert!(h.state().ws.view_tools.curve.pts.len() >= 2);
         h.state_mut().teach_back();
         h.run_steps(3);
-        assert!(h.state().view_tools.curve.pts.is_empty(), "the half-drawn points went with the step");
+        assert!(h.state().ws.view_tools.curve.pts.is_empty(), "the half-drawn points went with the step");
         h.state_mut().teach_play(true);
         play(&mut h, 8000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        assert_eq!(s.doc.shapes.len(), 2, "a shape a step");
+        assert_eq!(s.ed.doc.shapes.len(), 2, "a shape a step");
         for i in 0..2 {
-            let path = s.doc.edit_path(i).unwrap();
+            let path = s.ed.doc.edit_path(i).unwrap();
             assert!(path.len() == 1 && path[0].closed && path[0].anchors.len() == 4, "shape {i}: {path:?}");
         }
         h.state_mut().teach_end();
@@ -12163,10 +12200,10 @@ mod tests {
             h.state_mut().teach_next();
             play(&mut h, 20000);
             let s = h.state();
-            let shapes: Vec<String> = (0..s.doc.shapes.len())
+            let shapes: Vec<String> = (0..s.ed.doc.shapes.len())
                 .map(|i| {
-                    let p = s.doc.edit_path(i).map(|p| p.iter().map(|sp| format!("{}{}", sp.anchors.len(), if sp.closed { "c" } else { "o" })).collect::<Vec<_>>().join("+")).unwrap_or_default();
-                    format!("{}:{p}", s.names[i])
+                    let p = s.ed.doc.edit_path(i).map(|p| p.iter().map(|sp| format!("{}{}", sp.anchors.len(), if sp.closed { "c" } else { "o" })).collect::<Vec<_>>().join("+")).unwrap_or_default();
+                    format!("{}:{p}", s.ed.names[i])
                 })
                 .collect();
             println!("next after {frames:3} frames into step {at}: failure {:?}\n   {}", s.teach.failure(), shapes.join("  "));
@@ -12253,14 +12290,14 @@ mod tests {
     #[test]
     fn a_spot_under_what_floats_over_the_canvas_is_slid_clear_of_it() {
         let mut h = harness();
-        h.state_mut().tool = Tool::Pen;
+        h.state_mut().ws.tool = Tool::Pen;
         h.run_steps(4);
-        let (canvas, view) = (h.state().canvas_rect, h.state().view);
+        let (canvas, view) = (h.state().ws.canvas_rect, h.state().ws.view);
         // (Under the lesson's bar too, which makes way by itself.)
         let under = Pos2::new(canvas.center().x, canvas.top() + 24.0);
         assert!(over_at(&h.ctx, under).is_some(), "the Pen's options are over that spot");
         let mm = view.to_design(canvas, under) * 0.1;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(
             &mut h,
             json!({ "steps": [{ "say": "A line from the top.", "do": [
@@ -12274,7 +12311,7 @@ mod tests {
         for _ in 0..6000 {
             h.step();
             let s = h.state();
-            slid |= (s.view.center.y - view.center.y).abs() > 1.0 || (s.view.center.x - view.center.x).abs() > 1.0;
+            slid |= (s.ws.view.center.y - view.center.y).abs() > 1.0 || (s.ws.view.center.x - view.center.x).abs() > 1.0;
             if s.teach.finished() || s.teach.failure().is_some() {
                 break;
             }
@@ -12283,8 +12320,8 @@ mod tests {
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert!(slid, "the canvas made way");
-        assert_eq!(s.doc.shapes.len(), n + 1, "the line is drawn");
-        let b = shape_bounds(s.doc.shapes.last().unwrap());
+        assert_eq!(s.ed.doc.shapes.len(), n + 1, "the line is drawn");
+        let b = shape_bounds(s.ed.doc.shapes.last().unwrap());
         assert!((b.min.x / 10.0 - mm.x).abs() < 0.3 && (b.min.y / 10.0 - mm.y).abs() < 0.3, "from where it was asked: {b:?} {mm:?}");
     }
 
@@ -12565,7 +12602,7 @@ mod tests {
         }
         h.key_press(egui::Key::Escape);
         h.run_steps(3);
-        let before = h.state().view;
+        let before = h.state().ws.view;
         let path = scratch_video("sun-vertical.gif");
         h.state_mut().teach_film(path.clone());
         for _ in 0..400 {
@@ -12577,11 +12614,11 @@ mod tests {
         // The design is in the frame, between the lesson's name and the
         // step's words: smaller than it was, fitted to the canvas.
         let screen = h.ctx.content_rect();
-        let canvas = h.state().canvas_rect;
+        let canvas = h.state().ws.canvas_rect;
         let zone = h.state().teach.film_zone(screen, canvas).expect("a zone");
         let frame = Shape::Vertical.rest(screen, canvas);
         assert!(frame.contains_rect(zone) && canvas.contains_rect(zone));
-        let (view, b) = (h.state().view, h.state().design_bounds());
+        let (view, b) = (h.state().ws.view, h.state().design_bounds());
         let drawn = Rect::from_two_pos(view.to_screen(canvas, b.min), view.to_screen(canvas, b.max));
         assert!(zone.contains_rect(drawn), "{drawn:?} in {zone:?}");
         assert!((drawn.center().x - frame.center().x).abs() < 2.0);
@@ -12596,7 +12633,7 @@ mod tests {
             assert!((part.width() / part.height() - 9.0 / 16.0).abs() < 1e-3);
         }
         assert!(h.state().teach.film.is_none() && h.state().teach.finished());
-        let after = h.state().view;
+        let after = h.state().ws.view;
         assert_eq!((after.center, after.scale), (before.center, before.scale));
         for _ in 0..500 {
             h.step();
@@ -12660,10 +12697,10 @@ mod tests {
     #[test]
     fn a_setting_asked_for_with_several_stitch_types_selected_says_why() {
         let mut h = harness();
-        let at = |h: &Harness<'_, Studio>, n: &str| h.state().names.iter().position(|x| x == n).unwrap();
+        let at = |h: &Harness<'_, Studio>, n: &str| h.state().ed.names.iter().position(|x| x == n).unwrap();
         let (sun, disc) = (at(&h, "sun"), at(&h, "disc"));
-        h.state_mut().doc.shapes[sun].params.kind = Some(zigzag::params::Kind::Fill);
-        h.state_mut().doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Satin);
+        h.state_mut().ed.doc.shapes[sun].params.kind = Some(zigzag::params::Kind::Fill);
+        h.state_mut().ed.doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Satin);
         h.state_mut().set_selection(&[sun, disc]);
         h.run_steps(8);
         let (n, kinds) = h.state().teach_mixed().expect("two types");
@@ -12685,6 +12722,7 @@ mod tests {
             reply: tx,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         h.state_mut().teach_look(call, std::time::Instant::now());
         h.run_steps(6);
@@ -12701,7 +12739,7 @@ mod tests {
         assert_eq!(h.state().teach.failure(), None);
         assert_eq!(h.state().sel_indices(), vec![sun]);
         h.state_mut().teach_end();
-        h.state_mut().doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Fill);
+        h.state_mut().ed.doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Fill);
         h.state_mut().set_selection(&[sun, disc]);
         h.run_steps(8);
         assert!(h.state().teach_mixed().is_none());
@@ -12714,10 +12752,10 @@ mod tests {
     fn beside_their_design_the_agent_hears_what_their_side_has_selected() {
         use std::time::{Duration, Instant};
         let mut h = harness();
-        let at = |h: &Harness<'_, Studio>, n: &str| h.state().names.iter().position(|x| x == n).unwrap();
+        let at = |h: &Harness<'_, Studio>, n: &str| h.state().ed.names.iter().position(|x| x == n).unwrap();
         let (sun, disc) = (at(&h, "sun"), at(&h, "disc"));
-        h.state_mut().doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Satin);
-        h.state_mut().doc.shapes[sun].params.kind = Some(zigzag::params::Kind::Fill);
+        h.state_mut().ed.doc.shapes[disc].params.kind = Some(zigzag::params::Kind::Satin);
+        h.state_mut().ed.doc.shapes[sun].params.kind = Some(zigzag::params::Kind::Fill);
         h.state_mut().set_selection(&[sun, disc]);
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
@@ -12734,6 +12772,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         h.state_mut().teach.parked = Some(Parked { call, at: Instant::now() });
         wait(&mut h);
@@ -12758,11 +12797,11 @@ mod tests {
         };
         // As it comes: played through, on the design.
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(&mut h, two());
         play(&mut h, 6000);
         assert!(h.state().teach.finished() && h.state().teach.failure().is_none());
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         h.state_mut().teach_end();
         // Beside their own design: played through on the copy, theirs
         // as it was.
@@ -12781,7 +12820,7 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert!(s.teach.finished() && s.teach.failure().is_none());
-        assert_eq!(s.doc.shapes.len(), n, "theirs");
+        assert_eq!(s.ed.doc.shapes.len(), n, "theirs");
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 1, "the copy");
         h.state_mut().teach_end();
         // Paused while a step is shown: stopped where it is, the pointer
@@ -12799,12 +12838,12 @@ mod tests {
         h.run_steps(240);
         let s = h.state();
         let r = s.teach.open.as_ref().unwrap();
-        assert!(s.teach.acting() && r.at == at && r.pointer == pointer && s.doc.shapes.len() == n, "nothing moved while paused");
+        assert!(s.teach.acting() && r.at == at && r.pointer == pointer && s.ed.doc.shapes.len() == n, "nothing moved while paused");
         assert!(h.query_by_label("Play Lesson").is_some());
         h.get_by_label("Play Lesson").click();
         play(&mut h, 6000);
         assert!(h.state().teach.finished());
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
     }
 
     /// Split pressed in the middle of a step, the lesson playing or
@@ -12824,7 +12863,7 @@ mod tests {
         };
         for paused in [false, true] {
             let mut h = harness();
-            let n = h.state().doc.shapes.len();
+            let n = h.state().ed.doc.shapes.len();
             teach(&mut h, lesson());
             h.run_steps(20);
             assert!(h.state().teach.acting());
@@ -12848,7 +12887,7 @@ mod tests {
             h.run_steps(3);
             let s = h.state();
             assert!(s.teach.finished() && s.teach.failure().is_none(), "{:?}", s.teach.failure());
-            assert_eq!(s.doc.shapes.len(), n, "theirs as it was (paused: {paused})");
+            assert_eq!(s.ed.doc.shapes.len(), n, "theirs as it was (paused: {paused})");
             assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n + 2, "both copies on the teacher's side");
             h.state_mut().teach_end();
         }
@@ -12860,7 +12899,7 @@ mod tests {
     fn update_makes_their_side_the_teachers() {
         let mut h = harness();
         h.state_mut().teach.beside_next = true;
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         teach(&mut h, json!({ "steps": [{ "say": "A copy of the sun.", "do": [{ "click": { "object": "sun" } }, { "menu": "Edit > Duplicate" }] }] }));
         for _ in 0..8000 {
             h.step();
@@ -12870,13 +12909,13 @@ mod tests {
             }
         }
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n, "theirs as it was");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "theirs as it was");
         h.get_by_label("Update").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "theirs made the teacher's");
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "theirs made the teacher's");
         h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n, "and taken back");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "and taken back");
         h.state_mut().teach_end();
     }
 
@@ -12895,17 +12934,17 @@ mod tests {
         // Beside: they take the disc out on their side while the teacher
         // waits, then End while the teacher is at the next step.
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
         teach(&mut h, two());
         wait(&mut h);
         assert!(h.state().teach.waiting() && !h.state().teach.copy_in_front());
-        let disc = h.state().names.iter().position(|x| x == "disc").unwrap();
+        let disc = h.state().ed.names.iter().position(|x| x == "disc").unwrap();
         h.state_mut().set_selection(&[disc]);
         h.state_mut().run_action(Action::Delete);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1);
         h.state_mut().teach_next();
         for _ in 0..600 {
             h.step();
@@ -12918,12 +12957,12 @@ mod tests {
         h.run_steps(4);
         let s = h.state();
         assert!(!s.teach.is_open() && !s.teach.beside());
-        assert_eq!(s.doc.shapes.len(), n - 1, "what they did on their side is kept; the copy's steps aren't theirs");
-        assert!(!s.names.iter().any(|x| x == "disc"));
-        assert!(s.modified, "and is theirs to save");
+        assert_eq!(s.ed.doc.shapes.len(), n - 1, "what they did on their side is kept; the copy's steps aren't theirs");
+        assert!(!s.ed.names.iter().any(|x| x == "disc"));
+        assert!(s.ed.modified, "and is theirs to save");
         h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n, "with their own undo");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "with their own undo");
         // On the design itself: what the teacher did stays when the
         // lesson is ended part way, theirs to undo.
         let mut h = harness();
@@ -12932,16 +12971,16 @@ mod tests {
         wait(&mut h);
         h.state_mut().teach_next();
         wait(&mut h);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         h.get_by_label("End the lesson").click();
         h.run_steps(4);
         let s = h.state();
         assert!(!s.teach.is_open());
-        assert_eq!(s.doc.shapes.len(), n + 1, "the teacher's work is kept");
-        assert!(s.modified);
+        assert_eq!(s.ed.doc.shapes.len(), n + 1, "the teacher's work is kept");
+        assert!(s.ed.modified);
         h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
     }
 
     /// Beside their own design each side has its own tool in hand and its
@@ -12951,7 +12990,7 @@ mod tests {
     #[test]
     fn each_side_of_a_split_keeps_its_own_tool_and_the_path_its_drawing() {
         let click = |h: &mut Harness<'_, Studio>, fx: f32, fy: f32| {
-            let c = h.state().canvas_rect;
+            let c = h.state().ws.canvas_rect;
             let at = Pos2::new(c.left() + c.width() * fx, c.top() + c.height() * fy);
             h.hover_at(at);
             h.run_steps(2);
@@ -12961,7 +13000,7 @@ mod tests {
             h.run_steps(3);
         };
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut().teach.beside_next = true;
         h.state_mut().teach.start_paused = true;
         teach(
@@ -12979,7 +13018,7 @@ mod tests {
         click(&mut h, 0.80, 0.80);
         click(&mut h, 0.90, 0.85);
         click(&mut h, 0.85, 0.92);
-        assert_eq!((h.state().view_tools.pen.len(), h.state().doc.shapes.len()), (3, n));
+        assert_eq!((h.state().ws.view_tools.pen.len(), h.state().ed.doc.shapes.len()), (3, n));
         // The teacher's: with its own tool, and no path of theirs in it.
         h.state_mut().teach_next();
         for _ in 0..600 {
@@ -12989,13 +13028,13 @@ mod tests {
             }
         }
         assert!(h.state().teach.copy_in_front());
-        assert_eq!(h.state().tool, Tool::Select, "the teacher's, as its last step left it");
-        assert!(h.state().view_tools.pen.is_empty(), "their path isn't the copy's");
+        assert_eq!(h.state().ws.tool, Tool::Select, "the teacher's, as its last step left it");
+        assert!(h.state().ws.view_tools.pen.is_empty(), "their path isn't the copy's");
         wait(&mut h);
         let s = h.state();
         assert!(s.teach.failure().is_none() && s.teach.waiting() && !s.teach.copy_in_front());
-        assert_eq!(s.tool, Tool::Pen, "theirs again, though the teacher took the Hand");
-        assert_eq!((s.view_tools.pen.len(), s.doc.shapes.len()), (3, n), "and their path as far as they'd drawn it");
+        assert_eq!(s.ws.tool, Tool::Pen, "theirs again, though the teacher took the Hand");
+        assert_eq!((s.ws.view_tools.pen.len(), s.ed.doc.shapes.len()), (3, n), "and their path as far as they'd drawn it");
         assert_eq!(s.teach.split.as_ref().unwrap().other.doc.shapes.len(), n, "none of it went to the copy");
         // End, pressed while the teacher is at its next step: still theirs.
         h.state_mut().teach_next();
@@ -13010,11 +13049,11 @@ mod tests {
         h.run_steps(4);
         let s = h.state();
         assert!(!s.teach.is_open() && !s.teach.beside());
-        assert_eq!((s.tool, s.view_tools.pen.len(), s.doc.shapes.len()), (Tool::Pen, 3, n));
+        assert_eq!((s.ws.tool, s.ws.view_tools.pen.len(), s.ed.doc.shapes.len()), (Tool::Pen, 3, n));
         // Finished by them, it's an object of their design.
         h.state_mut().finish_pen(false);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
     }
 
     /// On the design itself, a path the teacher was part way through when
@@ -13022,7 +13061,7 @@ mod tests {
     #[test]
     fn a_path_the_teacher_was_drawing_is_kept_when_the_lesson_is_ended() {
         let mut h = harness();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut().set_selection(&[]);
         h.run_steps(2);
         teach(
@@ -13036,13 +13075,13 @@ mod tests {
         );
         play(&mut h, 8000);
         assert_eq!(h.state().teach.failure(), None);
-        assert_eq!((h.state().view_tools.pen.len(), h.state().doc.shapes.len()), (3, n), "not finished yet");
+        assert_eq!((h.state().ws.view_tools.pen.len(), h.state().ed.doc.shapes.len()), (3, n), "not finished yet");
         h.get_by_label("End the lesson").click();
         h.run_steps(4);
         let s = h.state();
         assert!(!s.teach.is_open());
-        assert_eq!(s.tool, Tool::Select, "the tool they had");
-        assert_eq!(s.doc.shapes.len(), n + 1, "and the teacher's path, kept as an object");
+        assert_eq!(s.ws.tool, Tool::Select, "the tool they had");
+        assert_eq!(s.ed.doc.shapes.len(), n + 1, "and the teacher's path, kept as an object");
     }
 
     fn harness_of<'a>(file: &str) -> Harness<'a, Studio> {
@@ -13063,14 +13102,14 @@ mod tests {
         assert!(h.state().dock.showing(PanelId::Sequence));
         // A layer whose row isn't among the ones the list has room for.
         let out: Vec<String> =
-            h.state().names.iter().filter(|n| h.query_by_label(n.as_str()).is_none()).cloned().collect();
+            h.state().ed.names.iter().filter(|n| h.query_by_label(n.as_str()).is_none()).cloned().collect();
         assert!(out.len() > 5, "most of the list is out of sight: {out:?}");
         let name = out.last().unwrap().clone();
         teach(&mut h, json!({ "steps": [{ "say": "This one.", "do": [{ "click": { "layer": name } }] }] }));
         play(&mut h, 4000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        let i = s.names.iter().position(|n| *n == name).unwrap();
+        let i = s.ed.names.iter().position(|n| *n == name).unwrap();
         assert_eq!(s.sel_indices(), vec![i], "its row was clicked");
         assert_eq!(s.teach.forced, 0, "by the pointer");
         assert!(h.query_by_label(name.as_str()).is_some(), "and is in sight");
@@ -13082,16 +13121,16 @@ mod tests {
         h.state_mut().dock.active[PanelId::Objects.index()] = Some(PanelId::Sequence);
         h.run_steps(30);
         // Every block closed: no layer has a row.
-        let firsts: Vec<String> = h.state().doc.shapes.iter().map(|s| s.uid.to_string()).collect();
+        let firsts: Vec<String> = h.state().ed.doc.shapes.iter().map(|s| s.uid.to_string()).collect();
         h.state_mut().dock_ui.closed_blocks.extend(firsts);
         h.run_steps(4);
-        let name = h.state().names.last().unwrap().clone();
+        let name = h.state().ed.names.last().unwrap().clone();
         assert!(h.query_by_label(name.as_str()).is_none());
         teach(&mut h, json!({ "steps": [{ "say": "This one.", "do": [{ "click": { "layer": name } }] }] }));
         play(&mut h, 4000);
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
-        let i = s.names.iter().position(|n| *n == name).unwrap();
+        let i = s.ed.names.iter().position(|n| *n == name).unwrap();
         assert_eq!(s.sel_indices(), vec![i]);
     }
 
@@ -13105,8 +13144,8 @@ mod tests {
         // One inside a group: its row isn't listed while the group's shut.
         let (i, name) = {
             let s = h.state();
-            let i = s.doc.shapes.iter().position(|x| !x.groups.is_empty()).expect("a grouped object");
-            (i, s.names[i].clone())
+            let i = s.ed.doc.shapes.iter().position(|x| !x.groups.is_empty()).expect("a grouped object");
+            (i, s.ed.names[i].clone())
         };
         assert_eq!(h.query_all_by_label(name.as_str()).count(), 0, "{name} is under a closed group");
         teach(&mut h, json!({ "steps": [{ "say": "This one.", "do": [{ "click": { "layer": name } }] }] }));

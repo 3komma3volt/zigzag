@@ -30,236 +30,23 @@
 //! this computer's alone, which is what the cloud is for getting past.
 
 use crate::app::Studio;
-use crate::share::{Api, Cred, Refused, UploadParts, server};
+use crate::share::server;
 use eframe::egui::{self, Color32, Sense, Vec2};
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vectorcraft_trace::Raster;
-use zigzag::{i18n::tr, tr, trn};
+use zigzag::{i18n::tr, tr};
 
-/// One of your designs, as the server lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Item {
-    pub id: String,
-    pub name: String,
-    /// The version it is now (none until something's uploaded).
-    pub etag: Option<String>,
-    /// When it last changed (ms).
-    pub updated: u64,
-    /// How big the design's file is (bytes).
-    pub size: u64,
-    pub has_preview: bool,
-    /// Others can see it: a design's page (File › Share…), which keeps a
-    /// file of its own. Not one of the window's designs (see
-    /// [`Studio::cloud_designs`]).
-    pub shared: bool,
-}
+pub use zigzag::cloud::designs::*;
 
-/// The server's list, its designs only (not machine files or images).
-pub fn parse_list(v: &Value) -> Vec<Item> {
-    v["assets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|a| a["kind"] == "design" && a["format"] == "svg")
-        .filter_map(|a| {
-            Some(Item {
-                id: a["id"].as_str()?.to_string(),
-                name: a["name"].as_str().unwrap_or("Design").to_string(),
-                etag: a["etag"].as_str().map(String::from),
-                updated: a["updated"].as_u64().unwrap_or(0),
-                size: a["size"].as_u64().unwrap_or(0),
-                has_preview: a["hasPreview"].as_bool().unwrap_or(false),
-                shared: a["access"].as_str().is_some_and(|x| x != "private"),
-            })
-        })
-        .filter(|i| i.etag.is_some())
-        .collect()
-}
-
-// ── The links between copies here and files there ──────────────────────
-
-/// A file here that's a design in your account.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Link {
-    pub asset: String,
-    /// The version that's there, as of the last upload or download.
-    pub etag: String,
-    /// The file here as it was then (`share::fingerprint`): different now,
-    /// it has changes that haven't gone up.
-    pub sum: u64,
-}
-
-/// A file's fingerprint, as `Link::sum` keeps it (0: not there).
-fn sum_of(file: &Path) -> u64 {
-    std::fs::read(file).map_or(0, |b| sum_of_bytes(&b))
-}
-
-fn sum_of_bytes(b: &[u8]) -> u64 {
-    crate::share::fingerprint(&String::from_utf8_lossy(b))
-}
-
-/// Prepare a saved-file upload while retaining the fingerprint of the local
-/// bytes. A sanitization failure must abort the upload.
-fn saved_upload_svg(bytes: &[u8]) -> anyhow::Result<(String, u64)> {
-    let sum = sum_of_bytes(bytes);
-    let svg = zigzag::document::references::reference_free_svg(std::str::from_utf8(bytes)?)?;
-    Ok((svg, sum))
-}
-
-/// Where yours is kept when theirs is opened in its place: beside it,
-/// "Badge (this computer).svg", numbered if that's taken.
-fn aside_path(file: &Path) -> PathBuf {
-    distinct_copy_path(file, "this computer")
-}
-
-fn distinct_copy_path(file: &Path, label: &str) -> PathBuf {
-    let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let mut k = 1;
-    loop {
-        let name = if k == 1 {
-            format!("{stem} ({label}).svg")
-        } else {
-            format!("{stem} ({label} {k}).svg")
-        };
-        let p = dir.join(name);
-        if !p.exists() {
-            return p;
-        }
-        k += 1;
+/// `my-designs.json` in ZigZag's settings folder.
+pub fn links_in_config() -> Links {
+    // (Tests never touch this computer's.)
+    if cfg!(test) {
+        return Links::default();
     }
-}
-
-/// `my-designs.json`: path → link.
-#[derive(Debug, Default)]
-pub struct Links {
-    path: Option<PathBuf>,
-    pub map: BTreeMap<String, Link>,
-}
-
-impl Links {
-    pub fn in_config() -> Links {
-        // (Tests never touch this computer's.)
-        if cfg!(test) {
-            return Links::default();
-        }
-        Links::at(crate::dock::config_file("my-designs.json"))
-    }
-
-    pub fn at(path: Option<PathBuf>) -> Links {
-        let mut l = Links {
-            path: path.clone(),
-            map: BTreeMap::new(),
-        };
-        let v: Value = path
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or(Value::Null);
-        for (file, link) in v["links"].as_object().into_iter().flatten() {
-            if let (Some(asset), Some(etag)) = (link["asset"].as_str(), link["etag"].as_str()) {
-                l.map.insert(
-                    file.clone(),
-                    Link {
-                        asset: asset.into(),
-                        etag: etag.into(),
-                        sum: link["sum"].as_u64().unwrap_or(0),
-                    },
-                );
-            }
-        }
-        l
-    }
-
-    fn save(&self) {
-        let Some(path) = &self.path else { return };
-        let links: serde_json::Map<String, Value> = self
-            .map
-            .iter()
-            .map(|(f, l)| (f.clone(), json!({ "asset": l.asset, "etag": l.etag, "sum": l.sum })))
-            .collect();
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = zigzag::safe_write::write(
-            path,
-            serde_json::to_string_pretty(&json!({ "links": links })).unwrap_or_default().as_bytes(),
-        );
-    }
-
-    pub fn get(&self, file: &Path) -> Option<&Link> {
-        self.map.get(&file.display().to_string())
-    }
-
-    /// The file here linked to `asset` that's still there: `prefer` if
-    /// it's one, else the first of them.
-    pub fn file_of(&self, asset: &str, prefer: &Path) -> Option<PathBuf> {
-        let mut files = self
-            .map
-            .iter()
-            .filter(|(_, l)| l.asset == asset)
-            .map(|(f, _)| PathBuf::from(f))
-            .filter(|f| f.exists());
-        let first = files.next()?;
-        if first == prefer || files.any(|f| f == prefer) {
-            return Some(prefer.to_path_buf());
-        }
-        Some(first)
-    }
-
-    /// `file` is in step with version `etag` of `asset`, as it is now.
-    pub fn set(&mut self, file: &Path, asset: &str, etag: &str) {
-        self.set_sum(file, asset, etag, sum_of(file));
-    }
-
-    /// `file`, as it was when its fingerprint was `sum`, is in step with
-    /// version `etag` of `asset` (an upload: the file may have been saved
-    /// again since, and those changes haven't gone up).
-    pub fn set_sum(&mut self, file: &Path, asset: &str, etag: &str, sum: u64) {
-        self.map.insert(
-            file.display().to_string(),
-            Link {
-                asset: asset.into(),
-                etag: etag.into(),
-                sum,
-            },
-        );
-        self.save();
-    }
-
-    /// Forget every file linked to `asset` (deleted from the account).
-    pub fn forget_asset(&mut self, asset: &str) {
-        self.map.retain(|_, l| l.asset != asset);
-        self.save();
-    }
-}
-
-/// Where a design opened from the account is kept here: a folder of its
-/// own (by its id), under its name made safe for a file name.
-fn copy_path(root: &Path, id: &str, name: &str) -> PathBuf {
-    let safe: String = name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || " -_.()".contains(c) {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>()
-        .trim()
-        .trim_start_matches('.')
-        .chars()
-        .take(80)
-        .collect();
-    let safe = if safe.is_empty() { "Design".into() } else { safe };
-    let id: String = id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
-        .collect();
-    root.join(id).join(format!("{safe}.svg"))
+    Links::at(crate::dock::config_file("my-designs.json"))
 }
 
 fn copies_dir() -> Option<PathBuf> {
@@ -269,103 +56,6 @@ fn copies_dir() -> Option<PathBuf> {
     crate::dock::config_file("my-designs")
 }
 
-// ── The order they're listed in ────────────────────────────────────────
-
-/// What the designs are listed by: the one changed last first, by name,
-/// or the biggest first (each the other way round when reversed).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Sort {
-    #[default]
-    Recent,
-    Name,
-    Size,
-}
-
-impl Sort {
-    const ALL: [Sort; 3] = [Sort::Recent, Sort::Name, Sort::Size];
-
-    fn key(self) -> &'static str {
-        match self {
-            Sort::Recent => "recent",
-            Sort::Name => "name",
-            Sort::Size => "size",
-        }
-    }
-
-    fn of(key: &str) -> Sort {
-        Sort::ALL.into_iter().find(|s| s.key() == key).unwrap_or_default()
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Sort::Recent => tr("Recent"),
-            Sort::Name => tr("Name"),
-            Sort::Size => tr("Size"),
-        }
-    }
-}
-
-/// The order to list `items` in (their places in it). Those alike stay as
-/// the server has them, the one changed last first.
-pub fn order(items: &[Item], sort: Sort, reversed: bool) -> Vec<usize> {
-    let mut k: Vec<usize> = (0..items.len()).collect();
-    match sort {
-        Sort::Recent => k.sort_by(|&a, &b| items[b].updated.cmp(&items[a].updated)),
-        Sort::Name => k.sort_by_cached_key(|&i| items[i].name.to_lowercase()),
-        Sort::Size => k.sort_by(|&a, &b| items[b].size.cmp(&items[a].size)),
-    }
-    if reversed {
-        k.reverse();
-    }
-    k
-}
-
-/// When a design last changed, said as a person would; by its date once
-/// that's a month back.
-fn when_text(updated_ms: u64, now_ms: u64) -> String {
-    let s = now_ms.saturating_sub(updated_ms) / 1000;
-    match s {
-        0..60 => tr("just now").into(),
-        60..3600 => tr!("{min} min ago", min = s / 60),
-        3600..86400 => tr!("{h} h ago", h = s / 3600),
-        86400..172800 => tr("yesterday").into(),
-        172800..2592000 => trn!("{n} day ago", "{n} days ago", n = s / 86400),
-        _ => date_text(updated_ms / 1000),
-    }
-}
-
-/// "2026-11-28": the day `secs` (since 1970) falls on.
-fn date_text(secs: u64) -> String {
-    let z = secs / 86400 + 719_468;
-    let (era, doe) = (z / 146_097, z % 146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + u64::from(m <= 2);
-    format!("{y}-{m:02}-{d:02}")
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
-
-// ── What's kept here of the list, to show at once ──────────────────────
-//
-// `cloud-cache/` in ZigZag's settings folder: the list as the server last
-// gave it (`list.json`, with whose it is), each design's picture made
-// small (`<id>_<version>.png`: the server's is the share page's, far
-// bigger than the window shows), and how the window was left
-// (`view.json`). The window opens on these, and asks the server only for
-// what's changed: a picture is fetched once for each version of a design.
-
-/// The longer side of a kept picture, in pixels: twice the largest it's
-/// shown at, for a sharp one on a dense screen.
-const THUMB_PX: usize = 320;
-
 fn cache_dir() -> Option<PathBuf> {
     if cfg!(test) {
         return None;
@@ -373,208 +63,8 @@ fn cache_dir() -> Option<PathBuf> {
     crate::dock::config_file("cloud-cache")
 }
 
-fn thumb_file(dir: &Path, id: &str, etag: &str) -> PathBuf {
-    let safe = |s: &str| -> String {
-        s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect()
-    };
-    dir.join(format!("{}_{}.png", safe(id), safe(etag)))
-}
-
-/// A picture made small enough to keep and to draw: each pixel the
-/// average of those it stands for (weighted by how opaque they are, so a
-/// clear edge doesn't darken).
-fn shrink(bytes: &[u8]) -> Option<Raster> {
-    let r = Raster::decode_to_fit(bytes).ok()?;
-    let (sw, sh) = (r.width as usize, r.height as usize);
-    let long = sw.max(sh);
-    if long <= THUMB_PX {
-        return Some(r);
-    }
-    let (w, h) = ((sw * THUMB_PX / long).max(1), (sh * THUMB_PX / long).max(1));
-    let mut out = Vec::with_capacity(w * h * 4);
-    for y in 0..h {
-        let y0 = y * sh / h;
-        let y1 = ((y + 1) * sh / h).max(y0 + 1);
-        for x in 0..w {
-            let x0 = x * sw / w;
-            let x1 = ((x + 1) * sw / w).max(x0 + 1);
-            let mut acc = [0u64; 4];
-            for sy in y0..y1 {
-                for px in r.rgba[(sy * sw + x0) * 4..(sy * sw + x1) * 4].chunks_exact(4) {
-                    let a = u64::from(px[3]);
-                    acc[0] += u64::from(px[0]) * a;
-                    acc[1] += u64::from(px[1]) * a;
-                    acc[2] += u64::from(px[2]) * a;
-                    acc[3] += a;
-                }
-            }
-            let n = ((y1 - y0) * (x1 - x0)) as u64;
-            match acc[3] {
-                0 => out.extend([0, 0, 0, 0]),
-                a => out.extend([
-                    (acc[0] / a) as u8,
-                    (acc[1] / a) as u8,
-                    (acc[2] / a) as u8,
-                    (a / n) as u8,
-                ]),
-            }
-        }
-    }
-    Raster::new(w as u32, h as u32, out).ok()
-}
-
 fn color_image(r: &Raster) -> egui::ColorImage {
     egui::ColorImage::from_rgba_unmultiplied([r.width as usize, r.height as usize], &r.rgba)
-}
-
-/// Keep the list as the server gave it, and only the pictures of what's
-/// in it as it is now.
-fn keep_list(dir: &Path, account: &str, items: &[Item], used: u64, quota: u64) {
-    let assets: Vec<Value> = items
-        .iter()
-        .map(|i| {
-            json!({
-                "id": i.id, "name": i.name, "kind": "design", "format": "svg",
-                "etag": i.etag, "updated": i.updated, "size": i.size,
-                "hasPreview": i.has_preview,
-                "access": if i.shared { "public" } else { "private" },
-            })
-        })
-        .collect();
-    let _ = std::fs::create_dir_all(dir);
-    // (Written beside it and put in its place whole: one read as it's
-    // being written is the last one, not half of this one.)
-    let part = dir.join("list.json.part");
-    if std::fs::write(
-        &part,
-        json!({ "account": account, "assets": assets, "used": used, "quota": quota }).to_string(),
-    )
-    .is_ok()
-    {
-        let _ = std::fs::rename(&part, dir.join("list.json"));
-    }
-    let current: std::collections::HashSet<PathBuf> = items
-        .iter()
-        .filter_map(|i| Some(thumb_file(dir, &i.id, i.etag.as_deref()?)))
-        .collect();
-    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let f = f.path();
-        if f.extension().is_some_and(|e| e == "png") && !current.contains(&f) {
-            let _ = std::fs::remove_file(f);
-        }
-    }
-}
-
-/// The list kept for `account`, if it's theirs.
-fn kept_list(dir: &Path, account: &str) -> Option<(Vec<Item>, u64, u64)> {
-    let v: Value = serde_json::from_slice(&std::fs::read(dir.join("list.json")).ok()?).ok()?;
-    (v["account"].as_str() == Some(account)).then(|| {
-        (
-            parse_list(&v),
-            v["used"].as_u64().unwrap_or(0),
-            v["quota"].as_u64().unwrap_or(0),
-        )
-    })
-}
-
-/// How the window was left: as a list, sorted by what, which way round.
-fn kept_view(dir: &Path) -> (bool, Sort, bool) {
-    let v: Value = std::fs::read(dir.join("view.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or(Value::Null);
-    (
-        v["list"].as_bool().unwrap_or(false),
-        Sort::of(v["sort"].as_str().unwrap_or("")),
-        v["reversed"].as_bool().unwrap_or(false),
-    )
-}
-
-fn keep_view(dir: &Path, list: bool, sort: Sort, reversed: bool) {
-    let _ = std::fs::create_dir_all(dir);
-    let _ = zigzag::safe_write::write(
-        &dir.join("view.json"),
-        json!({ "list": list, "sort": sort.key(), "reversed": reversed }).to_string().as_bytes(),
-    );
-}
-
-/// The pictures kept for these designs (id, version), read and made ready
-/// to draw; for one that isn't kept (or can't be read), that it isn't.
-fn read_kept(dir: &Path, want: Vec<(String, String)>, send: &dyn Fn(Msg)) {
-    for (id, etag) in want {
-        let file = thumb_file(dir, &id, &etag);
-        match std::fs::read(&file).ok().and_then(|b| Raster::decode(&b).ok()) {
-            Some(r) => send(Msg::Thumb { id, etag, image: color_image(&r) }),
-            None => {
-                let _ = std::fs::remove_file(&file);
-                send(Msg::NoThumb(id));
-            }
-        }
-    }
-}
-
-// ── Talking to the server ──────────────────────────────────────────────
-
-/// What a job asks of the server.
-pub enum Job {
-    List,
-    /// The pictures of these designs (id, version), a few at a time, each
-    /// made small and kept in `cache` for the next time.
-    Thumbs {
-        want: Vec<(String, String)>,
-        cache: Option<PathBuf>,
-    },
-    Open(Item),
-    /// Upload the design saved at `file`: to `asset` (replacing version
-    /// `etag`, unless `force`), or to a new file named `name`.
-    Save {
-        file: PathBuf,
-        asset: Option<String>,
-        etag: Option<String>,
-        force: bool,
-        name: String,
-        parts: UploadParts,
-    },
-    Delete(String),
-}
-
-/// What a job sends back.
-pub enum Msg {
-    Listed {
-        items: Vec<Item>,
-        used: u64,
-        quota: u64,
-    },
-    /// A design's picture, of the version it was, ready to draw.
-    Thumb {
-        id: String,
-        etag: String,
-        image: egui::ColorImage,
-    },
-    /// No picture is kept here for this design: it's the server's to give.
-    NoThumb(String),
-    Opened(Item, Vec<u8>),
-    Saved {
-        file: PathBuf,
-        asset: String,
-        etag: String,
-        /// The design went up, but its picture or stitch plan didn't: why.
-        note: Option<String>,
-    },
-    /// An upload of `file` didn't happen.
-    UploadFailed {
-        file: PathBuf,
-        why: String,
-    },
-    /// Changed somewhere else since `file` was last in step with it.
-    Conflict {
-        file: PathBuf,
-        asset: String,
-    },
-    Deleted(String),
-    Failed(String),
-    /// The job is over (sent by the thread it ran on, after the rest).
-    Done,
 }
 
 /// The list being kept (see `Studio::keep_library_list`): one at a time,
@@ -582,183 +72,6 @@ pub enum Msg {
 /// can't be written over a later one.
 static KEEPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 static KEEP_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// How many pictures are fetched at a time.
-const THUMBS_AT_ONCE: usize = 6;
-
-/// Run a job against the server at `base`, signed in with this computer's
-/// device token.
-pub fn run(base: &str, device: String, job: Job, send: &dyn Fn(Msg)) {
-    // (A failed upload says which file, so only that one can go up again.)
-    let uploading = match &job {
-        Job::Save { file, .. } => Some(file.clone()),
-        _ => None,
-    };
-    let failed = |why: String| match &uploading {
-        Some(file) => Msg::UploadFailed { file: file.clone(), why },
-        None => Msg::Failed(why),
-    };
-    let mut api = Api::new(base);
-    if let Err(e) = api.sign_in(&Cred::Device(device), &|_| {}) {
-        return send(failed(if e.code == "device" {
-            "You've been signed out. Sign in again in Settings › Account.".into()
-        } else {
-            e.say()
-        }));
-    }
-    let out = match job {
-        Job::List => api.call("GET", "/v1/assets", None, &[]).map(|v| Msg::Listed {
-            items: parse_list(&v),
-            used: v["used"].as_u64().unwrap_or(0),
-            quota: v["quota"].as_u64().unwrap_or(0),
-        }),
-        Job::Thumbs { want, cache } => {
-            // (Each a download and a picture to make small: a few at once,
-            // none of it on the window's thread.)
-            let count = want.len();
-            let next = std::sync::Mutex::new(want.into_iter());
-            let (tx, rx) = mpsc::channel();
-            std::thread::scope(|sc| {
-                for _ in 0..THUMBS_AT_ONCE.min(count) {
-                    let (tx, api, next, cache) = (tx.clone(), &api, &next, &cache);
-                    sc.spawn(move || {
-                        loop {
-                            let Some((id, etag)) = next.lock().ok().and_then(|mut n| n.next())
-                            else {
-                                break;
-                            };
-                            let small = api
-                                .fetch(&format!("/v1/assets/{id}/preview"))
-                                .ok()
-                                .and_then(|big| shrink(&big));
-                            let Some(small) = small else { continue };
-                            if let Some(dir) = cache {
-                                let _ = std::fs::create_dir_all(dir);
-                                let _ = std::fs::write(thumb_file(dir, &id, &etag), small.encode_png());
-                            }
-                            let _ = tx.send(Msg::Thumb { id, etag, image: color_image(&small) });
-                        }
-                    });
-                }
-                drop(tx);
-                for m in rx {
-                    send(m);
-                }
-            });
-            return;
-        }
-        Job::Open(item) => open(&api, item),
-        Job::Save {
-            file,
-            asset,
-            etag,
-            force,
-            name,
-            parts,
-        } => save(&api, file, asset, etag, force, &name, parts),
-        Job::Delete(id) => match api.call("DELETE", &format!("/v1/assets/{id}"), None, &[]) {
-            Err(e) if e.status == 404 => Ok(Msg::Deleted(id)),
-            r => r.map(|_| Msg::Deleted(id)),
-        },
-    };
-    send(out.unwrap_or_else(|e| failed(e.say())));
-}
-
-/// A design's content, with the version it is now (from the list: the
-/// content comes without it).
-fn open(api: &Api, mut item: Item) -> Result<Msg, Refused> {
-    let listed = parse_list(&api.call("GET", "/v1/assets", None, &[])?);
-    let Some(now) = listed.into_iter().find(|i| i.id == item.id) else {
-        return Err(Refused {
-            status: 404,
-            code: "not_found".into(),
-            message: tr!("“{name}” isn't in the cloud any more.", name = item.name),
-        });
-    };
-    item.etag = now.etag;
-    item.name = now.name;
-    let bytes = api.fetch(&format!("/v1/assets/{}", item.id))?;
-    Ok(Msg::Opened(item, bytes))
-}
-
-fn save(
-    api: &Api,
-    file: PathBuf,
-    asset: Option<String>,
-    etag: Option<String>,
-    force: bool,
-    name: &str,
-    parts: UploadParts,
-) -> Result<Msg, Refused> {
-    let upload = parts.make();
-    let (id, fresh) = match asset {
-        Some(id) => (id, false),
-        None => {
-            let v = api.json(
-                "POST",
-                "/v1/assets",
-                &json!({ "name": name, "format": "svg" }),
-            )?;
-            let id = v["id"].as_str().map(String::from).ok_or_else(|| Refused {
-                status: 500,
-                code: "id".into(),
-                message: "zigzag.diy didn't make a file for it.".into(),
-            })?;
-            (id, true)
-        }
-    };
-    let if_match: Vec<(&str, &str)> = match (&etag, force) {
-        (Some(e), false) => vec![("If-Match", e.as_str())],
-        _ => Vec::new(),
-    };
-    let v = match api.call(
-        "PUT",
-        &format!("/v1/assets/{id}"),
-        Some(("image/svg+xml", upload.svg.as_bytes())),
-        &if_match,
-    ) {
-        Err(e) if e.status == 412 => return Ok(Msg::Conflict { file, asset: id }),
-        Err(e) => {
-            // (A file made for it and left empty isn't kept.)
-            if fresh {
-                let _ = api.call("DELETE", &format!("/v1/assets/{id}"), None, &[]);
-            }
-            return Err(e);
-        }
-        Ok(v) => v,
-    };
-    let etag = v["etag"].as_str().unwrap_or("").to_string();
-    // The design is up, as version `etag`: what's left is extra, and its
-    // failing doesn't undo that (the link must say so, or the next save
-    // would be refused as if another computer had saved it).
-    let mut note = None;
-    if let Some(png) = &upload.picture
-        && let Err(e) = api.call(
-            "PUT",
-            &format!("/v1/assets/{id}/preview"),
-            Some(("image/png", png)),
-            &[],
-        )
-    {
-        note = Some(e.say());
-    }
-    if let Some(plan) = &upload.plan
-        && let Err(e) = api.call(
-            "PUT",
-            &format!("/v1/assets/{id}/plan"),
-            Some(("application/octet-stream", plan)),
-            &[("X-Design-Etag", &etag)],
-        )
-    {
-        note.get_or_insert(e.say());
-    }
-    Ok(Msg::Saved {
-        file,
-        asset: id,
-        etag,
-        note,
-    })
-}
 
 // ── The window ─────────────────────────────────────────────────────────
 
@@ -806,6 +119,8 @@ type KeptJob = (PathBuf, Vec<(String, String)>, Option<egui::Context>);
 
 pub struct LibraryUi {
     pub open: bool,
+    /// Its side in front: your cloud designs, or this computer's files.
+    pub tab: crate::browse::Tab,
     /// Your designs, once listed; how much room they take, of how much.
     pub items: Option<Vec<Item>>,
     pub used: u64,
@@ -852,6 +167,9 @@ pub struct LibraryUi {
     pub base: Option<String>,
     /// Where copies of designs opened from here are kept (tests).
     pub copies: Option<PathBuf>,
+    /// Where the window was drawn last (tests: it's one size on both sides).
+    #[cfg(test)]
+    pub drawn: Option<egui::Rect>,
 }
 
 impl Default for LibraryUi {
@@ -859,6 +177,7 @@ impl Default for LibraryUi {
         let (tx, rx) = mpsc::channel();
         let (list, sort, reversed) = cache_dir().map_or((false, Sort::Recent, false), |d| kept_view(&d));
         LibraryUi {
+            tab: crate::browse::Tab::Computer,
             listed: false,
             list,
             sort,
@@ -886,6 +205,8 @@ impl Default for LibraryUi {
             take_theirs: HashMap::new(),
             base: None,
             copies: None,
+            #[cfg(test)]
+            drawn: None,
         }
     }
 }
@@ -901,6 +222,7 @@ impl LibraryUi {
         let (tx, rx) = mpsc::channel();
         self.tx = tx;
         self.rx = rx;
+        self.kept_tx = None;
         self.busy = 0;
         self.uploading.clear();
         self.items = None;
@@ -929,7 +251,7 @@ impl LibraryUi {
     }
 
     /// Sort by `sort`: again, the other way round.
-    fn sort_by(&mut self, sort: Sort) {
+    pub(crate) fn sort_by(&mut self, sort: Sort) {
         self.reversed = self.sort == sort && !self.reversed;
         self.sort = sort;
         self.keep_view();
@@ -999,7 +321,7 @@ impl LibraryUi {
     }
 
     pub fn links(&mut self) -> &mut Links {
-        self.links.get_or_insert_with(Links::in_config)
+        self.links.get_or_insert_with(links_in_config)
     }
 
     /// Tests: links kept in `path`.
@@ -1009,19 +331,49 @@ impl LibraryUi {
     }
 }
 
+/// The Cloud Designs window's height (less on a short screen), the same
+/// on both its sides, and how tall its footer is.
+const WINDOW_H: f32 = 600.0;
+/// Its widest: room for the folder tree beside four pictures a row.
+const WINDOW_W: f32 = 900.0;
+/// (Its gap, rule and gap, then its row: measured by
+/// `the_window_is_one_size_on_both_sides`.)
+pub(crate) const FOOT_H: f32 = 56.0;
+/// The footer's row, the same height on both sides whatever's in it (a
+/// button on the cloud's, a line on this computer's), so the window is.
+const FOOT_ROW_H: f32 = 28.0;
+
+pub(crate) fn footer_row(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), FOOT_ROW_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_height(FOOT_ROW_H);
+            ui.set_max_height(FOOT_ROW_H);
+            add(ui);
+        },
+    );
+}
+
+/// How much a free zigzag.diy account keeps (zigzag-server's
+/// `STORAGE.quotaBytes`), said where you're asked to sign in; and about
+/// how tall what's said there is, to put it in the window's middle.
+const FREE_CLOUD_BYTES: u64 = 1_000_000_000;
+const SIGNED_OUT_H: f32 = 232.0;
+
 /// The list's rows: how tall, the picture's side, and how wide the
 /// columns after the name are (when it changed, its size, and room for
 /// the trash can).
-const LIST_ROW_H: f32 = 34.0;
-const LIST_PIC: f32 = 28.0;
-const LIST_WHEN_W: f32 = 120.0;
-const LIST_SIZE_W: f32 = 70.0;
-const LIST_END_W: f32 = 32.0;
+pub(crate) const LIST_ROW_H: f32 = 34.0;
+pub(crate) const LIST_PIC: f32 = 28.0;
+pub(crate) const LIST_WHEN_W: f32 = 120.0;
+pub(crate) const LIST_SIZE_W: f32 = 70.0;
+pub(crate) const LIST_END_W: f32 = 32.0;
 
 /// A column's heading in the list: click it to sort by that column, again
 /// for the other way round. `sorted`: it's the one sorted by (and whether
 /// reversed), shown by an arrow.
-fn column_heading(
+pub(crate) fn column_heading(
     ui: &mut egui::Ui,
     label: &str,
     width: f32,
@@ -1078,11 +430,55 @@ pub(crate) fn view_button(ui: &mut egui::Ui, list: bool, on: bool) -> egui::Resp
     r.on_hover_text(label)
 }
 
+/// One side of the Cloud Designs window, as a tab in its header: its icon
+/// and title, the one in front in full, on a pill.
+fn window_tab(ui: &mut egui::Ui, icon: crate::icons::Icon, label: &str, on: bool) -> egui::Response {
+    let p = crate::theme::pal_ui(ui);
+    let ink = if on { p.text } else { p.secondary };
+    let g = ui.painter().layout_no_wrap(label.to_string(), egui::FontId::proportional(14.0), ink);
+    let (pad, icon_w, gap) = (8.0, 18.0, 6.0);
+    let size = Vec2::new(pad + icon_w + gap + g.size().x + pad, 28.0);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+    let painter = ui.painter();
+    if on {
+        painter.rect_filled(rect, 7.0, p.pressed);
+    } else if r.hovered() {
+        painter.rect_filled(rect, 7.0, p.hover);
+    }
+    crate::icons::paint(
+        painter,
+        egui::Rect::from_center_size(egui::pos2(rect.left() + pad + icon_w / 2.0, rect.center().y), Vec2::splat(icon_w)),
+        icon,
+        ink,
+    );
+    painter.galley(
+        egui::pos2(rect.left() + pad + icon_w + gap, rect.center().y - g.size().y / 2.0),
+        g,
+        ink,
+    );
+    if on { r } else { r.on_hover_cursor(egui::CursorIcon::PointingHand) }
+}
+
+/// The grid of pictures (Cloud Designs, This Computer): as many a row as
+/// fit at least [`CARD_MIN`] wide, widened to fill the row exactly, with
+/// the app's gap between items. How many a row, and each card's size: its
+/// picture square, its name under it.
+pub(crate) const CARD_MIN: f32 = 140.0;
+pub(crate) const CARD_NAME_H: f32 = 26.0;
+pub(crate) fn grid_cards(width: f32) -> (usize, Vec2) {
+    let gap = crate::theme::space::S;
+    let cols = ((width + gap) / (CARD_MIN + gap)).floor().max(1.0) as usize;
+    let w = ((width - gap * (cols - 1) as f32) / cols as f32).floor();
+    (cols, Vec2::new(w, w + CARD_NAME_H))
+}
+
 /// "12 MB": a size, in the largest unit that keeps it over one.
-fn size_text(bytes: u64) -> String {
+pub(crate) fn size_text(bytes: u64) -> String {
     let b = bytes as f64;
     if b >= 1e9 {
-        format!("{:.1} GB", b / 1e9)
+        // ("1 GB", not "1.0 GB".)
+        format!("{:.1} GB", b / 1e9).replace(".0 GB", " GB")
     } else if b >= 1e6 {
         format!("{:.0} MB", b / 1e6)
     } else {
@@ -1094,17 +490,23 @@ impl Studio {
     fn library_job(&mut self, device: String, job: Job) {
         let tx = self.library.tx.clone();
         let ctx = self.egui_ctx.clone();
-        let base = self.library.base.clone().unwrap_or_else(server);
+        let base = self.library.base.clone().or_else(server);
+        let no_server = crate::share::no_server();
         self.library.busy += 1;
         let _ = std::thread::Builder::new()
             .name("zigzag-my-designs".into())
             .spawn(move || {
-                run(&base, device, job, &|m| {
-                    let _ = tx.send(m);
-                    if let Some(c) = &ctx {
-                        c.request_repaint();
+                match base {
+                    Some(base) => run(&base, device, job, &|m| {
+                        let _ = tx.send(m);
+                        if let Some(c) = &ctx {
+                            c.request_repaint();
+                        }
+                    }),
+                    None => {
+                        let _ = tx.send(Msg::Failed(no_server));
                     }
-                });
+                }
                 let _ = tx.send(Msg::Done);
                 if let Some(c) = &ctx {
                     c.request_repaint();
@@ -1134,6 +536,7 @@ impl Studio {
 
     pub(crate) fn open_library(&mut self) {
         self.library.open = true;
+        self.library.tab = crate::browse::Tab::Cloud;
         self.library.error = None;
         self.library.notice = None;
         // What's kept from last time, at once: the list (its pictures
@@ -1192,12 +595,19 @@ impl Studio {
                 .name("zigzag-cloud-kept".into())
                 .spawn(move || {
                     while let Ok((dir, want, ctx)) = kept_rx.recv() {
+                        let alive = std::cell::Cell::new(true);
                         read_kept(&dir, want, &|m| {
-                            let _ = tx.send(m);
+                            if tx.send(m).is_err() {
+                                alive.set(false);
+                                return;
+                            }
                             if let Some(c) = &ctx {
                                 c.request_repaint();
                             }
                         });
+                        if !alive.get() {
+                            return;
+                        }
                     }
                 })
                 .is_ok()
@@ -1261,7 +671,7 @@ impl Studio {
     /// The design in front is one of yours on zigzag.diy (opened from My
     /// Designs, or saved to it).
     pub(crate) fn in_library(&mut self) -> bool {
-        match self.doc.path.clone() {
+        match self.ed.doc.path.clone() {
             Some(p) => self.library.links().get(&p).is_some(),
             None => false,
         }
@@ -1271,25 +681,25 @@ impl Studio {
     /// (saved first: into ZigZag's folder if it never was).
     pub(crate) fn save_to_library(&mut self) {
         if self.library_device().is_none() {
-            self.status = tr("Sign in to keep designs in the cloud.").into();
+            self.ws.status = tr("Sign in to keep designs in the cloud.").into();
             self.open_settings(crate::settings::Section::Account);
             return;
         }
-        let path = match self.doc.path.clone() {
+        let path = match self.ed.doc.path.clone() {
             Some(p) => p,
             None => {
                 let root = self.library.copies.clone().or_else(copies_dir);
                 let Some(root) = root else {
-                    self.status = tr("Couldn't find ZigZag's folder to save it in.").into();
+                    self.ws.status = tr("Couldn't find ZigZag's folder to save it in.").into();
                     return;
                 };
                 let stamp = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis());
-                let name = if self.doc.name.is_empty() {
+                let name = if self.ed.doc.name.is_empty() {
                     "Design".to_string()
                 } else {
-                    self.doc.name.clone()
+                    self.ed.doc.name.clone()
                 };
                 let p = copy_path(&root, &format!("new-{stamp}"), &name);
                 if let Some(dir) = p.parent() {
@@ -1318,7 +728,7 @@ impl Studio {
 
     fn upload_to_library(&mut self, path: &Path, asset: Option<String>, etag: Option<String>, force: bool) {
         let Some(device) = self.library_device() else {
-            self.status = tr("Saved here. Sign in to update it in the cloud too.").into();
+            self.ws.status = tr("Saved here. Sign in to update it in the cloud too.").into();
             return;
         };
         // One upload of a file at a time: a save during one goes up after it.
@@ -1335,7 +745,7 @@ impl Studio {
         {
             Ok(prepared) => prepared,
             Err(e) => {
-                self.status = tr!("Couldn't upload it: {error}", error = e);
+                self.ws.status = tr!("Couldn't upload it: {error}", error = e);
                 return;
             }
         };
@@ -1343,16 +753,16 @@ impl Studio {
         // now (a save comes before the planner has caught up), and left out
         // when the document has moved on from the file, rather than sent
         // as stitches the file doesn't have.
-        let parts = if self.modified {
+        let parts = if self.ed.modified {
             self.upload_parts(svg).design_only()
         } else {
             self.plan_now();
             self.upload_parts(svg)
         };
-        let name = if self.doc.name.is_empty() {
+        let name = if self.ed.doc.name.is_empty() {
             "Design".to_string()
         } else {
-            self.doc.name.clone()
+            self.ed.doc.name.clone()
         };
         self.library.uploading.insert(path.to_path_buf(), Upload { sum, again: false });
         self.library_job(
@@ -1379,11 +789,11 @@ impl Studio {
                     self.library.busy = self.library.busy.saturating_sub(1);
                 }
                 Msg::Failed(why) => {
-                    self.status = tr!("Cloud: {why}", why = why);
+                    self.ws.status = tr!("Cloud: {why}", why = why);
                     self.library.error = Some(why);
                 }
                 Msg::UploadFailed { file, why } => {
-                    self.status = tr!("Cloud: {why}", why = why);
+                    self.ws.status = tr!("Cloud: {why}", why = why);
                     self.library.error = Some(why);
                     // (It can be saved again; its link still says what's
                     // there, so its changes here are known to be its own.)
@@ -1402,7 +812,7 @@ impl Studio {
                 Msg::Thumb { id, etag, image } => {
                     let tex = ctx.load_texture(
                         format!("my-designs-{id}"),
-                        image,
+                        color_image(&image),
                         egui::TextureOptions::LINEAR,
                     );
                     self.library.thumb_tick += 1;
@@ -1435,17 +845,17 @@ impl Studio {
                     // (Its new picture, the next time the window lists it:
                     // it's a new version.)
                     let again = up.is_some_and(|u| u.again);
-                    if again && self.doc.path.as_deref() == Some(file.as_path()) {
+                    if again && self.ed.doc.path.as_deref() == Some(file.as_path()) {
                         self.upload_to_library(&file, Some(asset), Some(etag), false);
                     } else if again {
-                        self.status = tr!(
+                        self.ws.status = tr!(
                             "{file} was saved again while it went up: save it once more to put that in the cloud too.",
                             file = file.file_name().unwrap_or_default().to_string_lossy()
                         );
                     } else if let Some(why) = note {
-                        self.status = tr!("Saved to the cloud, but not all of it: {why}", why = why);
+                        self.ws.status = tr!("Saved to the cloud, but not all of it: {why}", why = why);
                     } else {
-                        self.status = tr("Saved to the cloud.").into();
+                        self.ws.status = tr("Saved to the cloud.").into();
                     }
                     if self.library.open {
                         self.refresh_library();
@@ -1501,11 +911,11 @@ impl Studio {
                 self.switch_tab(tab);
             }
             self.library.open = false;
-            self.status = tr!("{name} is open already.", name = item.name);
+            self.ws.status = tr!("{name} is open already.", name = item.name);
             return;
         }
         if let Some(device) = self.library_device() {
-            self.status = tr!("Opening {name}…", name = item.name);
+            self.ws.status = tr!("Opening {name}…", name = item.name);
             self.library_job(device, Job::Open(item));
         }
     }
@@ -1586,7 +996,7 @@ impl Studio {
             // (Only a file with a picture in it has one to carry over:
             // any other is theirs as it came, read once, when it's opened.)
             let local = if unsaved {
-                (!self.doc.references.is_empty()).then(|| self.doc.clone())
+                (!self.ed.doc.references.is_empty()).then(|| self.ed.doc.clone())
             } else if std::fs::read(path)
                 .is_ok_and(|b| b.windows(5).any(|w| w.eq_ignore_ascii_case(b"image")))
             {
@@ -1625,7 +1035,7 @@ impl Studio {
         let mine = if !keep_mine {
             None
         } else if unsaved {
-            match self.doc.to_svg() {
+            match self.ed.doc.to_svg() {
                 Ok(svg) => Some(svg),
                 Err(e) => {
                     self.library.error = Some(format!("Couldn't keep yours beside it: {e}"));
@@ -1671,7 +1081,7 @@ impl Studio {
         self.library.links().set(path, &item.id, &theirs);
         if tab.is_some() {
             // (In front: read again, its edits now kept beside it.)
-            self.modified = false;
+            self.ed.modified = false;
             self.revert_from_disk();
         } else {
             self.load(path);
@@ -1682,7 +1092,7 @@ impl Studio {
             if let Some(i) = self.tab_with_path(path) {
                 self.switch_tab(i);
             }
-            self.status = tr!(
+            self.ws.status = tr!(
                 "Opened theirs. Yours is kept beside it as {file}.",
                 file = a.file_name().unwrap_or_default().to_string_lossy()
             );
@@ -1697,16 +1107,16 @@ impl Studio {
         // (Changes here as they were: it's over `theirs` they go up.)
         let sum = self.library.links().get(path).map_or(0, |l| l.sum);
         self.library.links().set_sum(path, &asset, &theirs, sum);
-        if self.doc.path.as_deref() == Some(path) && !self.modified {
+        if self.ed.doc.path.as_deref() == Some(path) && !self.ed.modified {
             self.upload_to_library(path, Some(asset), Some(theirs), false);
         } else {
-            self.status = tr("This copy has changes that haven't gone up yet: save it to put them in the cloud.").into();
+            self.ws.status = tr("This copy has changes that haven't gone up yet: save it to put them in the cloud.").into();
         }
     }
 
     /// Read the document in front again from its file.
     fn revert_from_disk(&mut self) {
-        if let Some(p) = self.doc.path.clone()
+        if let Some(p) = self.ed.doc.path.clone()
             && let Ok(doc) = zigzag::document::Document::open(&p)
         {
             self.set_document(doc);
@@ -1716,10 +1126,14 @@ impl Studio {
     /// The window, and the question when a design was changed elsewhere.
     pub fn library_window(&mut self, ctx: &egui::Context) {
         self.take_library_news(ctx);
+        self.take_browse_news(ctx);
         self.library_conflict(ctx);
         if !self.library.open {
             return;
         }
+        let computer = self.library.tab == crate::browse::Tab::Computer;
+        let mut tab: Option<crate::browse::Tab> = None;
+        let mut browse: Option<crate::browse::Do> = None;
         let signed_in = self.account.signed_in();
         let p = crate::theme::pal(ctx);
         let mut close = false;
@@ -1737,22 +1151,41 @@ impl Studio {
         let now = now_ms();
         let id = egui::Id::unique("my-designs");
         let shown = crate::dialog::show_with(ctx, id, crate::dialog::Place::Center, 16, |ui| {
-            let width = (ctx.content_rect().width() - 80.0).clamp(300.0, 680.0);
+            let width = (ctx.content_rect().width() - 80.0).clamp(300.0, WINDOW_W);
             ui.set_width(width);
+            // A height of its own, whatever's in it: it doesn't jump from
+            // one side to the other, or as a folder fills in; the footer
+            // stays at its foot.
+            let win_h = (ctx.content_rect().height() - 120.0).clamp(240.0, WINDOW_H);
+            ui.set_min_height(win_h);
+            ui.set_max_height(win_h);
+            let foot_at = ui.cursor().top() + win_h - FOOT_H;
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(tr("Cloud Designs")).size(15.0));
+                // Its two sides, as tabs: an icon and a title, the one in
+                // front in full.
+                for (t, icon, label) in [
+                    (crate::browse::Tab::Computer, crate::icons::Icon::Computer, tr("This Computer")),
+                    (crate::browse::Tab::Cloud, crate::icons::Icon::Cloud, tr("Cloud Designs")),
+                ] {
+                    let on = self.library.tab == t;
+                    if window_tab(ui, icon, label, on).clicked() && !on {
+                        tab = Some(t);
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::theme::icon_button(ui, crate::icons::Icon::Close, tr("Close"), false, 22.0)
                         .clicked()
                     {
                         close = true;
                     }
-                    if self.library.busy > 0 {
+                    if computer {
+                        browse = self.browse_header(ui);
+                    } else if self.library.busy > 0 {
                         ui.spinner();
                     } else if signed_in.is_some() && ui.small_button(tr("Refresh")).clicked() {
                         refresh = true;
                     }
-                    if signed_in.is_some() {
+                    if signed_in.is_some() || computer {
                         // As a list or as pictures, and sorted by what (as a
                         // folder's window has them).
                         ui.add_space(crate::theme::space::S);
@@ -1782,14 +1215,41 @@ impl Studio {
                     }
                 });
             });
-            ui.add_space(crate::theme::space::S);
+            // The top bar's foot.
+            ui.add_space(crate::theme::space::XS);
+            ui.separator();
+            ui.add_space(crate::theme::space::XS);
+            if computer {
+                if let Some(d) = self.browse_body(ui, width, foot_at) {
+                    browse = Some(d);
+                }
+                return;
+            }
             let Some(account) = &signed_in else {
-                crate::theme::caption(
-                    ui,
-                    tr("Sign in to keep designs in your zigzag.diy account and open them on any computer or iPad signed in to it."),
-                );
-                ui.add_space(crate::theme::space::S);
-                sign_in = ui.button(tr("Sign In…")).clicked();
+                // Signed out: what the cloud is for, that it's free and how
+                // much it holds, and Sign In, in the middle of the window.
+                let room = foot_at + FOOT_H - ui.cursor().top();
+                ui.add_space(((room - SIGNED_OUT_H) / 2.0).max(0.0));
+                ui.vertical_centered(|ui| {
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(104.0), Sense::hover());
+                    crate::icons::paint(ui.painter(), r, crate::icons::Icon::Cloud, p.secondary);
+                    ui.add_space(crate::theme::space::S);
+                    ui.label(egui::RichText::new(tr("Keep your designs in the cloud")).size(17.0).color(p.text));
+                    ui.add_space(crate::theme::space::S);
+                    ui.scope(|ui| {
+                        ui.set_max_width(380.0);
+                        ui.label(
+                            egui::RichText::new(tr!(
+                                "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it.",
+                                size = size_text(FREE_CLOUD_BYTES)
+                            ))
+                            .size(13.0)
+                            .color(p.secondary),
+                        );
+                    });
+                    ui.add_space(crate::theme::space::M + crate::theme::space::S);
+                    sign_in = crate::dialog::primary(ui, tr("Sign In…"), true).clicked();
+                });
                 return;
             };
             if let Some(e) = &self.library.error {
@@ -1827,7 +1287,10 @@ impl Studio {
                     ui.add_space(2.0);
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        egui::ScrollArea::vertical().max_height(420.0).show_rows(
+                        egui::ScrollArea::vertical()
+                            .max_height((foot_at - ui.cursor().top()).max(60.0))
+                            .auto_shrink([false, false])
+                            .show_rows(
                             ui,
                             LIST_ROW_H,
                             order.len(),
@@ -1857,12 +1320,14 @@ impl Studio {
                     });
                 }
                 Some(items) => {
-                    let card = Vec2::new(150.0, 150.0);
                     let gap = crate::theme::space::S;
-                    let cols = ((width + gap) / (card.x + gap)).floor().max(1.0) as usize;
+                    let (cols, card) = grid_cards(width);
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.y = gap;
-                        egui::ScrollArea::vertical().max_height(420.0).show_rows(
+                        egui::ScrollArea::vertical()
+                            .max_height((foot_at - ui.cursor().top()).max(60.0))
+                            .auto_shrink([false, false])
+                            .show_rows(
                             ui,
                             card.y,
                             order.len().div_ceil(cols),
@@ -1895,10 +1360,11 @@ impl Studio {
                     });
                 }
             }
+            ui.add_space((foot_at - ui.cursor().top()).max(0.0));
             ui.add_space(crate::theme::space::S);
             ui.separator();
             ui.add_space(crate::theme::space::S);
-            ui.horizontal(|ui| {
+            footer_row(ui, |ui| {
                 crate::theme::caption(
                     ui,
                     if self.library.quota > 0 {
@@ -1913,7 +1379,7 @@ impl Studio {
                     },
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let here = !self.doc.shapes.is_empty();
+                    let here = !self.ed.doc.shapes.is_empty();
                     let label = if self.in_library() {
                         tr("Save Changes")
                     } else {
@@ -1926,6 +1392,7 @@ impl Studio {
             });
         });
         // Delete: asked first.
+        let was_confirming = self.library.confirm_delete.is_some();
         if let Some(item) = self.library.confirm_delete.clone() {
             let mut answer = None;
             crate::dialog::show(ctx, egui::Id::unique("my-designs-delete"), crate::dialog::Place::Center, |ui| {
@@ -1939,7 +1406,7 @@ impl Studio {
                         answer = Some(true);
                     }
                     if crate::dialog::secondary(ui, tr("Cancel")).clicked()
-                        || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                        || ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
                     {
                         answer = Some(false);
                     }
@@ -1952,7 +1419,11 @@ impl Studio {
                 }
             }
         }
-        if shown.should_close() && self.library.confirm_delete.is_none() {
+        #[cfg(test)]
+        {
+            self.library.drawn = Some(shown.response.rect);
+        }
+        if shown.should_close() && !was_confirming {
             close = true;
         }
         if let Some(item) = delete {
@@ -1960,6 +1431,19 @@ impl Studio {
         }
         if let Some(item) = open {
             self.open_from_cloud(item);
+        }
+        if let Some(d) = browse {
+            self.browse_do(d);
+        }
+        if let Some(t) = tab {
+            self.library.tab = t;
+            match t {
+                crate::browse::Tab::Computer => self.open_browse(),
+                crate::browse::Tab::Cloud => {
+                    self.clear_browse_queue();
+                    self.open_library();
+                }
+            }
         }
         if save_this {
             self.save_to_library();
@@ -1979,9 +1463,11 @@ impl Studio {
         self.want_library_pictures(&in_view);
         if sign_in {
             self.library.open = false;
+            self.clear_browse_queue();
             self.open_settings(crate::settings::Section::Account);
         } else if close {
             self.library.open = false;
+            self.clear_browse_queue();
         }
     }
 
@@ -1994,10 +1480,10 @@ impl Studio {
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
         r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
         let painter = ui.painter();
-        let pic = egui::Rect::from_min_size(rect.min, Vec2::new(size.x, size.y - 26.0));
+        let pic = egui::Rect::from_min_size(rect.min, Vec2::splat(size.x));
         painter.rect_filled(pic, 8.0, if r.hovered() { p.hover } else { p.dock });
         painter.rect_stroke(pic, 8.0, egui::Stroke::new(1.0, p.separator), egui::StrokeKind::Inside);
-        self.paint_thumb(painter, item, pic.shrink(6.0));
+        self.paint_thumb(painter, item, pic.shrink(crate::theme::space::M));
         let mut job = egui::text::LayoutJob::simple_singleline(
             item.name.clone(),
             egui::FontId::proportional(12.0),
@@ -2005,7 +1491,7 @@ impl Studio {
         );
         job.wrap = egui::text::TextWrapping::truncate_at_width(size.x - 4.0);
         let g = painter.layout_job(job);
-        painter.galley(egui::pos2(rect.left() + 2.0, pic.bottom() + 6.0), g, p.text);
+        painter.galley(egui::pos2(rect.left() + 2.0, pic.bottom() + crate::theme::space::S), g, p.text);
         // The trash can, at the picture's top right corner.
         let off = self.library_trash(ui, item, egui::pos2(pic.right() - 18.0, pic.top() + 18.0), rect, 13.0);
         let r = r.on_hover_text(item.name.clone());
@@ -2153,8 +1639,8 @@ impl Studio {
             // A refused save: yours goes up over theirs (the design in
             // front is what goes up, so it must still be the one)…
             (None, true) => {
-                if self.doc.path.as_deref() != Some(c.file.as_path()) {
-                    self.status = tr!(
+                if self.ed.doc.path.as_deref() != Some(c.file.as_path()) {
+                    self.ws.status = tr!(
                         "{file} is no longer in front: save it again there to choose.",
                         file = c.file.file_name().unwrap_or_default().to_string_lossy()
                     );
@@ -2187,6 +1673,12 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[allow(unused_imports)]
+    use crate::share::{Api, Cred, Refused, UploadParts};
+    #[allow(unused_imports)]
+    use serde_json::{Value, json};
+    #[allow(unused_imports)]
+    use zigzag::trn;
     use std::sync::{Arc, Mutex};
 
     /// A pretend zigzag-server: the routes cloud saves use, one file
@@ -2290,7 +1782,7 @@ mod tests {
     }
 
     fn parts(svg: &str) -> UploadParts {
-        UploadParts::for_test(svg)
+        UploadParts::new(svg.to_string(), None)
     }
 
     #[test]
@@ -2375,6 +1867,7 @@ mod tests {
         let f = fake();
         let mut s = signed_in(&f, &dir, None);
         s.library.open = true;
+        s.library.tab = crate::browse::Tab::Cloud;
         s.library.items = Some(
             ["Badge", "Patch"]
                 .iter()
@@ -2461,7 +1954,7 @@ mod tests {
         s.library.copies = Some(dir.join("cloud-copies"));
         s.library.links().set(&file, &item.id, "e1");
         s.opened_from_library(&item, uploaded.as_bytes());
-        assert_eq!(s.doc.path.as_deref(), Some(file.as_path()));
+        assert_eq!(s.ed.doc.path.as_deref(), Some(file.as_path()));
         assert!(
             s.library.links().get(&file).is_some(),
             "unchanged download keeps local link"
@@ -2473,7 +1966,7 @@ mod tests {
             "unchanged download must not make a duplicate"
         );
         let theirs = uploaded.replace("<path", "<path fill=\"blue\"");
-        let placement = s.doc.images().unwrap()[0].corners;
+        let placement = s.ed.doc.images().unwrap()[0].corners;
         let unrelated = file.with_extension("tmp");
         std::fs::write(&unrelated, "unrelated user file").unwrap();
         let mut newer = item.clone();
@@ -2494,18 +1987,18 @@ mod tests {
                 0o600
             );
         }
-        assert_eq!(s.doc.path.as_deref(), Some(file.as_path()));
+        assert_eq!(s.ed.doc.path.as_deref(), Some(file.as_path()));
         assert_eq!(s.library.links().get(&file).unwrap().etag, "e2");
         assert_eq!(
             s.library.links().get(&file).unwrap().sum,
             sum_of_bytes(kept.as_bytes())
         );
         assert!(!cloud.exists());
-        for (p, q) in s.doc.images().unwrap()[0].corners.iter().zip(placement) {
+        for (p, q) in s.ed.doc.images().unwrap()[0].corners.iter().zip(placement) {
             assert!((*p - q).len() < 0.001);
         }
         // Conflict: the local copy includes the unsaved reference transform.
-        let id = s.doc.images().unwrap()[0].id.clone();
+        let id = s.ed.doc.images().unwrap()[0].id.clone();
         s.structural(|d| {
             d.transform_images(
                 &[id],
@@ -2513,7 +2006,7 @@ mod tests {
             )
         })
         .unwrap();
-        let mine = s.doc.to_svg().unwrap();
+        let mine = s.ed.doc.to_svg().unwrap();
         newer.etag = Some("e3".into());
         let remote = theirs.replace("blue", "green");
         s.opened_from_library(&newer, remote.as_bytes());
@@ -2580,7 +2073,7 @@ mod tests {
         let device = s.library_device().unwrap();
         s.library_job(device, Job::Open(item));
         settle(&mut s, &ctx);
-        assert_eq!(s.doc.path.as_deref(), Some(file.as_path()));
+        assert_eq!(s.ed.doc.path.as_deref(), Some(file.as_path()));
         assert!(!dir.join("copies").exists(), "no copy made");
         assert_eq!(s.library.links().map.len(), 1);
 
@@ -2588,7 +2081,7 @@ mod tests {
         // the cloud goes to its tab, as it is (an unsaved change and all),
         // and asks the server for nothing.
         let r = s.run_mcp_call("set_object", &json!({ "object": 0, "color": "#0a0b0c" }));
-        assert!(!r.is_error && s.modified);
+        assert!(!r.is_error && s.ed.modified);
         let its_tab = s.active_tab();
         s.new_tab();
         assert_ne!(s.active_tab(), its_tab);
@@ -2602,9 +2095,9 @@ mod tests {
         settle(&mut s, &ctx);
         assert_eq!(s.active_tab(), its_tab);
         assert_eq!(s.tab_count(), tabs, "no second tab of it");
-        assert_eq!(s.doc.path.as_deref(), Some(file.as_path()));
-        assert!(s.modified, "its unsaved change is still there");
-        assert!(s.doc.shapes.iter().any(|sh| sh.color == [0x0a, 0x0b, 0x0c]));
+        assert_eq!(s.ed.doc.path.as_deref(), Some(file.as_path()));
+        assert!(s.ed.modified, "its unsaved change is still there");
+        assert!(s.ed.doc.shapes.iter().any(|sh| sh.color == [0x0a, 0x0b, 0x0c]));
         assert!(!s.library.open, "the window closes");
         assert_eq!(f.log.lock().unwrap().len(), listed, "nothing fetched");
         // (Back as it was for what follows.)
@@ -2612,12 +2105,12 @@ mod tests {
         let blank = (0..s.tab_count()).find(|&i| i != its_tab).unwrap();
         s.switch_tab(blank);
         s.close_tab(blank);
-        s.modified = false;
+        s.ed.modified = false;
 
         // Changed and not saved, an upload sends the file as saved (what
         // its fingerprint is of), not the changes.
         let r = s.run_mcp_call("set_object", &json!({ "object": 0, "color": "#abcdef" }));
-        assert!(!r.is_error && s.modified);
+        assert!(!r.is_error && s.ed.modified);
         s.upload_to_library(&file, Some(link.asset.clone()), None, true);
         settle(&mut s, &ctx);
         let up = f.state.lock().unwrap()["assets"][&link.asset]["svg"].as_str().unwrap().to_string();
@@ -2637,10 +2130,10 @@ mod tests {
         let device = other.library_device().unwrap();
         other.library_job(device, Job::Open(item));
         settle(&mut other, &ctx);
-        let copy = other.doc.path.clone().expect("opened from a file");
+        let copy = other.ed.doc.path.clone().expect("opened from a file");
         assert!(copy.starts_with(elsewhere.join("copies")), "{}", copy.display());
         // (As last saved here: the color saved after the upload above.)
-        assert!(other.doc.shapes.iter().any(|sh| sh.color == [0xab, 0xcd, 0xef]));
+        assert!(other.ed.doc.shapes.iter().any(|sh| sh.color == [0xab, 0xcd, 0xef]));
         // It saves there: version 3.
         assert!(other.save(None));
         settle(&mut other, &ctx);
@@ -2673,7 +2166,7 @@ mod tests {
         let file = dir.join("badge.svg");
         std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"), &file).unwrap();
         let ctx = egui::Context::default();
-        let has = |s: &Studio, c: [u8; 3]| s.doc.shapes.iter().any(|sh| sh.color == c);
+        let has = |s: &Studio, c: [u8; 3]| s.ed.doc.shapes.iter().any(|sh| sh.color == c);
         let up = |f: &Fake, asset: &str| f.state.lock().unwrap()["assets"][asset]["svg"].as_str().unwrap().to_lowercase();
         let recolor = |s: &mut Studio, hex: &str| {
             assert!(!s.run_mcp_call("set_object", &json!({ "object": 0, "color": hex })).is_error);
@@ -2694,10 +2187,10 @@ mod tests {
         let device = other.library_device().unwrap();
         other.library_job(device.clone(), Job::Open(item.clone()));
         settle(&mut other, &ctx);
-        let copy = other.doc.path.clone().unwrap();
+        let copy = other.ed.doc.path.clone().unwrap();
         recolor(&mut other, "#111111");
-        other.doc.save(None).unwrap();
-        other.modified = false;
+        other.ed.doc.save(None).unwrap();
+        other.ed.modified = false;
         // Opened from the cloud again, unchanged there: the offline save
         // is kept, not written over, and goes up.
         other.library_job(device.clone(), Job::Open(item.clone()));
@@ -2719,8 +2212,8 @@ mod tests {
         let aside = dir.join("badge (this computer).svg");
         assert!(std::fs::read_to_string(&aside).unwrap().to_lowercase().contains("222222"), "yours is kept");
         assert!(s.tab_with_path(&aside).is_some(), "in a tab of its own");
-        assert_eq!(s.doc.path.as_deref(), Some(file.as_path()), "theirs in front");
-        assert!(has(&s, [0x11, 0x11, 0x11]) && !s.modified);
+        assert_eq!(s.ed.doc.path.as_deref(), Some(file.as_path()), "theirs in front");
+        assert!(has(&s, [0x11, 0x11, 0x11]) && !s.ed.modified);
         assert_eq!(s.library.links().get(&file).unwrap().etag, "e2");
 
         // Changed on both: unsaved here, saved from the first computer.
@@ -2736,7 +2229,7 @@ mod tests {
         assert!(has(&other, [0x33, 0x33, 0x33]), "nothing changed while asking");
         // Yours: kept in its tab, and its save goes up over theirs.
         other.resolve_conflict(c, true);
-        assert!(has(&other, [0x33, 0x33, 0x33]) && other.modified);
+        assert!(has(&other, [0x33, 0x33, 0x33]) && other.ed.modified);
         assert!(other.save(None));
         settle(&mut other, &ctx);
         assert!(other.library.conflict.is_none(), "not asked again");
@@ -2936,6 +2429,59 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The window is one size on both its sides, signed in or out, as
+    /// pictures or as a list, however much each has in it: switching
+    /// sides doesn't move it.
+    #[test]
+    fn the_window_is_one_size_on_both_sides() {
+        use egui_kittest::Harness;
+        let dir = std::env::temp_dir().join(format!("zigzag-cloud-size-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let files = dir.join("files");
+        std::fs::create_dir_all(files.join("Sub")).unwrap();
+        for n in ["a.pes", "b.dst", "c.jef"] {
+            std::fs::write(files.join(n), b"x").unwrap();
+        }
+        let f = fake();
+        let mut s = signed_in(&f, &dir, None);
+        s.browse.keep = Some(None);
+        s.library.items = Some((0..30).map(|k| item(&format!("d{k}"), "Patch", now_ms(), 2_000)).collect());
+        s.library.listed = true;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200.0, 900.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(2);
+        h.state_mut().library.open = true;
+        h.state_mut().browse_to(files.clone());
+        for _ in 0..20 {
+            h.run_steps(1);
+            if h.state().browse.entries.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let mut sizes = Vec::new();
+        for list in [false, true] {
+            for tab in [crate::browse::Tab::Computer, crate::browse::Tab::Cloud] {
+                h.state_mut().library.list = list;
+                h.state_mut().library.tab = tab;
+                h.run_steps(3);
+                sizes.push((tab, list, h.state().library.drawn.unwrap().size()));
+            }
+        }
+        // Signed out: the page asking to sign in.
+        h.state_mut().account.file = Some(crate::account::AccountFile::at(dir.join("none.json")));
+        h.run_steps(3);
+        sizes.push((crate::browse::Tab::Cloud, false, h.state().library.drawn.unwrap().size()));
+        let first = sizes[0].2;
+        for (tab, list, size) in &sizes {
+            assert!(
+                (size.y - first.y).abs() < 0.5 && (size.x - first.x).abs() < 0.5,
+                "{tab:?} list={list}: {size:?}, but {first:?} first ({sizes:?})"
+            );
+        }
+    }
+
     #[test]
     fn the_window_lists_designs_as_pictures_or_a_list_sorted_from_its_headings() {
         use egui_kittest::Harness;
@@ -2946,6 +2492,7 @@ mod tests {
         let f = fake();
         let mut s = signed_in(&f, &dir, None);
         s.library.open = true;
+        s.library.tab = crate::browse::Tab::Cloud;
         s.library.items = Some(vec![
             item("a", "Patch", now_ms(), 2_000_000),
             item("b", "Badge", now_ms() - 3 * 86_400_000, 9_000_000),

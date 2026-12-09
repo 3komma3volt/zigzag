@@ -51,6 +51,12 @@ impl Document {
         }
     }
 
+    /// Whether object `i`'s stitches were edited by hand. (Lettering in a
+    /// BX font has its font's: see [`crate::formats::bx`].)
+    pub fn edited_by_hand(&self, i: usize) -> bool {
+        self.shapes.get(i).is_some_and(|s| s.stitches.is_some()) && !self.is_lettering(i)
+    }
+
     /// Give object `i` these stitches, edited by hand (or none: its
     /// stitches are made from its outline and settings again).
     pub fn set_stitches(&mut self, i: usize, stitches: Option<Arc<Stitches>>) {
@@ -81,10 +87,15 @@ impl Document {
             .shapes
             .iter()
             .enumerate()
-            .filter(|(_, s)| {
+            .filter(|(i, s)| {
                 let (Some(now), Some(old)) = (&s.stitches, was.get(&s.uid)) else {
                     return false;
                 };
+                // (Lettering's are its font's letters, a BX font's: made
+                // again whenever it's set, not edits to let go of.)
+                if self.is_lettering(*i) {
+                    return false;
+                }
                 // (Edits made or turned in this step are as they should be.)
                 old.stitches.as_ref().is_some_and(|then| **then == **now)
                     && (sewing_settings(&s.params, &old.params) != sewing_settings(&old.params, &s.params)

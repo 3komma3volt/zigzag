@@ -200,15 +200,23 @@ pub fn reveal(path: &Path) {
     if crate::teach::rehearse::stops_at("a file shown in the system's file browser") {
         return;
     }
-    let mut cmd = if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
         let mut c = std::process::Command::new("open");
         c.arg("-R").arg(path);
         c
-    } else if cfg!(target_os = "windows") {
+    };
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
         let mut c = std::process::Command::new("explorer");
-        c.arg(format!("/select,{}", path.display()));
+        // Explorer expects `/select,"<path>"` (quoting `/select,` breaks it).
+        let clean = path.display().to_string().replace('"', "");
+        c.raw_arg(format!("/select,\"{clean}\""));
         c
-    } else {
+    };
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let mut cmd = {
         let mut c = std::process::Command::new("xdg-open");
         c.arg(path.parent().unwrap_or(path));
         c
@@ -223,9 +231,9 @@ impl crate::app::Studio {
             Some(d) => {
                 let _ = std::fs::create_dir_all(&d);
                 crate::sew::open_url(&d.to_string_lossy());
-                self.status = tr!("Crash logs are kept in {folder}.", folder = d.display());
+                self.ws.status = tr!("Crash logs are kept in {folder}.", folder = d.display());
             }
-            None => self.status = tr("There's no settings folder to keep crash logs in.").into(),
+            None => self.ws.status = tr("There's no settings folder to keep crash logs in.").into(),
         }
     }
 

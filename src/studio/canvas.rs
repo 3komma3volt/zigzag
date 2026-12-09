@@ -2,53 +2,33 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
 use zigzag::design::Design;
-use zigzag::geom::{FillRule, P, point_inside};
-use zigzag::svg::{Geometry, Shape};
+use zigzag::geom::P;
+use zigzag::svg::Shape;
+pub use zigzag::editor::tools::canvas::{StitchView};
+pub use zigzag::editor::stitches::{
+    DrawOptions, color32, contrasting, dashed_within, mix, needle_points, shaded,
+};
 
-/// Maps design units (0.1 mm, y down) to screen points.
-#[derive(Clone, Copy, Debug)]
-pub struct View {
-    /// Design point (units) shown at the canvas center.
-    pub center: P,
-    /// Screen points per millimetre.
-    pub scale: f32,
+pub use zigzag::editor::view::View;
+
+/// Draw what a tool recorded over the canvas (see `zigzag::editor::overlay`).
+pub fn paint_overlay(painter: &egui::Painter, overlay: zigzag::editor::overlay::Overlay) {
+    let shapes = overlay.into_shapes(|text, size, color| {
+        painter.layout_no_wrap(text, egui::FontId::proportional(size), color)
+    });
+    painter.extend(shapes);
 }
 
-impl Default for View {
-    fn default() -> Self {
-        View {
-            center: P::default(),
-            scale: 8.0,
-        }
-    }
-}
-
-impl View {
-    pub fn to_screen(self, rect: Rect, p: P) -> Pos2 {
-        let d = (p - self.center) * (self.scale as f64 / 10.0);
-        rect.center() + Vec2::new(d.x as f32, d.y as f32)
-    }
-    pub fn to_design(self, rect: Rect, s: Pos2) -> P {
-        let d = s - rect.center();
-        self.center + P::new(d.x as f64, d.y as f64) * (10.0 / self.scale as f64)
-    }
-    /// Zoom by `factor`, keeping the design point under `anchor` fixed.
-    pub fn zoom_at(&mut self, rect: Rect, anchor: Pos2, factor: f32) {
-        let before = self.to_design(rect, anchor);
-        self.scale = (self.scale * factor).clamp(1.0, 120.0);
-        let after = self.to_design(rect, anchor);
-        self.center = self.center + (before - after);
-    }
-    /// Scale by `factor` about the canvas center (the interface changing
-    /// size under a design that isn't to).
-    pub fn rescale(&mut self, factor: f32) {
-        self.scale = (self.scale * factor).clamp(1.0, 120.0);
-    }
-    /// Fit a box of `w_mm` × `h_mm` centered at `c` into `rect`.
-    pub fn fit(&mut self, rect: Rect, c: P, w_mm: f64, h_mm: f64) {
-        self.center = c;
-        let s = (rect.width() as f64 / (w_mm * 1.15)).min(rect.height() as f64 / (h_mm * 1.15));
-        self.scale = (s as f32).clamp(1.0, 120.0);
+/// The few colors of the window's look the tools draw in.
+pub fn look(ctx: &egui::Context) -> zigzag::editor::overlay::Look {
+    let p = crate::theme::pal(ctx);
+    zigzag::editor::overlay::Look {
+        desk: p.desk,
+        accent: p.accent,
+        error: p.error,
+        secondary: p.secondary,
+        toolbar: p.toolbar,
+        pixels_per_point: ctx.pixels_per_point(),
     }
 }
 
@@ -59,106 +39,13 @@ pub fn detail(ctx: &egui::Context) -> f32 {
     ctx.zoom_factor()
 }
 
-/// Whether thread `w` points wide is drawn shaded, as a round thread (any
-/// thinner and it's a flat line: there's nowhere to put the shading).
-pub fn shaded(detail: f32, w: f32) -> bool {
-    w * detail >= 2.2
-}
 
-/// Whether the Lines view shows needle points at `view`: once there's room
-/// to see them.
-pub fn needle_points(detail: f32, view: &View) -> bool {
-    view.scale * detail > 10.0
-}
 
-pub fn color32(c: [u8; 3]) -> Color32 {
-    Color32::from_rgb(c[0], c[1], c[2])
-}
 
-/// How stitches are drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum StitchView {
-    /// Shaded thread, close to how it will look sewn.
-    #[default]
-    Thread,
-    /// Thin lines and needle points in a color that stands out from the
-    /// fabric: shows stitch direction and type at a glance.
-    Lines,
-    /// No stitches: the objects as flat shapes (see `shapes_view`).
-    Shapes,
-}
 
-impl StitchView {
-    /// How stitches are drawn where only stitches can be (a stitch-out, a
-    /// design being sent): as thread, with Shapes the canvas's view.
-    pub fn of_stitches(self) -> StitchView {
-        match self {
-            StitchView::Shapes => StitchView::Thread,
-            v => v,
-        }
-    }
-}
 
-#[derive(Clone, Debug)]
-pub struct DrawOptions {
-    pub show_jumps: bool,
-    /// Draw only the first N stitches (stitch player).
-    pub limit: usize,
-    /// Rendered thread thickness, mm.
-    pub thread_mm: f32,
-    pub view: StitchView,
-    /// The fabric color behind the stitches.
-    pub background: [u8; 3],
-    /// Blocks being moved, scaled or rotated (one flag per block) and the
-    /// transform so far: their stitches are drawn through it, so the
-    /// gesture shows live without re-planning anything until it ends.
-    pub moving: Option<(Vec<bool>, zigzag::geom::Affine)>,
-    /// What's moving is a copy being dragged off (Option held): those
-    /// blocks are drawn where they were as well, as they'll stay.
-    pub copy: bool,
-    /// An object whose stitches aren't drawn (text being typed with every
-    /// letter deleted: its frame and caret show instead).
-    pub hidden: Option<usize>,
-}
 
-impl DrawOptions {
-    /// Block `k` of `d` is only the hidden object's.
-    pub fn hides_block(&self, d: &Design, k: usize) -> bool {
-        match self.hidden {
-            Some(i) => d.block_shapes.get(k).is_some_and(|v| v.as_slice() == [i]),
-            None => false,
-        }
-    }
-}
 
-fn luminance(c: [u8; 3]) -> f32 {
-    let lin = |v: u8| {
-        let v = v as f32 / 255.0;
-        if v <= 0.04045 {
-            v / 12.92
-        } else {
-            ((v + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
-}
-
-fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> Color32 {
-    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
-    Color32::from_rgb(m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2]))
-}
-
-/// The thread color, pushed toward black or white when it would disappear
-/// into the fabric behind it.
-pub fn contrasting(thread: [u8; 3], background: [u8; 3]) -> Color32 {
-    let (lt, lb) = (luminance(thread), luminance(background));
-    let ratio = (lt.max(lb) + 0.05) / (lt.min(lb) + 0.05);
-    if ratio >= 2.2 {
-        return color32(thread);
-    }
-    let toward = if lb > 0.4 { [0, 0, 0] } else { [255, 255, 255] };
-    mix(thread, toward, 0.55)
-}
 
 /// One stitch as shaded thread: shadow, body and a highlight, with the ends
 /// pulled in a little where the needle goes through.
@@ -176,11 +63,11 @@ fn thread_segment(out: &mut Vec<egui::Shape>, a: Pos2, b: Pos2, w: f32, shade: &
         [a, b],
         Stroke::new(w * 0.72, shade[1]),
     ));
-    // Light from the top left: the highlight sits on that side of the thread.
-    let n = Vec2::new(-u.y, u.x);
-    let n = if n.x + n.y > 0.0 { -n } else { n };
-    let off = n * (w * 0.14);
-    let (ha, hb) = (a.lerp(b, 0.15) + off, a.lerp(b, 0.85) + off);
+    // The highlight along the middle, not toward the light: rows of a fill
+    // overlap, and which of two covers the other's edge comes of the order
+    // they were sewn in (unlike edges would show where a fill sewn in
+    // halves meets).
+    let (ha, hb) = (a.lerp(b, 0.15), a.lerp(b, 0.85));
     out.push(egui::Shape::line_segment(
         [ha, hb],
         Stroke::new((w * 0.22).max(0.8), shade[2]),
@@ -365,7 +252,9 @@ pub fn draw_design_cached(
         v
     };
     for (k, blk) in d.blocks.iter().enumerate() {
+        let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
         if opt.hides_block(d, k) {
+            remaining = remaining.saturating_sub(count);
             last = None;
             continue;
         }
@@ -399,12 +288,28 @@ pub fn draw_design_cached(
         )
             .hash(&mut h);
         let key = h.finish();
-        let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
         if limited && count > remaining {
             // The block being sewn: drawn as far as the limit.
             if through.is_some() {
                 let one = one(k);
                 let mut shapes = Vec::new();
+                if opt.copy {
+                    design_shapes(
+                        detail(ctx),
+                        rect,
+                        view,
+                        d,
+                        &DrawOptions {
+                            limit: remaining,
+                            moving: None,
+                            ..opt.clone()
+                        },
+                        Some(rect),
+                        Some((&one, true)),
+                        false,
+                        &mut shapes,
+                    );
+                }
                 let end = design_shapes(
                     detail(ctx),
                     rect,
@@ -416,6 +321,7 @@ pub fn draw_design_cached(
                     },
                     Some(rect),
                     Some((&one, true)),
+                    false,
                     &mut shapes,
                 );
                 painter.extend(shapes);
@@ -462,6 +368,7 @@ pub fn draw_design_cached(
                     },
                     None,
                     Some((&flags, true)),
+                    false,
                     &mut shapes,
                 );
                 MeshEntry {
@@ -572,6 +479,7 @@ fn partial_block(
             },
             None,
             None,
+            from > 0,
             &mut shapes,
         );
         let more = tessellate(ctx, ppp, shapes);
@@ -583,6 +491,7 @@ fn partial_block(
 /// The shapes that draw the stitch plan (only those inside `clip`, when
 /// given). Returns the position of the last stitch drawn.
 /// `blocks`: draw only the blocks whose flag is (or isn't) set.
+#[allow(clippy::too_many_arguments)]
 fn design_shapes(
     detail: f32,
     rect: Rect,
@@ -591,10 +500,12 @@ fn design_shapes(
     opt: &DrawOptions,
     clip: Option<Rect>,
     blocks: Option<(&[bool], bool)>,
+    skip_first_needle: bool,
     out: &mut Vec<egui::Shape>,
 ) -> Option<Pos2> {
     let w = (opt.thread_mm * view.scale).max(1.0);
     let mut remaining = opt.limit;
+    let mut skip_first = skip_first_needle;
     let mut last: Option<Pos2> = None;
     let jump_stroke = Stroke::new(1.0, Color32::from_gray(140));
     let clip = clip.map(|c| c.expand(w * 2.0));
@@ -608,6 +519,8 @@ fn design_shapes(
             continue;
         }
         if opt.hides_block(d, k) {
+            let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
+            remaining = remaining.saturating_sub(count);
             last = None;
             continue;
         }
@@ -655,7 +568,9 @@ fn design_shapes(
                     // Needle points once there's room to see them.
                     if needle_points(detail, view) {
                         let r = (view.scale * 0.06).clamp(1.2, 2.2);
-                        for &q in pts.iter().filter(|q| seen(**q)) {
+                        let start = usize::from(skip_first && !pts.is_empty());
+                        skip_first = false;
+                        for &q in pts[start..].iter().filter(|q| seen(**q)) {
                             out.push(egui::Shape::circle_filled(q, r, line));
                         }
                     }
@@ -680,256 +595,18 @@ fn design_shapes(
     last
 }
 
-/// A dashed line along `pts`, only the part of it inside `rect`.
-///
-/// `egui::Shape::dashed_line` makes a shape for every dash of the whole
-/// line, on screen or not: zoomed in, one long jump is hundreds of them and
-/// a selected traced outline thousands, every frame. Here each piece is cut
-/// to `rect` first, its dashes where they'd be on the whole line (so they
-/// stay put as the view moves).
-pub fn dashed_within(
-    out: &mut Vec<egui::Shape>,
-    pts: &[Pos2],
-    rect: Rect,
-    stroke: Stroke,
-    dash: f32,
-    gap: f32,
-) {
-    let period = dash + gap;
-    if !(period > 0.0 && period.is_finite() && dash > 0.0 && dash.is_finite()) {
-        return;
-    }
-    // (Wider than what shows by a whole dash and gap: a dash cut short at
-    // the cut is out of sight.)
-    let r = rect.expand(period + stroke.width);
-    let mut along = 0.0f32;
-    for w in pts.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let len = a.distance(b);
-        if !len.is_finite() || len <= 0.0 {
-            continue;
-        }
-        if let Some((t0, t1)) = clip_segment(a, b, r) {
-            let (p, q) = (a + (b - a) * t0, a + (b - a) * t1);
-            let seg = p.distance(q);
-            if seg.is_finite() && seg > 0.0 {
-                let dir = (q - p) / seg;
-                let at = (along + t0 * len) % period;
-                if at < dash {
-                    let end = (dash - at).min(seg);
-                    out.push(egui::Shape::line_segment([p, p + dir * end], stroke));
-                }
-                let mut pos = period - at;
-                while pos < seg {
-                    let end = (pos + dash).min(seg);
-                    out.push(egui::Shape::line_segment(
-                        [p + dir * pos, p + dir * end],
-                        stroke,
-                    ));
-                    pos += period;
-                }
-            }
-        }
-        along += len;
-    }
+
+
+
+/// A shape's outline, dashed (see `zigzag::editor::canvas::draw_outline`).
+pub fn draw_outline(painter: &egui::Painter, rect: Rect, view: &View, shape: &Shape, stroke: Stroke) {
+    let mut o = zigzag::editor::overlay::Overlay::default();
+    zigzag::editor::canvas::draw_outline(&mut o, rect, painter.clip_rect(), view, shape, stroke);
+    paint_overlay(painter, o);
 }
 
-/// The part of the segment `a`–`b` inside `r`, as the two places along it
-/// (0 at `a`, 1 at `b`); none if it misses `r`.
-fn clip_segment(a: Pos2, b: Pos2, r: Rect) -> Option<(f32, f32)> {
-    if !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
-        return None;
-    }
-    let (mut t0, mut t1) = (0.0f32, 1.0f32);
-    let d = b - a;
-    for (p, q) in [
-        (-d.x, a.x - r.min.x),
-        (d.x, r.max.x - a.x),
-        (-d.y, a.y - r.min.y),
-        (d.y, r.max.y - a.y),
-    ] {
-        if p == 0.0 {
-            if q < 0.0 {
-                return None;
-            }
-        } else {
-            let t = q / p;
-            if p < 0.0 {
-                t0 = t0.max(t);
-            } else {
-                t1 = t1.min(t);
-            }
-            if t0 > t1 {
-                return None;
-            }
-        }
-    }
-    Some((t0, t1))
-}
-
-/// Outline of a shape's source geometry, for selection highlighting.
-pub fn draw_outline(
-    painter: &egui::Painter,
-    rect: Rect,
-    view: &View,
-    shape: &Shape,
-    stroke: Stroke,
-) {
-    let lines: Vec<(Vec<Pos2>, bool)> = match &shape.geometry {
-        Geometry::Fill { rings, .. } => rings
-            .iter()
-            .map(|r| (r.iter().map(|&p| view.to_screen(rect, p)).collect(), true))
-            .collect(),
-        Geometry::Stroke { lines, .. } => lines
-            .iter()
-            .map(|(l, c)| (l.iter().map(|&p| view.to_screen(rect, p)).collect(), *c))
-            .collect(),
-    };
-    for (pts, closed) in lines {
-        // A traced outline packs many points into each pixel on screen:
-        // those add nothing but work (and dashes) here.
-        let mut kept: Vec<Pos2> = Vec::with_capacity(pts.len() / 2 + 2);
-        for p in pts {
-            if kept.last().is_none_or(|l: &Pos2| l.distance(p) >= 0.75) {
-                kept.push(p);
-            }
-        }
-        if closed && let Some(&f) = kept.first() {
-            kept.push(f);
-        }
-        let mut dashes = Vec::new();
-        dashed_within(&mut dashes, &kept, painter.clip_rect(), stroke, 6.0, 4.0);
-        painter.extend(dashes);
-    }
-}
-
-/// Topmost shape under design point `p`. `tol` is the pick tolerance in units.
-pub fn hit_test(shapes: &[Shape], p: P, tol: f64) -> Option<usize> {
-    hit_test_where(shapes, p, tol, |_| true)
-}
-
-/// The topmost object under `p` among those `keep` allows.
-pub fn hit_test_where(
-    shapes: &[Shape],
-    p: P,
-    tol: f64,
-    keep: impl Fn(usize) -> bool,
-) -> Option<usize> {
-    // A shape whose box `p` isn't within `tol` of can't be hit: one cheap
-    // pass over its points saves the inside and distance tests (most of a
-    // traced design's hundreds of objects, every frame the pointer moves).
-    let near_box = |pts: &mut dyn Iterator<Item = &P>, tol: f64| {
-        let mut b = zigzag::geom::Bounds::empty();
-        pts.for_each(|&q| b.add(q));
-        !b.is_empty()
-            && p.x >= b.min.x - tol
-            && p.x <= b.max.x + tol
-            && p.y >= b.min.y - tol
-            && p.y <= b.max.y + tol
-    };
-    shapes
-        .iter()
-        .enumerate()
-        .rev()
-        .filter(|(i, _)| keep(*i))
-        .find_map(|(i, s)| {
-            // (A stroke's box is all its lines': a satin drawn as rails and
-            // rungs is hit between them, where no one line's box is.)
-            let near = match &s.geometry {
-                Geometry::Fill { rings, .. } => rings.iter().any(|r| near_box(&mut r.iter(), tol)),
-                Geometry::Stroke { lines, .. } => near_box(
-                    &mut lines.iter().flat_map(|(l, _)| l),
-                    zigzag::design::line_reach(s).max(tol),
-                ),
-            };
-            if !near {
-                return None;
-            }
-            let hit = match &s.geometry {
-                Geometry::Fill { rings, rule } => {
-                    point_inside(rings, *rule, p)
-                        || rings.iter().any(|r| dist_to_polyline(r, true, p) <= tol)
-                }
-                Geometry::Stroke { lines, .. } => {
-                    lines.iter().any(|(l, closed)| {
-                        dist_to_polyline(l, *closed, p) <= zigzag::design::line_reach(s).max(tol)
-                    }) || column_of(s).is_some_and(|ring| point_inside(&ring, FillRule::EvenOdd, p))
-                }
-            };
-            hit.then_some(i)
-        })
-}
-
-/// What a satin drawn as its two rails covers: the column between them
-/// (the rings of a closed one), where its stitches are, and so where a
-/// click picks it. Its lines alone are a hairline each.
-fn column_of(s: &Shape) -> Option<Vec<Vec<P>>> {
-    let Geometry::Stroke { lines, .. } = &s.geometry else {
-        return None;
-    };
-    if s.params.kind != Some(zigzag::params::Kind::Satin)
-        || s.outline
-        || s.is_single_line()
-        || lines.len() < 2
-    {
-        return None;
-    }
-    let r = zigzag::stitch::satin::rails_from_subpaths(lines, s.params.satin_rails())?;
-    Some(r.outline())
-}
-
-/// The topmost shape whose own line (a fill's edge, a line's middle) is
-/// within `tol` of `p`, of those to `keep`.
-pub fn outline_hit_where(
-    shapes: &[Shape],
-    p: P,
-    tol: f64,
-    keep: impl Fn(usize) -> bool,
-) -> Option<usize> {
-    // (As above, its box first.)
-    let on = |pts: &[P], closed: bool, tol: f64| {
-        let mut b = zigzag::geom::Bounds::empty();
-        pts.iter().for_each(|&q| b.add(q));
-        !b.is_empty()
-            && p.x >= b.min.x - tol
-            && p.x <= b.max.x + tol
-            && p.y >= b.min.y - tol
-            && p.y <= b.max.y + tol
-            && dist_to_polyline(pts, closed, p) <= tol
-    };
-    (0..shapes.len()).rev().filter(|&i| keep(i)).find(|&i| match &shapes[i].geometry {
-        Geometry::Fill { rings, .. } => rings.iter().any(|r| on(r, true, tol)),
-        Geometry::Stroke { lines, .. } => {
-            let reach = zigzag::design::line_reach(&shapes[i]).max(tol);
-            lines.iter().any(|(l, closed)| on(l, *closed, reach))
-        }
-    })
-}
-
-/// Whether `s` is a satin drawn as its two rails (see [`column_of`]).
-pub(crate) fn is_two_rails(s: &Shape) -> bool {
-    column_of(s).is_some()
-}
-
-pub(crate) fn dist_to_polyline(pts: &[P], closed: bool, p: P) -> f64 {
-    let n = pts.len();
-    if n == 0 {
-        return f64::INFINITY;
-    }
-    let segs = if closed { n } else { n - 1 };
-    (0..segs)
-        .map(|i| {
-            let (a, b) = (pts[i], pts[(i + 1) % n]);
-            let ab = b - a;
-            let t = if ab.dot(ab) > 1e-12 {
-                ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            p.dist(a + ab * t)
-        })
-        .fold(f64::INFINITY, f64::min)
-}
+#[allow(unused_imports)]
+pub use zigzag::editor::hit::{dist_to_polyline, hit_test, hit_test_where, is_two_rails, outline_hit_where};
 
 /// The hoop: a sheet of fabric in the hoop's shape, lifted off the desk with
 /// a soft shadow, a faint center mark and a small size label.
@@ -982,21 +659,6 @@ pub fn draw_hoop(
     );
 }
 
-/// For a selected satin: its two rails and a few stitch directions, so you can
-/// see how the column was laid out (especially for automatic satins).
-pub fn draw_rails(painter: &egui::Painter, rect: Rect, view: &View, info: &crate::app::SatinInfo) {
-    let accent = Color32::from_rgb(200, 120, 255);
-    for (a, b) in &info.rails {
-        for rail in [a, b] {
-            let pts: Vec<Pos2> = rail.iter().map(|&p| view.to_screen(rect, p)).collect();
-            painter.add(egui::Shape::line(pts, Stroke::new(1.5, accent)));
-        }
-    }
-    let rung = Stroke::new(1.0, accent.gamma_multiply(0.6));
-    for &(a, b) in &info.rungs {
-        painter.line_segment([view.to_screen(rect, a), view.to_screen(rect, b)], rung);
-    }
-}
 
 #[cfg(test)]
 mod perf_bench {
@@ -1037,12 +699,12 @@ mod perf_bench {
         let doc = zigzag::document::Document::open(&png).unwrap();
         h.state_mut().set_document(doc);
         h.run_steps(5);
-        println!("stitches {}", h.state().design.stitch_count());
+        println!("stitches {}", h.state().ed.design.stitch_count());
         time(&mut h, "idle, nothing selected");
-        let big = (0..h.state().doc.shapes.len())
+        let big = (0..h.state().ed.doc.shapes.len())
             .max_by_key(|&i| {
                 h.state()
-                    .doc
+                    .ed.doc
                     .edit_path(i)
                     .map(|p| p[0].anchors.len())
                     .unwrap_or(0)
@@ -1050,12 +712,12 @@ mod perf_bench {
             .unwrap();
         h.state_mut().set_selection(&[big]);
         time(&mut h, "idle, big shape selected");
-        h.state_mut().doc.shapes[big].params.kind = Some(zigzag::params::Kind::Satin);
-        h.state_mut().dirty = true;
+        h.state_mut().ed.doc.shapes[big].params.kind = Some(zigzag::params::Kind::Satin);
+        h.state_mut().ed.dirty = true;
         h.run_steps(30);
         time(&mut h, "idle, big satin selected");
-        h.state_mut().doc.shapes[big].params.kind = None;
-        h.state_mut().dirty = true;
+        h.state_mut().ed.doc.shapes[big].params.kind = None;
+        h.state_mut().ed.dirty = true;
         h.run_steps(30);
         h.state_mut().set_tool(crate::app::Tool::Direct);
         time(&mut h, "direct tool on big shape");
@@ -1264,7 +926,7 @@ mod stays_on_the_canvas {
     /// a dock, and isn't cut off there. (Not what lies under the whole
     /// canvas: the window's background.)
     fn over_the_docks(h: &Harness<'_, Studio>) -> Vec<Rect> {
-        let c = h.state().canvas_rect;
+        let c = h.state().ws.canvas_rect;
         h.output()
             .shapes
             .iter()
@@ -1292,13 +954,14 @@ mod stays_on_the_canvas {
             .with_size(Vec2::new(1000.0, 760.0))
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
         h.run_steps(3);
-        let c = h.state().canvas_rect;
+        let c = h.state().ws.canvas_rect;
         assert!(c.width() < 320.0, "a narrow canvas: {c:?}");
         // The selection's task bar.
         let over = over_the_docks(&h);
         assert!(over.is_empty(), "with a selection: {over:?}");
         for tool in [
             Tool::Brush,
+            Tool::Pencil,
             Tool::Blob,
             Tool::Smooth,
             Tool::Shape,
@@ -1316,7 +979,7 @@ mod stays_on_the_canvas {
     /// The bars floating over the canvas, and any part of one that's past
     /// its edges (cut off).
     fn bars_cut_off(h: &Harness<'_, Studio>) -> Vec<Rect> {
-        let c = h.state().canvas_rect;
+        let c = h.state().ws.canvas_rect;
         h.ctx.memory(|m| {
             m.areas()
                 .visible_layer_ids()
@@ -1341,10 +1004,11 @@ mod stays_on_the_canvas {
         assert!(
             cut.is_empty(),
             "the task bar: {cut:?} on {:?}",
-            h.state().canvas_rect
+            h.state().ws.canvas_rect
         );
         for tool in [
             Tool::Brush,
+            Tool::Pencil,
             Tool::Blob,
             Tool::Smooth,
             Tool::Shape,
@@ -1356,7 +1020,7 @@ mod stays_on_the_canvas {
             assert!(
                 cut.is_empty(),
                 "{tool:?}: {cut:?} on {:?}",
-                h.state().canvas_rect
+                h.state().ws.canvas_rect
             );
         }
     }

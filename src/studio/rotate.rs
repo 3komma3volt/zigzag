@@ -12,6 +12,9 @@
 //! about the point as it is, and a double-click on the tool's button or
 //! Object › Rotate… opens it too.
 //!
+//! The tool's code is the editor's (`zigzag::editor::tools::rotate`);
+//! what's here is its keys and its window for an exact angle (egui's), the studio's calls into it, and its tests through the window.
+//!
 //! The dialog is VectorCraft's (`ui-egui/src/dialogs/transform.rs`, the
 //! `"rotate"` case), drawn with the studio's own dialog parts: the Angle
 //! field (which has the keyboard as it opens: type, Return), then Copy
@@ -32,146 +35,26 @@
 //! tool does.
 
 use crate::app::Studio;
-use crate::cursors::Glyph;
-use crate::layout::{DragMode, DragMods};
-use eframe::egui::{self, Color32, Key, Pos2, Rect, Shape, Stroke, Vec2};
-use zigzag::document::Document;
+use eframe::egui::{self, Key};
 use zigzag::geom::{P, rotate_about};
 use zigzag::i18n::tr;
-
-/// The reference point's target (cyan, as VectorCraft's and the Measure
-/// tool's line), and its half-width on screen (points).
-const CYAN: Color32 = Color32::from_rgb(40, 200, 255);
-const TARGET: f32 = 8.0;
-/// The dialog's number field (VectorCraft's `FIELD_W`).
-const FIELD_W: f32 = 132.0;
-
-#[derive(Default, Clone)]
-pub struct RotateState {
-    /// A reference point placed by hand (design units), and the selection
-    /// it was placed for (its objects' uids, in order).
-    pub origin: Option<(P, Vec<usize>)>,
-    /// The window for an exact angle, when open.
-    pub dialog: Option<RotateDialog>,
-}
-
-/// The Rotate dialog: the angle (degrees, clockwise as in the Transform
-/// panel), the point to turn about, and its two checkboxes.
-#[derive(Clone)]
-pub struct RotateDialog {
-    pub angle: f64,
-    pub origin: P,
-    /// Leave the selection as it is and turn a copy of it.
-    pub copy: bool,
-    /// Show the turn on the canvas as the values change.
-    pub preview: bool,
-    /// Just opened: the angle field takes the keyboard.
-    fresh: bool,
-    /// While a preview is showing: the document before it (Cancel puts
-    /// it back; OK makes the turn one undo step from it), and the angle
-    /// and Copy it shows.
-    base: Option<Document>,
-    shown: Option<(f64, bool)>,
-}
-
-/// Whether a turn of `deg` leaves things where they were (none, or whole
-/// turns).
-fn no_turn(deg: f64) -> bool {
-    let d = deg.rem_euclid(360.0);
-    d.min(360.0 - d) < 1e-6
-}
+#[allow(unused_imports)]
+pub use zigzag::editor::tools::rotate::*;
 
 impl Studio {
-    /// The selection as the Rotate tool knows it: its objects' uids.
-    fn rotate_subject(&self) -> Vec<usize> {
-        let mut uids: Vec<usize> = self
-            .sel_indices()
-            .iter()
-            .map(|&i| self.doc.shapes[i].uid)
-            .collect();
-        uids.sort_unstable();
-        uids
-    }
-
-    /// The point the selection turns about: the one placed for it by hand,
-    /// else its center. None with nothing selected.
-    pub fn rotate_reference(&self) -> Option<P> {
-        let uids = self.rotate_subject();
-        if uids.is_empty() {
-            return None;
-        }
-        if let Some((p, of)) = &self.view_tools.rotate.origin
-            && *of == uids
-        {
-            return Some(*p);
-        }
-        let b = self.selection_bounds();
-        (!b.is_empty()).then(|| b.center())
-    }
-
-    /// Turn the selection `deg` about `c`, or with `copy` leave it and add
-    /// a turned copy: one undo step, which Transform Again repeats about
-    /// the same point.
-    pub fn rotate_selected_about(&mut self, c: P, deg: f64, copy: bool) -> bool {
-        // (A whole turn, or none: nothing to do, and no copy on top of
-        // the original to be sewn twice.)
-        if no_turn(deg) {
-            return false;
-        }
-        let m = rotate_about(c, deg);
-        let done = if copy {
-            self.copy_selection_with(m, "Copied")
-        } else {
-            self.transform_selected(m, "Rotated")
-        };
-        if done {
-            self.keep_last_fixed();
-        }
-        done
-    }
-
-    /// Open the Rotate dialog, to turn the selection about `origin` (the
-    /// reference point as it is, if none is given).
-    pub fn open_rotate_dialog(&mut self, origin: Option<P>) {
-        let Some(origin) = origin.or_else(|| self.rotate_reference()) else {
-            return;
-        };
-        self.close_rotate_dialog();
-        self.view_tools.rotate.dialog = Some(RotateDialog {
-            angle: 0.0,
-            origin,
-            copy: false,
-            preview: false,
-            fresh: true,
-            base: None,
-            shown: None,
-        });
-    }
-
-    /// Close the Rotate dialog as Cancel does: a preview on show goes, the
-    /// document back as it was.
-    pub fn close_rotate_dialog(&mut self) {
-        if let Some(d) = self.view_tools.rotate.dialog.take()
-            && let Some(base) = d.base
-        {
-            self.doc = base;
-            self.dirty = true;
-        }
-    }
-
     /// The Rotate tool's keys: Return opens the window for an exact angle,
     /// Escape calls off a turn under way. True if one was taken.
     pub fn rotate_keys(&mut self, ctx: &egui::Context) -> bool {
-        if self.tool != crate::app::Tool::Rotate || ctx.egui_wants_keyboard_input() {
+        if self.ws.tool != crate::app::Tool::Rotate || ctx.egui_wants_keyboard_input() {
             return false;
         }
-        if self.drag.is_some() {
+        if self.ws.drag.is_some() {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 // (The document as it was; a plan split to show the turn
                 // is made again.)
-                if let Some(d) = self.drag.take() {
-                    self.doc = d.base;
-                    self.dirty |= d.split;
+                if let Some(d) = self.ws.drag.take() {
+                    self.ed.doc = d.base;
+                    self.ed.dirty |= d.split;
                 }
                 return true;
             }
@@ -186,150 +69,24 @@ impl Studio {
         false
     }
 
-    /// The Rotate tool's pointer on the canvas: a click places the
-    /// reference point, a drag turns the selection about it.
-    pub fn rotate_canvas(
-        &mut self,
-        ctx: &egui::Context,
-        resp: &egui::Response,
-        rect: Rect,
-        mods: DragMods,
-    ) {
-        let primary = egui::PointerButton::Primary;
-        let uids = self.rotate_subject();
-        if uids.is_empty() {
-            // Nothing to turn yet: a click selects what's under the pointer.
-            self.want_cursor(Glyph::Cross(None));
-            if resp.clicked()
-                && let Some(i) = self.hovered
-            {
-                self.click_select(i, false, false);
-            }
-            return;
-        }
-        if resp.drag_started_by(primary)
-            && let Some(c) = self.rotate_reference()
-        {
-            let start = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(resp.interact_pointer_pos())
-                .unwrap_or(rect.center());
-            self.begin_rotate(c, self.view.to_design(rect, start));
-        }
-        if self.drag.is_some()
-            && resp.dragged_by(primary)
-            && let Some(pos) = resp.interact_pointer_pos()
-        {
-            // (The pointer sets an angle, in whole degrees: nothing for
-            // it to snap to.)
-            let mods = DragMods {
-                snap: false,
-                ..mods
-            };
-            self.update_drag(self.view.to_design(rect, pos), mods);
-            ctx.request_repaint();
-        }
-        if resp.drag_stopped() {
-            // Option as the button comes up decides whether it's a copy.
-            if let Some(d) = &mut self.drag {
-                d.copy = mods.alt && d.tool;
-            }
-            self.end_drag();
-        }
-        // The cursor, as VectorCraft's: a plain crosshair to place the
-        // point with, the curved arrow while turning.
-        match (&self.drag, resp.interact_pointer_pos()) {
-            (Some(d), Some(hp)) => {
-                if let DragMode::Rotate { center } = d.mode {
-                    let v = hp - self.view.to_screen(rect, center);
-                    self.want_cursor(Glyph::Rotate(v.y.atan2(v.x)));
-                }
-            }
-            _ => self.want_cursor(Glyph::Cross(None)),
-        }
-        if self.drag.is_some() {
-            return;
-        }
-        // Where a click would put the point (the snap is labelled), and
-        // the click itself.
-        self.snap_targets(None, false);
-        let center = self.selection_bounds().center();
-        let at = if resp.clicked() {
-            resp.interact_pointer_pos()
-        } else {
-            resp.hover_pos().filter(|_| !resp.dragged())
-        };
-        let Some(at) = at else { return };
-        let pick = self.snap_pick(self.view.to_design(rect, at), &[center]);
-        if resp.clicked() {
-            self.view_tools.rotate.origin = Some((pick, uids));
-            // Option-click, or a double-click: the exact angle.
-            if mods.alt || resp.double_clicked() {
-                self.open_rotate_dialog(Some(pick));
-            }
-        }
-    }
-
-    /// The reference point's target, the line out to the pointer while
-    /// turning, and the tool's hint.
-    pub fn draw_rotate(&self, painter: &egui::Painter, rect: Rect, pointer: Option<Pos2>) {
-        let turning = match &self.drag {
-            Some(d) => match d.mode {
-                DragMode::Rotate { center } => Some(center),
-                _ => None,
-            },
-            None => None,
-        };
-        let Some(c) = turning.or_else(|| self.rotate_reference()) else {
-            self.hud(painter, rect, tr("Click an object to rotate it"));
-            return;
-        };
-        if self.playing {
-            return;
-        }
-        let c = self.view.to_screen(rect, c);
-        if let (Some(_), Some(p)) = (turning, pointer) {
-            painter.extend(Shape::dashed_line(
-                &[c, p],
-                Stroke::new(1.0, CYAN),
-                4.0,
-                3.0,
-            ));
-        }
-        // VectorCraft's target: a circle and a crosshair, a point wide
-        // (over a halo, as the Measure tool's line is, to read on any
-        // thread).
-        for (w, color) in [(3.0, Color32::from_white_alpha(200)), (1.0, CYAN)] {
-            let s = Stroke::new(w, color);
-            painter.circle_stroke(c, TARGET * 0.6, s);
-            painter.line_segment([c - Vec2::new(TARGET, 0.0), c + Vec2::new(TARGET, 0.0)], s);
-            painter.line_segment([c - Vec2::new(0.0, TARGET), c + Vec2::new(0.0, TARGET)], s);
-        }
-        self.hud(
-            painter,
-            rect,
-            tr("Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"),
-        );
-    }
-
     /// The Rotate dialog, laid out as VectorCraft's: the angle, Copy and
     /// Preview, then Cancel and OK.
     pub fn rotate_window(&mut self, ctx: &egui::Context) {
         // A point placed by hand goes when the selection it was placed
         // for does.
-        if let Some((_, of)) = &self.view_tools.rotate.origin
+        if let Some((_, of)) = &self.ws.view_tools.rotate.origin
             && *of != self.rotate_subject()
         {
-            self.view_tools.rotate.origin = None;
+            self.ws.view_tools.rotate.origin = None;
         }
-        if self.view_tools.rotate.dialog.is_none() {
+        if self.ws.view_tools.rotate.dialog.is_none() {
             return;
         }
         if self.sel_indices().is_empty() {
             self.close_rotate_dialog();
             return;
         }
-        let Some(mut d) = self.view_tools.rotate.dialog.take() else {
+        let Some(mut d) = self.ws.view_tools.rotate.dialog.take() else {
             return;
         };
         let (mut ok, mut cancel) = (false, false);
@@ -377,8 +134,8 @@ impl Studio {
         if ok || cancel {
             // The document as it was; OK then makes the turn, one undo step.
             if let Some(base) = d.base.take() {
-                self.doc = base;
-                self.dirty = true;
+                self.ed.doc = base;
+                self.ed.dirty = true;
             }
             if ok {
                 self.rotate_selected_about(d.origin, d.angle, d.copy);
@@ -389,11 +146,11 @@ impl Studio {
         let want = (d.preview && !no_turn(d.angle)).then_some((d.angle, d.copy));
         if want != d.shown {
             if let Some(base) = &d.base {
-                self.doc = base.clone();
+                self.ed.doc = base.clone();
             }
             match want {
                 Some((angle, copy)) => {
-                    let base = d.base.get_or_insert_with(|| self.doc.clone());
+                    let base = d.base.get_or_insert_with(|| self.ed.doc.clone());
                     let idx = self.sel_indices();
                     let m = rotate_about(d.origin, angle);
                     let mut doc = base.clone();
@@ -405,21 +162,67 @@ impl Studio {
                     };
                     // (One that can't be made isn't shown; OK says why.)
                     if turned.is_ok() {
-                        self.doc = doc;
+                        self.ed.doc = doc;
                     }
                 }
                 None => d.base = None,
             }
-            self.dirty = true;
+            self.ed.dirty = true;
             d.shown = want;
         }
-        self.view_tools.rotate.dialog = Some(d);
+        self.ws.view_tools.rotate.dialog = Some(d);
     }
+
+    /// `Workspace::rotate_subject` (in `zigzag::editor::tools::rotate`), with the window told and answered.
+    fn rotate_subject(&self) -> Vec<usize> {
+        self.tell_ws();
+        self.ws.rotate_subject(&self.ed)
+    }
+
+    /// `Workspace::rotate_reference` (in `zigzag::editor::tools::rotate`), with the window told and answered.
+    pub fn rotate_reference(&self) -> Option<P> {
+        self.tell_ws();
+        self.ws.rotate_reference(&self.ed)
+    }
+
+    /// `Workspace::rotate_selected_about` (in `zigzag::editor::tools::rotate`), with the window told and answered.
+    pub fn rotate_selected_about(&mut self, c: P, deg: f64, copy: bool) -> bool {
+        self.tell_ws();
+        let r = self.ws.rotate_selected_about(&mut self.ed, c, deg, copy);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::open_rotate_dialog` (in `zigzag::editor::tools::rotate`), with the window told and answered.
+    pub fn open_rotate_dialog(&mut self, origin: Option<P>) {
+        self.tell_ws();
+        self.ws.open_rotate_dialog(&mut self.ed, origin);
+        self.after_ws();
+    }
+
+    /// `Workspace::close_rotate_dialog` (in `zigzag::editor::tools::rotate`), with the window told and answered.
+    pub fn close_rotate_dialog(&mut self) {
+        self.tell_ws();
+        self.ws.close_rotate_dialog(&mut self.ed);
+        self.after_ws();
+    }
+
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[allow(unused_imports)]
+    use crate::app::Studio;
+    #[allow(unused_imports)]
+    use crate::cursors::Glyph;
+    #[allow(unused_imports)]
+    use crate::layout::{DragMode, DragMods};
+    #[allow(unused_imports)]
+    use eframe::egui::{self, Color32, Key, Pos2, Rect, Shape, Stroke, Vec2};
+    #[allow(unused_imports)]
+    use zigzag::geom::{P, rotate_about};
+    #[allow(unused_imports)]
+    use zigzag::i18n::tr;
     use crate::app::{Tool, shape_bounds};
     use eframe::egui::Modifiers;
     use egui_kittest::Harness;
@@ -459,14 +262,14 @@ mod tests {
     /// which is rewritten as it's edited.)
     fn index_of(h: &Harness<'_, Studio>, name: &str) -> usize {
         h.state()
-            .names
+            .ed.names
             .iter()
             .position(|n| n == name)
-            .unwrap_or_else(|| panic!("{name} among {:?}", h.state().names))
+            .unwrap_or_else(|| panic!("{name} among {:?}", h.state().ed.names))
     }
 
     fn bounds_of(h: &Harness<'_, Studio>, i: usize) -> Bounds {
-        shape_bounds(&h.state().doc.shapes[i])
+        shape_bounds(&h.state().ed.doc.shapes[i])
     }
 
     /// Select the object with this id and take up the Rotate tool.
@@ -479,7 +282,7 @@ mod tests {
     }
 
     fn screen(h: &Harness<'_, Studio>, p: P) -> Pos2 {
-        h.state().view.to_screen(h.state().canvas_rect, p)
+        h.state().ws.view.to_screen(h.state().ws.canvas_rect, p)
     }
 
     fn click(h: &mut Harness<'_, Studio>, at: Pos2) {
@@ -528,7 +331,7 @@ mod tests {
         click(&mut h, at);
         let at = h.state().rotate_reference().unwrap();
         assert!((at - c).len() < 1e-6, "snapped to the corner: {at:?}");
-        assert_eq!(h.state().undo.len(), 0, "placing the point is no edit");
+        assert_eq!(h.state().ed.undo.len(), 0, "placing the point is no edit");
 
         // A drag from beside the corner to above it: a quarter turn
         // clockwise about the corner, shown as it goes.
@@ -536,13 +339,13 @@ mod tests {
         let to = screen(&h, c + P::new(0.0, -150.0));
         press_and_move(&mut h, from, to);
         let s = h.state();
-        let m = s.drag.as_ref().expect("turning").m;
+        let m = s.ws.drag.as_ref().expect("turning").m;
         assert!(near(affine_apply(m, c), c), "about the corner");
-        assert_eq!(s.drag_label().as_deref(), Some("90°"));
+        assert_eq!(s.ws.drag_label().as_deref(), Some("90°"));
         let (on, shown) = s.moving_blocks().unwrap();
         assert_eq!(shown, m, "the stitches are drawn through the turn");
         assert!(on.iter().any(|x| *x));
-        assert_eq!(s.undo.len(), 0, "nothing written until it's let go");
+        assert_eq!(s.ed.undo.len(), 0, "nothing written until it's let go");
         h.drop_at(to);
         h.run_steps(3);
 
@@ -552,12 +355,12 @@ mod tests {
             close(&turned, c + P::new(0.0, -200.0), c + P::new(100.0, 0.0)),
             "{turned:?} about {c:?}"
         );
-        assert_eq!(h.state().undo.len(), 1, "one undo step");
-        assert!(h.state().status.starts_with("Rotated"));
-        assert!(h.state().drag.is_none());
+        assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
+        assert!(h.state().ws.status.starts_with("Rotated"));
+        assert!(h.state().ws.drag.is_none());
         assert!(
             h.state()
-                .doc
+                .ed.doc
                 .to_svg()
                 .unwrap()
                 .contains("transform=\"matrix("),
@@ -573,7 +376,7 @@ mod tests {
             close(&again, c, c + P::new(200.0, 100.0)),
             "half a turn about the corner: {again:?}"
         );
-        assert_eq!(h.state().undo.len(), 2);
+        assert_eq!(h.state().ed.undo.len(), 2);
         for _ in 0..2 {
             h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
             h.run_steps(3);
@@ -590,7 +393,7 @@ mod tests {
         let to = screen(&h, c + P::new(300.0, 240.0)); // about 38.7°
         press_and_move(&mut h, from, to);
         let angle = |h: &Harness<'_, Studio>| {
-            let m = h.state().drag.as_ref().unwrap().m;
+            let m = h.state().ws.drag.as_ref().unwrap().m;
             m[1].atan2(m[0]).to_degrees()
         };
         assert!(
@@ -608,17 +411,17 @@ mod tests {
         h.run_steps(1);
         h.drop_at(to);
         h.run_steps(3);
-        assert_eq!(h.state().undo.len(), 0);
-        assert_eq!(h.state().tool, Tool::Rotate);
+        assert_eq!(h.state().ed.undo.len(), 0);
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
         assert_eq!(h.state().sel_indices(), vec![index_of(&h, "a")]);
         assert!(close(&bounds_of(&h, index_of(&h, "a")), b.min, b.max));
-        assert_eq!(h.state().design.per_shape.len(), h.state().doc.shapes.len());
+        assert_eq!(h.state().ed.design.per_shape.len(), h.state().ed.doc.shapes.len());
     }
 
     #[test]
     fn option_at_release_leaves_a_turned_copy_and_transform_again_goes_round() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let b = rotating(&mut h, "a");
         // The point: the hoop's center (a click near it lands on it).
         let o = P::new(0.0, 0.0);
@@ -637,9 +440,9 @@ mod tests {
         held(&mut h, Modifiers::NONE);
         h.run_steps(3);
 
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "{}", h.state().status);
-        assert_eq!(h.state().undo.len(), 1, "one undo step");
-        assert!(h.state().status.starts_with("Copied"));
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "{}", h.state().ws.status);
+        assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
+        assert!(h.state().ws.status.starts_with("Copied"));
         let orig = index_of(&h, "a");
         assert!(
             close(&bounds_of(&h, orig), b.min, b.max),
@@ -650,25 +453,25 @@ mod tests {
         let step = |k: f64| affine_apply(rotate_about(o, 60.0 * k), b.center());
         let at = bounds_of(&h, copy).center();
         assert!(near(at, step(1.0)), "{at:?} vs {:?}", step(1.0));
-        assert_eq!(h.state().design.per_shape.len(), n + 1, "and it's sewn");
+        assert_eq!(h.state().ed.design.per_shape.len(), n + 1, "and it's sewn");
 
         // ⌘D: another copy, a sixth of a turn further round the same
         // point, until the ring is full.
         for k in 2..=5 {
             h.key_press_modifiers(Modifiers::COMMAND, Key::D);
             h.run_steps(3);
-            assert_eq!(h.state().doc.shapes.len(), n + k, "{}", h.state().status);
+            assert_eq!(h.state().ed.doc.shapes.len(), n + k, "{}", h.state().ws.status);
             let at = bounds_of(&h, h.state().sel_index().unwrap()).center();
             assert!(near(at, step(k as f64)), "copy {k}: {at:?}");
         }
-        assert_eq!(h.state().undo.len(), 5);
+        assert_eq!(h.state().ed.undo.len(), 5);
         assert!(close(&bounds_of(&h, index_of(&h, "a")), b.min, b.max));
     }
 
     #[test]
     fn option_click_opens_the_window_for_an_exact_angle() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let b = rotating(&mut h, "a");
         // Option-click by the other square's corner: the point lands on
         // it and the window opens.
@@ -678,17 +481,17 @@ mod tests {
         click(&mut h, at);
         held(&mut h, Modifiers::NONE);
         h.run_steps(2);
-        let d = h.state().view_tools.rotate.dialog.clone().expect("open");
+        let d = h.state().ws.view_tools.rotate.dialog.clone().expect("open");
         assert!((d.origin - corner).len() < 1e-6, "{:?}", d.origin);
         assert_eq!((d.angle, d.copy, d.preview), (0.0, false, false));
-        assert_eq!(h.state().doc.shapes.len(), n, "a click, not a copy");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "a click, not a copy");
         // The angle field has the keyboard: type it, Return.
         h.event(egui::Event::Text("90".into()));
         h.run_steps(1);
         h.key_press(Key::Enter);
         h.run_steps(3);
-        assert!(h.state().view_tools.rotate.dialog.is_none());
-        assert_eq!(h.state().undo.len(), 1, "{}", h.state().status);
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
+        assert_eq!(h.state().ed.undo.len(), 1, "{}", h.state().ws.status);
         let want = |p: P| affine_apply(rotate_about(corner, 90.0), p);
         let turned = bounds_of(&h, index_of(&h, "a"));
         assert!(
@@ -703,10 +506,10 @@ mod tests {
         let b = h.state().selection_bounds();
         h.key_press(Key::Enter);
         h.run_steps(3);
-        let d = h.state().view_tools.rotate.dialog.clone().expect("open");
+        let d = h.state().ws.view_tools.rotate.dialog.clone().expect("open");
         assert!((d.origin - corner).len() < 1e-6);
         h.state_mut()
-            .view_tools
+            .ws.view_tools
             .rotate
             .dialog
             .as_mut()
@@ -715,19 +518,19 @@ mod tests {
         h.run_steps(1);
         h.get_by_label("Copy (make a transformed copy)").click();
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n, "not until OK");
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "not until OK");
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert!(h.state().view_tools.rotate.dialog.is_none());
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "{}", h.state().status);
-        assert_eq!(h.state().undo.len(), 2);
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "{}", h.state().ws.status);
+        assert_eq!(h.state().ed.undo.len(), 2);
         let step = |k: f64| affine_apply(rotate_about(corner, 45.0 * k), b.center());
         assert!(close(&bounds_of(&h, index_of(&h, "a")), b.min, b.max));
         let at = bounds_of(&h, h.state().sel_index().unwrap()).center();
         assert!(near(at, step(1.0)), "{at:?}");
         h.key_press_modifiers(Modifiers::COMMAND, Key::D);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2);
         let at = bounds_of(&h, h.state().sel_index().unwrap()).center();
         assert!(near(at, step(2.0)), "{at:?}");
     }
@@ -743,7 +546,7 @@ mod tests {
         h.state_mut()
             .run_action(crate::commands::Action::RotateDialog);
         h.run_steps(2);
-        let d = h.state().view_tools.rotate.dialog.clone().expect("open");
+        let d = h.state().ws.view_tools.rotate.dialog.clone().expect("open");
         assert!(near(d.origin, b.center()));
         // As VectorCraft's: the angle, Copy, Preview, then Cancel and OK.
         for label in ["Copy (make a transformed copy)", "Preview", "Cancel", "OK"] {
@@ -751,7 +554,7 @@ mod tests {
         }
         h.key_press(Key::Escape);
         h.run_steps(2);
-        assert!(h.state().view_tools.rotate.dialog.is_none());
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
         assert_eq!(h.state().sel_indices(), vec![a], "only the dialog closed");
         // OK with no angle: nothing to undo. Nor a copy on top.
         for copy in [false, true] {
@@ -764,16 +567,16 @@ mod tests {
             }
             h.get_by_label("OK").click();
             h.run_steps(3);
-            assert!(h.state().view_tools.rotate.dialog.is_none());
+            assert!(h.state().ws.view_tools.rotate.dialog.is_none());
         }
-        assert_eq!(h.state().undo.len(), 0);
-        assert_eq!(h.state().doc.shapes.len(), 2);
+        assert_eq!(h.state().ed.undo.len(), 0);
+        assert_eq!(h.state().ed.doc.shapes.len(), 2);
         // A quarter turn in place.
         h.state_mut()
             .run_action(crate::commands::Action::RotateDialog);
         h.run_steps(2);
         h.state_mut()
-            .view_tools
+            .ws.view_tools
             .rotate
             .dialog
             .as_mut()
@@ -784,7 +587,7 @@ mod tests {
         let turned = h.state().selection_bounds();
         assert!(near(turned.center(), b.center()));
         assert!((turned.width() - b.height()).abs() < 0.5);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
     }
 
     #[test]
@@ -795,28 +598,28 @@ mod tests {
         h.hover_at(at);
         h.run_steps(30);
         for k in 0..2 {
-            assert!(h.state().view_tools.rotate.dialog.is_none(), "click {k}");
+            assert!(h.state().ws.view_tools.rotate.dialog.is_none(), "click {k}");
             h.drag_at(at);
             h.run_steps(1);
             h.drop_at(at);
             h.run_steps(1);
         }
         h.run_steps(2);
-        let d = h.state().view_tools.rotate.dialog.clone().expect("open");
+        let d = h.state().ws.view_tools.rotate.dialog.clone().expect("open");
         assert!((d.origin - b.min).len() < 1e-6, "{:?}", d.origin);
-        assert_eq!(h.state().undo.len(), 0);
+        assert_eq!(h.state().ed.undo.len(), 0);
     }
 
     #[test]
     fn preview_shows_the_turn_and_only_ok_keeps_it() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let b = rotating(&mut h, "a");
         let turn = |deg: f64| affine_apply(rotate_about(b.max, deg), b.center());
         let open = |h: &mut Harness<'_, Studio>, angle: f64| {
             h.state_mut().open_rotate_dialog(Some(b.max));
             h.state_mut()
-                .view_tools
+                .ws.view_tools
                 .rotate
                 .dialog
                 .as_mut()
@@ -834,9 +637,9 @@ mod tests {
         h.get_by_label("Preview").click();
         h.run_steps(3);
         assert!(near(block(&h), turn(90.0)), "{:?}", block(&h));
-        assert!(!h.state().dirty, "the stitches are planned for it");
+        assert!(!h.state().ed.dirty, "the stitches are planned for it");
         h.state_mut()
-            .view_tools
+            .ws.view_tools
             .rotate
             .dialog
             .as_mut()
@@ -847,18 +650,18 @@ mod tests {
         // Copy as well: the block back where it was, a turned copy beside.
         h.get_by_label("Copy (make a transformed copy)").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         assert!(near(block(&h), b.center()));
-        assert_eq!(h.state().undo.len(), 0, "a preview is no edit");
-        assert!(!h.state().modified);
+        assert_eq!(h.state().ed.undo.len(), 0, "a preview is no edit");
+        assert!(!h.state().ed.modified);
         // Cancel: as it was.
         h.get_by_label("Cancel").click();
         h.run_steps(3);
-        assert!(h.state().view_tools.rotate.dialog.is_none());
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
         assert!(near(block(&h), b.center()));
-        assert_eq!(h.state().undo.len(), 0);
-        assert_eq!(h.state().design.per_shape.len(), n);
+        assert_eq!(h.state().ed.undo.len(), 0);
+        assert_eq!(h.state().ed.design.per_shape.len(), n);
 
         // Escape does the same; unticking Preview takes the turn off show.
         open(&mut h, 90.0);
@@ -872,9 +675,9 @@ mod tests {
         h.run_steps(3);
         h.key_press(Key::Escape);
         h.run_steps(3);
-        assert!(h.state().view_tools.rotate.dialog.is_none());
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
         assert!(near(block(&h), b.center()));
-        assert_eq!(h.state().undo.len(), 0);
+        assert_eq!(h.state().ed.undo.len(), 0);
 
         // OK with the preview showing: the turn, as one undo step back to
         // the document as it was.
@@ -884,11 +687,11 @@ mod tests {
         h.get_by_label("OK").click();
         h.run_steps(3);
         assert!(near(block(&h), turn(90.0)));
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
         h.run_steps(3);
         assert!(near(block(&h), b.center()));
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
     }
 
     #[test]
@@ -911,8 +714,8 @@ mod tests {
             h.run_steps(1);
         }
         h.run_steps(2);
-        assert_eq!(h.state().tool, Tool::Rotate);
-        let d = h.state().view_tools.rotate.dialog.clone().expect("open");
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
+        let d = h.state().ws.view_tools.rotate.dialog.clone().expect("open");
         assert!(near(d.origin, b.center()), "about the selection's center");
     }
 
@@ -933,7 +736,7 @@ mod tests {
         h.state_mut().set_selection(&[a]);
         h.run_steps(1);
         assert_eq!(h.state().rotate_reference(), Some(b.center()));
-        assert!(h.state().view_tools.rotate.origin.is_none());
+        assert!(h.state().ws.view_tools.rotate.origin.is_none());
     }
 
     #[test]
@@ -943,16 +746,16 @@ mod tests {
         let a = index_of(&h, "a");
         h.state_mut().set_selection(&[a]);
         h.run_steps(1);
-        let kind = h.state().doc.shapes[a].params.kind;
+        let kind = h.state().ed.doc.shapes[a].params.kind;
         h.key_press_modifiers(Modifiers::SHIFT, Key::R);
         h.run_steps(2);
-        assert_eq!(h.state().tool, Tool::Rotate);
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
         assert_eq!(
-            h.state().doc.shapes[a].params.kind,
+            h.state().ed.doc.shapes[a].params.kind,
             kind,
             "not a stitch type"
         );
-        assert_eq!(h.state().undo.len(), 0);
+        assert_eq!(h.state().ed.undo.len(), 0);
         // The tool strip's button.
         h.state_mut().set_tool(Tool::Select);
         h.state_mut().set_selection(&[]);
@@ -960,15 +763,15 @@ mod tests {
         h.get_by_role_and_label(egui::accesskit::Role::Button, "Rotate")
             .click();
         h.run_steps(2);
-        assert_eq!(h.state().tool, Tool::Rotate);
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
         assert_eq!(h.state().rotate_reference(), None, "nothing to turn");
         // With nothing selected, a click selects what's under the pointer
         // (and places no point).
         let at = screen(&h, bounds_of(&h, a).center());
         click(&mut h, at);
         assert_eq!(h.state().sel_indices(), vec![a]);
-        assert!(h.state().view_tools.rotate.origin.is_none());
-        assert_eq!(h.state().tool, Tool::Rotate);
+        assert!(h.state().ws.view_tools.rotate.origin.is_none());
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
     }
 
     #[test]
@@ -989,8 +792,8 @@ mod tests {
         let text = h.state_mut().add_lettering(&spec, (10.0, -20.0)).unwrap();
         h.run_steps(3);
         let a = index_of(&h, "a");
-        let radius = h.state().doc.corner_radius(&[a]).expect("live corners");
-        let n = h.state().doc.shapes.len();
+        let radius = h.state().ed.doc.corner_radius(&[a]).expect("live corners");
+        let n = h.state().ed.doc.shapes.len();
         let o = P::new(120.0, 80.0);
 
         // Turned about a point of their own choosing.
@@ -1000,19 +803,19 @@ mod tests {
         let s = h.state();
         let sel = s.sel_indices();
         assert_eq!(sel.len(), 2);
-        assert_eq!(s.doc.shapes.len(), n);
+        assert_eq!(s.ed.doc.shapes.len(), n);
         for &i in &sel {
-            match s.doc.lettering(i) {
+            match s.ed.doc.lettering(i) {
                 Some(t) => assert_eq!(t.text, "Hi", "still text"),
                 None => {
-                    let r = s.doc.corner_radius(&[i]).expect("corners still live");
+                    let r = s.ed.doc.corner_radius(&[i]).expect("corners still live");
                     assert!((r - radius).abs() < 0.5, "{r} vs {radius}");
                 }
             }
         }
         assert_eq!(
             sel.iter()
-                .filter(|&&i| s.doc.lettering(i).is_some())
+                .filter(|&&i| s.ed.doc.lettering(i).is_some())
                 .count(),
             1
         );
@@ -1021,7 +824,7 @@ mod tests {
         assert!(h.state_mut().rotate_selected_about(o, 120.0, true));
         h.run_steps(3);
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), n + 2, "{}", s.status);
+        assert_eq!(s.ed.doc.shapes.len(), n + 2, "{}", s.ws.status);
         let copies = s.sel_indices();
         assert_eq!(copies.len(), 2);
         assert!(
@@ -1030,14 +833,14 @@ mod tests {
         );
         let (mut texts, mut rounded) = (0, 0);
         for &i in &copies {
-            match s.doc.lettering(i) {
+            match s.ed.doc.lettering(i) {
                 Some(t) => {
                     assert_eq!(t.text, "Hi");
                     texts += 1;
                 }
                 None => {
                     let r = s
-                        .doc
+                        .ed.doc
                         .corner_radius(&[i])
                         .expect("the copy's corners are live");
                     assert!((r - radius).abs() < 0.5, "{r} vs {radius}");
@@ -1047,7 +850,7 @@ mod tests {
         }
         assert_eq!((texts, rounded), (1, 1));
         // It all reads back from the file the same.
-        let saved = Document::from_svg(&s.doc.to_svg().unwrap(), "t", None).unwrap();
+        let saved = Document::from_svg(&s.ed.doc.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(saved.shapes.len(), n + 2);
         let lettered = (0..saved.shapes.len())
             .filter(|&i| saved.lettering(i).is_some())

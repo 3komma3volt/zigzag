@@ -563,6 +563,7 @@ fn worksheet(doc: &Document, d: &Design, hoop: (f64, f64)) -> Result<String> {
         background: [255, 255, 255],
         names: doc.object_names(),
         spm: 400.0,
+        file_threads: doc.file_threads(),
         ..Default::default()
     };
     zigzag::formats::worksheet::html(d, &info)

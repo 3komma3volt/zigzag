@@ -548,7 +548,16 @@ fn sections_sewn(
                                     from - h * skip
                                 };
                                 let via = &rows[m];
-                                pts.push(P::new(if forward { via.xa } else { via.xb }, via.y));
+                                let q = P::new(if forward { via.xa } else { via.xb }, via.y);
+                                let prev = *pts.last().unwrap();
+                                let d = prev.dist(q);
+                                if d > 1e-6 {
+                                    let n = (d / p.len).ceil() as usize;
+                                    for i in 1..n {
+                                        pts.push(prev.lerp(q, i as f64 / n as f64));
+                                    }
+                                    pts.push(q);
+                                }
                             }
                         }
                         let prev = *pts.last().unwrap();

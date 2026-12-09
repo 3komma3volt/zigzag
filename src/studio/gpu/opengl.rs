@@ -65,7 +65,6 @@ in vec2 a_b;
 out float v_t;
 out float v_s;
 flat out float v_len;
-flat out float v_hi;
 void main() {
     // The quad's corner: which end of the segment (0 or 1), which side (±1).
     float end = a_corner.x;
@@ -86,8 +85,6 @@ void main() {
     v_t = side;
     v_len = len - 2.0 * inset;
     v_s = end * (v_len + u_px) - 0.5 * u_px;
-    // Light from the top left: the highlight sits on that side.
-    v_hi = (n.x + n.y > 0.0) ? -0.28 : 0.28;
 }
 "#;
 
@@ -100,7 +97,6 @@ uniform float u_shade;
 in float v_t;
 in float v_s;
 flat in float v_len;
-flat in float v_hi;
 out vec4 f_color;
 void main() {
     float t = abs(v_t);
@@ -109,12 +105,16 @@ void main() {
     a *= smoothstep(-0.5 * u_px, 0.5 * u_px, v_s) * smoothstep(-0.5 * u_px, 0.5 * u_px, v_len - v_s);
     vec3 c = u_color.rgb;
     // The painter's thread: a darker line at full width, the color at
-    // 72% of it, and a lighter line 22% wide (at least 0.8 pt), offset
-    // toward the light, over the middle 70% of the stitch.
+    // 72% of it, and a lighter line 22% wide (at least 0.8 pt) along its
+    // middle, over the middle 70% of the stitch.
+    // (Not toward the light: rows of a fill overlap, and which of two
+    // covers the other's edge comes of the order they were sewn in. Were the
+    // two edges unlike, rows sewn upward would look unlike rows sewn
+    // downward, and a fill sewn in halves would show where they meet.)
     float edge = smoothstep(0.72 - u_aa, 0.72 + u_aa, t);
     c = mix(c, c * 0.5, edge * u_shade);
     float hw = max(0.22, 0.4 / u_half);
-    float hi = 1.0 - smoothstep(hw - u_aa, hw + u_aa, abs(v_t - v_hi));
+    float hi = 1.0 - smoothstep(hw - u_aa, hw + u_aa, t);
     float safe_len = max(v_len, 1e-3);
     float along = v_s / safe_len;
     hi *= smoothstep(0.15 - u_px / safe_len, 0.15, along) * (1.0 - smoothstep(0.85, 0.85 + u_px / safe_len, along));
@@ -196,14 +196,21 @@ void main() {
     // Keep the footprint and width fixed. Rounded tips are inside the
     // segment span, so no extra shadow or capsule overdraw is needed.
     // Analytic pixel coverage, including subpixel strands.
-    float cap = clamp(min(v_len, end_dist + 0.5), 0.0, 1.0);
+    // Half a pixel past the end: two stitches meeting at a needle point
+    // each cover the pixel there whole, not half (two halves blended one
+    // over the other leave a quarter, a faint line across a row).
+    float cap = clamp(min(v_len, end_dist + 1.0), 0.0, 1.0);
     float alpha = clamp(min(2.0*radius,(1.0-abs(v_t))*radius+0.5),0.0,1.0);
     float relief = 1.0;
     float end_light = mix(1.0, 2.0*v_row-1.0, lod);
     if (detail > 0.0) {
         vec4 yarn = texture(u_material, vec2(v_s/(9.0*radius) + 0.15*v_seed, x*0.5+0.5));
         relief = mix(1.0, 0.80+0.28*clamp((yarn.r-0.70)/0.28,0.0,1.0), detail);
-        float tip = clamp(1.0-end_dist/max(min(radius*0.65,v_len*0.4),1e-4),0.0,1.0);
+        // The tip narrows to the middle 60% of the thread, not to a
+        // point: where two stitches of a row meet at a needle point, a
+        // pointed end would leave a slit of fabric across the row that the
+        // rows beside it don't cover (in a fill they overlap only its edges).
+        float tip = 0.8*clamp(1.0-end_dist/max(min(radius*0.65,v_len*0.4),1e-4),0.0,1.0);
         float roundness = 1.0-smoothstep(0.88,1.0,x*x+tip*tip);
         alpha *= mix(1.0,yarn.g*roundness,detail);
         // The dip into the fabric is a few thread widths long, however
@@ -211,7 +218,12 @@ void main() {
         float body = smoothstep(0.0,max(min(radius*3.0,v_len*0.5),1e-4),end_dist);
         end_light = mix(end_light, (0.60+0.40*body)*v_row, detail);
     }
-    float light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*v_light)*relief;
+    // The light across the thread from the top left, on its middle only:
+    // a row's edges can be under the rows beside it, which edge by the
+    // order they were sewn in, so both edges are shaded alike (or a fill
+    // sewn in halves shows a line where they meet).
+    float side_light = 1.0-smoothstep(0.05,0.2,abs(x));
+    float light = (mix(0.63,0.76,detail)+mix(0.43,0.30,detail)*crown+0.20*x*side_light*v_light)*relief;
     float sheen = crown*(0.24+0.18*detail)*relief*relief;
     vec3 dye = u_color.rgb;
     // A dark thread has little of its own color to brighten: a faint
@@ -280,6 +292,10 @@ unsafe fn compile(gl: &glow::Context, vert: &str, frag: &str) -> Result<Program,
             if !gl.get_shader_compile_status(shader) {
                 let log = gl.get_shader_info_log(shader);
                 gl.delete_shader(shader);
+                for prev in shaders {
+                    gl.detach_shader(program, prev);
+                    gl.delete_shader(prev);
+                }
                 gl.delete_program(program);
                 return Err(format!("shader: {log}"));
             }
@@ -368,6 +384,9 @@ unsafe fn realistic_program(gl: &glow::Context) -> Result<(Program, [glow::Textu
             let data = super::thread_material(satin);
             let [mut w, mut h] = super::MATERIAL_SIZE;
             let mut start = 0;
+            // Tightly packed RG8 mip levels (including 1x1 = 2 bytes) need alignment 1.
+            let was_unpack = gl.get_parameter_i32(glow::UNPACK_ALIGNMENT);
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
             for level in 0..super::MATERIAL_LEVELS {
                 let end = start + (w * h * 2) as usize;
                 gl.tex_image_2d(
@@ -385,6 +404,7 @@ unsafe fn realistic_program(gl: &glow::Context) -> Result<(Program, [glow::Textu
                 w = (w / 2).max(1);
                 h = (h / 2).max(1);
             }
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, was_unpack);
             for (name, value) in [
                 (glow::TEXTURE_WRAP_S, glow::REPEAT),
                 (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
@@ -614,7 +634,11 @@ impl GlState {
             let t = match &mut self.timer {
                 Some(t) => t,
                 None => {
-                    let (Ok(fbo), Ok(tex)) = (gl.create_framebuffer(), gl.create_texture()) else {
+                    let Ok(fbo) = gl.create_framebuffer() else {
+                        return;
+                    };
+                    let Ok(tex) = gl.create_texture() else {
+                        gl.delete_framebuffer(fbo);
                         return;
                     };
                     self.timer = Some(GlTimer {

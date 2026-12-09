@@ -1,7 +1,7 @@
 //! Settings that follow you between computers, while signed in
 //! (zigzag-server's `account-settings.ts`): your machines and their hoops,
 //! the machine new documents start with, your thread palettes, the thread
-//! chart, how you last shared a design, and the last lettering font. What
+//! chart and My Charts, how you last shared a design, and the last lettering font. What
 //! describes this computer (appearance, interface size, the GPU, the agent's
 //! server and port, folded panels…) stays here.
 //!
@@ -37,12 +37,13 @@ use crate::app::Studio;
 use crate::share::{Api, Cred};
 
 /// The keys that follow you.
-pub const KEYS: [&str; 7] = [
+pub const KEYS: [&str; 8] = [
     "machines",
     "machines.current",
     "machines.default",
     "palettes",
     "threads.chart",
+    "threads.mine",
     "share.defaults",
     "lettering.font",
 ];
@@ -192,11 +193,12 @@ impl Studio {
     /// A synced setting's value here.
     pub(crate) fn sync_value(&self, key: &str) -> Value {
         match key {
-            "machines" => self.machines.mine_json(),
-            "machines.current" => json!(self.machines.current),
-            "machines.default" => json!(self.machines.default),
+            "machines" => self.ws.machines.mine_json(),
+            "machines.current" => json!(self.ws.machines.current),
+            "machines.default" => json!(self.ws.machines.default),
             "palettes" => self.palettes.to_json(),
             "threads.chart" => json!(self.prefs.thread_chart.id()),
+            "threads.mine" => crate::threads::charts_to_json(&self.prefs.my_charts),
             "share.defaults" => self.prefs.share_defaults.clone().unwrap_or(Value::Null),
             "lettering.font" => json!(self.prefs.last_font),
             _ => Value::Null,
@@ -207,20 +209,20 @@ impl Studio {
     pub(crate) fn apply_sync_value(&mut self, key: &str, v: &Value) {
         match key {
             "machines" => {
-                self.machines.set_mine_json(v);
-                self.machines.save();
+                self.ws.machines.set_mine_json(v);
+                self.ws.machines.save();
             }
             "machines.current" => {
-                if let Some(id) = v.as_str().filter(|id| self.machines.find(id).is_some()) {
-                    self.machines.current = Some(id.to_string());
-                    self.machines.save();
+                if let Some(id) = v.as_str().filter(|id| self.ws.machines.find(id).is_some()) {
+                    self.ws.machines.current = Some(id.to_string());
+                    self.ws.machines.save();
                 }
             }
             "machines.default" => {
-                let id = v.as_str().filter(|id| self.machines.find(id).is_some());
+                let id = v.as_str().filter(|id| self.ws.machines.find(id).is_some());
                 if v.is_null() || id.is_some() {
-                    self.machines.default = id.map(str::to_string);
-                    self.machines.save();
+                    self.ws.machines.default = id.map(str::to_string);
+                    self.ws.machines.save();
                 }
             }
             "palettes" => {
@@ -233,6 +235,9 @@ impl Studio {
                     .and_then(crate::threads::Brand::from_id)
                     .unwrap_or_default();
                 self.set_thread_chart(b);
+            }
+            "threads.mine" => {
+                self.set_my_charts(crate::threads::charts_from_json(v));
             }
             "share.defaults" => {
                 self.prefs.share_defaults = v.is_object().then(|| v.clone());
@@ -250,7 +255,9 @@ impl Studio {
         let Some(a) = self.account.signed_in() else {
             return;
         };
-        let base = self.sync.base.clone().unwrap_or_else(crate::share::server);
+        let Some(base) = self.sync.base.clone().or_else(crate::share::server) else {
+            return;
+        };
         let (tx, rx) = mpsc::channel();
         let ctx = self.egui_ctx.clone();
         let device = a.device.clone();
@@ -329,17 +336,17 @@ impl Studio {
             // The first time this computer syncs, what it already has is
             // kept beside the account's (and goes up with it).
             let mine = (list && seen.is_none())
-                .then(|| (self.machines.mine.clone(), self.palettes.mine.clone()));
+                .then(|| (self.ws.machines.mine.clone(), self.palettes.mine.clone()));
             self.apply_sync_value(key, &v);
             let pulled = print(&self.sync_value(key));
             if let Some((machines, palettes)) = mine {
                 if key == "machines" {
                     for m in machines {
-                        if self.machines.find(&m.id).is_none() {
-                            self.machines.mine.push(m);
+                        if self.ws.machines.find(&m.id).is_none() {
+                            self.ws.machines.mine.push(m);
                         }
                     }
-                    self.machines.save();
+                    self.ws.machines.save();
                 } else {
                     for p in palettes {
                         if self.palettes.mine.iter().all(|q| q.name != p.name) {

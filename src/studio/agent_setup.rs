@@ -18,8 +18,9 @@
 //!   when it's needed, printing the page's address (the panel opens it) and
 //!   then waiting a minute for the code that page shows, pasted in. It only
 //!   does that with a terminal to talk to, so on a Mac or Linux it's run in
-//!   one of its own through `script`; on Windows it gets a console window,
-//!   where the code is pasted. Its result line says whether it worked (it
+//!   one of its own through `script`, and on Windows in a pseudo console
+//!   (ConPTY, through `portable-pty`): either way the panel reads what it
+//!   prints and takes the code. Its result line says whether it worked (it
 //!   may not exit after it, so it's stopped then).
 //! - Whether the agent is signed in is asked once (`codex login status`,
 //!   `claude auth status --json`, `agy models`), off the UI thread, and again after a
@@ -31,9 +32,10 @@ use crate::agent::AgentKind;
 use eframe::egui;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use zigzag::{i18n::tr, tr};
 
 /// What the panel is doing to set the agent up.
@@ -52,11 +54,44 @@ pub enum Step {
     },
 }
 
+/// Where a job's input goes: shared, as a pseudo console's reader answers
+/// the console through it too.
+type Input = Arc<Mutex<Box<dyn Write + Send>>>;
+
+/// The program a job runs: a plain process, or one in a pseudo console of
+/// its own (Antigravity signing in on Windows, where there's no `script`).
+enum Proc {
+    Plain(Child),
+    Pty {
+        child: Box<dyn portable_pty::Child + Send + Sync>,
+        // (Kept while it runs: closing it ends the console.)
+        _master: Mutex<Box<dyn portable_pty::MasterPty + Send>>,
+    },
+}
+
+impl Proc {
+    /// `Some(whether it succeeded)` once it has exited.
+    fn try_wait(&mut self) -> std::io::Result<Option<bool>> {
+        match self {
+            Proc::Plain(c) => Ok(c.try_wait()?.map(|s| s.success())),
+            Proc::Pty { child, .. } => Ok(child.try_wait()?.map(|s| s.success())),
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn id(&self) -> u32 {
+        match self {
+            Proc::Plain(c) => c.id(),
+            Proc::Pty { child, .. } => child.process_id().unwrap_or(0),
+        }
+    }
+}
+
 /// A setup command running in the background.
 pub struct Job {
     pub kind: AgentKind,
-    child: Child,
-    stdin: Option<ChildStdin>,
+    child: Option<Proc>,
+    stdin: Option<Input>,
     rx: Receiver<String>,
     /// The last few lines it printed (the latest last).
     pub lines: Vec<String>,
@@ -64,6 +99,9 @@ pub struct Job {
     pub url: Option<String>,
     /// A code pasted from the sign-in page has been sent.
     pub code_sent: bool,
+    /// When the child process exited (`Some((succeeded, when))`), while waiting
+    /// briefly for reader threads to flush trailing output before finalizing.
+    exited: Option<(bool, Instant)>,
 }
 
 impl Job {
@@ -86,18 +124,57 @@ pub fn status_line(l: &str) -> &str {
 impl Drop for Job {
     fn drop(&mut self) {
         // Cancelled, or the panel closed with it running: don't leave it.
-        if let Ok(None) = self.child.try_wait() {
-            // (What `script` runs is in a session of its own, which outlives
-            // `script` itself: it's ended first.)
-            #[cfg(unix)]
-            let _ = Command::new("pkill")
-                .args(["-TERM", "-P", &self.child.id().to_string()])
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            let _ = self.child.kill();
-            let _ = self.child.wait();
+        let Some(mut proc) = self.child.take() else {
+            return;
+        };
+        if let Ok(None) = proc.try_wait() {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                // (The whole tree: a .cmd's node and what it started. Here,
+                // not on a thread, so it's done before ZigZag quits.)
+                let pid = proc.id();
+                if pid != 0 {
+                    let _ = Command::new("taskkill")
+                        .args(["/PID", &pid.to_string(), "/T", "/F"])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                }
+                match &mut proc {
+                    Proc::Plain(child) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                    Proc::Pty { child, .. } => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            match &mut proc {
+                Proc::Plain(child) => {
+                    // (What `script` runs is in a session of its own, which
+                    // outlives `script` itself: it's ended first.)
+                    #[cfg(unix)]
+                    let _ = Command::new("pkill")
+                        .args(["-TERM", "-P", &child.id().to_string()])
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .status();
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                Proc::Pty { child, .. } => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+            }
         }
     }
 }
@@ -156,26 +233,26 @@ impl Setup {
         if self.busy() || crate::teach::rehearse::stops_at("an agent's sign-in") {
             return;
         }
-        let mut cmd = match kind {
-            AgentKind::Antigravity => agy_sign_in(program),
-            _ => Command::new(program),
-        };
-        if let Some(p) = path {
-            // (An npm install is a Node script: Node has to be found.)
-            cmd.env("PATH", p);
-        }
-        match kind {
-            AgentKind::Codex => {
-                cmd.arg("login");
-            }
-            AgentKind::Claude => {
-                cmd.args(["auth", "login"]);
-            }
-            AgentKind::Antigravity => {}
-        };
         let started = if kind == AgentKind::Antigravity && cfg!(windows) {
-            start_in_window(cmd, kind)
+            start_in_pty(agy_sign_in_pty(program, path.as_deref()), kind, ctx)
         } else {
+            let mut cmd = match kind {
+                AgentKind::Antigravity => agy_sign_in(program),
+                _ => Command::new(program),
+            };
+            if let Some(p) = path {
+                // (An npm install is a Node script: Node has to be found.)
+                cmd.env("PATH", p);
+            }
+            match kind {
+                AgentKind::Codex => {
+                    cmd.arg("login");
+                }
+                AgentKind::Claude => {
+                    cmd.args(["auth", "login"]);
+                }
+                AgentKind::Antigravity => {}
+            };
             start(cmd, kind, true, ctx)
         };
         self.step = match started {
@@ -188,6 +265,15 @@ impl Setup {
         };
     }
 
+    /// A sign-in waiting for the person (a stand-in that only waits), for
+    /// other tests.
+    #[cfg(all(test, unix))]
+    pub fn waiting_stand_in(&mut self, kind: AgentKind, ctx: &egui::Context) {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 30"]);
+        self.step = Step::SigningIn(start(cmd, kind, true, ctx).unwrap());
+    }
+
     /// Stop what's running.
     pub fn cancel(&mut self) {
         self.step = Step::Idle;
@@ -197,11 +283,14 @@ impl Setup {
     /// Antigravity's first prompt).
     pub fn send_code(&mut self, code: &str) {
         if let Step::SigningIn(job) = &mut self.step
-            && let Some(stdin) = job.stdin.as_mut()
+            && let Some(stdin) = &job.stdin
+            && let Ok(mut w) = stdin.lock()
         {
-            let _ = writeln!(stdin, "{}", code.trim());
-            let _ = stdin.flush();
-            job.code_sent = true;
+            // (A console's Enter is a carriage return.)
+            let end = if matches!(job.child, Some(Proc::Pty { .. })) { "\r" } else { "\n" };
+            if write!(w, "{}{end}", code.trim()).is_ok() && w.flush().is_ok() {
+                job.code_sent = true;
+            }
         }
     }
 
@@ -213,24 +302,34 @@ impl Setup {
             _ => return Outcome::Running,
         };
         let mut result = None;
-        while let Ok(line) = job.rx.try_recv() {
-            if job.url.is_none()
-                && let Some(u) = sign_in_url(&line)
-            {
-                // (Antigravity only prints it: the panel opens it.)
-                if job.kind == AgentKind::Antigravity {
-                    crate::agent::open_web(ctx, &u);
+        let mut disconnected = false;
+        loop {
+            match job.rx.try_recv() {
+                Ok(line) => {
+                    if job.url.is_none()
+                        && let Some(u) = sign_in_url(&line)
+                    {
+                        // (Antigravity only prints it: the panel opens it.)
+                        if job.kind == AgentKind::Antigravity {
+                            crate::agent::open_web(ctx, &u);
+                        }
+                        job.url = Some(u);
+                    }
+                    if job.kind == AgentKind::Antigravity
+                        && let Some(r) = agy_result(&line)
+                    {
+                        result = Some(r);
+                    }
+                    job.lines.push(line);
+                    if job.lines.len() > 40 {
+                        job.lines.remove(0);
+                    }
                 }
-                job.url = Some(u);
-            }
-            if job.kind == AgentKind::Antigravity
-                && let Some(r) = agy_result(&line)
-            {
-                result = Some(r);
-            }
-            job.lines.push(line);
-            if job.lines.len() > 40 {
-                job.lines.remove(0);
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    disconnected = true;
+                    break;
+                }
             }
         }
         // Antigravity's result says how signing in went: it's done then,
@@ -259,24 +358,38 @@ impl Setup {
             };
             return Outcome::Failed;
         }
-        let status = match job.child.try_wait() {
-            Ok(None) => {
-                // (Its output wakes the panel; this catches it ending quietly.)
-                ctx.request_repaint_after(Duration::from_millis(300));
-                return Outcome::Running;
-            }
-            Ok(Some(s)) => s,
-            Err(e) => {
-                self.step = Step::Failed {
-                    kind: job.kind,
-                    install,
-                    why: e.to_string(),
-                };
-                return Outcome::Failed;
-            }
+        let (succeeded, exited_at) = match job.exited {
+            Some(ex) => ex,
+            None => match job.child.as_mut().map(Proc::try_wait) {
+                Some(Ok(None)) => {
+                    // (Its output wakes the panel; this catches it ending quietly.)
+                    ctx.request_repaint_after(Duration::from_millis(300));
+                    return Outcome::Running;
+                }
+                Some(Ok(Some(s))) => {
+                    let ex = (s, Instant::now());
+                    job.exited = Some(ex);
+                    ex
+                }
+                Some(Err(e)) => {
+                    self.step = Step::Failed {
+                        kind: job.kind,
+                        install,
+                        why: e.to_string(),
+                    };
+                    return Outcome::Failed;
+                }
+                None => (false, Instant::now()),
+            },
         };
+        // Give reader threads a brief grace window to flush the final lines
+        // after a fast exit so trailing errors or JSON results aren't dropped.
+        if !disconnected && exited_at.elapsed() < Duration::from_millis(500) {
+            ctx.request_repaint_after(Duration::from_millis(20));
+            return Outcome::Running;
+        }
         let kind = job.kind;
-        if status.success() {
+        if succeeded {
             self.step = Step::Idle;
             if install {
                 self.installed_now = true;
@@ -395,23 +508,30 @@ fn installer(kind: AgentKind) -> Command {
 }
 
 /// What signs Antigravity in: a first prompt, with no tools to use (the
-/// same refusals as the panel's runs) in a folder of its own. On a Mac or
-/// Linux it's given a terminal (`script`'s): without one it won't ask.
+/// same refusals as the panel's runs) in a folder of its own.
+const AGY_SIGN_IN_ARGS: [&str; 7] = [
+    "-p",
+    "Reply with OK.",
+    "--output-format",
+    "stream-json",
+    "--sandbox",
+    "--settings",
+    r#"{"agentMode":"","permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#,
+];
+
+/// The folder Antigravity signs in from (it starts a project there).
+fn sign_in_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join("zigzag-agent-sign-in");
+    let _ = std::fs::create_dir_all(&dir);
+    dir
+}
+
+/// Antigravity signing in on a Mac or Linux, given a terminal (`script`'s):
+/// without one it won't ask.
+#[cfg_attr(windows, allow(dead_code))]
 fn agy_sign_in(program: &Path) -> Command {
-    let args = [
-        "-p",
-        "Reply with OK.",
-        "--output-format",
-        "stream-json",
-        "--sandbox",
-        "--settings",
-        r#"{"agentMode":"","permissions":{"deny":["command(*)","write_file(*)","read_url(*)","execute_url(*)","download_url(*)"]}}"#,
-    ];
-    let mut cmd = if cfg!(windows) {
-        let mut c = Command::new(program);
-        c.args(args);
-        c
-    } else if cfg!(target_os = "macos") {
+    let args = AGY_SIGN_IN_ARGS;
+    let mut cmd = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/script");
         c.args(["-q", "/dev/null"]).arg(program).args(args);
         c
@@ -425,9 +545,20 @@ fn agy_sign_in(program: &Path) -> Command {
         c.args(["-q", "-e", "-c", &line.join(" "), "/dev/null"]);
         c
     };
-    let dir = std::env::temp_dir().join("zigzag-agent-sign-in");
-    let _ = std::fs::create_dir_all(&dir);
-    cmd.current_dir(dir);
+    cmd.current_dir(sign_in_dir());
+    cmd
+}
+
+/// Antigravity signing in on Windows, for a pseudo console (run with
+/// `path` as its PATH, as the agent is).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn agy_sign_in_pty(program: &Path, path: Option<&str>) -> portable_pty::CommandBuilder {
+    let mut cmd = portable_pty::CommandBuilder::new(program);
+    cmd.args(AGY_SIGN_IN_ARGS);
+    if let Some(p) = path {
+        cmd.env("PATH", p);
+    }
+    cmd.cwd(sign_in_dir());
     cmd
 }
 
@@ -451,26 +582,161 @@ pub fn agy_result(line: &str) -> Option<Result<(), String>> {
     }
 }
 
-/// Start `cmd` in a console window of its own (Windows), for the person to
-/// use: what it prints is there, not read here.
-fn start_in_window(mut cmd: Command, kind: AgentKind) -> std::io::Result<Job> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-        cmd.creation_flags(CREATE_NEW_CONSOLE);
+/// How wide the pseudo console is: wide enough that the sign-in page's
+/// address (some 450 characters) and the result line come out whole, not
+/// broken where a console would wrap them.
+const PTY_COLS: u16 = 4000;
+
+/// Start `cmd` in a pseudo console of its own (ConPTY on Windows), its
+/// output read as a terminal's and its input written as typed.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn start_in_pty(
+    cmd: portable_pty::CommandBuilder,
+    kind: AgentKind,
+    ctx: &egui::Context,
+) -> std::io::Result<Job> {
+    fn io(e: impl std::fmt::Display) -> std::io::Error {
+        std::io::Error::other(e.to_string())
     }
-    let child = cmd.spawn()?;
-    let (_tx, rx) = mpsc::channel();
+    let pair = portable_pty::native_pty_system()
+        .openpty(portable_pty::PtySize {
+            rows: 50,
+            cols: PTY_COLS,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .map_err(io)?;
+    let mut child = pair.slave.spawn_command(cmd).map_err(io)?;
+    // (Only the program holds its end: once it's gone, reading ends.)
+    drop(pair.slave);
+    let reader = match pair.master.try_clone_reader() {
+        Ok(r) => r,
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io(e));
+        }
+    };
+    let writer: Input = match pair.master.take_writer() {
+        Ok(w) => Arc::new(Mutex::new(w)),
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(io(e));
+        }
+    };
+    let (tx, rx) = mpsc::channel();
+    read_terminal(reader, writer.clone(), tx, ctx.clone());
     Ok(Job {
         kind,
-        child,
-        stdin: None,
+        child: Some(Proc::Pty {
+            child,
+            _master: Mutex::new(pair.master),
+        }),
+        stdin: Some(writer),
         rx,
         lines: Vec::new(),
         url: None,
         code_sent: false,
+        exited: None,
     })
+}
+
+/// A pseudo console asks where its cursor is before the program starts,
+/// and waits for the answer.
+const CURSOR_ASKED: &[u8] = b"\x1b[6n";
+
+/// Find the end index (inclusive) of the first line boundary in `buf`: either
+/// `\n` or a complete row-moving CSI sequence (`\x1b[...H`/`f`/`E`/`B`), which
+/// ConPTY uses in place of `\n` when positioning lines.
+fn terminal_line_end(buf: &[u8]) -> Option<usize> {
+    let mut i = 0;
+    while i < buf.len() {
+        if buf[i] == b'\n' {
+            return Some(i);
+        }
+        if buf[i] == 0x1b && i + 1 < buf.len() && buf[i + 1] == b'[' {
+            let mut j = i + 2;
+            while j < buf.len() {
+                let b = buf[j];
+                if (0x40..=0x7e).contains(&b) {
+                    if matches!(b, b'H' | b'f' | b'E' | b'B') {
+                        return Some(j);
+                    }
+                    i = j;
+                    break;
+                }
+                j += 1;
+            }
+            if j >= buf.len() {
+                break;
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Read what a pseudo console shows as it comes (not waiting for a line
+/// that may never end), answering the console when it asks, and send each
+/// whole line. Always drains the reader until EOF even after the receiver
+/// closes so Windows `ClosePseudoConsole` never deadlocks.
+fn read_terminal(mut from: Box<dyn Read + Send>, answer: Input, tx: Sender<String>, ctx: egui::Context) {
+    const MAX_PENDING: usize = 64 * 1024;
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut pending: Vec<u8> = Vec::new();
+        let mut listening = true;
+        loop {
+            let n = match from.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => n,
+            };
+            if !listening {
+                continue;
+            }
+            pending.extend_from_slice(&buf[..n]);
+            while let Some(i) = pending.windows(CURSOR_ASKED.len()).position(|w| w == CURSOR_ASKED) {
+                pending.drain(i..i + CURSOR_ASKED.len());
+                if let Ok(mut w) = answer.lock() {
+                    let _ = w.write_all(b"\x1b[1;1R");
+                    let _ = w.flush();
+                }
+            }
+            while let Some(end) = terminal_line_end(&pending) {
+                let line: Vec<u8> = pending.drain(..=end).collect();
+                if !send_text(&tx, &line) {
+                    listening = false;
+                    pending.clear();
+                    break;
+                }
+            }
+            if listening && pending.len() > MAX_PENDING {
+                let chunk: Vec<u8> = std::mem::take(&mut pending);
+                if !send_text(&tx, &chunk) {
+                    listening = false;
+                }
+            }
+            if listening {
+                ctx.request_repaint();
+            }
+        }
+        if listening && !pending.is_empty() {
+            send_text(&tx, &pending);
+        }
+        ctx.request_repaint();
+    });
+}
+
+/// Send `bytes`' lines, without their terminal codes: `false` once nobody's
+/// listening.
+fn send_text(tx: &Sender<String>, bytes: &[u8]) -> bool {
+    let text = plain(&String::from_utf8_lossy(bytes));
+    // (Blank pieces, between a \r and its \n, aren't lines.)
+    text.split(['\n', '\r'])
+        .map(str::trim_end)
+        .filter(|line| !line.is_empty())
+        .all(|line| tx.send(line.to_string()).is_ok())
 }
 
 /// Start `cmd` in the background, its output read line by line.
@@ -501,15 +767,19 @@ fn start(
     if let Some(err) = child.stderr.take() {
         read_lines(err, tx, ctx.clone());
     }
-    let stdin = child.stdin.take();
+    let stdin = child
+        .stdin
+        .take()
+        .map(|s| Arc::new(Mutex::new(Box::new(s) as Box<dyn Write + Send>)));
     Ok(Job {
         kind,
-        child,
+        child: Some(Proc::Plain(child)),
         stdin,
         rx,
         lines: Vec::new(),
         url: None,
         code_sent: false,
+        exited: None,
     })
 }
 
@@ -524,11 +794,8 @@ fn read_lines(from: impl Read + Send + 'static, tx: Sender<String>, ctx: egui::C
             match r.read_until(b'\n', &mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    let text = plain(&String::from_utf8_lossy(&buf));
-                    for line in text.split('\r') {
-                        if tx.send(line.trim_end().to_string()).is_err() {
-                            return;
-                        }
+                    if !send_text(&tx, &buf) {
+                        return;
                     }
                     ctx.request_repaint();
                 }
@@ -537,22 +804,54 @@ fn read_lines(from: impl Read + Send + 'static, tx: Sender<String>, ctx: egui::C
     });
 }
 
-/// `s` without terminal escape codes (colours, cursor moves).
+/// `s` without terminal escape codes (colours, cursor moves, a console's
+/// title). A move right is the spaces it skips: a pseudo console writes
+/// runs of spaces that way.
 pub fn plain(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
         if c == '\u{1b}' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                // Up to the final letter.
-                for d in chars.by_ref() {
-                    if d.is_ascii_alphabetic() || d == '~' {
-                        break;
+            match chars.peek() {
+                Some('[') => {
+                    chars.next();
+                    // Up to the ECMA-48 CSI final byte (`@`..=`~`).
+                    let mut params = String::new();
+                    for d in chars.by_ref() {
+                        if ('@'..='~').contains(&d) {
+                            match d {
+                                'C' => {
+                                    let n = params.parse::<usize>().unwrap_or(1).min(512);
+                                    out.extend(std::iter::repeat_n(' ', n));
+                                }
+                                'H' | 'f' | 'E' | 'B' => {
+                                    if !out.is_empty() && !out.ends_with('\n') {
+                                        out.push('\n');
+                                    }
+                                }
+                                _ => {}
+                            }
+                            break;
+                        }
+                        params.push(d);
                     }
                 }
-            } else {
-                chars.next();
+                // (A title or the like: up to its bell or string end.)
+                Some(']') => {
+                    chars.next();
+                    while let Some(d) = chars.next() {
+                        if d == '\u{7}' {
+                            break;
+                        }
+                        if d == '\u{1b}' {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                _ => {
+                    chars.next();
+                }
             }
         } else {
             out.push(c);
@@ -597,7 +896,7 @@ pub fn sign_in_failure(lines: &[String]) -> String {
 pub fn sign_in_url(line: &str) -> Option<String> {
     line.split_whitespace()
         .filter_map(|w| w.find("https://").map(|i| &w[i..]))
-        .map(|w| w.trim_end_matches(['.', ',', ')', '"', '\'']))
+        .map(|w| w.trim_end_matches(['.', ',', ')', '"', '\'', ']', '>', ';']))
         .find(|w| w.len() > 12)
         .map(str::to_string)
 }
@@ -899,20 +1198,41 @@ mod tests {
     /// reads the code and gives its result (and, as it can, doesn't exit).
     #[cfg(unix)]
     fn agy_sign_in_with(code: &str) -> (Outcome, Setup) {
+        agy_sign_in_as(code, false)
+    }
+
+    /// The same in a pseudo console, as on Windows: what it prints comes
+    /// through a terminal (codes and carriage returns), and the code goes
+    /// back as typed.
+    #[cfg(unix)]
+    fn agy_sign_in_as(code: &str, pty: bool) -> (Outcome, Setup) {
         let ctx = egui::Context::default();
         let mut s = Setup::default();
-        let mut cmd = Command::new("/bin/sh");
-        cmd.args([
-            "-c",
-            "echo 'Authentication required. Please visit the URL to log in:'; \
+        let script = AGY_STAND_IN;
+        s.step = Step::SigningIn(if pty {
+            let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
+            cmd.args(["-c", script]);
+            start_in_pty(cmd, AgentKind::Antigravity, &ctx).unwrap()
+        } else {
+            let mut cmd = Command::new("/bin/sh");
+            cmd.args(["-c", script]);
+            start(cmd, AgentKind::Antigravity, true, &ctx).unwrap()
+        });
+        agy_finish(s, code, &ctx)
+    }
+
+    #[cfg(unix)]
+    const AGY_STAND_IN: &str = "echo 'Authentication required. Please visit the URL to log in:'; \
              echo '  https://accounts.google.com/o/oauth2/auth?access_type=offline&client_id=x'; \
              printf 'Or, paste the authorization code here and press Enter:\n'; read c; \
              if [ \"$c\" = good ]; then echo '{\"event\":\"result\",\"result\":{\"conversation_id\":\"c1\",\"status\":\"SUCCESS\",\"response\":\"OK\"}}'; \
              else echo 'Error: authentication failed: token exchange failed: oauth2: \"invalid_grant\"'; \
              echo '{\"event\":\"result\",\"result\":{\"conversation_id\":\"\",\"status\":\"ERROR\",\"error\":\"authentication failed or timed out\"}}'; fi; \
-             sleep 30",
-        ]);
-        s.step = Step::SigningIn(start(cmd, AgentKind::Antigravity, true, &ctx).unwrap());
+             sleep 30";
+
+    #[cfg(unix)]
+    fn agy_finish(mut s: Setup, code: &str, ctx: &egui::Context) -> (Outcome, Setup) {
+        let ctx = ctx.clone();
         let t = std::time::Instant::now();
         loop {
             let o = s.poll(&ctx);
@@ -939,6 +1259,49 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn antigravity_signs_in_in_a_pseudo_console() {
+        let (o, s) = agy_sign_in_as("good", true);
+        assert_eq!(o, Outcome::SignedIn);
+        assert_eq!(s.signed_in[AgentKind::Antigravity.index()], Some(true));
+        let (o, s) = agy_sign_in_as("bad", true);
+        assert_eq!(o, Outcome::Failed);
+        match &s.step {
+            Step::Failed { install: false, why, .. } => assert!(why.contains("didn't accept that code"), "{why}"),
+            _ => panic!("says why"),
+        }
+    }
+
+    #[test]
+    fn a_consoles_codes_come_out() {
+        // A title, colours, and spaces written as moves right (ConPTY's way).
+        assert_eq!(
+            plain("\u{1b}]0;C:\\agy.exe\u{7}\u{1b}[1mWaiting\u{1b}[3Cfor\u{1b}[Cyou\u{1b}[m\u{1b}[K"),
+            "Waiting   for you"
+        );
+        assert_eq!(plain("a\u{1b}]8;;https://x\u{1b}\\b"), "ab");
+        // ConPTY row-moving CSI sequences (H/f/E/B) must break lines so an OAuth
+        // URL or JSON result isn't glued onto the next line's prompt text.
+        let glued = plain("https://accounts.google.com/o/oauth2/auth?client_id=x\u{1b}[4;1HPaste code:");
+        let lines: Vec<&str> = glued.lines().collect();
+        assert_eq!(
+            lines,
+            ["https://accounts.google.com/o/oauth2/auth?client_id=x", "Paste code:"]
+        );
+        assert_eq!(
+            sign_in_url(lines[0]).as_deref(),
+            Some("https://accounts.google.com/o/oauth2/auth?client_id=x")
+        );
+        assert_eq!(
+            sign_in_url("Open <https://example.com/auth?code=1>;").as_deref(),
+            Some("https://example.com/auth?code=1")
+        );
+        // terminal_line_end recognizes row-moving CSI even with no trailing '\n'.
+        let raw = b"https://accounts.google.com/o/oauth2/auth\x1b[3;1H";
+        assert_eq!(terminal_line_end(raw), Some(raw.len() - 1));
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn antigravity_signs_in_with_a_pasted_code() {
         let (o, s) = agy_sign_in_with("good");
         assert_eq!(o, Outcome::SignedIn, "done at its result, running or not");
@@ -960,7 +1323,7 @@ mod tests {
         cmd.args(["-c", "sleep 30"]);
         s.step = Step::SigningIn(start(cmd, AgentKind::Codex, true, &ctx).unwrap());
         let pid = match &s.step {
-            Step::SigningIn(j) => j.child.id(),
+            Step::SigningIn(j) => j.child.as_ref().map_or(0, Proc::id),
             _ => unreachable!(),
         };
         s.cancel();
@@ -982,6 +1345,46 @@ mod tests {
 #[cfg(all(test, unix))]
 mod real {
     use super::*;
+
+    /// The real Antigravity, signed out (a home of its own), in a pseudo
+    /// console as on Windows: it shows its sign-in page, whole. By hand:
+    /// `ZIGZAG_REAL_AGY=1 cargo test --features gui real_agy -- --ignored`.
+    #[cfg(unix)]
+    #[test]
+    #[ignore]
+    fn real_agy_in_a_pseudo_console() {
+        if std::env::var_os("ZIGZAG_REAL_AGY").is_none() {
+            return;
+        }
+        let home = std::env::temp_dir().join(format!("zigzag-real-agy-{}", std::process::id()));
+        std::fs::create_dir_all(&home).unwrap();
+        let agy = dirs_home().join(".local/bin/agy");
+        let mut cmd = agy_sign_in_pty(&agy, None);
+        cmd.env("HOME", &home);
+        let ctx = egui::Context::default();
+        let mut s = Setup::default();
+        s.step = Step::SigningIn(start_in_pty(cmd, AgentKind::Antigravity, &ctx).unwrap());
+        let t = std::time::Instant::now();
+        loop {
+            assert_eq!(s.poll(&ctx), Outcome::Running);
+            if let Step::SigningIn(j) = &s.step
+                && let Some(url) = &j.url
+            {
+                assert!(url.starts_with("https://accounts.google.com/"), "{url}");
+                assert!(url.contains("redirect_uri="), "whole: {url}");
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(30), "no sign-in page");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        s.cancel();
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[cfg(unix)]
+    fn dirs_home() -> PathBuf {
+        PathBuf::from(std::env::var_os("HOME").unwrap())
+    }
 
     #[test]
     #[ignore]
@@ -1073,7 +1476,7 @@ mod real {
             std::thread::sleep(Duration::from_millis(100));
         }
         let pid = match &s.step {
-            Step::SigningIn(j) => j.child.id(),
+            Step::SigningIn(j) => j.child.as_ref().map_or(0, Proc::id),
             _ => unreachable!(),
         };
         s.cancel();

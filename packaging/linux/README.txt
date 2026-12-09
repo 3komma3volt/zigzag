@@ -4,6 +4,8 @@ ZigZag for Linux (x86-64)
 zigzag-studio   The visual editor. Run ./zigzag-studio to open it.
 zigzag          Command-line tool. Run ./zigzag --help for commands.
 zigzag-mcp      MCP bridge; keep it beside zigzag-studio for --headless mode.
+zigzag-studio.png
+               ZigZag's icon, for a launcher or menu entry of your own.
 LICENSE, NOTICE, THIRD-PARTY-NOTICES.md
                License and notices for the included open source code.
 
@@ -45,7 +47,9 @@ The Open button on a zigzag.diy share page opens the design in ZigZag. Each
 time zigzag-studio starts it writes ~/.local/share/applications/
 zigzag-studio.desktop (x-scheme-handler/zigzag, pointing at itself) and makes
 it the default with xdg-mime, so start it once from where you keep it (again
-after moving the folder). Designs it opens from links are saved in
+after moving the folder). The same entry puts ZigZag in your applications
+menu with its icon (~/.local/share/icons/hicolor/256x256/apps/
+zigzag-studio.png). Designs it opens from links are saved in
 ~/Downloads/ZigZag.
 
 Updates and checksums

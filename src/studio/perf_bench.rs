@@ -25,7 +25,7 @@ fn studio_with_logo() -> Harness<'static, Studio> {
             Studio::with_file(None, None),
         );
     // As the app does it: a slow plan moves planning to the worker.
-    h.state_mut().planner.timed = true;
+    h.state_mut().ed.planner.timed = true;
     let doc = zigzag::document::Document::open(&png).unwrap();
     h.state_mut().set_document(doc);
     h.run_steps(5);
@@ -57,10 +57,10 @@ fn typing_and_dragging_on_a_traced_logo() {
     let mut h = studio_with_logo();
     println!(
         "{} shapes, {} stitches",
-        h.state().doc.shapes.len(),
-        h.state().design.stitch_count()
+        h.state().ed.doc.shapes.len(),
+        h.state().ed.design.stitch_count()
     );
-    let rect = h.state().canvas_rect;
+    let rect = h.state().ws.canvas_rect;
 
     // Idle, nothing happening.
     let idle: Vec<f64> = (0..10).map(|_| frame_ms(&mut h, |_| {})).collect();
@@ -69,7 +69,7 @@ fn typing_and_dragging_on_a_traced_logo() {
     // Type tool: click on the canvas, type a word.
     h.key_press(egui::Key::T);
     h.run_steps(1);
-    let at = h.state().view.to_screen(rect, P::new(0.0, 0.0));
+    let at = h.state().ws.view.to_screen(rect, P::new(0.0, 0.0));
     h.hover_at(at);
     h.run_steps(1);
     h.drag_at(at);
@@ -109,10 +109,10 @@ fn typing_and_dragging_on_a_traced_logo() {
     // Selection tool: drag the biggest shape.
     h.key_press(egui::Key::V);
     h.run_steps(1);
-    let big = (0..h.state().doc.shapes.len())
+    let big = (0..h.state().ed.doc.shapes.len())
         .max_by_key(|&i| {
             h.state()
-                .doc
+                .ed.doc
                 .edit_path(i)
                 .map(|p| p[0].anchors.len())
                 .unwrap_or(0)
@@ -120,9 +120,9 @@ fn typing_and_dragging_on_a_traced_logo() {
         .unwrap();
     h.state_mut().set_selection(&[big]);
     h.run_steps(2);
-    let c = h.state().view.to_screen(
+    let c = h.state().ws.view.to_screen(
         rect,
-        crate::app::shape_bounds(&h.state().doc.shapes[big]).center(),
+        crate::app::shape_bounds(&h.state().ed.doc.shapes[big]).center(),
     );
     h.hover_at(c);
     h.run_steps(1);
@@ -145,7 +145,7 @@ fn typing_and_dragging_on_a_traced_logo() {
     let n = h.state().sel_indices().len();
     let c = h
         .state()
-        .view
+        .ws.view
         .to_screen(rect, h.state().selection_bounds().center());
     h.hover_at(c);
     h.run_steps(1);
@@ -204,7 +204,7 @@ fn gestures_on_designs_of_your_own() {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().planner.timed = true;
+        h.state_mut().ed.planner.timed = true;
         if std::env::var("ZIGZAG_VIEW").as_deref() == Ok("shapes") {
             h.state_mut().set_stitch_view(crate::canvas::StitchView::Shapes);
         }
@@ -228,20 +228,20 @@ fn gestures_on_designs_of_your_own() {
         };
         // A plan of the whole design, from nothing.
         let t = std::time::Instant::now();
-        let fresh = h.state().doc.plan_cached(&mut Default::default());
+        let fresh = h.state().ed.doc.plan_cached(&mut Default::default());
         println!(
             "{name}: {} objects, {} stitches; a plan from nothing {:.1} ms, the last one {:.1} ms{}",
-            h.state().doc.shapes.len(),
+            h.state().ed.doc.shapes.len(),
             fresh.stitch_count(),
             t.elapsed().as_secs_f64() * 1000.0,
-            h.state().plan_ms,
-            if h.state().planner.slow {
+            h.state().ed.plan_ms,
+            if h.state().ed.planner.slow {
                 " (planned in the background)"
             } else {
                 ""
             },
         );
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
         step(&mut h, "idle", 10, &mut |_, _| {});
         step(&mut h, "pointer moving over the design", 20, &mut |h, k| {
@@ -249,7 +249,7 @@ fn gestures_on_designs_of_your_own() {
         });
         // The object with the most corners showing widgets, selected.
         let mut best = (0, 0);
-        for i in 0..h.state().doc.shapes.len() {
+        for i in 0..h.state().ed.doc.shapes.len() {
             h.state_mut().set_selection(&[i]);
             if h.state_mut().editable_path().is_some() {
                 let n = h.state().corner_widgets().len();
@@ -267,9 +267,9 @@ fn gestures_on_designs_of_your_own() {
             10,
             &mut |_, _| {},
         );
-        let at = h.state().view.to_screen(
+        let at = h.state().ws.view.to_screen(
             rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[i]).center(),
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center(),
         );
         step(
             &mut h,
@@ -280,10 +280,10 @@ fn gestures_on_designs_of_your_own() {
         // Rounding its corners.
         h.state_mut().editable_path();
         if let Some(&(corner, w)) = h.state().corner_widgets().first() {
-            let from = h.state().view.to_screen(rect, w);
+            let from = h.state().ws.view.to_screen(rect, w);
             let to = h
                 .state()
-                .view
+                .ws.view
                 .to_screen(rect, w + (corner.u + corner.v).norm() * 30.0);
             h.hover_at(from);
             h.run_steps(1);
@@ -312,10 +312,10 @@ fn gestures_on_designs_of_your_own() {
         // A setting changed (a slider's every step re-plans).
         step(&mut h, "a stitch setting, step by step", 10, &mut |h, k| {
             if let Some(i) = h.state().sel_index() {
-                h.state_mut().doc.shapes[i].params.spacing = Some(0.3 + k as f64 * 0.01);
+                h.state_mut().ed.doc.shapes[i].params.spacing = Some(0.3 + k as f64 * 0.01);
                 // (Changed between frames, where no frame sees it change:
                 // say so, as the frame that changed it would have.)
-                h.state_mut().dirty = true;
+                h.state_mut().ed.dirty = true;
             }
         });
         // Everything selected, and moved.
@@ -330,7 +330,7 @@ fn gestures_on_designs_of_your_own() {
         );
         let at = h
             .state()
-            .view
+            .ws.view
             .to_screen(rect, h.state().selection_bounds().center());
         h.hover_at(at);
         h.run_steps(1);
@@ -345,7 +345,7 @@ fn gestures_on_designs_of_your_own() {
         step(&mut h, "the frames after", 3, &mut |_, _| {});
         // The recovery copy written (it is after every edit settles).
         let t = std::time::Instant::now();
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         println!(
             "  writing it out as SVG                {:6.2} ms ({} KB)",
             t.elapsed().as_secs_f64() * 1000.0,
@@ -463,24 +463,24 @@ fn making_and_aligning() {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().planner.timed = true;
+        h.state_mut().ed.planner.timed = true;
         let doc = zigzag::document::Document::open(&file).unwrap();
         h.state_mut().set_document(doc);
         h.run_steps(5);
         settle(&mut h);
         println!(
             "{name}: {} objects, {} stitches, {} KB of SVG; a plan takes {:.1} ms{}",
-            h.state().doc.shapes.len(),
-            h.state().design.stitch_count(),
-            h.state().doc.xml.len() / 1024,
-            h.state().plan_ms,
-            if h.state().planner.slow {
+            h.state().ed.doc.shapes.len(),
+            h.state().ed.design.stitch_count(),
+            h.state().ed.doc.xml.len() / 1024,
+            h.state().ed.plan_ms,
+            if h.state().ed.planner.slow {
                 " (in the background)"
             } else {
                 ""
             },
         );
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
 
         // A rectangle, drawn across the middle of the design.
@@ -553,13 +553,13 @@ fn making_and_aligning() {
         // smart guides and without.
         h.key_press(egui::Key::V);
         h.run_steps(2);
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let i = n - 3;
         for guides in [true, false] {
             h.state_mut().prefs.smart_guides = guides;
-            let at = h.state().view.to_screen(
+            let at = h.state().ws.view.to_screen(
                 rect,
-                crate::app::shape_bounds(&h.state().doc.shapes[i]).center(),
+                crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center(),
             );
             let with = if guides { "guides on" } else { "guides off" };
             h.state_mut().set_selection(&[]);
@@ -603,9 +603,9 @@ fn making_and_aligning() {
         }
         // An object of the design itself, the same way (guides on).
         h.state_mut().prefs.smart_guides = true;
-        let at = h.state().view.to_screen(
+        let at = h.state().ws.view.to_screen(
             rect,
-            crate::app::shape_bounds(&h.state().doc.shapes[0]).center(),
+            crate::app::shape_bounds(&h.state().ed.doc.shapes[0]).center(),
         );
         h.state_mut().set_selection(&[0]);
         h.run_steps(2);
@@ -642,7 +642,7 @@ fn making_and_aligning() {
 /// Wait for a plan the worker is making.
 fn settle(h: &mut Harness<'static, Studio>) {
     for _ in 0..2000 {
-        if !h.state().planner.pending && !h.state().dirty {
+        if !h.state().ed.planner.pending && !h.state().ed.dirty {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -750,6 +750,8 @@ fn stepping_through_fonts() {
             name,
             have: crate::fonts::Have::Here,
             embroidery: false,
+            bx: false,
+            new: false,
         })
         .collect();
     println!("{} font families", fonts.len());
@@ -793,7 +795,7 @@ fn stepping_through_fonts() {
             |ui, s: &mut Studio| s.frame(ui),
             Studio::with_file(None, None),
         );
-    h.state_mut().planner.timed = true;
+    h.state_mut().ed.planner.timed = true;
     if let Ok(file) = std::env::var("ZIGZAG_DESIGN") {
         let doc = zigzag::document::Document::open(std::path::Path::new(&file)).unwrap();
         h.state_mut().set_document(doc);
@@ -810,9 +812,9 @@ fn stepping_through_fonts() {
     settle(&mut h);
     println!(
         "{} objects, {} stitches; the text is {} stitches",
-        h.state().doc.shapes.len(),
-        h.state().design.stitch_count(),
-        h.state().design.per_shape[i],
+        h.state().ed.doc.shapes.len(),
+        h.state().ed.design.stitch_count(),
+        h.state().ed.design.per_shape[i],
     );
     let from = fonts.iter().position(|f| f.name == spec.font).unwrap_or(0);
     let (mut switch, mut frame, mut landed, mut plans) = (vec![], vec![], vec![], vec![]);
@@ -825,18 +827,18 @@ fn stepping_through_fonts() {
         .unwrap_or(40);
     for font in fonts.iter().map(|f| &f.name).cycle().skip(from + 1).take(n) {
         let i = h.state().sel_index().unwrap();
-        let mut next = h.state().doc.lettering(i).unwrap();
+        let mut next = h.state().ed.doc.lettering(i).unwrap();
         next.font = font.clone();
         let t = std::time::Instant::now();
         h.state_mut().update_lettering(i, &next).unwrap();
         let a = t.elapsed().as_secs_f64() * 1000.0;
         let (b, _, _, sections) = step_ms(&mut h);
-        let worker = h.state().planner.pending;
+        let worker = h.state().ed.planner.pending;
         if worker {
             on_worker += 1;
         }
         for _ in 0..5000 {
-            if !h.state().planner.pending && !h.state().dirty {
+            if !h.state().ed.planner.pending && !h.state().ed.dirty {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_micros(500));
@@ -846,7 +848,7 @@ fn stepping_through_fonts() {
         switch.push(a);
         frame.push(b);
         landed.push(whole);
-        plans.push(h.state().plan_ms);
+        plans.push(h.state().ed.plan_ms);
         if whole > slowest.0 {
             slowest = (whole, font.clone());
         }
@@ -854,9 +856,9 @@ fn stepping_through_fonts() {
             b,
             format!(
                 "{font:<34} switch {a:6.1}  frame {b:8.1} [{sections}]  plan {:8.1}{}  stitches {}",
-                h.state().plan_ms,
+                h.state().ed.plan_ms,
                 if worker { " (worker)" } else { "" },
-                h.state().design.stitch_count()
+                h.state().ed.design.stitch_count()
             ),
         ));
     }
@@ -1101,7 +1103,7 @@ fn reopening_recovered_tabs() {
             let mut h = Harness::builder()
                 .with_size(Vec2::new(1600.0, 1000.0))
                 .build_ui_state(|ui, s: &mut Studio| s.frame(ui), studio);
-            h.state_mut().planner.timed = true;
+            h.state_mut().ed.planner.timed = true;
             h.run_steps(5);
             settle(&mut h);
             // Click its tab: the frame that brings it forward, then frames
@@ -1110,12 +1112,12 @@ fn reopening_recovered_tabs() {
             h.state_mut().tabs.pending = Some(crate::tabs::TabOp::Switch(1));
             h.step();
             let first = ms(t);
-            let shown_first = h.state().design.stitch_count() > 0;
+            let shown_first = h.state().ed.design.stitch_count() > 0;
             let mut frames = 1;
             let mut slowest: f64 = first;
-            while h.state().design.stitch_count() == 0
-                || h.state().planner.pending
-                || h.state().dirty
+            while h.state().ed.design.stitch_count() == 0
+                || h.state().ed.planner.pending
+                || h.state().ed.dirty
             {
                 let f = std::time::Instant::now();
                 h.step();

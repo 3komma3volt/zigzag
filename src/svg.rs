@@ -231,23 +231,33 @@ pub fn bundled_font_dir() -> Option<std::path::PathBuf> {
 
 /// Every font file (TTF, OTF, TTC) in `dir` and the folders in it, sorted.
 pub fn font_files(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return out;
-    };
-    let mut entries: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).collect();
-    entries.sort();
-    for p in entries {
-        if p.is_dir() {
-            out.extend(font_files(&p));
-        } else if p
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc"))
-        {
-            out.push(p);
+    fn walk(dir: &std::path::Path, depth: usize, out: &mut Vec<std::path::PathBuf>) {
+        if depth > 16 {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<std::path::PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() {
+                // (A linked font file is read; a linked folder isn't
+                // followed, as it can lead back up the tree.)
+                if !p.is_symlink() {
+                    walk(&p, depth + 1, out);
+                }
+            } else if p
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "ttf" | "otf" | "ttc"))
+            {
+                out.push(p);
+            }
         }
     }
+    let mut out = Vec::new();
+    walk(dir, 0, &mut out);
     out
 }
 
@@ -272,11 +282,11 @@ pub fn use_fonts(files: Vec<std::path::PathBuf>) {
     add_fonts(&files);
 }
 
-/// How many font faces lettering can use: it changes when fonts are added,
-/// so what was measured in a font that wasn't there yet can be measured
-/// again.
+/// How many font faces lettering can use: it changes when fonts are added
+/// (BX fonts too, see [`crate::formats::bx`]), so what was measured in a
+/// font that wasn't there yet can be measured again.
 pub fn font_faces() -> usize {
-    fontdb().len()
+    fontdb().len() + crate::formats::bx::generation()
 }
 
 /// What kind of letters a font has, as CSS's generic families sort them:
@@ -528,6 +538,10 @@ pub fn font_lacks(family: &str, text: &str) -> Vec<char> {
     }
     if wanted.is_empty() {
         return Vec::new();
+    }
+    // (A BX font's letters are its keys': see `formats::bx`.)
+    if let Some(bx) = crate::formats::bx::font_of_family(family) {
+        return wanted.into_iter().filter(|&c| !bx.has(c)).collect();
     }
     type Cache =
         std::collections::HashMap<(usize, String), Option<std::collections::HashMap<char, bool>>>;
@@ -1039,6 +1053,34 @@ fn import_path(path: &usvg::Path, inherited: &Inherit, out: &mut Vec<Shape>) {
 /// Text becomes one object: all glyph outlines in one fill.
 fn import_text(text: &usvg::Text, inherited: &Inherit, out: &mut Vec<Shape>) {
     let ctx = inherited.child(text.id());
+    // In a BX font (see [`crate::formats::bx`]), its letters are stitches
+    // already: sewn as they are. Its outline is the letters' outlines.
+    if let Some(laid) = crate::formats::bx::lay_out(text) {
+        let color = text
+            .chunks()
+            .first()
+            .and_then(|c| c.spans().first())
+            .and_then(|s| s.fill())
+            .map(|f| paint_color(f.paint()))
+            .unwrap_or([0, 0, 0]);
+        let origin = origin_of(text.abs_transform());
+        let stitches = crate::edited::Stitches::at_origin(&laid.runs, origin);
+        if stitches.is_some() && !laid.outlines.is_empty() {
+            let params = Params {
+                kind: Some(ctx.base.kind.unwrap_or(Kind::Fill)),
+                ..ctx.base.clone()
+            };
+            let geometry = Geometry::Fill {
+                rings: laid.outlines,
+                rule: FillRule::NonZero,
+            };
+            if let Some(made) = push(out, text.id(), Part::Fill, &ctx, color, geometry, params) {
+                made.origin = origin;
+                made.stitches = stitches;
+            }
+        }
+        return;
+    }
     let mut rings = Vec::new();
     let mut color = None;
     // (Flattened glyph paths carry their whole transform, the text's

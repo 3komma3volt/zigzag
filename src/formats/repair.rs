@@ -596,11 +596,12 @@ mod tests {
         StitchFile {
             name: "messy".into(),
             blocks: vec![
-                StitchBlock { color: red, runs: vec![first, second], trims: vec![false, false] },
-                StitchBlock { color: red, runs: vec![line(50.0, 0.0, 20)], trims: vec![false] },
-                StitchBlock { color: [20, 20, 120], runs: vec![line(100.0, 0.0, 20)], trims: vec![false] },
+                StitchBlock { color: red, runs: vec![first, second], trims: vec![false, false], ..Default::default() },
+                StitchBlock { color: red, runs: vec![line(50.0, 0.0, 20)], trims: vec![false], ..Default::default() },
+                StitchBlock { color: [20, 20, 120], runs: vec![line(100.0, 0.0, 20)], trims: vec![false], ..Default::default() },
             ],
             notes: Vec::new(),
+            opened: false,
         }
     }
 
@@ -757,8 +758,10 @@ mod tests {
                     vec![],
                 ],
                 trims: vec![false, false, false, false],
+                ..Default::default()
             }],
             notes: Vec::new(),
+            opened: false,
         };
         let checked = check_file(file, "pes");
         assert_eq!(checked.before.stitches, 4);

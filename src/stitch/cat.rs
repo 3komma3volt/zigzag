@@ -10,12 +10,12 @@
 //! The chordal axis transform: L. Prasad, "Morphological analysis of
 //! shapes" (1997); used to find the strokes of glyphs and handwriting.
 //!
-//! How ZigZag reads a filled satin's strokes by default (see
-//! `design::part_columns`; the `cut` setting cuts it into columns the
-//! other way instead).
+//! How ZigZag reads a filled satin's strokes when `cut` is turned off (see
+//! `design::part_columns`; with `cut`, the default, the shape is cut into
+//! columns instead).
 
 use super::satin::Rails;
-use crate::geom::{FillRule, P, Polyline, cross, point_inside};
+use crate::geom::{FillRule, P, Polyline, cross};
 use std::collections::HashMap;
 
 /// How far apart the outline is sampled (units).
@@ -106,7 +106,7 @@ fn delaunay(pts: &[P]) -> Vec<[usize; 3]> {
         let (a, b, c) = (all[t[0]], all[t[1]], all[t[2]]);
         let d = 2.0 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
         if d.abs() < 1e-12 {
-            return (a, f64::INFINITY);
+            return (a, -1.0);
         }
         let (a2, b2, c2) = (a.dot(a), b.dot(b), c.dot(c));
         let ux = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d;
@@ -124,8 +124,16 @@ fn delaunay(pts: &[P]) -> Vec<[usize; 3]> {
     for i in 0..n {
         let p = all[i];
         bad.clear();
-        for (k, (_, c, r2)) in tris.iter().enumerate() {
-            if c.dist(p).powi(2) < *r2 * (1.0 + 1e-9) {
+        for (k, (t, c, r2)) in tris.iter().enumerate() {
+            let hit = if *r2 < 0.0 {
+                let (a, b, c) = (all[t[0]], all[t[1]], all[t[2]]);
+                let (min_x, max_x) = (a.x.min(b.x).min(c.x) - 1e-6, a.x.max(b.x).max(c.x) + 1e-6);
+                let (min_y, max_y) = (a.y.min(b.y).min(c.y) - 1e-6, a.y.max(b.y).max(c.y) + 1e-6);
+                (min_x..=max_x).contains(&p.x) && (min_y..=max_y).contains(&p.y)
+            } else {
+                c.dist(p).powi(2) < *r2 * (1.0 + 1e-9)
+            };
+            if hit {
                 bad.push(k);
             }
         }
@@ -156,6 +164,7 @@ fn delaunay(pts: &[P]) -> Vec<[usize; 3]> {
         }
     }
     tris.into_iter()
+        .filter(|(_, _, r2)| *r2 >= 0.0)
         .map(|(t, _, _)| t)
         .filter(|t| t.iter().all(|&v| v < n))
         .collect()
@@ -166,6 +175,8 @@ fn delaunay(pts: &[P]) -> Vec<[usize; 3]> {
 pub fn triangles(comp: &[Polyline]) -> (Samples, Vec<Tri>) {
     let s = sample(comp);
     let all = delaunay(&s.pts);
+    // (Banded: the same answers as asking each point of every edge.)
+    let shape = crate::geom::Banded::new(comp, FillRule::EvenOdd);
     let inside: Vec<[usize; 3]> = all
         .into_iter()
         .filter(|t| {
@@ -173,7 +184,7 @@ pub fn triangles(comp: &[Polyline]) -> (Samples, Vec<Tri>) {
                 (s.pts[t[0]].x + s.pts[t[1]].x + s.pts[t[2]].x) / 3.0,
                 (s.pts[t[0]].y + s.pts[t[1]].y + s.pts[t[2]].y) / 3.0,
             );
-            point_inside(comp, FillRule::EvenOdd, c)
+            shape.inside(c)
         })
         .collect();
     // A side is the outline's if its two samples are next to each other
@@ -270,6 +281,9 @@ const SMOOTH: usize = 4;
 /// A branch of the axis found for pruning: its length, the join it
 /// leaves, its first step, the triangles it's made of, and its tips.
 type Branch = (f64, usize, usize, Vec<usize>, Vec<usize>);
+/// A spur a branch from a join could be pruned as: its length, the tips it
+/// leaves the join, and the triangles along it.
+type Spur = (f64, Vec<usize>, Vec<usize>);
 
 fn side(t: &Tri, j: usize) -> (usize, usize) {
     (t.v[(j + 1) % 3], t.v[(j + 2) % 3])
@@ -407,61 +421,107 @@ pub fn columns(comp: &[Polyline], clear_joins: bool) -> Option<Vec<Rails>> {
     // end, its corners). Not a branch out to an end of its own, a stroke
     // however short (a crossbar's arm): its end has had its corners pruned
     // first, being shorter.
+    // (What each branch from a join comes to is kept from one pass to the
+    // next, and worked out again only where a prune changed the links it
+    // walked: its join, the triangles along it, or the one it ends at.
+    // Each pass prunes one spur, and a letter's curves have many.)
+    let mut kept: Vec<Option<Option<Spur>>> = vec![None; 3 * n];
+    // (Generation stamp per cached branch key, so stale duplicate entries in
+    // `walked` are skipped rather than accumulating O(M^3) duplicates.)
+    let mut stamp: Vec<u32> = vec![0; 3 * n];
+    let mut walked: Vec<Vec<(usize, u32)>> = vec![Vec::new(); n];
+    // (And only the joins are looked at, in order, the few a prune
+    // changes looked at again.)
+    let join_now = |tris: &[Tri], ends: &[End], gone: &[bool], t: usize| {
+        let links = tris[t].chords();
+        !gone[t] && (links == 3 || (links == 2 && !ends[t].tips.is_empty()))
+    };
+    let mut joins: std::collections::BTreeSet<usize> =
+        (0..n).filter(|&t| join_now(&tris, &ends, &gone, t)).collect();
     loop {
         let mut best: Option<Branch> = None;
-        for t in 0..n {
-            let links = tris[t].chords();
-            if gone[t] || !(links == 3 || (links == 2 && !ends[t].tips.is_empty())) {
-                continue;
-            }
+        for &t in &joins {
             for j in 0..3 {
                 if tris[t].next[j].is_none() {
                     continue;
                 }
-                let (chords, end, path) = branch(&tris, t, j);
-                if tris[end].chords() != 1 || end == t {
-                    continue;
-                }
-                // Out to a point (its tip), or to an end of its own (its
-                // corners, pruned already).
-                let own = ends[end].tips.clone();
-                let e = &tris[end];
-                let k = (0..3).find(|&k| e.next[k].is_some()).unwrap();
-                let tip = e.v[k];
-                let mut len = 0.0;
-                for w2 in chords.windows(2) {
-                    len += mid(&s, w2[0]).dist(mid(&s, w2[1]));
-                }
-                let far = if own.is_empty() {
-                    mid(&s, *chords.last().unwrap()).dist(s.pts[tip])
-                } else {
-                    0.0
-                };
-                len += far;
-                // Not a stroke if all of it lies within the circle whose
-                // diameter is the chord it leaves the join by (Prasad's
-                // test): its corners too, if it ends in its own.
-                let (a, b) = chords[0];
-                let (c, r) = (s.pts[a].lerp(s.pts[b], 0.5), s.pts[a].dist(s.pts[b]) * 0.5);
-                let within = path
-                    .iter()
-                    .flat_map(|&u| tris[u].v)
-                    .chain(own.iter().copied())
-                    .all(|v| s.pts[v].dist(c) <= r * (1.0 + 1e-9));
-                if within && best.as_ref().is_none_or(|b| len < b.0) {
-                    let tips = if own.is_empty() { vec![tip] } else { own };
-                    best = Some((len, t, j, tips, path));
+                let key = 3 * t + j;
+                let spur = kept[key].get_or_insert_with(|| {
+                    let (chords, end, path) = branch(&tris, t, j);
+                    let g = stamp[key];
+                    for &u in std::iter::once(&t).chain(&path) {
+                        if walked[u].last() != Some(&(key, g)) {
+                            if walked[u].len() == walked[u].capacity() {
+                                walked[u].retain(|&(k2, g2)| stamp[k2] == g2);
+                            }
+                            walked[u].push((key, g));
+                        }
+                    }
+                    if tris[end].chords() != 1 || end == t {
+                        return None;
+                    }
+                    // Out to a point (its tip), or to an end of its own (its
+                    // corners, pruned already).
+                    let own = ends[end].tips.clone();
+                    let e = &tris[end];
+                    let k = (0..3).find(|&k| e.next[k].is_some()).unwrap();
+                    let tip = e.v[k];
+                    let mut len = 0.0;
+                    for w2 in chords.windows(2) {
+                        len += mid(&s, w2[0]).dist(mid(&s, w2[1]));
+                    }
+                    let far = if own.is_empty() {
+                        mid(&s, *chords.last().unwrap()).dist(s.pts[tip])
+                    } else {
+                        0.0
+                    };
+                    len += far;
+                    // Not a stroke if all of it lies within the circle whose
+                    // diameter is the chord it leaves the join by (Prasad's
+                    // test): its corners too, if it ends in its own.
+                    let (a, b) = chords[0];
+                    let (c, r) = (s.pts[a].lerp(s.pts[b], 0.5), s.pts[a].dist(s.pts[b]) * 0.5);
+                    let within = path
+                        .iter()
+                        .flat_map(|&u| tris[u].v)
+                        .chain(own.iter().copied())
+                        .all(|v| s.pts[v].dist(c) <= r * (1.0 + 1e-9));
+                    within.then(|| {
+                        let tips = if own.is_empty() { vec![tip] } else { own };
+                        (len, tips, path)
+                    })
+                });
+                if let Some((len, tips, path)) = spur
+                    && best.as_ref().is_none_or(|b| *len < b.0)
+                {
+                    best = Some((*len, t, j, tips.clone(), path.clone()));
                 }
             }
         }
         let Some((_, t, j, tips, path)) = best else {
             break;
         };
+        let o = tris[t].next[j];
+        for u in std::iter::once(t).chain(o) {
+            for (k, g) in std::mem::take(&mut walked[u]) {
+                if stamp[k] == g {
+                    kept[k] = None;
+                    stamp[k] = g.wrapping_add(1);
+                }
+            }
+        }
         unlink(&mut tris, t, j);
-        for p in path {
+        for &p in &path {
             gone[p] = true;
         }
         ends[t].tips.extend(tips);
+        for u in std::iter::once(t).chain(o).chain(path) {
+            if join_now(&tris, &ends, &gone, u) {
+                joins.insert(u);
+            } else {
+                joins.remove(&u);
+            }
+        }
     }
     let centre = |tris: &[Tri], t: usize| {
         let v = tris[t].v;
@@ -733,18 +793,19 @@ fn covered(comp: &[Polyline], columns: &[Rails]) -> f64 {
         hi = P::new(hi.x.max(p.x), hi.y.max(p.y));
     }
     let (mut inside, mut sewn) = (0usize, 0usize);
+    let shape = crate::geom::Banded::new(comp, FillRule::EvenOdd);
+    let outlines: Vec<crate::geom::Banded> = outlines
+        .iter()
+        .map(|o| crate::geom::Banded::new(o, FillRule::EvenOdd))
+        .collect();
     let mut y = lo.y + SAMPLE * 0.5;
     while y < hi.y {
         let mut x = lo.x + SAMPLE * 0.5;
         while x < hi.x {
             let p = P::new(x, y);
-            if point_inside(comp, FillRule::EvenOdd, p) {
+            if shape.inside(p) {
                 inside += 1;
-                sewn += usize::from(
-                    outlines
-                        .iter()
-                        .any(|o| point_inside(o, FillRule::EvenOdd, p)),
-                );
+                sewn += usize::from(outlines.iter().any(|o| o.inside(p)));
             }
             x += SAMPLE;
         }

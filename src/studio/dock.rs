@@ -6,6 +6,7 @@
 //! shown again from the Window menu. The layout is remembered.
 
 use crate::app::{Mixed, Setting, Studio, Tool};
+pub(crate) use zigzag::editor::sequence::{BlockPin, SeqRun};
 use crate::commands::Flag;
 use crate::icons::{self, Icon};
 use crate::theme::{self, Advanced, Form, ShowValue as _, caption, form_for, icon_button, pal_ui, value_row};
@@ -37,56 +38,7 @@ pub enum PanelId {
 /// How many panels there are.
 pub const N: usize = 8;
 
-/// What the plan does after each object (by uid), so every row that sews
-/// has something to say for its end: the thread cut, sewn on to the next
-/// object, changed for another, or the design finished.
-#[derive(Default)]
-pub struct PlannedAfter {
-    cut: std::collections::HashSet<usize>,
-    sewn: std::collections::HashSet<usize>,
-    /// The last of a color block: the thread it changes to.
-    change: std::collections::HashMap<usize, [u8; 3]>,
-    /// The last object sewn.
-    end: Option<usize>,
-    /// The object sewn next, where the thread's cut between the two
-    /// (uid to uid): its Trim Before is the same cut, shown on this row.
-    cut_by: std::collections::HashMap<usize, usize>,
-    /// The object sewn next in its block (uid to uid), cut or not.
-    next: std::collections::HashMap<usize, usize>,
-}
-
-/// A color block kept in the order it's listed, for when a cut, a stop or
-/// a join is set on one of its objects: see `Studio::block_pin`.
-pub(crate) struct BlockPin {
-    /// The document's objects in the order they're to be in.
-    order: Vec<usize>,
-    /// The ones kept where they're listed (`keep=1`).
-    keep: Vec<usize>,
-    /// The objects as listed (uids), until the plan of it is here.
-    pub(crate) uids: Vec<usize>,
-}
-
-impl BlockPin {
-    /// Done to the document (in the edit's own undo step).
-    pub(crate) fn apply(&self, d: &mut zigzag::document::Document) {
-        if self.order.len() != d.shapes.len() {
-            return;
-        }
-        for &j in &self.keep {
-            d.shapes[j].params.keep = Some(true);
-        }
-        if !self.order.iter().copied().eq(0..self.order.len()) {
-            let mut old: Vec<Option<zigzag::svg::Shape>> =
-                std::mem::take(&mut d.shapes).into_iter().map(Some).collect();
-            d.shapes = self.order.iter().filter_map(|&j| old[j].take()).collect();
-        }
-    }
-
-    /// Where the object that was at `i` is afterwards.
-    pub(crate) fn index_of(&self, i: usize) -> usize {
-        self.order.iter().position(|&j| j == i).unwrap_or(i)
-    }
-}
+pub use zigzag::editor::sequence::PlannedAfter;
 
 /// What the thread does between two objects, for showing on the canvas
 /// (design units): cut (where), or sewn on (the way it goes).
@@ -113,20 +65,6 @@ struct Bar {
     /// object (its first, and the first of the bar after it).
     first: usize,
     after: usize,
-}
-
-/// A color block of the Sequence view and the objects listed under it.
-#[derive(Clone)]
-pub(crate) struct SeqRun {
-    pub color: Option<[u8; 3]>,
-    pub members: Vec<usize>,
-    /// The machine's color blocks it sews: see [`Bar::at`].
-    pub at: Option<(usize, usize)>,
-    pub stop: bool,
-    /// A block that's hidden (nothing of it sews): the thread its objects
-    /// are in, shown on its bar. It keeps its place in the list, and its
-    /// eye to show it again.
-    pub hid: Option<[u8; 3]>,
 }
 
 enum ObjRow {
@@ -399,10 +337,6 @@ pub struct DockUi {
     /// What ZigZag does after each object of its own accord, and the
     /// plan that's of: see `Studio::planned_after`.
     planned_after: Option<(u64, std::rc::Rc<PlannedAfter>)>,
-    /// Objects (uids) an agent's batch set a cut, a stop or a join on,
-    /// and the order listed when the first was: `Studio::apply_agent_pins`.
-    pub(crate) agent_pins: Vec<usize>,
-    pub(crate) agent_pin_listed: Option<(Vec<usize>, Vec<usize>)>,
     /// A panel's menu held open for a screenshot (capture mode's
     /// `ZIGZAG_CAPTURE_SHOW=agent-menu`).
     pub peek_menu: Option<PanelId>,
@@ -503,9 +437,6 @@ pub struct DockUi {
     letters: std::collections::HashMap<usize, (u64, std::rc::Rc<Vec<LetterVisit>>)>,
     /// Its color blocks, as worked out for the frame being drawn.
     seq_runs: Vec<SeqRun>,
-    /// Its objects in the order last listed from a plan of the document
-    /// as it was then (by uid): what's listed while a plan is behind.
-    pub(crate) sequence_listed: Vec<usize>,
     /// The Layers list being drawn or acted on is the Sequence panel's.
     pub(crate) in_sequence: bool,
     /// The layers being dragged are the Sequence panel's rows.
@@ -1747,7 +1678,7 @@ impl Studio {
                     ui.separator();
                     // (Layers put in their place by hand: back to the
                     // shortest way round.)
-                    let kept = self.doc.shapes.iter().any(|s| s.params.keep.is_some());
+                    let kept = self.ed.doc.shapes.iter().any(|s| s.params.keep.is_some());
                     if ui
                         .add_enabled(kept, egui::Button::new(tr("Reset Sequence Order")))
                         .on_hover_text(tr(
@@ -1778,6 +1709,37 @@ impl Studio {
                         .clicked()
                     {
                         self.group_colors();
+                        ui.close();
+                    }
+                    if ui
+                        .button(tr("Convert Threads…"))
+                        .on_hover_text(tr(
+                            "Every thread in the design to its nearest in another maker's chart, each swap shown first",
+                        ))
+                        .clicked()
+                    {
+                        self.open_convert();
+                        ui.close();
+                    }
+                    if ui
+                        .button(tr("Recolor Artwork…"))
+                        .on_hover_text(tr(
+                            "New threads for the design, one by one or from a preset",
+                        ))
+                        .clicked()
+                    {
+                        self.open_recolor();
+                        ui.close();
+                    }
+                    // (Only for a design opened from a machine file, once
+                    // its colors have been changed.)
+                    if self.ed.doc.recolored_from_file()
+                        && ui
+                            .button(tr("Restore Original Colors"))
+                            .on_hover_text(tr("Put every object back in the thread its file gave it"))
+                            .clicked()
+                    {
+                        self.restore_original_colors();
                         ui.close();
                     }
                     ui.separator();
@@ -1959,6 +1921,64 @@ impl Studio {
                 None => padded(self, ui),
             }
         });
+        if id == PanelId::Agent {
+            // The whole panel, header and all, open or put away, takes an
+            // image dropped on it (see `drop_point`).
+            let area = Rect::from_x_y_ranges(rect.x_range(), rect.top()..=ui.cursor().top().max(rect.bottom()));
+            self.agent.panel_rect = Some(area);
+            if self.agent.drop_over {
+                self.paint_drop_target(ui, area);
+            }
+        }
+    }
+
+    /// One of the Agent's icons: an image dropped on it goes with the
+    /// prompt (see `drop_point`), and while one is held over it, it says so.
+    pub(crate) fn agent_drop_icon(&mut self, ui: &egui::Ui, rect: Rect) {
+        self.agent.drop_icons.push(rect);
+        if self.agent.drop_icon.is_some_and(|r| r.intersects(rect)) {
+            let p = pal_ui(ui);
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::unique("agent-drop-icon"),
+            ));
+            painter.rect(
+                rect.expand(2.0),
+                8.0,
+                p.accent.gamma_multiply(0.18),
+                Stroke::new(2.0, p.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+
+    /// A file held over the Agent panel: it says it takes it.
+    fn paint_drop_target(&self, ui: &egui::Ui, area: Rect) {
+        let p = pal_ui(ui);
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::unique("agent-drop-target"),
+        ));
+        let painter = painter.with_clip_rect(ui.clip_rect().union(area));
+        let inset = area.shrink(2.0);
+        painter.rect(
+            inset,
+            6.0,
+            p.accent.gamma_multiply(0.12),
+            Stroke::new(2.0, p.accent),
+            egui::StrokeKind::Inside,
+        );
+        // (On a pill of its own: it lands on whatever the panel shows.)
+        let galley = painter.layout_no_wrap(
+            tr("Drop to attach").to_string(),
+            egui::FontId::proportional(13.0),
+            Color32::WHITE,
+        );
+        let pill = Rect::from_center_size(inset.center(), galley.size() + Vec2::new(24.0, 12.0));
+        if inset.height() >= pill.height() + 4.0 && inset.width() >= pill.width() + 4.0 {
+            painter.rect_filled(pill, pill.height() / 2.0, p.accent);
+            painter.galley(pill.center() - galley.size() / 2.0, galley, Color32::WHITE);
+        }
     }
 
     // ------------------------------------------------------------ left dock
@@ -2032,10 +2052,9 @@ impl Studio {
         match p {
             PanelId::Lettering => {
                 self.sel_indices().len() == 1
-                    && self.doc.xml.contains("data-tl-lettering")
                     && self
                         .sel_index()
-                        .is_some_and(|i| self.doc.lettering(i).is_some())
+                        .is_some_and(|i| self.ed.doc.is_lettering(i) && self.ed.doc.lettering(i).is_some())
             }
             _ => true,
         }
@@ -2051,79 +2070,13 @@ impl Studio {
             || (self.dock_ui.drag.is_some() && self.dock_ui.offered[side.side()]))
     }
 
-    /// The color blocks of the objects `of` kept in the order `listed`
-    /// (every object, as the Sequence lists them). An object with a cut,
-    /// a stop or a join said of it is no longer moved to shorten the
-    /// thread's way (see `design::shorten_travel`), which would sew its
-    /// block in another order, and put another object after it than the
-    /// one the command was meant for. So its block is kept in the order
-    /// listed (`keep=1`), as when it's put in order by hand; the other
-    /// blocks stay in the document's order.
-    pub(crate) fn block_pin(&self, listed: &[usize], of: &[usize]) -> BlockPin {
-        let uids = listed.iter().map(|&j| self.doc.shapes[j].uid).collect();
-        // (Cap order sews by where things are on the cap, not by the
-        // order they're in: there's no order of the document's to keep,
-        // and putting it in the order sewn would restack its layers.)
-        if self.doc.settings.hat_order {
-            return BlockPin { order: Vec::new(), keep: Vec::new(), uids };
-        }
-        let mut order: Vec<usize> = Vec::with_capacity(listed.len());
-        let mut keep: Vec<usize> = Vec::new();
-        for (_, mut run) in self.color_runs(listed) {
-            if run.len() > 1 && run.iter().any(|j| of.contains(j)) {
-                keep.extend(&run);
-            } else {
-                run.sort_unstable();
-            }
-            order.extend(run);
-        }
-        BlockPin { order, keep, uids }
-    }
-
-    /// The pins asked for by an agent's steps (`set_object` with a cut,
-    /// a stop or a join), made at the end of its batch: the order as it
-    /// was listed when the first was set, so a step's objects stay where
-    /// the agent saw them. In the batch's undo step.
-    pub(crate) fn apply_agent_pins(&mut self) {
-        let pins = std::mem::take(&mut self.dock_ui.agent_pins);
-        let Some((was, doc_was)) = self.dock_ui.agent_pin_listed.take() else {
-            return;
-        };
-        let at: std::collections::HashMap<usize, usize> =
-            self.doc.shapes.iter().enumerate().map(|(i, s)| (s.uid, i)).collect();
-        // Moved about by the batch itself (the objects that were there,
-        // no longer in the order they were in): the order it left them
-        // in is the one it means, and that's what's kept. Else the order
-        // listed when the first was set.
-        let now: Vec<usize> = doc_was.iter().filter_map(|u| at.get(u).copied()).collect();
-        let moved = now.windows(2).any(|w| w[0] > w[1]);
-        let mut listed: Vec<usize> = if moved {
-            (0..self.doc.shapes.len()).collect()
-        } else {
-            was.iter().filter_map(|u| at.get(u).copied()).collect()
-        };
-        let mut seen = vec![false; self.doc.shapes.len()];
-        for &i in &listed {
-            seen[i] = true;
-        }
-        listed.extend((0..seen.len()).filter(|&i| !seen[i]));
-        let of: Vec<usize> = pins.iter().filter_map(|u| at.get(u).copied()).collect();
-        if of.is_empty() {
-            return;
-        }
-        let pin = self.block_pin(&listed, &of);
-        if self.structural(|d| { pin.apply(d); Ok(()) }).is_ok() {
-            self.dock_ui.sequence_listed = pin.uids;
-        }
-    }
-
     /// What the thread does after object `i` (or, `after` false, before
     /// it) in the plan: cut there, or on to the next (from the one
     /// before) by stitches or a jump. None at a block's end (its start),
     /// and for an object that sews nothing.
     pub(crate) fn link_at(&self, i: usize, after: bool) -> Option<Link> {
-        let d = &self.design;
-        if !self.sequence_planned() {
+        let d = &self.ed.design;
+        if !self.ed.sequence_planned() {
             return None;
         }
         // Where its stitches end (begin): block, run, and its place among
@@ -2150,12 +2103,13 @@ impl Studio {
         // stitch across.
         let sewn = |join: usize| -> Option<Link> {
             let from = join.checked_sub(1)?;
+            let last = pts.len().checked_sub(1)?;
             let to = d
                 .travels
                 .iter()
                 .find(|t| t.block == b && t.run == r && t.from.abs_diff(from) <= 1)
                 .map_or(join, |t| t.to.max(join));
-            Some(Link::Way(pts.get(from..=to.min(pts.len() - 1))?.to_vec()))
+            Some(Link::Way(pts.get(from..=to.min(last))?.to_vec()))
         };
         // Run to run: a cut. (Uncut, a jump: not lit, since the green
         // of a connection says it can be taken in hand and reshaped, and
@@ -2182,56 +2136,10 @@ impl Studio {
     /// frame); while a plan is behind the document, the last one's, so
     /// the marks don't blink off as the list is edited.
     fn planned_after(&mut self) -> std::rc::Rc<PlannedAfter> {
-        let fresh = self.dock_ui.planned_after.as_ref().is_some_and(|c| c.0 == self.replans);
-        if !fresh && (self.sequence_planned() || self.dock_ui.planned_after.is_none()) {
-            let mut made = PlannedAfter::default();
-            if self.sequence_planned() {
-                // Where each object's stitches end: the block, the run
-                // and its place among the run's spans. What comes next
-                // there says what the thread does after it.
-                let d = &self.design;
-                let mut last: std::collections::HashMap<usize, (usize, usize, usize)> =
-                    std::collections::HashMap::new();
-                for (b, runs) in d.stitch_shapes.iter().enumerate() {
-                    for (r, spans) in runs.iter().enumerate() {
-                        for (k, s) in spans.iter().enumerate() {
-                            last.insert(s.1, (b, r, k));
-                        }
-                    }
-                }
-                for (i, (b, r, k)) in last {
-                    let (Some(s), Some(block)) = (self.doc.shapes.get(i), d.blocks.get(b)) else {
-                        continue;
-                    };
-                    let then = d.stitch_shapes[b][r].get(k + 1).or_else(|| {
-                        d.stitch_shapes[b].get(r + 1).and_then(|spans| spans.first())
-                    });
-                    if let Some(to) = then.and_then(|span| self.doc.shapes.get(span.1)) {
-                        made.next.insert(s.uid, to.uid);
-                    }
-                    if d.stitch_shapes[b][r].get(k + 1).is_some() {
-                        made.sewn.insert(s.uid);
-                    } else if let Some(next) = block.runs.get(r + 1) {
-                        // (Uncut: a jump, which only a join asks for, and
-                        // that shows as the object's own.)
-                        if next.trim_before {
-                            made.cut.insert(s.uid);
-                            let to = d.stitch_shapes[b]
-                                .get(r + 1)
-                                .and_then(|spans| spans.first())
-                                .and_then(|span| self.doc.shapes.get(span.1));
-                            if let Some(to) = to {
-                                made.cut_by.insert(s.uid, to.uid);
-                            }
-                        }
-                    } else if let Some(next) = d.blocks.get(b + 1) {
-                        made.change.insert(s.uid, next.color);
-                    } else {
-                        made.end = Some(s.uid);
-                    }
-                }
-            }
-            self.dock_ui.planned_after = Some((self.replans, std::rc::Rc::new(made)));
+        let fresh = self.dock_ui.planned_after.as_ref().is_some_and(|c| c.0 == self.ed.replans);
+        if !fresh && (self.ed.sequence_planned() || self.dock_ui.planned_after.is_none()) {
+            let made = PlannedAfter::of(&self.ed);
+            self.dock_ui.planned_after = Some((self.ed.replans, std::rc::Rc::new(made)));
         }
         self.dock_ui.planned_after.as_ref().map(|c| c.1.clone()).unwrap_or_default()
     }
@@ -2243,10 +2151,10 @@ impl Studio {
     /// stopped between them.
     fn routed_next(&mut self, i: usize) -> Option<usize> {
         let j = self.route_kept(i)?;
-        let p = &self.doc.shapes[i].params;
+        let p = &self.ed.doc.shapes[i].params;
         (p.trim != Some(true)
             && p.stop != Some(true)
-            && self.doc.shapes[j].params.trim_before != Some(true))
+            && self.ed.doc.shapes[j].params.trim_before != Some(true))
         .then_some(j)
     }
 
@@ -2267,13 +2175,13 @@ impl Studio {
     /// The object sewn after `i` that has a route from it, whether it's
     /// sewn by that or cut: what's chosen for after `i` takes its place.
     fn route_kept(&mut self, i: usize) -> Option<usize> {
-        let uid = self.doc.shapes.get(i)?.uid;
+        let uid = self.ed.doc.shapes.get(i)?.uid;
         let next = *self.planned_after().next.get(&uid)?;
-        self.doc
+        self.ed.doc
             .shapes
             .iter()
             .position(|s| s.uid == next)
-            .filter(|&j| self.doc.shapes[j].params.via.is_some())
+            .filter(|&j| self.ed.doc.shapes[j].params.via.is_some())
     }
 
     /// The objects ZigZag cuts the thread after without being told to (by
@@ -2283,8 +2191,8 @@ impl Studio {
     /// end of a block, which its bar shows.)
     #[cfg(test)]
     pub(crate) fn planned_cuts(&self) -> Vec<bool> {
-        let mut cuts = vec![false; self.doc.shapes.len()];
-        let d = &self.design;
+        let mut cuts = vec![false; self.ed.doc.shapes.len()];
+        let d = &self.ed.design;
         for (block, shapes) in d.blocks.iter().zip(&d.stitch_shapes) {
             for (r, run) in block.runs.iter().enumerate().skip(1) {
                 if !run.trim_before {
@@ -2293,7 +2201,7 @@ impl Studio {
                 let from = shapes.get(r - 1).and_then(|s| s.last()).map(|s| s.1);
                 let to = shapes.get(r).and_then(|s| s.first()).map(|s| s.1);
                 let (Some(from), Some(to)) = (from, to) else { continue };
-                let (Some(a), Some(b)) = (self.doc.shapes.get(from), self.doc.shapes.get(to)) else {
+                let (Some(a), Some(b)) = (self.ed.doc.shapes.get(from), self.ed.doc.shapes.get(to)) else {
                     continue;
                 };
                 if from != to && a.params.trim != Some(true) && b.params.trim_before != Some(true) {
@@ -2485,7 +2393,7 @@ impl Studio {
             if fixed
                 && self.sel_indices().len() == 1
                 && self.sel_index().is_some_and(|i| {
-                    let s = &self.doc.shapes[i];
+                    let s = &self.ed.doc.shapes[i];
                     s.params.kind.unwrap_or(Kind::Fill) == Kind::Fill
                 })
                 && !self.dock.collapsed(lead)
@@ -2688,6 +2596,9 @@ impl Studio {
                         id.icon(),
                         if on { p.accent } else { p.secondary },
                     );
+                    if of.contains(&PanelId::Agent) {
+                        self.agent_drop_icon(ui, rect);
+                    }
                     // (For each of its panels: a flyout opens beside its own.)
                     self.dock_ui.drawn.extend(of.iter().map(|&q| (side, q, rect)));
                     if r.drag_started_by(egui::PointerButton::Primary)
@@ -2799,8 +2710,8 @@ impl Studio {
         // (How many wait in the corner so far: each a step from the last.)
         let mut cornered = 0.0;
         for id in self.panels_in(Place::Float) {
-            let canvas = if self.canvas_rect.is_positive() {
-                self.canvas_rect
+            let canvas = if self.ws.canvas_rect.is_positive() {
+                self.ws.canvas_rect
             } else {
                 ctx.content_rect()
             };
@@ -2936,8 +2847,22 @@ impl Studio {
                         self.dock_ui.window_max = None;
                     });
             });
-        // A click elsewhere closes it (not one in its own menus).
-        let outside = ctx.input(|i| {
+        // A click elsewhere closes it (not one in its own menus). Not the
+        // Agent while it waits for a sign-in: coming back from the browser
+        // with the code is a click in the window, and closing it would take
+        // the field for the code away.
+        let lead = self.dock.lead_of(id);
+        let group = self.group_shown(lead);
+        let shown = if group.len() > 1 {
+            self.dock.active[lead.index()]
+                .filter(|a| group.contains(a))
+                .unwrap_or(group[0])
+        } else {
+            group.first().copied().unwrap_or(id)
+        };
+        let signing_in = shown == PanelId::Agent
+            && matches!(self.agent.setup.step, crate::agent_setup::Step::SigningIn(_));
+        let outside = !signing_in && ctx.input(|i| {
             i.pointer.any_pressed()
                 && i.pointer
                     .interact_pos()
@@ -3201,10 +3126,10 @@ impl Studio {
         if self.dock_ui.in_sequence {
             return self.sequence_rows();
         }
-        let n = self.doc.shapes.len();
+        let n = self.ed.doc.shapes.len();
         let mut members: std::collections::HashMap<&str, Vec<usize>> =
             std::collections::HashMap::new();
-        for (i, s) in self.doc.shapes.iter().enumerate() {
+        for (i, s) in self.ed.doc.shapes.iter().enumerate() {
             for g in &s.groups {
                 members.entry(g.as_str()).or_default().push(i);
             }
@@ -3219,10 +3144,10 @@ impl Studio {
         for i in (0..n).map(|k| if sewn { k } else { n - 1 - k }) {
             // A group of one (a shape and its outline are one) is shown as
             // just its object.
-            let gs: Vec<&String> = self.doc.shapes[i]
+            let gs: Vec<&String> = self.ed.doc.shapes[i]
                 .groups
                 .iter()
-                .filter(|g| !crate::layout::one_thing(&self.doc.shapes, &members[g.as_str()]))
+                .filter(|g| !crate::layout::one_thing(&self.ed.doc.shapes, &members[g.as_str()]))
                 .collect();
             let mut k = 0;
             while k < stack.len() && k < gs.len() && stack[k] == *gs[k] {
@@ -3273,7 +3198,7 @@ impl Studio {
 
     /// The letters of text `i`, if its row is open, as rows under it.
     fn push_letters(&self, rows: &mut Vec<ObjRow>, i: usize, depth: usize) {
-        let Some(uid) = self.doc.shapes.get(i).map(|s| s.uid) else {
+        let Some(uid) = self.ed.doc.shapes.get(i).map(|s| s.uid) else {
             return;
         };
         if !self.dock_ui.open_texts.contains(&uid) {
@@ -3290,9 +3215,9 @@ impl Studio {
     fn refresh_letters(&mut self) {
         // (For a screenshot: every text's letters listed.)
         if std::mem::take(&mut self.dock_ui.peek_letters) {
-            for i in 0..self.doc.shapes.len() {
-                if self.doc.is_lettering(i) {
-                    self.dock_ui.open_texts.insert(self.doc.shapes[i].uid);
+            for i in 0..self.ed.doc.shapes.len() {
+                if self.ed.doc.is_lettering(i) {
+                    self.dock_ui.open_texts.insert(self.ed.doc.shapes[i].uid);
                 }
             }
         }
@@ -3302,19 +3227,19 @@ impl Studio {
             return;
         }
         self.dock_ui.letters.retain(|uid, _| open.contains(uid));
-        if !self.sequence_planned() {
+        if !self.ed.sequence_planned() {
             return;
         }
         for uid in open {
-            if self.dock_ui.letters.get(&uid).is_some_and(|l| l.0 == self.replans) {
+            if self.dock_ui.letters.get(&uid).is_some_and(|l| l.0 == self.ed.replans) {
                 continue;
             }
-            let Some(i) = self.doc.shapes.iter().position(|s| s.uid == uid) else {
+            let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == uid) else {
                 self.dock_ui.open_texts.remove(&uid);
                 continue;
             };
             let visits = self.letter_visits(i);
-            self.dock_ui.letters.insert(uid, (self.replans, std::rc::Rc::new(visits)));
+            self.dock_ui.letters.insert(uid, (self.ed.replans, std::rc::Rc::new(visits)));
         }
     }
 
@@ -3323,12 +3248,12 @@ impl Studio {
     /// cut, sewn on or carried from it to the next. (A stitch or two in
     /// another letter's space on the way past isn't a stretch.)
     pub(crate) fn letter_visits(&self, i: usize) -> Vec<LetterVisit> {
-        let marks = self.doc.letter_places(i, &[]);
+        let marks = self.ed.doc.letter_places(i, &[]);
         if marks.is_empty() {
             return Vec::new();
         }
-        let text: Vec<char> = self.doc.lettering(i).map(|s| s.text.chars().collect()).unwrap_or_default();
-        let boxes = self.doc.glyph_boxes(i);
+        let text: Vec<char> = self.ed.doc.lettering(i).map(|s| s.text.chars().collect()).unwrap_or_default();
+        let boxes = self.ed.doc.glyph_boxes(i);
         let label = |g: usize| -> String {
             boxes
                 .get(g)
@@ -3337,7 +3262,7 @@ impl Studio {
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| format!("{}", g + 1))
         };
-        let d = &self.design;
+        let d = &self.ed.design;
         let mut out: Vec<LetterVisit> = Vec::new();
         // The glyph being sewn, and how many stitches of it so far.
         let mut cur: Option<(usize, usize)> = None;
@@ -3358,7 +3283,11 @@ impl Studio {
                 // (Begun without the text's stitches before it in this
                 // block: the run's own cut, or its jump.)
                 if cur.is_some() && spans.first().is_some_and(|s| s.1 == i) {
-                    let how = if run.trim_before { LetterAfter::Cut } else { LetterAfter::Jump };
+                    let how = if r == 0 || run.trim_before {
+                        LetterAfter::Cut
+                    } else {
+                        LetterAfter::Jump
+                    };
                     close(&mut cur, how, &mut out);
                 }
                 for (k, &(from, shape)) in spans.iter().enumerate() {
@@ -3394,199 +3323,16 @@ impl Studio {
         self.dock_ui.in_sequence || self.dock.layers_sewing_order
     }
 
-    /// The plan shown is of the document as it is, and says where every
-    /// object is sewn. (A big design is planned off this thread: an edit
-    /// shows before its plan does, and until then the plan's places are of
-    /// the document as it was.)
-    fn sequence_planned(&self) -> bool {
-        let n = self.doc.shapes.len();
-        let d = &self.design;
-        let mut seen = vec![false; n];
-        self.plan_is_current()
-            && d.block_shapes.len() == d.blocks.len()
-            && d.sew_order.len() == n
-            && d.sew_order
-                .iter()
-                .all(|&i| i < n && !std::mem::replace(&mut seen[i], true))
-    }
-
-    /// The objects in the order the Sequence view lists them: the order
-    /// they're sewn, which is the plan's (among objects of one thread
-    /// that don't overlap, the shortest way round them, not the
-    /// document's). While the plan is behind the document: as they were
-    /// last listed (or put, by a move here), by the objects themselves,
-    /// with any added since after them.
-    pub(crate) fn sequence_order(&self) -> Vec<usize> {
-        if self.sequence_planned() {
-            return self.design.sew_order.clone();
-        }
-        let n = self.doc.shapes.len();
-        let at: std::collections::HashMap<usize, usize> = self
-            .doc
-            .shapes
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.uid, i))
-            .collect();
-        let mut seen = vec![false; n];
-        let mut order: Vec<usize> = Vec::with_capacity(n);
-        for uid in &self.dock_ui.sequence_listed {
-            if let Some(&i) = at.get(uid)
-                && !std::mem::replace(&mut seen[i], true)
-            {
-                order.push(i);
-            }
-        }
-        order.extend((0..n).filter(|&i| !seen[i]));
-        order
-    }
-
-    /// The Sequence view's color blocks, in the order sewn: the machine's
-    /// own (the plan's), so a bar's number is the one the machine shows.
-    /// Objects sewn in one of its blocks are under one bar; an object
-    /// that sews several threads (a multicolor satin, a tartan, an
-    /// appliqué's steps) has a bar to itself, numbered for all of them;
-    /// one that sews nothing (hidden, off, or wholly under what's sewn on
-    /// top) is listed in the block it falls in. While the plan is behind
-    /// the document: cut where the objects' own threads change, and
-    /// numbered as listed.
-    pub(crate) fn sequence_runs(&self) -> Vec<SeqRun> {
-        let order = self.sequence_order();
-        if !self.sequence_planned() {
-            let mut k = 0;
-            let mut last: Option<[u8; 3]> = None;
-            return self
-                .color_runs_hid(&order)
-                .into_iter()
-                .map(|(color, members, hid)| {
-                    let stop = color.is_some() && color == last;
-                    last = color.or(last);
-                    let at = color.map(|_| {
-                        k += 1;
-                        (k, k)
-                    });
-                    SeqRun { color, members, at, stop, hid }
-                })
-                .collect();
-        }
-        let d = &self.design;
-        // Each object's machine blocks: the first and the last (from 0).
-        let mut span: Vec<Option<(usize, usize)>> = vec![None; self.doc.shapes.len()];
-        for (k, shapes) in d.block_shapes.iter().enumerate() {
-            for &i in shapes {
-                if let Some(s) = span.get_mut(i) {
-                    *s = Some(s.map_or((k, k), |(a, _)| (a, k)));
-                }
-            }
-        }
-        let run = |i: usize, s: Option<(usize, usize)>| SeqRun {
-            color: s.map(|(a, _)| d.blocks[a].color),
-            members: vec![i],
-            at: s.map(|(a, b)| (a + 1, b + 1)),
-            // (The same thread as the block before: the machine stops.)
-            stop: s.is_some_and(|(a, _)| a > 0 && d.blocks[a - 1].color == d.blocks[a].color),
-            hid: None,
-        };
-        let mut runs: Vec<SeqRun> = Vec::new();
-        for &i in &order {
-            let s = span[i];
-            // Hidden: with its thread's block while that's listed just
-            // before it; else under a bar of its own (not one of another
-            // thread's, where a block hidden whole would be lost).
-            let own = self.doc.shapes[i].color;
-            let hidden = s.is_none() && self.doc.shapes[i].params.hidden();
-            match (runs.last_mut(), s) {
-                (Some(r), None) if hidden && r.color != Some(own) && r.hid != Some(own) => {
-                    runs.push(SeqRun { hid: Some(own), ..run(i, None) })
-                }
-                (None, None) if hidden => runs.push(SeqRun { hid: Some(own), ..run(i, None) }),
-                (Some(r), None) => r.members.push(i),
-                // (The first to sew of a block begun by ones that don't;
-                // not of a hidden block, which is another's.)
-                (Some(r), Some(_)) if r.at.is_none() && r.hid.is_none() => {
-                    let first = run(i, s);
-                    r.members.push(i);
-                    (r.color, r.at, r.stop) = (first.color, first.at, first.stop);
-                }
-                (Some(r), Some((a, b))) if a == b && r.at == Some((a + 1, a + 1)) => {
-                    r.members.push(i)
-                }
-                _ => runs.push(run(i, s)),
-            }
-        }
-        runs
-    }
-
-    /// The Sequence view's color blocks: each one's thread (none while
-    /// nothing in it sews) and its objects. See [`Self::sequence_runs`].
-    fn sequence_blocks(&self) -> Vec<(Option<[u8; 3]>, Vec<usize>)> {
-        self.sequence_runs()
-            .into_iter()
-            .map(|r| (r.color, r.members))
-            .collect()
-    }
-
-    /// Objects in an order they'd be sewn in, cut where their thread
-    /// changes and where the machine stops (after an object that says so:
-    /// the same thread again is a block of its own, as it is at the
-    /// machine). By the objects' own threads, not a plan: for an order
-    /// that isn't planned yet.
-    fn color_runs(&self, order: &[usize]) -> Vec<(Option<[u8; 3]>, Vec<usize>)> {
-        self.color_runs_hid(order).into_iter().map(|(c, v, _)| (c, v)).collect()
-    }
-
-    /// [`Self::color_runs`], and for a block that's hidden whole the
-    /// thread it's in (see [`SeqRun::hid`]): it's a block of its own, as
-    /// it is in the plan's list, so hiding one doesn't shuffle the list
-    /// while the plan catches up.
-    #[allow(clippy::type_complexity)]
-    fn color_runs_hid(
-        &self,
-        order: &[usize],
-    ) -> Vec<(Option<[u8; 3]>, Vec<usize>, Option<[u8; 3]>)> {
-        let mut blocks: Vec<(Option<[u8; 3]>, Vec<usize>, Option<[u8; 3]>)> = Vec::new();
-        // The object before stops the machine.
-        let mut stopped = false;
-        for &i in order {
-            let s = &self.doc.shapes[i];
-            let hidden = s.params.hidden();
-            let sews = !hidden && s.params.kind != Some(Kind::Skip);
-            let after_stop = stopped && sews;
-            if sews {
-                stopped = s.params.stop == Some(true);
-            }
-            let joins = |c: &Option<[u8; 3]>, hid: &Option<[u8; 3]>| {
-                if sews {
-                    !after_stop && hid.is_none() && (c.is_none() || *c == Some(s.color))
-                } else if hidden {
-                    *hid == Some(s.color) || (hid.is_none() && *c == Some(s.color))
-                } else {
-                    true
-                }
-            };
-            match blocks.last_mut() {
-                Some((c, v, hid)) if joins(c, hid) => {
-                    if sews {
-                        *c = Some(s.color);
-                    }
-                    v.push(i);
-                }
-                _ => blocks.push((sews.then_some(s.color), vec![i], hidden.then_some(s.color))),
-            }
-        }
-        blocks
-    }
-
     /// The Sequence view's rows: a bar for each color block, and under it
     /// (while it's open) the objects it sews. (From the blocks worked out
     /// for this frame: see [`Self::objects_body`].)
     fn sequence_rows(&self) -> Vec<ObjRow> {
-        let n = self.doc.shapes.len();
+        let n = self.ed.doc.shapes.len();
         let runs = &self.dock_ui.seq_runs;
         let mut rows = Vec::new();
         for (k, run) in runs.iter().enumerate() {
             let members = &run.members;
-            let id = self.doc.shapes[members[0]].uid.to_string();
+            let id = self.ed.doc.shapes[members[0]].uid.to_string();
             let open = !self.dock_ui.closed_blocks.contains(&id);
             // What's listed after the block: the next one's first object.
             let after = runs.get(k + 1).map_or(n, |r| r.members[0]);
@@ -3626,9 +3372,13 @@ impl Studio {
     /// (for an object that sews several, the numbers and the threads).
     /// `short`: without the threads' own numbers.
     fn bar_name(&self, bar: &Bar, short: bool) -> String {
-        let thread = |c: [u8; 3]| {
-            let (_, name, number) = crate::threads::named(self.view_tools.brand, c);
-            crate::threads::label(name, number.filter(|_| !short))
+        let thread = |c: [u8; 3]| match self.ed.doc.file_thread(c) {
+            Some(t) if short && !t.name.is_empty() => t.name.clone(),
+            Some(_) => self.thread_title(c),
+            None => {
+                let (_, name, number) = crate::threads::named(self.brand, c);
+                crate::threads::label(name, number.filter(|_| !short))
+            }
         };
         let (Some((a, b)), Some(c)) = (bar.at, bar.color) else {
             // (A hidden block is its thread's still.)
@@ -3638,7 +3388,7 @@ impl Studio {
             };
         };
         if b > a
-            && let Some(blocks) = self.design.blocks.get(a - 1..b)
+            && let Some(blocks) = self.ed.design.blocks.get(a - 1..b)
         {
             let mut names: Vec<String> = blocks.iter().map(|k| thread(k.color)).collect();
             names.dedup();
@@ -3650,135 +3400,6 @@ impl Studio {
         } else {
             format!("{a}  {name}")
         }
-    }
-
-    /// Move the objects at `moving` to just before the one at `before` in
-    /// the Sequence view (as many as there are objects: last of all), in
-    /// the order they're listed. The list is the order sewn, so the
-    /// document follows it where they land: the objects of their thread
-    /// there are put in the order listed and kept so (`keep=1`), where
-    /// the plan would otherwise sew them the shortest way round. A whole
-    /// block moved keeps the order it had. One undo step; whether
-    /// anything moved.
-    pub(crate) fn sequence_move(&mut self, moving: &[usize], before: usize) -> bool {
-        let n = self.doc.shapes.len();
-        let blocks = self.sequence_blocks();
-        let listed: Vec<usize> = blocks.iter().flat_map(|(_, v)| v.iter().copied()).collect();
-        let moved: Vec<usize> = listed
-            .iter()
-            .copied()
-            .filter(|i| moving.contains(i))
-            .collect();
-        if moved.is_empty() {
-            return false;
-        }
-        // (Before one of those moving: before what's listed after them.)
-        let before = match listed.iter().position(|&i| i == before) {
-            Some(at) => listed[at..]
-                .iter()
-                .copied()
-                .find(|i| !moved.contains(i))
-                .unwrap_or(n),
-            None => n,
-        };
-        let mut now: Vec<usize> = Vec::with_capacity(n);
-        for &i in &listed {
-            if i == before {
-                now.extend(&moved);
-            }
-            if !moved.contains(&i) {
-                now.push(i);
-            }
-        }
-        if before >= n {
-            now.extend(&moved);
-        }
-        self.sequence_apply(&blocks, now, &moved)
-    }
-
-    /// Sew the objects in the order `now` (the Sequence view's blocks
-    /// being `blocks`), `moved` being the ones put somewhere else: see
-    /// [`Self::sequence_move`]. One undo step; whether anything moved.
-    fn sequence_apply(
-        &mut self,
-        blocks: &[(Option<[u8; 3]>, Vec<usize>)],
-        now: Vec<usize>,
-        moved: &[usize],
-    ) -> bool {
-        let n = self.doc.shapes.len();
-        if now.len() != n || blocks.iter().flat_map(|(_, v)| v).eq(now.iter()) {
-            return false;
-        }
-        // (What the move changes is told by the objects' own threads, as
-        // the blocks there'll be are: the order isn't planned yet.)
-        let listed: Vec<usize> = blocks.iter().flat_map(|(_, v)| v.iter().copied()).collect();
-        let was = self.color_runs(&listed);
-        // As listed from now, until the plan of it is here.
-        let listed: Vec<usize> = now.iter().map(|&i| self.doc.shapes[i].uid).collect();
-        // The blocks there'll be. One the move reordered or added to is
-        // kept as listed; the others stay in the document's order (and
-        // the plan's, among themselves).
-        let mut order: Vec<usize> = Vec::with_capacity(n);
-        let mut keep: Vec<usize> = Vec::new();
-        for (_, mut run) in self.color_runs(&now) {
-            let changed = run.len() > 1
-                && run.iter().any(|i| moved.contains(i))
-                && !was.iter().any(|(_, v)| *v == run);
-            if changed {
-                keep.extend(&run);
-            } else {
-                run.sort_unstable();
-            }
-            order.extend(run);
-        }
-        let label = match moved {
-            [i] => self.names.get(*i).cloned().unwrap_or_default(),
-            many => trn!("{n} layer", "{n} layers", n = many.len()),
-        };
-        let done = self.structural(|d| {
-            for &i in &keep {
-                d.shapes[i].params.keep = Some(true);
-            }
-            let mut old: Vec<Option<zigzag::svg::Shape>> = std::mem::take(&mut d.shapes)
-                .into_iter()
-                .map(Some)
-                .collect();
-            d.shapes = order.iter().filter_map(|&i| old[i].take()).collect();
-            Ok(())
-        });
-        if done.is_ok() {
-            self.dock_ui.sequence_listed = listed;
-            self.status = tr!("Moved {what} in the sewing order.", what = label);
-        }
-        done.is_ok()
-    }
-
-    /// The selection one color block earlier or later in the Sequence
-    /// view (Wilcom's Back and Forward 1 Color): before the block before
-    /// the first of it, or after the block after the last of it.
-    pub(crate) fn sequence_step_color(&mut self, delta: isize) {
-        let sel = self.sel_indices();
-        let blocks = self.sequence_blocks();
-        let of = |i: usize| blocks.iter().position(|(_, v)| v.contains(&i));
-        let mut at: Vec<usize> = sel.iter().filter_map(|&i| of(i)).collect();
-        at.sort_unstable();
-        let (Some(&first), Some(&last)) = (at.first(), at.last()) else {
-            return;
-        };
-        let before = if delta < 0 {
-            match first.checked_sub(1) {
-                Some(k) => blocks[k].1[0],
-                None => return,
-            }
-        } else {
-            if last + 1 >= blocks.len() {
-                return;
-            }
-            blocks
-                .get(last + 2)
-                .map_or(self.doc.shapes.len(), |(_, v)| v[0])
-        };
-        self.sequence_move(&sel, before);
     }
 
     /// Sew the selected objects one after another in the order they were
@@ -3801,7 +3422,7 @@ impl Studio {
             }
         }
         if !self.sequence_apply(&blocks, now, &sel) {
-            self.status = tr("Already sewn in the order selected.").to_string();
+            self.ws.status = tr("Already sewn in the order selected.").to_string();
         }
     }
 
@@ -3811,7 +3432,7 @@ impl Studio {
         self.dock_ui.closed_blocks.clear();
         if close {
             for (_, v) in self.sequence_blocks() {
-                let id = self.doc.shapes[v[0]].uid.to_string();
+                let id = self.ed.doc.shapes[v[0]].uid.to_string();
                 self.dock_ui.closed_blocks.insert(id);
             }
         }
@@ -3820,7 +3441,7 @@ impl Studio {
     /// The Sequence panel's commands (its menu, and under a row's).
     fn sequence_menu_items(&mut self, ui: &mut egui::Ui) {
         let n = self.sel_indices().len();
-        let fixed = self.doc.settings.hat_order;
+        let fixed = self.ed.doc.settings.hat_order;
         let mut act = None;
         ui.add_enabled_ui(n > 0 && !fixed, |ui| {
             if ui
@@ -3860,8 +3481,11 @@ impl Studio {
 
     /// The selected layer one place earlier or later in the Sequence view.
     fn sequence_step(&mut self, delta: isize) {
+        if delta == 0 {
+            return;
+        }
         let Some(i) = self.sel_index() else { return };
-        let n = self.doc.shapes.len();
+        let n = self.ed.doc.shapes.len();
         let listed: Vec<usize> = self
             .sequence_blocks()
             .iter()
@@ -3886,7 +3510,7 @@ impl Studio {
 
     /// Back to the shortest way round: nothing is kept where it was put.
     pub(crate) fn sequence_reset(&mut self) {
-        if !self.doc.shapes.iter().any(|s| s.params.keep.is_some()) {
+        if !self.ed.doc.shapes.iter().any(|s| s.params.keep.is_some()) {
             return;
         }
         let _ = self.structural(|d| {
@@ -3895,7 +3519,7 @@ impl Studio {
             }
             Ok(())
         });
-        self.status =
+        self.ws.status =
             tr("Layers of one thread are sewn the shortest way round again.").to_string();
     }
 
@@ -3907,11 +3531,11 @@ impl Studio {
             // counted under them), and the order they list the objects
             // in, for while a plan is behind.
             let runs = self.sequence_runs();
-            if self.sequence_planned() {
-                self.dock_ui.sequence_listed = runs
+            if self.ed.sequence_planned() {
+                self.ws.sequence_listed = runs
                     .iter()
                     .flat_map(|r| &r.members)
-                    .map(|&i| self.doc.shapes[i].uid)
+                    .map(|&i| self.ed.doc.shapes[i].uid)
                     .collect();
             }
             self.dock_ui.seq_runs = runs;
@@ -3926,7 +3550,7 @@ impl Studio {
         // The stack as drawn, or (the Sequence panel) the sequence as
         // sewn. Cap order sews in an order of its own: nothing to drag to.
         let sequence = self.dock_ui.in_sequence;
-        let fixed = sequence && self.doc.settings.hat_order;
+        let fixed = sequence && self.ed.doc.settings.hat_order;
         self.refresh_letters();
         self.dock_ui.layer_rows.retain(|r| r.1 != sequence);
         self.dock_ui.layer_rows_at[usize::from(sequence)] = ui.ctx().cumulative_frame_nr();
@@ -3940,7 +3564,7 @@ impl Studio {
             && of_sequence == sequence
         {
             let fresh = ui.input(|i| i.time) - since < 1.5;
-            let at = self.doc.shapes.iter().position(|s| s.uid == uid).filter(|_| fresh);
+            let at = self.ed.doc.shapes.iter().position(|s| s.uid == uid).filter(|_| fresh);
             let row = at.and_then(|at| rows.iter().position(|r| matches!(r, ObjRow::Item { i, .. } if *i == at)));
             let shut = at.filter(|_| row.is_none()).and_then(|at| {
                 rows.iter().find_map(|r| match r {
@@ -3966,14 +3590,14 @@ impl Studio {
             }
         }
         let images_rc = if sequence {
-            std::rc::Rc::from([])
+            std::sync::Arc::from([])
         } else {
             self.image_placements()
         };
         let row_count = rows.len() + images_rc.len();
         // (Most designs have no route drawn by hand: then no row has one
         // to look up, each frame, among all the objects.)
-        let any_route = self.doc.shapes.iter().any(|s| s.params.via.is_some());
+        let any_route = self.ed.doc.shapes.iter().any(|s| s.params.via.is_some());
         // A letter's row: what's said of the thread after it.
         let mut letter_cmd: Option<(usize, usize, Option<zigzag::params::Link>)> = None;
         // A stitch type picked from a row's bar, and for which objects.
@@ -4009,7 +3633,7 @@ impl Studio {
         };
         // Objects with a warning, found once rather than per row.
         let warned: std::collections::HashSet<usize> = self
-            .issues
+            .ed.issues
             .iter()
             .filter(|x| x.level >= Level::Warning)
             .filter_map(|x| x.shape)
@@ -4022,7 +3646,7 @@ impl Studio {
         if self
             .renaming
             .as_ref()
-            .is_some_and(|r| !self.doc.shapes.iter().any(|s| s.uid == r.0))
+            .is_some_and(|r| !self.ed.doc.shapes.iter().any(|s| s.uid == r.0))
         {
             self.renaming = None;
         }
@@ -4035,10 +3659,10 @@ impl Studio {
         // The rows' pictures: checked again when the document or its plan
         // changes, left alone during a drag.
         let thumb_stamp = crate::thumbs::Stamp {
-            rev: self.doc.rev(),
-            plans: self.replans,
+            rev: self.ed.doc.rev(),
+            plans: self.ed.replans,
         };
-        let thumb_hold = self.editing;
+        let thumb_hold = self.ed.editing;
         // An eye or a lock clicked: whose, which, and with Option held
         // (then it's everything else's).
         let mut flag_click: Option<(Vec<usize>, Flag, bool)> = None;
@@ -4066,7 +3690,7 @@ impl Studio {
         // A connection lit on the canvas (under the pointer, or in hand):
         // the objects at both its ends are marked here too (or the closed
         // groups they're in), with a Run after the one it comes from.
-        let lit = self.route_ends;
+        let lit = self.ws.route_ends;
         let lit_from = lit.and_then(|l| l.0);
         let at_end = |uid: usize| lit.is_some_and(|(from, to)| to == uid || from == Some(uid));
         let route_green = {
@@ -4076,7 +3700,7 @@ impl Studio {
         // The widest count there is to show: the column the commands
         // stand beside.
         let count_w = {
-            let most = self.design.per_shape.iter().copied().max().unwrap_or(0);
+            let most = self.ed.design.per_shape.iter().copied().max().unwrap_or(0);
             let wide: String = fmt_int(most)
                 .chars()
                 .map(|c| if c.is_ascii_digit() { '8' } else { c })
@@ -4132,9 +3756,9 @@ impl Studio {
                 // menu can change it there and then (Delete, Remove Outline):
                 // the rows after it are of layers that may be gone, so
                 // they wait for the next frame's list.
-                let listed = (self.doc.rev(), self.doc.shapes.len(), self.redo_cleared);
+                let listed = (self.ed.doc.rev(), self.ed.doc.shapes.len(), self.ed.redo_cleared);
                 for row_index in range {
-                    if (self.doc.rev(), self.doc.shapes.len(), self.redo_cleared) != listed {
+                    if (self.ed.doc.rev(), self.ed.doc.shapes.len(), self.ed.redo_cleared) != listed {
                         ui.ctx().request_repaint();
                         break;
                     }
@@ -4465,7 +4089,7 @@ impl Studio {
                             } else if some {
                                 painter.rect_filled(body, 5.0, p.accent.gamma_multiply(0.18));
                             }
-                            if !open && members.iter().any(|&m| at_end(self.doc.shapes[m].uid)) {
+                            if !open && members.iter().any(|&m| at_end(self.ed.doc.shapes[m].uid)) {
                                 paint_route_end(painter, body, route_green);
                             }
                             let fg = if all { Color32::WHITE } else { p.text };
@@ -4492,7 +4116,7 @@ impl Studio {
                             // shown): the group's, or this run of them.
                             let shown: Vec<&zigzag::svg::Shape> = part
                                 .iter()
-                                .map(|&m| &self.doc.shapes[m])
+                                .map(|&m| &self.ed.doc.shapes[m])
                                 .filter(|s| !s.params.hidden())
                                 .collect();
                             if let Some(Bar { at, color, .. }) = block {
@@ -4568,7 +4192,7 @@ impl Studio {
                                     // (A row of its own for each run.)
                                     crate::thumbs::Key::Group(
                                         id.clone(),
-                                        part.first().map_or(0, |&m| self.doc.shapes[m].uid),
+                                        part.first().map_or(0, |&m| self.ed.doc.shapes[m].uid),
                                     ),
                                     &shown,
                                     thumb_stamp,
@@ -4577,7 +4201,7 @@ impl Studio {
                             }
                             let stitches: usize = part
                                 .iter()
-                                .map(|&m| self.design.per_shape.get(m).copied().unwrap_or(0))
+                                .map(|&m| self.ed.design.per_shape.get(m).copied().unwrap_or(0))
                                 .sum();
                             let right = rect.right() - 8.0;
                             let more = cols
@@ -4731,7 +4355,7 @@ impl Studio {
                             if resp.hovered() {
                                 painter.rect_filled(cols.body(rect), 5.0, p.hover);
                             }
-                            let said = self.doc.shapes.get(i).and_then(|s| {
+                            let said = self.ed.doc.shapes.get(i).and_then(|s| {
                                 s.params.letters.as_ref()?.iter().find(|l| l.0 == visit.glyph).map(|l| l.1)
                             });
                             let slot = Rect::from_center_size(
@@ -4751,7 +4375,7 @@ impl Studio {
                             // is the text's own to say, on its row.)
                             if visit.after != LetterAfter::End {
                                 use zigzag::params::Link;
-                                let uid = self.doc.shapes.get(i).map_or(0, |s| s.uid);
+                                let uid = self.ed.doc.shapes.get(i).map_or(0, |s| s.uid);
                                 let place = ui
                                     .interact(
                                         slot,
@@ -4810,19 +4434,19 @@ impl Studio {
                     };
                     let indent = depth as f32 * cols.nest + cols.gutter;
                     let (kind, hidden, locked) = {
-                        let s = &self.doc.shapes[i];
+                        let s = &self.ed.doc.shapes[i];
                         (
                             s.params.kind.unwrap_or(Kind::Fill),
                             s.params.hidden(),
                             s.params.locked(),
                         )
                     };
-                    let count = self.design.per_shape.get(i).copied().unwrap_or(0);
+                    let count = self.ed.design.per_shape.get(i).copied().unwrap_or(0);
                     let (rect, resp) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), ROW),
                         Sense::click_and_drag(),
                     );
-                    let label = self.names.get(i).cloned().unwrap_or_default();
+                    let label = self.ed.names.get(i).cloned().unwrap_or_default();
                     let selected = all_sel.contains(&i);
                     // Dragged over: above this layer, or below it.
                     if let Some(q) = over.filter(|q| rect.contains(*q)) {
@@ -4852,8 +4476,8 @@ impl Studio {
                     // A text: an arrow to list its letters under it.
                     // (Painted below, over the row's own background.)
                     let mut letters_arrow: Option<(Rect, bool, bool)> = None;
-                    if self.doc.is_lettering(i) && !hidden {
-                        let uid = self.doc.shapes[i].uid;
+                    if self.ed.doc.is_lettering(i) && !hidden {
+                        let uid = self.ed.doc.shapes[i].uid;
                         let open = self.dock_ui.open_texts.contains(&uid);
                         let at = Rect::from_center_size(
                             Pos2::new(rect.left() + indent + cols.arrow, rect.center().y),
@@ -4885,14 +4509,14 @@ impl Studio {
                         // showing.)
                         let id = ui
                             .scope_id()
-                            .with(("stitch type", self.doc.shapes[i].uid, sequence));
+                            .with(("stitch type", self.ed.doc.shapes[i].uid, sequence));
                         let r = ui.interact(at, id, Sense::click());
                         r.widget_info(|| {
                             egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Stitch Type"))
                         });
                         // (Its stitches edited by hand: saying so, with
                         // the type they were made as.)
-                        if self.doc.shapes[i].stitches.is_some() && kind != Kind::Skip {
+                        if self.ed.doc.edited_by_hand(i) && kind != Kind::Skip {
                             r.on_hover_text(tr!("{kind}: stitches edited by hand", kind = kind_label(kind)))
                         } else {
                             r.on_hover_text(kind_label(kind))
@@ -4946,10 +4570,10 @@ impl Studio {
                             p.accent.gamma_multiply(0.55)
                         };
                         painter.rect_filled(body, 5.0, c);
-                    } else if resp.hovered() || on_kind || self.hovered == Some(i) {
+                    } else if resp.hovered() || on_kind || self.ws.hovered == Some(i) {
                         painter.rect_filled(body, 5.0, p.hover);
                     }
-                    if at_end(self.doc.shapes[i].uid) {
+                    if at_end(self.ed.doc.shapes[i].uid) {
                         paint_route_end(painter, body, route_green);
                     }
                     let fg = if selected { Color32::WHITE } else { p.text };
@@ -4975,8 +4599,8 @@ impl Studio {
                             Pos2::new(rect.left() + indent + cols.picture, rect.center().y),
                             Vec2::splat(THUMB),
                         ),
-                        crate::thumbs::Key::Shape(self.doc.shapes[i].uid),
-                        &[&self.doc.shapes[i]],
+                        crate::thumbs::Key::Shape(self.ed.doc.shapes[i].uid),
+                        &[&self.ed.doc.shapes[i]],
                         thumb_stamp,
                         thumb_hold,
                     );
@@ -4987,7 +4611,7 @@ impl Studio {
                         let icon = Rect::from_center_size(at.center(), Vec2::splat(13.0));
                         // (Stitches edited by hand: their mark, in blue,
                         // where its stitch type's picture is otherwise.)
-                        if self.doc.shapes[i].stitches.is_some() && kind != Kind::Skip {
+                        if self.ed.doc.edited_by_hand(i) && kind != Kind::Skip {
                             crate::stitch_edit::draw_edited_icon(
                                 painter,
                                 icon,
@@ -5022,7 +4646,7 @@ impl Studio {
                     let more = cols
                         .compact
                         .then(|| {
-                            let id = ui.make_persistent_id(("row-menu", self.dock_ui.in_sequence, self.doc.shapes[i].uid, depth));
+                            let id = ui.make_persistent_id(("row-menu", self.dock_ui.in_sequence, self.ed.doc.shapes[i].uid, depth));
                             row_menu_button(ui, rect, id, fg)
                         })
                         .flatten();
@@ -5059,8 +4683,8 @@ impl Studio {
                     };
                     if !hidden && kind != Kind::Skip {
                         let routed = any_route && self.routed_next(i).is_some();
-                        let pr = &self.doc.shapes[i].params;
-                        let uid = self.doc.shapes[i].uid;
+                        let pr = &self.ed.doc.shapes[i].params;
+                        let uid = self.ed.doc.shapes[i].uid;
                         let own = if pr.stop == Some(true) {
                             Some(Mark::Stop)
                         } else if pr.trim == Some(true) {
@@ -5082,8 +4706,8 @@ impl Studio {
                         let next_cut = cuts
                             .cut_by
                             .get(&uid)
-                            .and_then(|next| self.doc.shapes.iter().position(|s| s.uid == *next))
-                            .filter(|&j| self.doc.shapes[j].params.trim_before == Some(true))
+                            .and_then(|next| self.ed.doc.shapes.iter().position(|s| s.uid == *next))
+                            .filter(|&j| self.ed.doc.shapes[j].params.trim_before == Some(true))
                             .filter(|_| own.is_none());
                         let after = own.or(next_cut.map(|_| Mark::Trim));
                         // Not asked for, and cut all the same: the plan's.
@@ -5099,14 +4723,14 @@ impl Studio {
                         // of the same thread after it: that's not the
                         // thread's end.)
                         let stopped = pr.stop == Some(true)
-                            && cuts.change.get(&uid) == Some(&self.doc.shapes[i].color);
+                            && cuts.change.get(&uid) == Some(&self.ed.doc.shapes[i].color);
                         let thread_end = block_end && !stopped;
                         // Set by the person: blue. An agent's: as ZigZag's
                         // own (it's the automatic choice made for them),
                         // as quiet as the count beside it.
                         let by_agent = match next_cut {
-                            Some(j) => self.doc.shapes[j].params.agent_set == Some(true),
-                            None => self.doc.shapes[i].params.agent_set == Some(true),
+                            Some(j) => self.ed.doc.shapes[j].params.agent_set == Some(true),
+                            None => self.ed.doc.shapes[i].params.agent_set == Some(true),
                         };
                         // (The canvas's connection, lit: where it begins.)
                         let from_here = lit_from == Some(uid);
@@ -5251,7 +4875,7 @@ impl Studio {
                         Pos2::new(rect.left() + indent + cols.name, rect.top()),
                         Pos2::new(name_right, rect.bottom()),
                     );
-                    let uid = self.doc.shapes[i].uid;
+                    let uid = self.ed.doc.shapes[i].uid;
                     if list.contains(rect.center()) {
                         let on_name = Pos2::new(name_rect.left() + (name_rect.width() * 0.5).clamp(0.0, 36.0), rect.center().y);
                         self.dock_ui.layer_rows.push((uid, sequence, rect, on_name));
@@ -5385,7 +5009,7 @@ impl Studio {
                         && let Some((rect, indent, within)) =
                             last_row.clone().filter(|(r, ..)| q.y >= r.bottom())
                     {
-                        let end = if sewn { self.doc.shapes.len() } else { 0 };
+                        let end = if sewn { self.ed.doc.shapes.len() } else { 0 };
                         // Under them all, as the last row is: in its
                         // group, if it's in one. Left of where that row
                         // starts: out of every group, at the top.
@@ -5456,7 +5080,7 @@ impl Studio {
                         && !((above && a + 1 == b) || (!above && b + 1 == a))
                     {
                         if let Err(e) = self.structural(|d| { d.reorder_image(&moving, &target, above)?; Ok(()) }) {
-                            self.status = tr!("Couldn't change it: {error}", error = e);
+                            self.ws.status = tr!("Couldn't change it: {error}", error = e);
                         }
                     }
                 }
@@ -5477,7 +5101,7 @@ impl Studio {
             // Others and Lock Others), or all of them back when they
             // already are.
             let of: Vec<usize> = if others {
-                (0..self.doc.shapes.len())
+                (0..self.ed.doc.shapes.len())
                     .filter(|i| !of.contains(i))
                     .collect()
             } else {
@@ -5504,7 +5128,7 @@ impl Studio {
         }
         // What a letter says of the thread after it: kept on its text.
         if let Some((i, glyph, how)) = letter_cmd
-            && i < self.doc.shapes.len()
+            && i < self.ed.doc.shapes.len()
         {
             let _ = self.structural(|d| {
                 let mut said = d.shapes[i].params.letters.take().unwrap_or_default();
@@ -5518,7 +5142,7 @@ impl Studio {
             });
         }
         if let Some((i, what)) = command
-            && i < self.doc.shapes.len()
+            && i < self.ed.doc.shapes.len()
         {
             let pin = self.block_pin(&self.sequence_order(), &[i]);
             // (Anything but a run there takes the place of the route the
@@ -5557,7 +5181,7 @@ impl Studio {
                 Ok(())
             });
             if done.is_ok() {
-                self.dock_ui.sequence_listed = pin.uids;
+                self.ws.sequence_listed = pin.uids;
             }
         }
         if let Some(done) = renamed {
@@ -5624,7 +5248,7 @@ impl Studio {
                 }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let n = self.doc.shapes.len() + images_rc.len();
+                let n = self.ed.doc.shapes.len() + images_rc.len();
                 let layers = trn!("{n} layer", "{n} layers", n = n);
                 if fixed {
                     caption(ui, tr("Cap order")).on_hover_text(tr(
@@ -5635,17 +5259,17 @@ impl Studio {
                     // blocks, and the trims (as the Threads panel had them).
                     // (The machine's count, when the plan is of the
                     // document as it is.)
-                    let k = if self.sequence_planned() {
-                        self.design.blocks.len()
+                    let k = if self.ed.sequence_planned() {
+                        self.ed.design.blocks.len()
                     } else {
                         self.dock_ui.seq_runs.iter().filter(|r| r.at.is_some()).count()
                     };
                     let blocks = trn!("{n} color block", "{n} color blocks", n = k);
-                    let trims = trn!("{n} trim", "{n} trims", n = self.design.trim_count());
+                    let trims = trn!("{n} trim", "{n} trims", n = self.ed.design.trim_count());
                     let changes = trn!(
                         "{n} change",
                         "{n} changes",
-                        n = self.design.blocks.len().saturating_sub(1)
+                        n = self.ed.design.blocks.len().saturating_sub(1)
                     );
                     // (The trims: a click keeps every row's showing, or
                     // lets them go again. Right to left: last first.)
@@ -5712,7 +5336,7 @@ impl Studio {
         if let Some((moving, label, group)) = start {
             let uids = moving
                 .iter()
-                .filter_map(|&i| self.doc.shapes.get(i))
+                .filter_map(|&i| self.ed.doc.shapes.get(i))
                 .map(|s| s.uid)
                 .collect();
             self.dock_ui.layer_drag = Some((uids, label, group));
@@ -5755,7 +5379,7 @@ impl Studio {
                         to != g
                             && !moving
                                 .iter()
-                                .any(|&i| self.doc.shapes[i].groups.contains(to))
+                                .any(|&i| self.ed.doc.shapes[i].groups.contains(to))
                     }),
                     None => moving.iter().any(|&i| self.shown_group(i) != d.group),
                 };
@@ -5801,24 +5425,24 @@ impl Studio {
     /// Give the object with this uid the name typed for it in the Objects
     /// list (one undo step). Nothing typed, or the name it has: no change.
     pub(crate) fn rename_object(&mut self, uid: usize, name: &str) {
-        let Some(i) = self.doc.shapes.iter().position(|s| s.uid == uid) else {
+        let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == uid) else {
             return;
         };
         let name = name.trim();
-        let had = self.names.get(i).cloned().unwrap_or_default();
+        let had = self.ed.names.get(i).cloned().unwrap_or_default();
         if name.is_empty() || name == had.strip_suffix(" (outline)").unwrap_or(&had) {
             return;
         }
         match self.structural(|d| d.rename(i, name)) {
             Ok(()) => {
                 // (Writing the name can move objects in the list.)
-                if let Some(at) = self.doc.shapes.iter().position(|s| s.uid == uid) {
+                if let Some(at) = self.ed.doc.shapes.iter().position(|s| s.uid == uid) {
                     self.set_selection(&[at]);
                 }
-                self.names = self.doc.object_names();
-                self.status = tr!("Renamed to {name}.", name = name);
+                self.ed.names = self.ed.doc.object_names();
+                self.ws.status = tr!("Renamed to {name}.", name = name);
             }
-            Err(e) => self.status = tr!("Couldn't rename it: {error}.", error = e),
+            Err(e) => self.ws.status = tr!("Couldn't rename it: {error}.", error = e),
         }
     }
 
@@ -5830,7 +5454,7 @@ impl Studio {
         let AfterBar { i, next_cut, routed, block_end, thread_end, .. } = bar;
         // (A cut and a stop each their own, as in the Stitch panel: both
         // can be set.)
-        let pr = &self.doc.shapes[i].params;
+        let pr = &self.ed.doc.shapes[i].params;
         let (trim, stop) = (pr.trim == Some(true), pr.stop == Some(true));
         let cut = match next_cut.filter(|_| !trim) {
             // (The next object's Trim Before: taken off there.)
@@ -5909,7 +5533,7 @@ impl Studio {
     /// panel, the one in use turns their stitching off.
     fn kind_bar(&self, ui: &mut egui::Ui, of: &[usize], more: egui::Id) -> Option<Kind> {
         const FEW: usize = 4;
-        let shapes = || of.iter().filter_map(|&i| self.doc.shapes.get(i));
+        let shapes = || of.iter().filter_map(|&i| self.ed.doc.shapes.get(i));
         let kind = |s: &zigzag::svg::Shape| s.params.kind.unwrap_or(Kind::Fill);
         let first = shapes().next().map(kind)?;
         let current = shapes().all(|s| kind(s) == first).then_some(first);
@@ -5989,12 +5613,12 @@ impl Studio {
                 ui.close();
             }
         }
-        if let Some(i) = rename.filter(|&i| i < self.doc.shapes.len())
+        if let Some(i) = rename.filter(|&i| i < self.ed.doc.shapes.len())
             && menu_row(ui, RowIcon::Icon(Icon::Pencil), tr("Rename"), "", false, true).clicked()
         {
-            let label = self.names.get(i).cloned().unwrap_or_default();
+            let label = self.ed.names.get(i).cloned().unwrap_or_default();
             let name = label.strip_suffix(" (outline)").unwrap_or(&label);
-            self.renaming = Some((self.doc.shapes[i].uid, name.to_string(), true));
+            self.renaming = Some((self.ed.doc.shapes[i].uid, name.to_string(), true));
             ui.close();
         }
         let mut command = None;
@@ -6033,8 +5657,8 @@ impl Studio {
         ui.spacing_mut().item_spacing.y = 0.0;
         // Stitch types, each with its icon; a square beside the current one.
         menu_heading(ui, tr("Stitch Type"));
-        let current = self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
-        for k in allowed_kinds(&self.doc.shapes[i]) {
+        let current = self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
+        for k in allowed_kinds(&self.ed.doc.shapes[i]) {
             if menu_row(ui, RowIcon::Kind(k), kind_label(k), "", current == k, true).clicked() {
                 self.set_kind_selected(k);
                 ui.close();
@@ -6069,11 +5693,11 @@ impl Studio {
             return;
         };
         // One path drawing several shapes: offer to split it up.
-        let compound = match &self.doc.shapes[i].geometry {
+        let compound = match &self.ed.doc.shapes[i].geometry {
             zigzag::svg::Geometry::Fill { rings, .. } => rings.len() > 1,
             zigzag::svg::Geometry::Stroke { lines, .. } => lines.len() > 1,
         };
-        if compound && self.doc.lettering(i).is_none() {
+        if compound && self.ed.doc.lettering(i).is_none() {
             menu_separator(ui);
             self.action_row(
                 ui,
@@ -6129,7 +5753,7 @@ impl Studio {
     /// object (click it to select it) and what's wrong, dividers between.
     pub(crate) fn issues_body(&mut self, ui: &mut egui::Ui, max_h: f32) {
         let p = pal_ui(ui);
-        if self.issues.is_empty() {
+        if self.ed.issues.is_empty() {
             egui::Frame::new().inner_margin(ISSUE_PAD).show(ui, |ui| {
                 caption(ui, tr("No problems found."));
             });
@@ -6142,7 +5766,7 @@ impl Studio {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (k, issue) in self.issues.iter().enumerate() {
+                for (k, issue) in self.ed.issues.iter().enumerate() {
                     if k > 0 {
                         divider(ui);
                     }
@@ -6168,7 +5792,7 @@ impl Studio {
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = theme::space::XS;
                                     if let Some(i) = issue.shape {
-                                        let name = self.names.get(i).cloned().unwrap_or_default();
+                                        let name = self.ed.names.get(i).cloned().unwrap_or_default();
                                         ui.add(
                                             egui::Label::new(
                                                 egui::RichText::new(name).size(12.5).color(p.text),
@@ -6191,7 +5815,7 @@ impl Studio {
                         .response
                         .rect;
                     if let Some(i) = issue.shape {
-                        let name = self.names.get(i).cloned().unwrap_or_default();
+                        let name = self.ed.names.get(i).cloned().unwrap_or_default();
                         let r = ui
                             .interact(row, ui.make_persistent_id(("issue", k)), Sense::click())
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -6232,7 +5856,7 @@ impl Studio {
         if self.sel_indices().len() < 2 {
             return false;
         }
-        let kind = |i: usize| self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
+        let kind = |i: usize| self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
         let of = self.subjects();
         of.iter().any(|&i| kind(i) != kind(of[0]))
     }
@@ -6243,7 +5867,7 @@ impl Studio {
         let count = sel.len();
         let what = if count > 1 {
             sel.sort_unstable();
-            match self.doc.shapes[i]
+            match self.ed.doc.shapes[i]
                 .groups
                 .iter()
                 // (The group, or the run of it that Layers lists as one.)
@@ -6258,16 +5882,16 @@ impl Studio {
                 None => trn!("{n} object", "{n} objects", n = count),
             }
         } else {
-            self.names.get(i).cloned().unwrap_or_default()
+            self.ed.names.get(i).cloned().unwrap_or_default()
         };
         // (A shape selected with its own outline is the shape.)
         let what = match self.subjects()[..] {
-            [only] if count > 1 => self.names.get(only).cloned().unwrap_or_default(),
+            [only] if count > 1 => self.ed.names.get(only).cloned().unwrap_or_default(),
             _ => what,
         };
         let stitches: usize = sel
             .iter()
-            .map(|&j| self.design.per_shape.get(j).copied().unwrap_or(0))
+            .map(|&j| self.ed.design.per_shape.get(j).copied().unwrap_or(0))
             .sum();
         // (The count as `fmt_int` writes it: "12,480".)
         Some((
@@ -6289,27 +5913,27 @@ impl Studio {
         // (The step of an appliqué broken apart that every one selected
         // sews, when they all sew the same one; `None` for mixed.)
         let steps_alike = {
-            let first = self.doc.shapes[i].params.step;
-            subjects.iter().all(|&j| self.doc.shapes[j].params.step == first).then_some(first)
+            let first = self.ed.doc.shapes[i].params.step;
+            subjects.iter().all(|&j| self.ed.doc.shapes[j].params.step == first).then_some(first)
         };
         let count = subjects.len();
-        let current = self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
+        let current = self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
         // (All selected sewn the same way: then clicking it again turns them
         // off. Mixed, none is the one in use, and any of them makes all
         // those that can be sewn so this type.)
         let all_current = subjects
             .iter()
-            .all(|&j| self.doc.shapes[j].params.kind.unwrap_or(Kind::Fill) == current);
+            .all(|&j| self.ed.doc.shapes[j].params.kind.unwrap_or(Kind::Fill) == current);
         // The stitch type: the main decision for every object. For multi-
         // selection, count how many selected objects can take each kind.
         let n_fills = subjects
             .iter()
-            .filter(|&&j| matches!(self.doc.shapes[j].geometry, Geometry::Fill { .. }))
+            .filter(|&&j| matches!(self.ed.doc.shapes[j].geometry, Geometry::Fill { .. }))
             .count();
         // (Only what was brought in as a photo can be one: it has the picture.)
-        let n_photos = subjects.iter().filter(|&&j| self.doc.shapes[j].photo.is_some()).count();
+        let n_photos = subjects.iter().filter(|&&j| self.ed.doc.shapes[j].photo.is_some()).count();
         let photo_sewn = subjects.iter().any(|&j| {
-            let s = &self.doc.shapes[j];
+            let s = &self.ed.doc.shapes[j];
             s.photo.is_some() && s.params.kind == Some(Kind::Photo)
         });
         let takes = |k: Kind| match k {
@@ -6317,8 +5941,8 @@ impl Studio {
             Kind::Photo => n_photos,
             _ => n_fills,
         };
-        let filled = matches!(self.doc.shapes[i].geometry, Geometry::Fill { .. });
-        let on_its_line = crate::app::satin_on_its_line(&self.doc.shapes[i]);
+        let filled = matches!(self.ed.doc.shapes[i].geometry, Geometry::Fill { .. });
+        let on_its_line = crate::app::satin_on_its_line(&self.ed.doc.shapes[i]);
         let mut kind_clicked = None;
         let how = self.advanced_rows("stitch");
         let fewer_kinds = self.prefs.compact && how == (Advanced::Folded { open: false });
@@ -6414,7 +6038,7 @@ impl Studio {
         // said of each is there when it's opened.
         if all_current && current == Kind::Satin {
             let mut said: Vec<&str> = Vec::new();
-            for issue in self.issues.iter().filter(|x| {
+            for issue in self.ed.issues.iter().filter(|x| {
                 x.shape == Some(i) && x.message.starts_with(zigzag::checks::SAID_FILLED)
             }) {
                 if !said.contains(&issue.message.as_str()) {
@@ -6422,21 +6046,21 @@ impl Studio {
                 }
             }
             if !said.is_empty() {
-                let of = (self.doc.shapes[i].uid, zigzag::checks::SAID_FILLED);
+                let of = (self.ed.doc.shapes[i].uid, zigzag::checks::SAID_FILLED);
                 theme::callout_brief(ui, of, p.warning, Icon::Warning, &said.join("\n"));
             }
             // And one sewn in rows that turn with it (wider than a satin
             // stitch goes), with the way to a stitch right across it: only
             // as wide as one goes. (Not lettering, whose letters are its
             // font's; nor several objects at once.)
-            let rows = self.issues.iter().find(|x| {
+            let rows = self.ed.issues.iter().find(|x| {
                 x.shape == Some(i) && x.message.starts_with(zigzag::checks::SAID_ROWS)
             });
             if let Some(issue) = rows {
-                let of = (self.doc.shapes[i].uid, zigzag::checks::SAID_ROWS);
+                let of = (self.ed.doc.shapes[i].uid, zigzag::checks::SAID_ROWS);
                 theme::callout_brief(ui, of, p.secondary, Icon::Info, &issue.message);
                 if count == 1
-                    && self.doc.lettering(i).is_none()
+                    && self.ed.doc.lettering(i).is_none()
                     && ui
                         .add(egui::Button::new(tr("Narrow to Satin Width")).small())
                         .on_hover_text(tr!(
@@ -6461,15 +6085,18 @@ impl Studio {
             return;
         }
         // The thread color is picked from the swatch in the tool strip.
-        let f = self.doc.settings.fabric();
+        let f = self.ed.doc.settings.fabric();
         theme::section_break(ui);
 
-        let default_width = design::default_satin_width(&self.doc.shapes[i]);
+        let default_width = design::default_satin_width(&self.ed.doc.shapes[i]);
         // Only a satin needs its width (worked out once, not every frame;
         // not at all while its text is being typed, when every keystroke
         // would mean finding the rails of every letter again; and not
         // before its stitches are planned: see `satin_info_shown`).
-        let satin_width = if current == Kind::Satin && !self.typing_into(i) {
+        let satin_width = if current == Kind::Satin
+            && !self.typing_into(i)
+            && self.ed.doc.shapes[i].stitches.is_none()
+        {
             self.satin_info_shown(i)
                 .map_or(default_width, |info| info.mean_width)
         } else if current == Kind::Satin {
@@ -6478,21 +6105,21 @@ impl Studio {
             0.0
         };
         // (What the settings are of, for where their rows are.)
-        let uids: Vec<usize> = subjects.iter().map(|&j| self.doc.shapes[j].uid).collect();
+        let uids: Vec<usize> = subjects.iter().map(|&j| self.ed.doc.shapes[j].uid).collect();
         let of = (self.active_tab(), uids, current);
         let mut to_angle_tool = false;
         let mut follow_shape = false;
         // (A line on any of the objects shown here, not only the first:
         // Sew Straight takes every one of them away.)
-        let any_line = self.doc.shapes[i].params.guide.is_some()
-            || self.sewn_alike(i).into_iter().any(|j| self.doc.shapes[j].params.guide.is_some());
+        let any_line = self.ed.doc.shapes[i].params.guide.is_some()
+            || self.sewn_alike(i).into_iter().any(|j| self.ed.doc.shapes[j].params.guide.is_some());
         let mut sew_straight = false;
         let mut lay_rows: Option<zigzag::document::RowShape> = None;
         // Which row icon is lit: none of a line laid by hand. (Worked out
         // again only when the line, its angle or the outline changes: an
         // arc is searched for.)
         let row_shape = {
-            let s = &self.doc.shapes[i];
+            let s = &self.ed.doc.shapes[i];
             let mut made: u64 = 0xcbf29ce484222325;
             let mut mix = |v: f64| made = (made ^ v.to_bits()).wrapping_mul(0x100000001b3);
             mix(s.params.fill_angle());
@@ -6501,12 +6128,12 @@ impl Studio {
                     mix(v);
                 }
             }
-            let key = (s.uid, self.doc.plan_rev(), made);
+            let key = (s.uid, self.ed.doc.plan_rev(), made);
             let id = egui::Id::unique("row-shape");
             match ui.data(|d| d.get_temp::<((usize, u64, u64), Option<(zigzag::document::RowShape, bool)>)>(id)) {
                 Some((k, v)) if k == key => v,
                 _ => {
-                    let v = s.params.guide.as_ref().and_then(|_| self.doc.row_shape(i));
+                    let v = s.params.guide.as_ref().and_then(|_| self.ed.doc.row_shape(i));
                     ui.data_mut(|d| d.insert_temp(id, (key, v)));
                     v
                 }
@@ -6515,22 +6142,22 @@ impl Studio {
         // (Their angles as they were, to turn the lines of those whose
         // angle is set.)
         let angles_were: Vec<(usize, f64)> =
-            subjects.iter().map(|&j| (j, self.doc.shapes[j].params.fill_angle())).collect();
-        let color_now = self.doc.shapes[i].color;
+            subjects.iter().map(|&j| (j, self.ed.doc.shapes[j].params.fill_angle())).collect();
+        let color_now = self.ed.doc.shapes[i].color;
         // (As it was, to tell what's changed for the rest of the selection.)
-        let was = (count > 1).then(|| self.doc.shapes[i].params.clone());
+        let was = (count > 1).then(|| self.ed.doc.shapes[i].params.clone());
         // (The cloth each photo is for, as it was: its thread goes with it.)
         let cloths_were: Vec<(usize, bool)> = subjects
             .iter()
-            .filter(|&&j| current == Kind::Photo && self.doc.shapes[j].params.kind == Some(Kind::Photo))
-            .map(|&j| (j, self.doc.shapes[j].params.dark == Some(true)))
+            .filter(|&&j| current == Kind::Photo && self.ed.doc.shapes[j].params.kind == Some(Kind::Photo))
+            .map(|&j| (j, self.ed.doc.shapes[j].params.dark == Some(true)))
             .collect();
         let mixed = {
-            let shapes = &self.doc.shapes;
+            let shapes = &self.ed.doc.shapes;
             let rest: Vec<_> = subjects[1..].iter().map(|&j| &shapes[j]).collect();
             Mixed::of(&shapes[i], &rest, &f)
         };
-        let pr = &mut self.doc.shapes[i].params;
+        let pr = &mut self.ed.doc.shapes[i].params;
         let mut rows = |fm: &mut Form| match current {
             Kind::Fill => {
                 if fm.basic() {
@@ -7534,12 +7161,12 @@ impl Studio {
             theme::advanced_form(ui, "stitch-form", &mut rows);
         }
         if let Some(was) = was
-            && (self.doc.shapes[i].params != was || mixed.was_set().is_some())
+            && (self.ed.doc.shapes[i].params != was || mixed.was_set().is_some())
         {
-            let now = self.doc.shapes[i].params.clone();
+            let now = self.ed.doc.shapes[i].params.clone();
             for j in self.sewn_alike(i) {
                 crate::app::share_changes_with(
-                    &mut self.doc.shapes[j],
+                    &mut self.ed.doc.shapes[j],
                     &was,
                     &now,
                     mixed.was_set(),
@@ -7549,18 +7176,18 @@ impl Studio {
         }
         if sew_straight {
             for j in self.sewn_alike(i) {
-                self.doc.shapes[j].params.guide = None;
+                self.ed.doc.shapes[j].params.guide = None;
             }
         }
         // A fill's line goes round with its angle: laid again, or turned.
         for (j, from) in angles_were {
-            let p = &self.doc.shapes[j].params;
+            let p = &self.ed.doc.shapes[j].params;
             if p.guide.is_some() && p.fill_angle() != from {
-                self.doc.turn_line(j, from);
+                self.ed.doc.turn_line(j, from);
             }
         }
         if to_angle_tool {
-            self.tool = Tool::Angle;
+            self.set_tool(Tool::Angle);
         }
         if follow_shape {
             self.follow_shape_selected();
@@ -7577,7 +7204,7 @@ impl Studio {
             } else {
                 0
             };
-        for issue in self.issues.iter().filter(|x| {
+        for issue in self.ed.issues.iter().filter(|x| {
             // (Said already, under the stitch types.)
             x.shape == Some(i)
                 && !x.message.starts_with(zigzag::checks::SAID_FILLED)
@@ -7594,7 +7221,7 @@ impl Studio {
                 .chars()
                 .filter(|c| !c.is_ascii_digit())
                 .collect();
-            let of = (self.doc.shapes[i].uid, about);
+            let of = (self.ed.doc.shapes[i].uid, about);
             theme::callout_brief(ui, of, c, icon, &issue.message);
         }
         // (In the controls' column, under the rows it resets, not out in
@@ -7625,9 +7252,9 @@ impl Studio {
             // What the panel shows goes back: how they're stitched, and for
             // one object, its Sewing.
             for j in self.sewn_alike(i) {
-                crate::app::reset_settings(&mut self.doc.shapes[j]);
+                crate::app::reset_settings(&mut self.ed.doc.shapes[j]);
             }
-            let shape = &mut self.doc.shapes[i];
+            let shape = &mut self.ed.doc.shapes[i];
             crate::app::reset_settings(shape);
             if count == 1 {
                 let pr = &mut shape.params;
@@ -7642,7 +7269,7 @@ impl Studio {
                 }
                 // (And the route it's gone on from by.)
                 if let Some(j) = self.route_to_take_off(i) {
-                    self.doc.shapes[j].params.via = None;
+                    self.ed.doc.shapes[j].params.via = None;
                 }
             }
         }
@@ -7650,7 +7277,7 @@ impl Studio {
         // the thread that shows on it, as the Trace Image window gives it:
         // unless it's been given one of its own.
         for (j, was) in cloths_were {
-            let shape = &mut self.doc.shapes[j];
+            let shape = &mut self.ed.doc.shapes[j];
             let now = shape.params.dark == Some(true);
             let thread = |dark: bool| {
                 if dark { zigzag::photo::LIGHT_THREAD } else { zigzag::photo::FlashOptions::default().thread }
@@ -7674,11 +7301,11 @@ impl Studio {
         let advanced = matches!(how, Advanced::Shown | Advanced::Folded { open: true });
         // (What's said of the thread about it, as it is: to tell a change.)
         let said = |q: &Params| (q.trim, q.trim_before, q.stop, q.join);
-        let was = self.doc.shapes[i].params.clone();
+        let was = self.ed.doc.shapes[i].params.clone();
         let (routed, kept) = (self.routed_next(i).is_some(), self.route_to_take_off(i));
         // (A route's taken off with what it's changed for.)
         let mut unroute = None;
-        let pr = &mut self.doc.shapes[i].params;
+        let pr = &mut self.ed.doc.shapes[i].params;
         let set = pr.start.is_some()
             || routed
             || pr.end.is_some()
@@ -7691,7 +7318,7 @@ impl Studio {
         }
         theme::section_break(ui);
         let p = pal_ui(ui);
-        let picking = self.view_tools.marker_pick;
+        let picking = self.ws.view_tools.marker_pick;
         let mut trim_before = None;
         let mut pick: Option<Option<Marker>> = None;
         form_for(ui, "sewing-form", advanced, |fm| {
@@ -7883,15 +7510,15 @@ impl Studio {
             });
         });
         if let Some(on) = trim_before {
-            let shape = &mut self.doc.shapes[i];
+            let shape = &mut self.ed.doc.shapes[i];
             shape.params.trim_before = shape.trim_before_setting(on);
         }
         // A cut, a stop or a join changed here: made as a row's bar makes
         // it, the object's block kept in the order listed (see
         // `Self::block_pin`), in one undo step.
-        let unroute = unroute.filter(|&j| self.doc.shapes[j].params.via.is_some());
-        if said(&self.doc.shapes[i].params) != said(&was) || unroute.is_some() {
-            let new = std::mem::replace(&mut self.doc.shapes[i].params, was);
+        let unroute = unroute.filter(|&j| self.ed.doc.shapes[j].params.via.is_some());
+        if said(&self.ed.doc.shapes[i].params) != said(&was) || unroute.is_some() {
+            let new = std::mem::replace(&mut self.ed.doc.shapes[i].params, was);
             let pin = self.block_pin(&self.sequence_order(), &[i]);
             let done = self.structural(|d| {
                 d.shapes[i].params = new;
@@ -7902,13 +7529,13 @@ impl Studio {
                 Ok(())
             });
             if done.is_ok() {
-                self.dock_ui.sequence_listed = pin.uids;
+                self.ws.sequence_listed = pin.uids;
             }
         }
         if let Some(m) = pick {
-            self.view_tools.marker_pick = m;
+            self.ws.view_tools.marker_pick = m;
             if let Some(m) = m {
-                self.status = match m {
+                self.ws.status = match m {
                     Marker::Start => {
                         tr("Click on the object's outline where it should start sewing. Esc cancels.")
                     }
@@ -7924,7 +7551,7 @@ impl Studio {
 
     fn document_body(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.y = theme::space::S;
-        let fabric = self.doc.settings.fabric();
+        let fabric = self.ed.doc.settings.fabric();
         let how = self.advanced_rows("document");
         let usual = zigzag::document::Settings::default();
         let of = self.active_tab();
@@ -7944,7 +7571,7 @@ impl Studio {
                         .show_value(ui, |ui| {
                             for f in FABRICS {
                                 ui.selectable_value(
-                                    &mut self.doc.settings.fabric,
+                                    &mut self.ed.doc.settings.fabric,
                                     f.id.to_string(),
                                     tr(f.name),
                                 )
@@ -7957,30 +7584,33 @@ impl Studio {
                 });
                 // The hoops to choose from: the machine's, then the standard
                 // ones. Any other size is a custom hoop.
-                let hoops = self.hoop_menu();
-                let here = self.doc.settings.hoop;
-                let listed = hoops
-                    .iter()
-                    .position(|x| zigzag::machine::profile::same_hoop(x.0, here));
-                let custom = self.hoop_custom || listed.is_none();
+                let here = self.ed.doc.settings.hoop;
+                let listed_label = (!self.hoop_custom)
+                    .then(|| self.hoop_selected_label(here))
+                    .flatten();
+                let custom = self.hoop_custom || listed_label.is_none();
                 fm.row(tr("Hoop"), |ui, lid| {
                     egui::ComboBox::from_id_salt("hoop")
-                        .selected_text(theme::value_text(ui, match listed {
-                            Some(k) if !self.hoop_custom && theme::snug(ui) => before_note(&hoops[k].1),
-                            Some(k) if !self.hoop_custom => hoops[k].1.as_str(),
-                            _ => trc("hoop", "Custom"),
+                        .selected_text(theme::value_text(ui, match listed_label.as_deref() {
+                            Some(name) if theme::snug(ui) => before_note(name),
+                            Some(name) => name,
+                            None => trc("hoop", "Custom"),
                         }))
                         .width(ui.available_width().min(170.0))
                         .truncate()
                         .height(400.0)
                         .show_value(ui, |ui| {
+                            let hoops = self.hoop_menu();
+                            let listed = hoops
+                                .iter()
+                                .position(|x| zigzag::machine::profile::same_hoop(x.0, here));
                             for (k, (size, name, rule)) in hoops.iter().enumerate() {
                                 if *rule {
                                     ui.separator();
                                 }
                                 let on = !custom && listed == Some(k);
                                 if ui.selectable_label(on, name).clicked() {
-                                    self.doc.settings.hoop = *size;
+                                    self.ed.doc.settings.hoop = *size;
                                     self.hoop_custom = false;
                                 }
                             }
@@ -8001,7 +7631,7 @@ impl Studio {
                 if custom {
                     // The sewing field of any other frame, width by height.
                     fm.row(tr("Size"), |ui, lid| {
-                        let (w, h) = &mut self.doc.settings.hoop;
+                        let (w, h) = &mut self.ed.doc.settings.hoop;
                         let side = zigzag::document::HOOP_SIDE_MM;
                         {
                             let field = crate::units::field_mm(ui, w, side.clone(), 1.0);
@@ -8022,23 +7652,31 @@ impl Studio {
                 }
             }
             fm.group(tr("Sewing"), |fm| {
-                if fm.advanced(self.doc.settings.remove_overlaps != usual.remove_overlaps) {
+                if fm.advanced(self.ed.doc.settings.remove_overlaps != usual.remove_overlaps) {
                     fm.item(tr("Layers"), |ui| {
-                        ui.checkbox(&mut self.doc.settings.remove_overlaps, tr("Remove overlaps"))
+                        ui.checkbox(&mut self.ed.doc.settings.remove_overlaps, tr("Remove overlaps"))
                             .on_hover_text(tr(
                                 "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)",
                             ));
                     });
                 }
-                if fm.rare(self.doc.settings.hat_order) {
+                if fm.advanced(self.ed.doc.settings.group_colors != usual.group_colors) {
+                    fm.item(tr("Threads"), |ui| {
+                        ui.checkbox(&mut self.ed.doc.settings.group_colors, tr("Group threads"))
+                            .on_hover_text(tr(
+                                "Sew each thread in as few goes as the layering allows, so there are fewer thread changes. Off: sewn exactly in the order listed. Objects moved by hand in the Sequence view stay where they're put either way.",
+                            ));
+                    });
+                }
+                if fm.rare(self.ed.doc.settings.hat_order) {
                     fm.item(tr("Order"), |ui| {
-                        ui.checkbox(&mut self.doc.settings.hat_order, tr("Cap order"))
+                        ui.checkbox(&mut self.ed.doc.settings.hat_order, tr("Cap order"))
                             .on_hover_text(tr("Sew from the center out and the bottom up, grouping colors, so puckering is pushed away"));
                     });
                 }
-                if fm.advanced(self.doc.settings.over_sewn != usual.over_sewn) {
+                if fm.advanced(self.ed.doc.settings.over_sewn != usual.over_sewn) {
                     fm.item(tr("Travel"), |ui| {
-                        ui.checkbox(&mut self.doc.settings.over_sewn, tr("Sew over fill"))
+                        ui.checkbox(&mut self.ed.doc.settings.over_sewn, tr("Sew over fill"))
                             .on_hover_text(tr(
                                 "Where the thread can't get from one part of an object to the next out of sight (under stitches still to come, or under what's sewn on top): off, it's cut; on, it's sewn over the fill already there. On saves cuts, and the running stitch shows on top of the fill.",
                             ));
@@ -8049,15 +7687,15 @@ impl Studio {
                 // (Connect and Blend, which trade cuts for thread that shows,
                 // are in Object › Simplify Design…, with what they save.)
                 fm.row(tr("Preview on"), |ui, lid| {
-                    ui.color_edit_button_srgb(&mut self.doc.settings.cloth)
+                    ui.color_edit_button_srgb(&mut self.ed.doc.settings.cloth)
                         .labelled_by(lid)
                         .on_hover_text(tr("Your hat's color, for the preview (saved with the design; doesn't change the stitches)"));
-                    if crate::cloth_view::picker(ui, &mut self.doc.settings, &mut self.prefs.fabric_list) {
+                    if crate::cloth_view::picker(ui, &mut self.ed.doc.settings, &mut self.prefs.fabric_list) {
                         self.prefs.save();
                     }
                 });
             }
-            if fm.advanced(self.doc.settings.narrow_satin_mm != usual.narrow_satin_mm) {
+            if fm.advanced(self.ed.doc.settings.narrow_satin_mm != usual.narrow_satin_mm) {
                 self.narrow_satin_row(fm);
             }
         };
@@ -8181,6 +7819,12 @@ enum RowCommand {
 /// One choice of a letter's bar: its mark, lit while it's the one set,
 /// named when pointed at. True when clicked.
 fn mark_button(ui: &mut egui::Ui, p: &theme::Pal, mark: Mark, label: &str, on: bool) -> bool {
+    mark_toggle(ui, p, mark, label, label, on)
+}
+
+/// [`mark_button`], named `label` and explained by `tip` when pointed at
+/// (the Text panel's Link row).
+pub(crate) fn mark_toggle(ui: &mut egui::Ui, p: &theme::Pal, mark: Mark, label: &str, tip: &str, on: bool) -> bool {
     let (r, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, label));
     if on {
@@ -8196,7 +7840,7 @@ fn mark_button(ui: &mut egui::Ui, p: &theme::Pal, mark: Mark, label: &str, on: b
         p.secondary
     };
     paint_mark(ui.painter(), r, mark, ink);
-    resp.on_hover_text(label).clicked()
+    resp.on_hover_text(tip).clicked()
 }
 
 /// A mark in a Sequence row's two command places.
@@ -8603,6 +8247,67 @@ pub(crate) fn choose_in_sewing_menu(h: &mut egui_kittest::Harness<'_, Studio>, m
     h.run_steps(3);
 }
 
+impl Studio {
+    /// `Editor::block_pin` (in `zigzag::editor::sequence`).
+    pub(crate) fn block_pin(&self, listed: &[usize], of: &[usize]) -> BlockPin {
+        self.ed.block_pin(listed, of)
+    }
+
+    /// `Workspace::sequence_order` (in `zigzag::editor::sequence`).
+    pub(crate) fn sequence_order(&self) -> Vec<usize> {
+        self.ws.sequence_order(&self.ed)
+    }
+
+    /// `Editor::color_runs_hid` (in `zigzag::editor::sequence`).
+    #[allow(clippy::type_complexity)]
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn color_runs_hid(&self, order: &[usize]) -> Vec<(Option<[u8; 3]>, Vec<usize>, Option<[u8; 3]>)> {
+        self.ed.color_runs_hid(order)
+    }
+}
+
+impl Studio {
+    /// `Workspace::sequence_runs` (in `zigzag::editor::sequence`), with the window told and answered.
+    pub(crate) fn sequence_runs(&self) -> Vec<SeqRun> {
+        self.tell_ws();
+        self.ws.sequence_runs(&self.ed)
+    }
+
+    /// `Workspace::sequence_blocks` (in `zigzag::editor::sequence`), with the window told and answered.
+    pub fn sequence_blocks(&self) -> Vec<(Option<[u8; 3]>, Vec<usize>)> {
+        self.tell_ws();
+        self.ws.sequence_blocks(&self.ed)
+    }
+
+    /// `Workspace::sequence_move` (in `zigzag::editor::sequence`), with the window told and answered.
+    pub(crate) fn sequence_move(&mut self, moving: &[usize], before: usize) -> bool {
+        self.tell_ws();
+        let r = self.ws.sequence_move(&mut self.ed, moving, before);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::sequence_apply` (in `zigzag::editor::tools::sequence`), with the window told and answered.
+    pub fn sequence_apply(
+        &mut self,
+        blocks: &[(Option<[u8; 3]>, Vec<usize>)],
+        now: Vec<usize>,
+        moved: &[usize],
+    ) -> bool {
+        self.tell_ws();
+        let r = self.ws.sequence_apply(&mut self.ed, blocks, now, moved);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::sequence_step_color` (in `zigzag::editor::tools::sequence`), with the window told and answered.
+    pub(crate) fn sequence_step_color(&mut self, delta: isize) {
+        self.tell_ws();
+        self.ws.sequence_step_color(&mut self.ed, delta);
+        self.after_ws();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -8713,10 +8418,10 @@ mod tests {
         // A file's text that has them: Strokes puts it back, and the row
         // goes.
         let mut h = open("H_satin_overlap");
-        assert_eq!(h.state().doc.shapes[0].params.overlap, Some(true));
+        assert_eq!(h.state().ed.doc.shapes[0].params.overlap, Some(true));
         h.get_by_label("Strokes").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].params.overlap, None);
+        assert_eq!(h.state().ed.doc.shapes[0].params.overlap, None);
         assert!(h.query_by_label("Overlapping").is_none());
     }
 
@@ -8741,7 +8446,7 @@ mod tests {
         }
         h.get_by_label("Remove").click();
         h.run_steps(3);
-        assert!(h.state().doc.shapes[0].params.motif.is_none());
+        assert!(h.state().ed.doc.shapes[0].params.motif.is_none());
         assert!(h.query_by_label("Layout").is_none());
         // A plain fill has no Pattern row, with every setting shown too:
         // there'd be nothing in it.
@@ -8771,7 +8476,7 @@ mod tests {
         // Cut unless it's asked to be mitred where that's clean (Auto) or
         // everywhere; and back.
         let p = |h: &Harness<Studio>| {
-            let p = &h.state().doc.shapes[0].params;
+            let p = &h.state().ed.doc.shapes[0].params;
             (p.cut, p.mitred)
         };
         assert_eq!(p(&h), (None, None));
@@ -8805,7 +8510,7 @@ mod tests {
         h.state_mut().dock.active[crate::dock::PanelId::Objects.index()] = Some(crate::dock::PanelId::Objects);
         h.state_mut().set_document(doc);
         h.run_steps(4);
-        let order = |h: &Harness<'_, Studio>| h.state().names.clone();
+        let order = |h: &Harness<'_, Studio>| h.state().ed.names.clone();
         let row = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_label(name)
                 .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ListItem)
@@ -8846,9 +8551,9 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().dock_ui.layer_drag.is_none());
         assert_eq!(order(&h), ["one", "two", "four", "three"]);
-        assert_eq!(h.state().undo.len(), 1, "one undo step");
+        assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
         // The order is the file's: it comes back from it.
-        let saved = h.state().doc.to_svg().unwrap();
+        let saved = h.state().ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&saved, "t", None).unwrap();
         assert_eq!(
             zigzag::svg::display_names(&again.shapes),
@@ -8863,7 +8568,7 @@ mod tests {
         let (from, last) = (row(&h, "four"), row(&h, "one"));
         drag(&mut h, from.center(), last.center() + Vec2::new(0.0, 40.0));
         assert_eq!(order(&h), ["four", "one", "three", "two"]);
-        assert_eq!(h.state().undo.len(), 3);
+        assert_eq!(h.state().ed.undo.len(), 3);
 
         // Dropped where it is already, or outside the list: nothing, and
         // nothing to undo. A click still just selects.
@@ -8871,7 +8576,7 @@ mod tests {
         drag(&mut h, at.center(), at.center() + Vec2::new(0.0, 6.0));
         drag(&mut h, at.center(), at.center() - Vec2::new(400.0, 0.0));
         assert_eq!(order(&h), ["four", "one", "three", "two"]);
-        assert_eq!(h.state().undo.len(), 3);
+        assert_eq!(h.state().ed.undo.len(), 3);
         h.get_by_label("three").click();
         h.run_steps(2);
         assert_eq!(h.state().sel_index(), Some(2));
@@ -8928,7 +8633,7 @@ mod tests {
         h.state_mut().dock.active[crate::dock::PanelId::Objects.index()] = Some(crate::dock::PanelId::Objects);
         h.state_mut().set_document(doc);
         h.run_steps(4);
-        let order = |h: &Harness<'_, Studio>| h.state().names.clone();
+        let order = |h: &Harness<'_, Studio>| h.state().ed.names.clone();
         let row = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_label(name)
                 .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ListItem)
@@ -8964,7 +8669,7 @@ mod tests {
         let (from, onto) = (row(&h, "other"), row(&h, "pair"));
         drag(&mut h, from.center(), onto.center() + Vec2::new(0.0, 6.0));
         assert_eq!(order(&h), ["other", "left", "right", "solo"]);
-        assert_eq!(h.state().undo.len(), 3);
+        assert_eq!(h.state().ed.undo.len(), 3);
     }
 
     #[test]
@@ -8986,7 +8691,7 @@ mod tests {
             );
         h.state_mut().set_document(doc);
         h.run_steps(4);
-        let order = |h: &Harness<'_, Studio>| h.state().names.clone();
+        let order = |h: &Harness<'_, Studio>| h.state().ed.names.clone();
         let row = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_label(name)
                 .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ListItem)
@@ -8995,7 +8700,7 @@ mod tests {
         };
         // A block's bar: its number, and its thread's name.
         let bar = |h: &Harness<'_, Studio>, k: usize, c: [u8; 3]| {
-            let (_, name, number) = crate::threads::nearest(h.state().view_tools.brand, c);
+            let (_, name, number) = crate::threads::nearest(h.state().brand, c);
             format!("{k}  {}", crate::threads::label(name, number))
         };
         let (red, green, blue) = ([0xc0, 0, 0], [0, 0xa0, 0], [0, 0, 0xc0]);
@@ -9073,7 +8778,7 @@ mod tests {
         assert!(h.query_by_label(&reds).is_some());
 
         // In cap order the plan decides: nothing moves.
-        h.state_mut().doc.settings.hat_order = true;
+        h.state_mut().ed.doc.settings.hat_order = true;
         h.run_steps(3);
         let was = order(&h);
         let (from, onto) = (row(&h, "other"), row(&h, "solo"));
@@ -9081,7 +8786,7 @@ mod tests {
         assert_eq!(order(&h), was);
 
         // Back to the stack: the same objects, the top one first.
-        h.state_mut().doc.settings.hat_order = false;
+        h.state_mut().ed.doc.settings.hat_order = false;
         h.get_by_label("Layers tab").click();
         h.run_steps(3);
         assert!(h.query_by_label(&reds).is_none());
@@ -9111,7 +8816,7 @@ mod tests {
         h.run_steps(4);
         let sewn = |h: &Harness<'_, Studio>| -> Vec<String> {
             let s = h.state();
-            s.design.sew_order.iter().map(|&i| s.names[i].clone()).collect()
+            s.ed.design.sew_order.iter().map(|&i| s.ed.names[i].clone()).collect()
         };
         let row = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_label(name)
@@ -9143,9 +8848,9 @@ mod tests {
         // listed: the document's now, and every object's to keep.
         let (from, onto) = (row(&h, "d"), row(&h, "b"));
         drag(&mut h, from.center(), onto.center() - Vec2::new(0.0, 6.0));
-        assert_eq!(h.state().names, ["a", "d", "b", "c"]);
+        assert_eq!(h.state().ed.names, ["a", "d", "b", "c"]);
         assert_eq!(sewn(&h), ["a", "d", "b", "c"]);
-        assert!(h.state().doc.shapes.iter().all(|s| s.params.keep == Some(true)));
+        assert!(h.state().ed.doc.shapes.iter().all(|s| s.params.keep == Some(true)));
         assert!(row(&h, "d").top() < row(&h, "b").top());
         // The arrows too.
         h.state_mut().set_selection(&[3]);
@@ -9154,7 +8859,7 @@ mod tests {
         h.run_steps(4);
         assert_eq!(sewn(&h), ["a", "d", "c", "b"]);
         // It's saved with the design.
-        let saved = h.state().doc.to_svg().unwrap();
+        let saved = h.state().ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&saved, "t", None).unwrap();
         assert!(again.shapes.iter().all(|s| s.params.keep == Some(true)));
 
@@ -9163,14 +8868,14 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("Reset Sequence Order").click();
         h.run_steps(4);
-        assert!(h.state().doc.shapes.iter().all(|s| s.params.keep.is_none()));
+        assert!(h.state().ed.doc.shapes.iter().all(|s| s.params.keep.is_none()));
         assert_eq!(sewn(&h), ["a", "b", "c", "d"]);
 
         // An object that stops the machine ends its block: what's sewn
         // after it, in the same thread, is a block of its own, marked.
         assert_eq!(h.state().sequence_blocks().len(), 1);
         assert!(h.query_by_label_contains("stop").is_none());
-        h.state_mut().doc.shapes[1].params.stop = Some(true);
+        h.state_mut().ed.doc.shapes[1].params.stop = Some(true);
         h.state_mut().replan();
         h.run_steps(3);
         assert_eq!(h.state().sequence_blocks().len(), 2);
@@ -9192,14 +8897,14 @@ mod tests {
         s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
         s.replan();
         let listed = |s: &Studio| -> Vec<String> {
-            let names = s.doc.object_names();
+            let names = s.ed.doc.object_names();
             s.sequence_blocks()
                 .iter()
                 .flat_map(|b| b.1.iter().map(|&i| names[i].clone()))
                 .collect()
         };
         let at = |s: &Studio, name: &str| {
-            s.doc.object_names().iter().position(|n| n == name).unwrap()
+            s.ed.doc.object_names().iter().position(|n| n == name).unwrap()
         };
         assert_eq!(listed(&s), ["a", "b", "c", "d"]);
         // d is put before b. A big design's plan comes later, off this
@@ -9211,9 +8916,9 @@ mod tests {
         assert_eq!(listed(&s), ["a", "d", "b", "c"]);
         // Another move before the plan's here moves what's listed.
         assert!(s.sequence_move(&[at(&s, "c")], at(&s, "d")));
-        assert_eq!(s.doc.object_names(), ["a", "c", "d", "b"]);
+        assert_eq!(s.ed.doc.object_names(), ["a", "c", "d", "b"]);
         assert_eq!(listed(&s), ["a", "c", "d", "b"]);
-        assert!(s.doc.shapes.iter().all(|x| x.params.keep == Some(true)));
+        assert!(s.ed.doc.shapes.iter().all(|x| x.params.keep == Some(true)));
         s.replan();
         assert_eq!(listed(&s), ["a", "c", "d", "b"]);
     }
@@ -9259,14 +8964,14 @@ mod tests {
         h.state_mut().set_document(doc);
         h.state_mut().dock.active[PanelId::Objects.index()] = Some(PanelId::Sequence);
         h.run_steps(4);
-        let one = h.state().doc.object_names().iter().position(|n| n == "one").unwrap();
+        let one = h.state().ed.doc.object_names().iter().position(|n| n == "one").unwrap();
         // Each row has its two places (for a pointer, or a screen reader),
         // with nothing set in either.
         assert_eq!(h.query_all_by_label("After this object").count(), 2);
         assert_eq!(h.query_all_by_label("Before this object").count(), 0, "one place a row");
-        let p = &h.state().doc.shapes[one].params;
+        let p = &h.state().ed.doc.shapes[one].params;
         assert_eq!((p.trim_before, p.trim, p.stop), (None, None, None));
-        let blocks = h.state().design.blocks.len();
+        let blocks = h.state().ed.design.blocks.len();
         // After the first: its menu, and Stop from it. A stop in the same
         // thread is a block more at the machine, and a step to undo.
         let after = h.query_all_by_label("After this object").next().unwrap().rect();
@@ -9283,10 +8988,10 @@ mod tests {
         h.run_steps(4);
         h.state_mut().plan_now();
         h.run_steps(2);
-        let p = &h.state().doc.shapes[one].params;
+        let p = &h.state().ed.doc.shapes[one].params;
         assert_eq!((p.trim, p.stop), (None, Some(true)));
-        assert_eq!(h.state().design.blocks.len(), blocks + 1);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.design.blocks.len(), blocks + 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         // A cut too (each its own); then both off: ZigZag decides.
         h.query_all_by_label("After this object").next().unwrap().click();
         h.run_steps(4);
@@ -9297,7 +9002,7 @@ mod tests {
         assert_eq!(h.query_all_by_label("Trim After").count(), 2, "its name, in a tip");
         h.query_all_by_label("Trim After").next().unwrap().click();
         h.run_steps(4);
-        let p = &h.state().doc.shapes[one].params;
+        let p = &h.state().ed.doc.shapes[one].params;
         assert_eq!((p.trim, p.stop), (Some(true), Some(true)));
         // The ones set, clicked again: off.
         for set in ["Trim After", "Stop"] {
@@ -9306,13 +9011,13 @@ mod tests {
             h.get_by_label(set).click();
             h.run_steps(4);
         }
-        let p = &h.state().doc.shapes[one].params;
+        let p = &h.state().ed.doc.shapes[one].params;
         assert_eq!((p.trim, p.stop), (None, None));
         // The count of trims under the list: a click keeps every row's
         // showing (the panel menu's Always Show Trims), another lets
         // them go.
         assert!(!h.state().dock.sequence_commands, "pointed at or selected, to begin with");
-        let trims = h.state().design.trim_count();
+        let trims = h.state().ed.design.trim_count();
         let label = if trims == 1 { "1 trim".to_string() } else { format!("{trims} trims") };
         h.get_by_label(&label).click();
         h.run_steps(3);
@@ -9325,24 +9030,24 @@ mod tests {
     #[test]
     fn the_sequence_numbers_its_bars_as_the_machine_numbers_its_blocks() {
         // A red square wholly under a blue one (it sews nothing), a band,
-        // and a red square again.
+        // and a red square again, over the band's end (so after it).
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm" viewBox="0 0 100 40">
             <rect id="under" x="8" y="8" width="10" height="10" fill="#c00000"/>
             <rect id="over" x="5" y="5" width="16" height="16" fill="#0000c0"/>
             <rect id="band" x="30" y="5" width="30" height="4" fill="#00a000"/>
-            <rect id="last" x="70" y="5" width="15" height="15" fill="#c00000"/>
+            <rect id="last" x="55" y="5" width="15" height="15" fill="#c00000"/>
         </svg>"##;
         let mut s = Studio::with_file(None, None);
         s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
         s.replan();
-        let names = s.doc.object_names();
+        let names = s.ed.doc.object_names();
         let under = names.iter().position(|n| n == "under").unwrap();
         let band = names.iter().position(|n| n == "band").unwrap();
-        assert_eq!(s.design.per_shape[under], 0, "covered: nothing to sew");
+        assert_eq!(s.ed.design.per_shape[under], 0, "covered: nothing to sew");
         // No bar of its own for what the machine never sews: the bars are
         // the machine's blocks, numbered as it numbers them.
         let runs = s.sequence_runs();
-        assert_eq!(s.design.blocks.len(), 3);
+        assert_eq!(s.ed.design.blocks.len(), 3);
         assert_eq!(runs.len(), 3);
         assert!(runs[0].members.contains(&under));
         let at: Vec<_> = runs.iter().map(|r| r.at).collect();
@@ -9350,12 +9055,12 @@ mod tests {
         // The band as a satin in two threads: two blocks at the machine,
         // one bar here, numbered for both, and what's after it numbered
         // as the machine has it.
-        s.doc.shapes[band].params.kind = Some(Kind::Satin);
-        s.doc.shapes[band].params.colors = Some(vec![[0, 0xa0, 0], [0xe0, 0xc0, 0]]);
+        s.ed.doc.shapes[band].params.kind = Some(Kind::Satin);
+        s.ed.doc.shapes[band].params.colors = Some(vec![[0, 0xa0, 0], [0xe0, 0xc0, 0]]);
         s.replan();
         let runs = s.sequence_runs();
-        let blocks = s.design.blocks.len();
-        assert_eq!(blocks, 4, "{:?}", s.design.block_shapes);
+        let blocks = s.ed.design.blocks.len();
+        assert_eq!(blocks, 4, "{:?}", s.ed.design.block_shapes);
         assert_eq!(runs.len(), 3);
         assert_eq!(runs[1].members, [band]);
         assert_eq!(runs[1].at, Some((2, 3)));
@@ -9383,8 +9088,8 @@ mod tests {
         h.state_mut().replan();
         h.run_steps(4);
         let s = h.state();
-        assert_eq!(s.design.trim_count(), 1);
-        let first = s.design.sew_order[0];
+        assert_eq!(s.ed.design.trim_count(), 1);
+        let first = s.ed.design.sew_order[0];
         let cuts = s.planned_cuts();
         assert_eq!(cuts.iter().filter(|&&c| c).count(), 1);
         assert!(cuts[first], "after the one sewn first");
@@ -9393,9 +9098,9 @@ mod tests {
         h.hover_at(end.center());
         h.run_steps(40);
         assert!(h.query_by_label("ZigZag cuts the thread after this object").is_some());
-        assert_eq!(h.state().doc.shapes[first].params.trim, None);
+        assert_eq!(h.state().ed.doc.shapes[first].params.trim, None);
         // Set on the object: it's the object's now, not ZigZag's.
-        h.state_mut().doc.shapes[first].params.trim = Some(true);
+        h.state_mut().ed.doc.shapes[first].params.trim = Some(true);
         h.state_mut().replan();
         assert!(h.state().planned_cuts().iter().all(|&c| !c));
     }
@@ -9420,11 +9125,11 @@ mod tests {
         h.state_mut().replan();
         h.run_steps(4);
         // (What ZigZag cuts by itself here, if anything: the measure.)
-        let (own, shown) = (h.state().design.trim_count(), h.state().planned_cuts());
+        let (own, shown) = (h.state().ed.design.trim_count(), h.state().planned_cuts());
         assert_eq!(shown.iter().filter(|&&c| c).count(), own);
-        assert_eq!(h.state().design.blocks.len(), 1);
-        let first = h.state().design.sew_order[0];
-        let second = h.state().design.sew_order[1];
+        assert_eq!(h.state().ed.design.blocks.len(), 1);
+        let first = h.state().ed.design.sew_order[0];
+        let second = h.state().ed.design.sew_order[1];
         // ZigZag's own cut, pointed at on either row: where it is (for
         // the canvas's red point).
         let cut = h.state().link_at(first, true);
@@ -9452,36 +9157,36 @@ mod tests {
         // count under the list and along the bottom), the object's own
         // (what the Stitch panel's box shows), and none of ZigZag's.
         // (An agent's before, say: set by hand now, and so the person's.)
-        h.state_mut().doc.shapes[first].params.agent_set = Some(true);
+        h.state_mut().ed.doc.shapes[first].params.agent_set = Some(true);
         pick(&mut h, "After this object", "Trim After");
-        assert_eq!(h.state().doc.shapes[first].params.agent_set, None);
+        assert_eq!(h.state().ed.doc.shapes[first].params.agent_set, None);
         assert!(sewing_menu_has(&mut h, "End", "Trim After"), "in the Stitch panel too");
         assert!(!sewing_menu_has(&mut h, "End", "Stop"));
         let s = h.state();
-        assert_eq!(s.doc.shapes[first].params.trim, Some(true));
-        assert_eq!(s.design.trim_count(), 1);
+        assert_eq!(s.ed.doc.shapes[first].params.trim, Some(true));
+        assert_eq!(s.ed.design.trim_count(), 1);
         assert!(s.planned_cuts().iter().all(|&c| !c), "the object's now, not ZigZag's");
-        assert_eq!(s.undo.len(), 1);
+        assert_eq!(s.ed.undo.len(), 1);
         // A stop as well: each its own (as the Stitch panel has them); a
         // block more at the machine and in the list.
         pick(&mut h, "After this object", "Stop");
         let s = h.state();
-        let p = &s.doc.shapes[first].params;
+        let p = &s.ed.doc.shapes[first].params;
         assert_eq!((p.trim, p.stop), (Some(true), Some(true)));
-        assert_eq!(s.design.blocks.len(), 2);
+        assert_eq!(s.ed.design.blocks.len(), 2);
         assert_eq!(s.sequence_runs().len(), 2);
-        assert_eq!(s.undo.len(), 2);
+        assert_eq!(s.ed.undo.len(), 2);
         // The stop off again (the lit one clicked): the cut stays.
         pick(&mut h, "After this object", "Stop");
         let s = h.state();
-        let p = &s.doc.shapes[first].params;
+        let p = &s.ed.doc.shapes[first].params;
         assert_eq!((p.trim, p.stop), (Some(true), None));
-        assert_eq!((s.design.blocks.len(), s.design.trim_count()), (1, 1));
+        assert_eq!((s.ed.design.blocks.len(), s.ed.design.trim_count()), (1, 1));
         // And the cut: nothing set, and sewn through again.
         pick(&mut h, "After this object", "Trim After");
         let s = h.state();
-        assert_eq!(s.doc.shapes[first].params.trim, None);
-        assert_eq!((s.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
+        assert_eq!(s.ed.doc.shapes[first].params.trim, None);
+        assert_eq!((s.ed.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
         // Not cut after it, far as the next may be: by a jump (a run of
         // its own, uncut), or by a run (sewn there, one piece of thread).
         // One or the other, and not with a cut.
@@ -9489,28 +9194,28 @@ mod tests {
         assert!(!sewing_menu_has(&mut h, "End", "Trim After"));
         assert!(sewing_menu_has(&mut h, "End", "Jump to Next"), "the Stitch panel's End menu");
         let s = h.state();
-        assert_eq!(s.doc.shapes[first].params.join, Some(Join::Jump));
-        assert_eq!(s.design.trim_count(), 0);
+        assert_eq!(s.ed.doc.shapes[first].params.join, Some(Join::Jump));
+        assert_eq!(s.ed.design.trim_count(), 0);
         // (Nothing lit on the canvas for a jump: there's nothing of it
         // to take in hand.)
         assert_eq!((s.link_at(first, true), s.link_at(second, false)), (None, None));
         assert!(s.planned_cuts().iter().all(|&c| !c));
         pick(&mut h, "After this object", "Run to Next");
         let s = h.state();
-        assert_eq!(s.doc.shapes[first].params.join, Some(Join::Run));
-        assert_eq!((s.design.trim_count(), s.design.blocks[0].runs.len()), (0, 1));
+        assert_eq!(s.ed.doc.shapes[first].params.join, Some(Join::Run));
+        assert_eq!((s.ed.design.trim_count(), s.ed.design.blocks[0].runs.len()), (0, 1));
         let way = s.link_at(first, true);
         assert!(matches!(&way, Some(Link::Way(w)) if w.len() >= 2), "{way:?}");
         pick(&mut h, "After this object", "Trim After");
-        let p = &h.state().doc.shapes[first].params;
+        let p = &h.state().ed.doc.shapes[first].params;
         assert_eq!((p.trim, p.join), (Some(true), None));
         pick(&mut h, "After this object", "Jump to Next");
-        let p = &h.state().doc.shapes[first].params;
+        let p = &h.state().ed.doc.shapes[first].params;
         assert_eq!((p.trim, p.join), (None, Some(Join::Jump)));
         pick(&mut h, "After this object", "Jump to Next");
         let s = h.state();
-        assert_eq!(s.doc.shapes[first].params.join, None);
-        assert_eq!((s.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
+        assert_eq!(s.ed.doc.shapes[first].params.join, None);
+        assert_eq!((s.ed.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
         // A cut asked for before the second object (the Stitch panel's
         // Trim Before) is the same cut: it's on the first's row, where
         // the thread is cut, as set; and taken off from there.
@@ -9520,24 +9225,24 @@ mod tests {
         h.state_mut().plan_now();
         h.run_steps(3);
         let s = h.state();
-        assert_eq!(s.doc.shapes[second].params.trim_before, Some(true));
-        assert_eq!(s.design.trim_count(), 1);
+        assert_eq!(s.ed.doc.shapes[second].params.trim_before, Some(true));
+        assert_eq!(s.ed.design.trim_count(), 1);
         assert!(s.planned_cuts().iter().all(|&c| !c), "its own, not ZigZag's too");
-        let steps = s.undo.len();
+        let steps = s.ed.undo.len();
         let end = h.query_all_by_label("After this object").next().unwrap().rect();
         h.hover_at(end.center());
         h.run_steps(40);
         assert!(h.query_by_label("The thread is cut after this object").is_some());
         pick(&mut h, "After this object", "Trim After");
         let s = h.state();
-        assert_eq!(s.doc.shapes[second].params.trim_before, None);
-        assert_eq!(s.doc.shapes[first].params.trim, None);
-        assert_eq!((s.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
-        assert_eq!(s.undo.len(), steps + 1, "one step");
+        assert_eq!(s.ed.doc.shapes[second].params.trim_before, None);
+        assert_eq!(s.ed.doc.shapes[first].params.trim, None);
+        assert_eq!((s.ed.design.trim_count(), s.planned_cuts()), (own, shown.clone()));
+        assert_eq!(s.ed.undo.len(), steps + 1, "one step");
         // Undone: the cut's asked for again.
-        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        h.state_mut().ed.pending_history = Some(crate::app::History::Undo);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[second].params.trim_before, Some(true));
+        assert_eq!(h.state().ed.doc.shapes[second].params.trim_before, Some(true));
     }
 
     #[test]
@@ -9563,11 +9268,11 @@ mod tests {
         h.state_mut().replan();
         h.run_steps(4);
         let (first, second) = {
-            let o = &h.state().design.sew_order;
+            let o = &h.state().ed.design.sew_order;
             (o[0], o[1])
         };
-        let (a, b) = (h.state().doc.shapes[first].uid, h.state().doc.shapes[second].uid);
-        assert_eq!(h.state().design.trim_count(), 0);
+        let (a, b) = (h.state().ed.doc.shapes[first].uid, h.state().ed.doc.shapes[second].uid);
+        assert_eq!(h.state().ed.design.trim_count(), 0);
         let ways = h.state().connections();
         assert_eq!(ways.iter().map(|c| c.uid).collect::<Vec<_>>(), [b], "to the second");
         // On the first's row: sewn on from there (and no cut).
@@ -9586,7 +9291,7 @@ mod tests {
         assert!(matches!(&way, Some(Link::Way(w)) if w.len() >= 2), "{way:?}");
         assert_eq!(h.state().link_at(second, false), way);
         // A cut set there: the object's, and no connection of ZigZag's.
-        h.state_mut().doc.shapes[first].params.trim = Some(true);
+        h.state_mut().ed.doc.shapes[first].params.trim = Some(true);
         h.state_mut().replan();
         h.run_steps(3);
         let made = h.state_mut().planned_after();
@@ -9616,8 +9321,8 @@ mod tests {
         h.state_mut().replan();
         h.run_steps(4);
         let sewn = |s: &Studio| -> Vec<String> {
-            let names = s.doc.object_names();
-            s.design.sew_order.iter().map(|&i| names[i].clone()).collect()
+            let names = s.ed.doc.object_names();
+            s.ed.design.sew_order.iter().map(|&i| names[i].clone()).collect()
         };
         let was = sewn(h.state());
         assert_eq!(was, ["a", "c", "d", "b"], "the shortest way, not as drawn");
@@ -9633,11 +9338,11 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert_eq!(sewn(s), was);
-        let c = s.doc.object_names().iter().position(|n| n == "c").unwrap();
-        assert_eq!(s.doc.shapes[c].params.join, Some(Join::Run));
-        assert_eq!(s.undo.len(), 1, "one step");
+        let c = s.ed.doc.object_names().iter().position(|n| n == "c").unwrap();
+        assert_eq!(s.ed.doc.shapes[c].params.join, Some(Join::Run));
+        assert_eq!(s.ed.undo.len(), 1, "one step");
         // The connection's there, from c to d, for the canvas to show.
-        let d = s.doc.object_names().iter().position(|n| n == "d").unwrap();
+        let d = s.ed.doc.object_names().iter().position(|n| n == "d").unwrap();
         let way = s.link_at(c, true);
         assert!(matches!(&way, Some(Link::Way(_))), "{way:?}");
         assert_eq!(s.link_at(d, false), way);
@@ -9650,18 +9355,18 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert_eq!(sewn(s), was);
-        let d = s.doc.object_names().iter().position(|n| n == "d").unwrap();
-        assert_eq!(s.doc.shapes[d].params.trim, Some(true));
-        assert_eq!(s.undo.len(), 2, "one step more");
-        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        let d = s.ed.doc.object_names().iter().position(|n| n == "d").unwrap();
+        assert_eq!(s.ed.doc.shapes[d].params.trim, Some(true));
+        assert_eq!(s.ed.undo.len(), 2, "one step more");
+        h.state_mut().ed.pending_history = Some(crate::app::History::Undo);
         h.run_steps(3);
         // Undone: the order drawn, and sewn the shortest way again.
-        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        h.state_mut().ed.pending_history = Some(crate::app::History::Undo);
         h.run_steps(3);
         h.state_mut().plan_now();
         h.run_steps(3);
         assert_eq!(sewn(h.state()), was);
-        assert!(h.state().doc.shapes.iter().all(|s| s.params.keep.is_none() && s.params.join.is_none()));
+        assert!(h.state().ed.doc.shapes.iter().all(|s| s.params.keep.is_none() && s.params.join.is_none()));
     }
 
     #[test]
@@ -9672,15 +9377,15 @@ mod tests {
         assert!(!r.is_error);
         s.replan();
         let text = 0;
-        let cuts = s.design.trim_count();
+        let cuts = s.ed.design.trim_count();
         assert_eq!(cuts, 3, "a cut between each letter and the next, left to itself");
-        assert_eq!(s.doc.glyph_boxes(text).len(), 4);
+        assert_eq!(s.ed.doc.glyph_boxes(text).len(), 4);
         let set = |s: &mut Studio, said: Vec<(usize, Link)>| {
-            s.doc.shapes[text].params.letters = (!said.is_empty()).then_some(said);
+            s.ed.doc.shapes[text].params.letters = (!said.is_empty()).then_some(said);
             s.replan();
-            (s.design.trim_count(), s.design.blocks[0].runs.len())
+            (s.ed.design.trim_count(), s.ed.design.blocks[0].runs.len())
         };
-        let runs = s.design.blocks[0].runs.len();
+        let runs = s.ed.design.blocks[0].runs.len();
         // After the C, run on: one cut the fewer, and a run the fewer.
         assert_eq!(set(&mut s, vec![(0, Link::Run)]), (cuts - 1, runs - 1));
         // Jump: uncut, the pieces as they were.
@@ -9691,8 +9396,8 @@ mod tests {
         // None said: as it was.
         assert_eq!(set(&mut s, Vec::new()), (cuts, runs));
         // Kept in the file.
-        s.doc.shapes[text].params.letters = Some(vec![(0, Link::Run), (2, Link::Trim)]);
-        let again = zigzag::document::Document::from_svg(&s.doc.to_svg().unwrap(), "t", None).unwrap();
+        s.ed.doc.shapes[text].params.letters = Some(vec![(0, Link::Run), (2, Link::Trim)]);
+        let again = zigzag::document::Document::from_svg(&s.ed.doc.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(again.shapes[text].params.letters, Some(vec![(0, Link::Run), (2, Link::Trim)]));
     }
 
@@ -9758,9 +9463,9 @@ mod tests {
         h.state_mut().replan();
         h.run_steps(4);
         if let Ok(to) = std::env::var("ZIGZAG_WRITE_TEXT_SVG") {
-            std::fs::write(to, h.state().doc.to_svg().unwrap()).unwrap();
+            std::fs::write(to, h.state().ed.doc.to_svg().unwrap()).unwrap();
         }
-        let cuts = h.state().design.trim_count();
+        let cuts = h.state().ed.design.trim_count();
         assert_eq!(cuts, 3);
         // Shut: the text's one row, and no letters.
         assert_eq!(h.query_all_by_label("After this letter").count(), 0);
@@ -9789,8 +9494,8 @@ mod tests {
         h.state_mut().plan_now();
         h.run_steps(3);
         let s = h.state();
-        assert_eq!(s.doc.shapes[0].params.letters, Some(vec![(first, Link::Run)]));
-        assert_eq!(s.design.trim_count(), cuts - 1);
+        assert_eq!(s.ed.doc.shapes[0].params.letters, Some(vec![(first, Link::Run)]));
+        assert_eq!(s.ed.design.trim_count(), cuts - 1);
         assert_eq!(s.letter_visits(0)[0].after, LetterAfter::Sewn);
         // The one set, clicked again: off, and cut as before.
         h.query_all_by_label("After this letter").next().unwrap().click();
@@ -9799,10 +9504,10 @@ mod tests {
         h.run_steps(4);
         h.state_mut().plan_now();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].params.letters, None);
-        assert_eq!(h.state().design.trim_count(), cuts);
+        assert_eq!(h.state().ed.doc.shapes[0].params.letters, None);
+        assert_eq!(h.state().ed.design.trim_count(), cuts);
         // The text is a text still.
-        assert!(h.state().doc.lettering(0).is_some_and(|t| t.text == "CAMP"));
+        assert!(h.state().ed.doc.lettering(0).is_some_and(|t| t.text == "CAMP"));
     }
 
     #[test]
@@ -9816,27 +9521,27 @@ mod tests {
         let mut s = Studio::with_file(None, None);
         s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
         s.replan();
-        let at = |s: &Studio, n: &str| s.doc.object_names().iter().position(|m| m == n).unwrap();
+        let at = |s: &Studio, n: &str| s.ed.doc.object_names().iter().position(|m| m == n).unwrap();
         let (a, b, b2, c) = (at(&s, "a"), at(&s, "b"), at(&s, "b2"), at(&s, "c"));
         let runs = s.sequence_runs();
         assert_eq!(runs.len(), 3);
         // (Each row's end: the last of a block says the thread it changes
         // to; the last of all, that it's the end.)
         let made = s.planned_after();
-        let uid = |i: usize| s.doc.shapes[i].uid;
+        let uid = |i: usize| s.ed.doc.shapes[i].uid;
         assert_eq!(made.change.get(&uid(a)), Some(&[0, 0, 0xc0]));
         assert_eq!(made.change.len(), 2);
         assert_eq!(made.end, Some(uid(c)));
         let mut blue = runs[1].members.clone();
         blue.sort();
         assert_eq!(blue, [b.min(b2), b.max(b2)]);
-        s.dock_ui.sequence_listed =
-            runs.iter().flat_map(|r| &r.members).map(|&i| s.doc.shapes[i].uid).collect();
+        s.ws.sequence_listed =
+            runs.iter().flat_map(|r| &r.members).map(|&i| s.ed.doc.shapes[i].uid).collect();
         // The blue block hidden (its bar's eye): still a bar, where it was,
         // in its thread, with both under it; not sewn, so not numbered.
         // The blocks either side are the machine's first and second.
         for i in [b, b2] {
-            s.doc.shapes[i].params.hide = Some(true);
+            s.ed.doc.shapes[i].params.hide = Some(true);
         }
         s.replan();
         let runs = s.sequence_runs();
@@ -9848,7 +9553,7 @@ mod tests {
         // Not a thread to load, nor a block at the machine (the bar along
         // the bottom is of those).
         assert_eq!(s.design_threads().len(), 2);
-        assert_eq!(s.design.blocks.len(), 2);
+        assert_eq!(s.ed.design.blocks.len(), 2);
         // The same list while the plan of it is still on its way.
         let listed: Vec<usize> = runs.iter().flat_map(|r| r.members.clone()).collect();
         let unplanned = s.color_runs_hid(&listed);
@@ -9856,7 +9561,7 @@ mod tests {
         assert_eq!(unplanned[1].2, Some([0, 0, 0xc0]));
         assert_eq!((runs[2].members.clone(), runs[2].at), (vec![c], Some((2, 2))));
         // One of a block hidden: listed in its block still, no bar more.
-        s.doc.shapes[b].params.hide = None;
+        s.ed.doc.shapes[b].params.hide = None;
         s.replan();
         let runs = s.sequence_runs();
         assert_eq!(runs.len(), 3);
@@ -9883,9 +9588,9 @@ mod tests {
         h.run_steps(4);
         h.get_by_label("Sequence tab").click();
         h.run_steps(3);
-        let order = |h: &Harness<'_, Studio>| h.state().names.clone();
+        let order = |h: &Harness<'_, Studio>| h.state().ed.names.clone();
         let at = |h: &Harness<'_, Studio>, name: &str| {
-            h.state().names.iter().position(|n| n == name).unwrap()
+            h.state().ed.names.iter().position(|n| n == name).unwrap()
         };
         let menu = |h: &mut Harness<'_, Studio>, item: &str| {
             h.get_by_label("Sequence menu").click();
@@ -9951,7 +9656,7 @@ mod tests {
         h.state_mut().dock.active[crate::dock::PanelId::Objects.index()] = Some(crate::dock::PanelId::Objects);
         h.state_mut().set_document(doc);
         h.run_steps(4);
-        let order = |h: &Harness<'_, Studio>| h.state().names.clone();
+        let order = |h: &Harness<'_, Studio>| h.state().ed.names.clone();
         let row = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_label(name)
                 .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ListItem)
@@ -10059,7 +9764,7 @@ mod tests {
         assert_eq!(rows(&s), [(0, 0), (4, 4)]);
         // The other layer sewn between its second and third: a row for
         // each run, saying how much of the group it is.
-        s.doc.shapes[2..].rotate_right(1);
+        s.ed.doc.shapes[2..].rotate_right(1);
         assert_eq!(rows(&s), [(2, 4), (0, 0), (2, 4)]);
         let listed: Vec<Vec<usize>> = s
             .object_rows()
@@ -10113,9 +9818,9 @@ mod tests {
         assert_eq!(h.state().object_rows().len(), 5, "two rows more");
         // And stays open as its layers are sewn in another order (it's the
         // run that's open, whichever of them is first).
-        h.state_mut().doc.shapes.swap(3, 4);
+        h.state_mut().ed.doc.shapes.swap(3, 4);
         assert_eq!(open(&h), [true, false]);
-        h.state_mut().doc.shapes.swap(3, 4);
+        h.state_mut().ed.doc.shapes.swap(3, 4);
         // (Open as a whole, as an entered group is: shutting one run
         // leaves the other open.)
         h.state_mut().layout.expanded.clear();
@@ -10143,21 +9848,21 @@ mod tests {
         s.set_document(zigzag::document::Document::from_svg(&svg, "t", None).unwrap());
         // (By the first word of its id: the rest is its place in the order.)
         let word = |x: &zigzag::svg::Shape| x.id.split('_').next().unwrap_or("").to_string();
-        let at = |s: &Studio, id: &str| s.doc.shapes.iter().position(|x| word(x) == id).unwrap();
+        let at = |s: &Studio, id: &str| s.ed.doc.shapes.iter().position(|x| word(x) == id).unwrap();
         let group = |s: &Studio, id: &str| s.shown_group(at(s, id));
-        let order = |s: &Studio| -> String { s.doc.shapes.iter().map(word).collect() };
+        let order = |s: &Studio| -> String { s.ed.doc.shapes.iter().map(word).collect() };
         let place = |s: &Studio, id: &str| {
-            let b = crate::app::shape_bounds(&s.doc.shapes[at(s, id)]);
+            let b = crate::app::shape_bounds(&s.ed.doc.shapes[at(s, id)]);
             ((b.min.x * 10.0).round(), (b.min.y * 10.0).round())
         };
         let places = |s: &Studio| ["a", "b", "c", "d", "e"].map(|id| place(s, id));
         let was = places(&s);
         assert_eq!(order(&s), "abcde");
         // A layer dropped among a group's: in the group, sewn there.
-        let undo = s.undo.len();
+        let undo = s.ed.undo.len();
         assert!(s.drop_layers(&[at(&s, "e")], at(&s, "b"), Some("set")));
         assert_eq!(group(&s, "e").as_deref(), Some("set"));
-        assert_eq!((order(&s).as_str(), s.undo.len()), ("aebcd", undo + 1));
+        assert_eq!((order(&s).as_str(), s.ed.undo.len()), ("aebcd", undo + 1));
         assert_eq!(places(&s), was, "where it was on the cloth");
         // And dropped out at the end: in no group.
         assert!(s.drop_layers(&[at(&s, "e")], 5, None));
@@ -10169,7 +9874,7 @@ mod tests {
         for id in ["a", "b", "c", "d"] {
             assert_eq!(group(&s, id).as_deref(), Some("set"), "{id}");
         }
-        assert!(!s.doc.to_svg().unwrap().contains("id=\"pair\""));
+        assert!(!s.ed.doc.to_svg().unwrap().contains("id=\"pair\""));
         assert_eq!(places(&s), was);
         // Ungroup: the selected ones, out.
         s.set_selection(&[at(&s, "c"), at(&s, "d")]);
@@ -10184,7 +9889,7 @@ mod tests {
         s.run_action(Action::Group);
         let made = group(&s, "d").expect("a group");
         // (At the top, as one of them was: the other leaves its group.)
-        assert_eq!(s.doc.shapes[at(&s, "a")].groups, [made.clone()]);
+        assert_eq!(s.ed.doc.shapes[at(&s, "a")].groups, [made.clone()]);
         assert_eq!(order(&s), "bcade");
         assert_eq!(places(&s), was);
         let mut picked = s.sel_indices();
@@ -10197,10 +9902,10 @@ mod tests {
         assert_eq!(group(&s, "d").as_deref(), Some("set"));
         // And it comes back from the file as it is.
         let again =
-            zigzag::document::Document::from_svg(&s.doc.to_svg().unwrap(), "t", None).unwrap();
+            zigzag::document::Document::from_svg(&s.ed.doc.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(
             again.shapes.iter().map(|x| x.groups.clone()).collect::<Vec<_>>(),
-            s.doc.shapes.iter().map(|x| x.groups.clone()).collect::<Vec<_>>()
+            s.ed.doc.shapes.iter().map(|x| x.groups.clone()).collect::<Vec<_>>()
         );
     }
 
@@ -10224,7 +9929,7 @@ mod tests {
             .with_size(Vec2::new(300.0, 400.0))
             .build_ui_state(
                 |ui, s: &mut Studio| {
-                    s.names = s.doc.object_names();
+                    s.ed.names = s.ed.doc.object_names();
                     s.objects_body(ui, false)
                 },
                 s,
@@ -10232,7 +9937,7 @@ mod tests {
         h.run_steps(3);
         let at = |h: &Harness<'_, Studio>, id: &str| {
             h.state()
-                .doc
+                .ed.doc
                 .shapes
                 .iter()
                 .position(|x| x.id.split('_').next() == Some(id))
@@ -10304,7 +10009,7 @@ mod tests {
         s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
         s.replan();
         let order = |s: &Studio| {
-            s.doc
+            s.ed.doc
                 .shapes
                 .iter()
                 .map(|x| x.id.clone())
@@ -10321,7 +10026,7 @@ mod tests {
         assert!(!s.move_layers(&[1, 2], 3));
         assert!(!s.move_layers(&[], 0));
         assert!(!s.move_layers(&[9], 0));
-        assert_eq!(s.undo.len(), 3);
+        assert_eq!(s.ed.undo.len(), 3);
     }
 
     #[test]
@@ -10342,7 +10047,7 @@ mod tests {
         h.state_mut().set_document(doc);
         h.run_steps(4);
         let line = (0..2)
-            .find(|&i| allowed_kinds(&h.state().doc.shapes[i]).len() < ALL_KINDS.len())
+            .find(|&i| allowed_kinds(&h.state().ed.doc.shapes[i]).len() < ALL_KINDS.len())
             .unwrap();
         let tiles = |h: &Harness<'_, Studio>| -> Vec<(&'static str, bool)> {
             ALL_KINDS
@@ -10372,7 +10077,7 @@ mod tests {
                 kind_name(k)
             );
         }
-        let was = h.state().doc.shapes[line].params.kind;
+        let was = h.state().ed.doc.shapes[line].params.kind;
         let fill = h
             .query_all_by_label("Fill")
             .find(|n| n.accesskit_node().is_disabled())
@@ -10385,7 +10090,7 @@ mod tests {
         h.run_steps(1);
         h.drop_at(fill);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[line].params.kind, was);
+        assert_eq!(h.state().ed.doc.shapes[line].params.kind, was);
         // The filled shape: every one can be.
         h.state_mut().select_index(Some(1 - line));
         h.run_steps(4);
@@ -10406,7 +10111,7 @@ mod tests {
         h.state_mut().set_document(doc);
         h.state_mut().select_index(Some(0));
         h.run_steps(4);
-        let kind = |h: &Harness<'_, Studio>| h.state().doc.shapes[0].params.kind.unwrap_or(Kind::Fill);
+        let kind = |h: &Harness<'_, Studio>| h.state().ed.doc.shapes[0].params.kind.unwrap_or(Kind::Fill);
         assert_eq!(kind(&h), Kind::Fill);
         let click = |h: &Harness<'_, Studio>, l: &str| {
             use egui_kittest::kittest::NodeT;
@@ -10482,7 +10187,7 @@ mod tests {
         click(&mut h, patch, 2);
         assert_eq!(
             h.state().renaming.as_ref().map(|r| (r.0, r.1.as_str())),
-            Some((h.state().doc.shapes[0].uid, "patch"))
+            Some((h.state().ed.doc.shapes[0].uid, "patch"))
         );
         assert!(h.query_by_label("Layer name").is_some());
         // Typing replaces it (it was selected); Enter keeps the new name.
@@ -10491,15 +10196,15 @@ mod tests {
         h.key_press(egui::Key::Enter);
         h.run_steps(4);
         assert!(h.state().renaming.is_none());
-        assert_eq!(h.state().names[0], "Front Patch");
-        assert!(h.state().modified);
+        assert_eq!(h.state().ed.names[0], "Front Patch");
+        assert!(h.state().ed.modified);
         assert!(h.query_by_label("Front Patch").is_some());
-        assert!(h.state().doc.to_svg().unwrap().contains("id=\"Front_Patch"));
+        assert!(h.state().ed.doc.to_svg().unwrap().contains("id=\"Front_Patch"));
         // One undo step.
         assert!(h.state_mut().apply_history(crate::app::History::Undo));
         h.state_mut().replan();
         h.run_steps(3);
-        assert_eq!(h.state().names[0], "patch");
+        assert_eq!(h.state().ed.names[0], "patch");
         // Escape leaves the name alone; so does a name that's a stitch
         // setting, with a word about why.
         h.run_steps(A_WHILE);
@@ -10511,19 +10216,19 @@ mod tests {
         h.key_press(egui::Key::Escape);
         h.run_steps(4);
         assert!(h.state().renaming.is_none());
-        assert_eq!(h.state().names[1], "stripe");
+        assert_eq!(h.state().ed.names[1], "stripe");
         h.run_steps(A_WHILE);
         click(&mut h, stripe, 2);
         h.get_by_label("Layer name").type_text("fill");
         h.run_steps(2);
         h.key_press(egui::Key::Enter);
         h.run_steps(4);
-        assert_eq!(h.state().names[1], "stripe");
-        assert_eq!(h.state().doc.shapes[1].params.kind, Some(Kind::Satin));
+        assert_eq!(h.state().ed.names[1], "stripe");
+        assert_eq!(h.state().ed.doc.shapes[1].params.kind, Some(Kind::Satin));
         assert!(
-            h.state().status.contains("stitch setting"),
+            h.state().ws.status.contains("stitch setting"),
             "{}",
-            h.state().status
+            h.state().ws.status
         );
     }
 
@@ -10537,15 +10242,15 @@ mod tests {
         for narrower in [0.0, 25.0, 35.0, 60.0, 90.0, 150.0] {
             let mut h = compact_harness(PanelId::Stitch, three_squares());
             h.state_mut().prefs.compact = false;
-            h.state_mut().doc.shapes[0].params.angle = Some(-90.0);
+            h.state_mut().ed.doc.shapes[0].params.angle = Some(-90.0);
             h.state_mut().set_selection(&[0]);
             h.run_steps(10);
             if narrower > 0.0 {
-                let edge = Pos2::new(h.state().canvas_rect.max.x + 1.0, 400.0);
+                let edge = Pos2::new(h.state().ws.canvas_rect.max.x + 1.0, 400.0);
                 drag(&mut h, edge, edge + Vec2::new(narrower, 0.0));
                 h.run_steps(10);
             }
-            let dock = h.state().canvas_rect.max.x;
+            let dock = h.state().ws.canvas_rect.max.x;
             let bar = |h: &Harness<'_, Studio>, name: &str| {
                 h.query_all_by_label(name)
                     .filter(|n| n.accesskit_node().role() == Role::Slider)
@@ -10570,7 +10275,7 @@ mod tests {
             assert!(icon.left() - value.right() < 16.0, "by it: {narrower}: {value:?} {icon:?}");
             // (No more than a little into the panel's margin, 12 wide.)
             assert!(icon.right() <= 952.0, "{narrower}: {icon:?}");
-            assert_eq!(h.state().canvas_rect.max.x, dock);
+            assert_eq!(h.state().ws.canvas_rect.max.x, dock);
             let c = icon.center();
             h.hover_at(c);
             h.run_steps(2);
@@ -10578,7 +10283,7 @@ mod tests {
             h.run_steps(1);
             h.drop_at(c);
             h.run_steps(4);
-            assert_eq!(h.state().tool, Tool::Angle, "{narrower}");
+            assert_eq!(h.state().ws.tool, Tool::Angle, "{narrower}");
         }
     }
 
@@ -10814,7 +10519,7 @@ mod tests {
         }
         assert_eq!(sewing(&h), 0, "Sewing is advanced");
         // Changed out of sight (by an agent, say): it shows, though Basic.
-        h.state_mut().doc.shapes[0].params.lean = Some(4.0);
+        h.state_mut().ed.doc.shapes[0].params.lean = Some(4.0);
         h.run_steps(3);
         assert!(h.query_by_label("Lean").is_some());
         assert!(h.query_by_label("Pull comp.").is_none());
@@ -10924,35 +10629,35 @@ mod tests {
         h.state_mut().set_selection(&[0]);
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().issues.is_empty() && !h.state().dirty {
+            if !h.state().ed.issues.is_empty() && !h.state().ed.dirty {
                 break;
             }
         }
         h.run_steps(5);
-        let said: Vec<String> = h.state().issues.iter().map(|i| i.message.clone()).collect();
+        let said: Vec<String> = h.state().ed.issues.iter().map(|i| i.message.clone()).collect();
         assert!(said.iter().any(|m| m.starts_with(zigzag::checks::SAID_ROWS)), "{said:?}");
-        let before = h.state().design.stitch_count();
+        let before = h.state().ed.design.stitch_count();
         // (Under the stitch types, in view: not down among the notes.)
         let (note, types) = (h.get_by_label("Narrow to Satin Width").rect(), h.get_by_label("Density").rect());
         assert!(note.bottom() < types.top(), "{note:?} {types:?}");
         h.get_by_label("Narrow to Satin Width").click();
         h.run_steps(5);
-        assert_eq!(h.state().undo.len(), 1, "one step to undo");
+        assert_eq!(h.state().ed.undo.len(), 1, "one step to undo");
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().dirty && !h.state().planner.pending {
+            if !h.state().ed.dirty && !h.state().ed.planner.pending {
                 break;
             }
         }
         h.run_steps(5);
-        let said: Vec<String> = h.state().issues.iter().map(|i| i.message.clone()).collect();
+        let said: Vec<String> = h.state().ed.issues.iter().map(|i| i.message.clone()).collect();
         assert!(
             !said.iter().any(|m| {
                 m.starts_with(zigzag::checks::SAID_ROWS) || m.starts_with(zigzag::checks::SAID_FILLED)
             }),
             "satin now: {said:?}"
         );
-        assert!(h.state().design.stitch_count() < before, "a stitch across, not rows of them");
+        assert!(h.state().ed.design.stitch_count() < before, "a stitch across, not rows of them");
         assert!(h.query_by_label("Narrow to Satin Width").is_none());
     }
 
@@ -10973,12 +10678,12 @@ mod tests {
         h.get_by_label("Follow Shape").click();
         h.run_steps(5);
         let s = h.state();
-        assert_eq!(s.undo.len(), 1, "one step to undo");
-        let line = zigzag::design::fill_line(&s.doc.shapes[0]).expect("a line down its middle");
+        assert_eq!(s.ed.undo.len(), 1, "one step to undo");
+        let line = zigzag::design::fill_line(&s.ed.doc.shapes[0]).expect("a line down its middle");
         // Down the middle: 30 mm from the bow's centre, all the way.
         // (Design units are laid out from the artwork's middle: the bow's
         // centre is under the top of it by its outer radius.)
-        let b = crate::app::shape_bounds(&s.doc.shapes[0]);
+        let b = crate::app::shape_bounds(&s.ed.doc.shapes[0]);
         let centre = P::new(b.center().x, b.min.y + 370.0);
         for q in &line {
             let r = q.dist(centre);
@@ -10986,20 +10691,20 @@ mod tests {
         }
         let reach = line[0].dist(line[line.len() - 1]);
         assert!(reach > 450.0, "from one end to the other: {reach:.0}");
-        let kept = s.doc.shapes[0].params.guide.as_ref().unwrap().len();
+        let kept = s.ed.doc.shapes[0].params.guide.as_ref().unwrap().len();
         assert!(kept <= 6, "a path of few points: {kept}");
-        assert!(s.status.contains("follow"), "{}", s.status);
+        assert!(s.ws.status.contains("follow"), "{}", s.ws.status);
         // Its rows go round with it: a stitch in the middle of the bow
         // runs across the way out from the centre.
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().dirty && !h.state().planner.pending {
+            if !h.state().ed.dirty && !h.state().ed.planner.pending {
                 break;
             }
         }
         h.run_steps(5);
         let stitches: Vec<P> =
-            h.state().design.blocks.iter().flat_map(|b| b.runs.iter()).flat_map(|r| r.pts.iter().copied()).collect();
+            h.state().ed.design.blocks.iter().flat_map(|b| b.runs.iter()).flat_map(|r| r.pts.iter().copied()).collect();
         let (mut round, mut all) = (0, 0);
         for w in stitches.windows(2) {
             let (d, mid) = (w[1] - w[0], w[0].lerp(w[1], 0.5) - centre);
@@ -11012,7 +10717,7 @@ mod tests {
 
         h.get_by_label("Sew Straight").click();
         h.run_steps(5);
-        assert_eq!(h.state().doc.shapes[0].params.guide, None);
+        assert_eq!(h.state().ed.doc.shapes[0].params.guide, None);
         h.run_steps(2);
         assert!(row_icon_lit(&h, "Sew Straight"));
     }
@@ -11032,7 +10737,7 @@ mod tests {
         h.run_steps(5);
         h.get_by_label("Arc").click();
         h.run_steps(5);
-        assert_eq!(h.state().doc.row_shape(0).map(|r| r.0), Some(zigzag::document::RowShape::Arc));
+        assert_eq!(h.state().ed.doc.row_shape(0).map(|r| r.0), Some(zigzag::document::RowShape::Arc));
         h.get_by_label("Less").click();
         h.run_steps(5);
         assert!(row_icon_lit(&h, "Arc"), "with a line laid, among the basic ones");
@@ -11068,9 +10773,9 @@ mod tests {
         h.drop_at(c + Vec2::new(30.0, 0.0));
         h.run_steps(5);
         let s = h.state();
-        let angle = s.doc.shapes[0].params.angle.unwrap();
+        let angle = s.ed.doc.shapes[0].params.angle.unwrap();
         assert!(angle > 10.0, "{angle}");
-        assert_eq!(s.doc.row_shape(0), Some((zigzag::document::RowShape::Peak, false)), "laid again at {angle}°");
+        assert_eq!(s.ed.doc.row_shape(0), Some((zigzag::document::RowShape::Peak, false)), "laid again at {angle}°");
         assert!(row_icon_lit(&h, "Peak"));
     }
 
@@ -11105,15 +10810,15 @@ mod tests {
         ] {
             h.get_by_label(label).click();
             h.run_steps(5);
-            assert_eq!(h.state().doc.shapes[0].params.guide.as_ref().map(|g| g.len()), Some(points));
-            assert_eq!(h.state().doc.row_shape(0), Some((shape, false)), "{label}");
+            assert_eq!(h.state().ed.doc.shapes[0].params.guide.as_ref().map(|g| g.len()), Some(points));
+            assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, false)), "{label}");
             assert_eq!(lit(&h), [label]);
             h.get_by_label(label).click();
             h.run_steps(5);
-            assert_eq!(h.state().doc.row_shape(0), Some((shape, true)), "{label} again");
+            assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, true)), "{label} again");
             assert_eq!(lit(&h), [label], "still {label}, turned over");
         }
-        assert_eq!(h.state().undo.len(), 6, "a step each");
+        assert_eq!(h.state().ed.undo.len(), 6, "a step each");
         // A line bent by hand is none of them.
         h.state_mut()
             .structural(|d| {
@@ -11140,26 +10845,26 @@ mod tests {
         h.run_steps(5);
         // Its middle above its ends, up the canvas; then below them.
         let bulge = |s: &Studio| {
-            let p = zigzag::design::fill_line_path(&s.doc.shapes[0]).expect("a line");
+            let p = zigzag::design::fill_line_path(&s.ed.doc.shapes[0]).expect("a line");
             let [a, m, b] = [0, 1, 2].map(|k| p.anchors[k].p);
             zigzag::geom::cross(b - a, m - a).signum()
         };
         h.get_by_label("Arc").click();
         h.run_steps(5);
         let s = h.state();
-        assert_eq!(s.undo.len(), 1, "one step to undo");
-        assert_eq!(s.doc.shapes[0].params.guide.as_ref().unwrap().len(), 3);
-        assert_eq!(s.doc.shapes[0].params.angle, Some(0.0));
+        assert_eq!(s.ed.undo.len(), 1, "one step to undo");
+        assert_eq!(s.ed.doc.shapes[0].params.guide.as_ref().unwrap().len(), 3);
+        assert_eq!(s.ed.doc.shapes[0].params.angle, Some(0.0));
         assert_eq!(bulge(s), -1.0);
-        assert!(s.status.contains("line"), "{}", s.status);
+        assert!(s.ws.status.contains("line"), "{}", s.ws.status);
         h.get_by_label("Arc").click();
         h.run_steps(5);
-        assert_eq!(h.state().undo.len(), 2);
+        assert_eq!(h.state().ed.undo.len(), 2);
         assert_eq!(bulge(h.state()), 1.0);
         // Sew Straight takes it away, as any line.
         h.get_by_label("Sew Straight").click();
         h.run_steps(5);
-        assert_eq!(h.state().doc.shapes[0].params.guide, None);
+        assert_eq!(h.state().ed.doc.shapes[0].params.guide, None);
     }
 
     fn three_squares() -> zigzag::document::Document {
@@ -11215,21 +10920,21 @@ mod tests {
             assert_eq!(menu(&mut h, name), None, "{name}");
         }
         // Set before (or since moved there): it can be taken off.
-        h.state_mut().doc.shapes[1].params.trim = Some(true);
+        h.state_mut().ed.doc.shapes[1].params.trim = Some(true);
         h.state_mut().plan_now();
         h.run_steps(6);
         assert_eq!(menu(&mut h, "two"), Some(true));
         // Stopped partway through a thread, there's still a cut to set.
         let mut h = compact_harness(PanelId::Objects, three_red_squares());
         h.state_mut().plan_now();
-        let first = h.state().design.block_shapes[0][0];
-        let name = h.state().names[first].clone();
-        h.state_mut().doc.shapes[first].params.stop = Some(true);
-        h.state_mut().dirty = true;
+        let first = h.state().ed.design.block_shapes[0][0];
+        let name = h.state().ed.names[first].clone();
+        h.state_mut().ed.doc.shapes[first].params.stop = Some(true);
+        h.state_mut().ed.dirty = true;
         h.run_steps(2);
         h.state_mut().plan_now();
         h.run_steps(6);
-        assert_eq!(h.state().design.blocks.len(), 2);
+        assert_eq!(h.state().ed.design.blocks.len(), 2);
         assert_eq!(menu(&mut h, &name), Some(true));
     }
 
@@ -11250,10 +10955,10 @@ mod tests {
         h.state_mut().prefs.compact = false;
         h.run_steps(10);
         let at = |h: &Harness<'_, Studio>, name: &str| {
-            h.state().names.iter().position(|n| n == name).unwrap()
+            h.state().ed.names.iter().position(|n| n == name).unwrap()
         };
         let kinds = |h: &Harness<'_, Studio>| {
-            ["one", "two", "three", "line"].map(|n| h.state().doc.shapes[at(h, n)].params.kind)
+            ["one", "two", "three", "line"].map(|n| h.state().ed.doc.shapes[at(h, n)].params.kind)
         };
         let press = |h: &mut Harness<'_, Studio>, c: Pos2| {
             h.hover_at(c);
@@ -11288,11 +10993,11 @@ mod tests {
         // The rest, in the same bar; then one of them, in one step.
         pick(&mut h, "More Stitch Types");
         assert!(has(&h, "Tartan") && has(&h, "Fewer Stitch Types"));
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         pick(&mut h, "Ripple");
         assert_eq!(kinds(&h)[0], Some(Kind::Ripple));
         assert_eq!(kinds(&h)[1..], was[1..], "only its own");
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
         assert!(!has(&h, "Tartan"), "and it's closed");
         // Its own is among the few, the next time; not the rest.
         open(&mut h, "one");
@@ -11323,7 +11028,7 @@ mod tests {
         // What's locked can't be selected, nor this changed.
         let icons = h.query_all_by_label("Stitch Type").count();
         let i = at(&h, "three");
-        h.state_mut().doc.shapes[i].params.lock = Some(true);
+        h.state_mut().ed.doc.shapes[i].params.lock = Some(true);
         h.run_steps(4);
         assert_eq!(h.query_all_by_label("Stitch Type").count(), icons - 1);
     }
@@ -11356,7 +11061,7 @@ mod tests {
         h.run_steps(1);
         h.drop_at(at);
         h.run_steps(3);
-        assert!(!h.state().doc.shapes[1].params.hidden());
+        assert!(!h.state().ed.doc.shapes[1].params.hidden());
         assert_eq!(h.state().sel_indices(), [1]);
         for (set, unset, flag) in [("Hide", "Show", Flag::Hide), ("Lock", "Unlock", Flag::Lock)] {
             for (label, on) in [(set, true), (unset, false)] {
@@ -11409,7 +11114,7 @@ mod tests {
         h.state_mut().set_flag(&[1], Flag::Hide, true);
         h.run_steps(3);
         let flags = |h: &Harness<'_, Studio>| {
-            let p = &h.state().doc.shapes[1].params;
+            let p = &h.state().ed.doc.shapes[1].params;
             (p.hidden(), p.locked())
         };
         // Beside it, a click does nothing, as before; a right-click on it
@@ -11432,7 +11137,7 @@ mod tests {
         assert_eq!(flags(&h), (false, true));
         press_at(&mut h, at);
         assert_eq!(flags(&h), (false, false));
-        assert!(!h.state().doc.shapes[0].params.locked());
+        assert!(!h.state().ed.doc.shapes[0].params.locked());
 
         // A group's, for all of it.
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
@@ -11482,7 +11187,7 @@ mod tests {
     /// image is drawn at part way, and the undo steps it took.
     fn drag_opacity(h: &mut Harness<'_, Studio>) -> (u32, usize) {
         use egui_kittest::kittest::Queryable;
-        let steps = h.state().undo.len();
+        let steps = h.state().ed.undo.len();
         let bar = h
             .get_by_role_and_label(egui::accesskit::Role::Slider, "Opacity")
             .rect();
@@ -11495,13 +11200,13 @@ mod tests {
         h.run_steps(2);
         let image = h.state().image_placements()[0].clone();
         assert_eq!(image.shown, None, "the document's as it was");
-        assert_eq!(h.state().undo.len(), steps);
+        assert_eq!(h.state().ed.undo.len(), steps);
         let part_way = h.state().image_percent(&image);
         h.hover_at(Pos2::new(bar.right() + 30.0, bar.center().y));
         h.run_steps(2);
         h.drop_at(Pos2::new(bar.right() + 30.0, bar.center().y));
         h.run_steps(10);
-        (part_way, h.state().undo.len() - steps)
+        (part_way, h.state().ed.undo.len() - steps)
     }
 
     /// A reference image's row has a layer's menu in a Compact row, and its
@@ -11653,7 +11358,7 @@ mod tests {
         h.run_steps(6);
         h.get_by_label("Hide").click();
         h.run_steps(6);
-        let hid: Vec<bool> = h.state().doc.shapes.iter().map(|s| s.params.hidden()).collect();
+        let hid: Vec<bool> = h.state().ed.doc.shapes.iter().map(|s| s.params.hidden()).collect();
         assert_eq!(hid, [true, true, false]);
     }
 
@@ -11683,7 +11388,7 @@ mod tests {
         assert_eq!(h.get_by_label("After this object").rect(), mark, "off the row");
         h.get_by_label("Trim After").click();
         h.run_steps(5);
-        assert_eq!(h.state().doc.shapes[1].params.trim, Some(true));
+        assert_eq!(h.state().ed.doc.shapes[1].params.trim, Some(true));
         h.hover_at(Pos2::new(300.0, 500.0));
         h.run_steps(5);
         assert!(h.query_by_label("Layer Options").is_none());
@@ -11716,7 +11421,7 @@ mod tests {
         assert_eq!(rows.map(|r| r.1), [false; 4], "there's more of its thread to come");
         h.get_by_label("Trim After").click();
         h.run_steps(6);
-        let trims: Vec<_> = h.state().doc.shapes.iter().map(|s| s.params.trim).collect();
+        let trims: Vec<_> = h.state().ed.doc.shapes.iter().map(|s| s.params.trim).collect();
         assert_eq!(trims, [None, Some(true), None]);
         // Chosen again, it's taken off.
         h.hover_at(two.center());
@@ -11725,7 +11430,7 @@ mod tests {
         h.run_steps(6);
         h.get_by_label("Trim After").click();
         h.run_steps(6);
-        assert_eq!(h.state().doc.shapes[1].params.trim, None);
+        assert_eq!(h.state().ed.doc.shapes[1].params.trim, None);
     }
 
     /// Reset to Defaults starts where the settings above it do, however
@@ -11741,11 +11446,11 @@ mod tests {
             h.state_mut().set_selection(&[0]);
             h.run_steps(10);
             if narrower > 0.0 {
-                let edge = Pos2::new(h.state().canvas_rect.max.x + 1.0, 400.0);
+                let edge = Pos2::new(h.state().ws.canvas_rect.max.x + 1.0, 400.0);
                 drag(&mut h, edge, edge + Vec2::new(narrower, 0.0));
                 h.run_steps(10);
             }
-            let dock = h.state().canvas_rect.max.x;
+            let dock = h.state().ws.canvas_rect.max.x;
             let spacing = h
                 .query_all_by_label("Spacing")
                 .filter(|n| n.accesskit_node().role() == egui::accesskit::Role::Slider)
@@ -11793,10 +11498,10 @@ mod tests {
         };
         // The route as a drag on the canvas leaves it.
         let route = |h: &mut Harness<'static, Studio>, to: usize| {
-            let uid = h.state().doc.shapes[to].uid;
+            let uid = h.state().ed.doc.shapes[to].uid;
             h.state_mut().set_route(uid, vec![zigzag::params::LinePoint::corner(0.0, 8.0)]);
             settle(h);
-            assert_eq!((h.state().design.routes.len(), h.state().design.trim_count()), (1, 0));
+            assert_eq!((h.state().ed.design.routes.len(), h.state().ed.design.trim_count()), (1, 0));
         };
         let open = |h: &mut Harness<'static, Studio>| {
             h.query_all_by_label("After this object").next().unwrap().click();
@@ -11817,20 +11522,20 @@ mod tests {
             settle(h);
         };
         let said = |h: &Harness<'static, Studio>, i: usize, j: usize| {
-            let s = &h.state().doc.shapes;
+            let s = &h.state().ed.doc.shapes;
             (s[i].params.trim, s[i].params.join, s[j].params.via.is_some())
         };
         for joined in [true, false] {
             for what in ["Run to Next", "Trim After", "Jump to Next"] {
                 let (mut h, a, b) = new();
-                assert_eq!(h.state().design.trim_count(), 1, "ZigZag cuts it");
+                assert_eq!(h.state().ed.design.trim_count(), 1, "ZigZag cuts it");
                 if joined {
                     open(&mut h);
                     choose(&mut h, "Run to Next");
-                    assert_eq!(h.state().design.trim_count(), 0);
+                    assert_eq!(h.state().ed.design.trim_count(), 0);
                 }
                 route(&mut h, b);
-                let (before, steps) = (said(&h, a, b), h.state().undo.len());
+                let (before, steps) = (said(&h, a, b), h.state().ed.undo.len());
                 // It's set, and says so: Run, and nothing else.
                 open(&mut h);
                 assert!(lit(&h, "Run to Next") && !lit(&h, "Trim After") && !lit(&h, "Jump to Next"));
@@ -11841,15 +11546,15 @@ mod tests {
                     _ => (None, Some(Join::Jump), false),
                 };
                 assert_eq!(said(&h, a, b), now, "{what}, joined {joined}");
-                assert!(h.state().design.routes.is_empty(), "{what}");
+                assert!(h.state().ed.design.routes.is_empty(), "{what}");
                 let trims = if what == "Jump to Next" { 0 } else { 1 };
-                assert_eq!(h.state().design.trim_count(), trims, "{what}, joined {joined}");
+                assert_eq!(h.state().ed.design.trim_count(), trims, "{what}, joined {joined}");
                 // One step to undo, the route with it.
-                assert_eq!(h.state().undo.len(), steps + 1);
+                assert_eq!(h.state().ed.undo.len(), steps + 1);
                 h.state_mut().apply_history(History::Undo);
                 settle(&mut h);
                 assert_eq!(said(&h, a, b), before, "{what}, undone");
-                assert_eq!(h.state().design.routes.len(), 1);
+                assert_eq!(h.state().ed.design.routes.len(), 1);
             }
         }
         // A cut taken off again: ZigZag's to decide, with no route.
@@ -11859,7 +11564,7 @@ mod tests {
             open(&mut h);
             choose(&mut h, "Trim After");
         }
-        assert_eq!((said(&h, a, b), h.state().design.trim_count()), ((None, None, false), 1));
+        assert_eq!((said(&h, a, b), h.state().ed.design.trim_count()), ((None, None, false), 1));
         // The Stitch panel has it as Run too, and As Planned takes it off;
         // so does Reset to Defaults.
         for reset in [false, true] {
@@ -11867,7 +11572,7 @@ mod tests {
             route(&mut h, b);
             h.state_mut().set_selection(&[a]);
             h.run_steps(4);
-            let steps = h.state().undo.len();
+            let steps = h.state().ed.undo.len();
             assert!(sewing_menu_has(&mut h, "End", "Run to Next"), "the End menu says Run to Next");
             if reset {
                 h.get_by_label("Reset to Defaults").scroll_to_me();
@@ -11878,11 +11583,11 @@ mod tests {
             }
             settle(&mut h);
             assert_eq!(said(&h, a, b), (None, None, false), "reset {reset}");
-            assert_eq!(h.state().design.trim_count(), 1, "reset {reset}");
-            assert_eq!(h.state().undo.len(), steps + 1, "reset {reset}");
+            assert_eq!(h.state().ed.design.trim_count(), 1, "reset {reset}");
+            assert_eq!(h.state().ed.undo.len(), steps + 1, "reset {reset}");
             h.state_mut().apply_history(History::Undo);
             settle(&mut h);
-            assert_eq!(h.state().design.routes.len(), 1, "reset {reset}: undone");
+            assert_eq!(h.state().ed.design.routes.len(), 1, "reset {reset}: undone");
         }
     }
 
@@ -11947,20 +11652,20 @@ mod tests {
         use egui_kittest::kittest::{NodeT, Queryable};
         for kind in [Kind::Fill, Kind::Satin, Kind::Applique] {
             let mut h = compact_harness(PanelId::Stitch, three_squares());
-            h.state_mut().doc.shapes[0].params.kind = Some(kind);
+            h.state_mut().ed.doc.shapes[0].params.kind = Some(kind);
             h.state_mut().set_selection(&[0]);
             for (underlay, changed) in
                 [(None, false), (Some(true), false), (Some(false), true)]
             {
-                h.state_mut().doc.shapes[0].params.underlay = underlay;
+                h.state_mut().ed.doc.shapes[0].params.underlay = underlay;
                 h.run_steps(8);
                 let there = h
                     .query_all_by_role(egui::accesskit::Role::Label)
                     .any(|n| n.accesskit_node().value().as_deref() == Some("Underlay"));
                 assert_eq!(there, changed, "{kind:?} {underlay:?}");
             }
-            h.state_mut().doc.shapes[0].params.underlay = None;
-            h.state_mut().doc.shapes[0].params.fill_underlay = Some(fill_underlay::WALK);
+            h.state_mut().ed.doc.shapes[0].params.underlay = None;
+            h.state_mut().ed.doc.shapes[0].params.fill_underlay = Some(fill_underlay::WALK);
             h.run_steps(8);
             let there = h
                 .query_all_by_role(egui::accesskit::Role::Label)
@@ -12033,7 +11738,7 @@ mod tests {
         assert!(h.query_by_label("Hide").is_some(), "it stays open when the finger's lifted");
         h.get_by_label("Hide").click();
         h.run_steps(6);
-        assert!(h.state().doc.shapes[1].params.hidden());
+        assert!(h.state().ed.doc.shapes[1].params.hidden());
     }
 
     /// In a narrow panel a setting is one line, its name beside it, its
@@ -12064,7 +11769,7 @@ mod tests {
             .find(|n| n.accesskit_node().value().as_deref() == Some("Sewing"))
             .unwrap()
             .rect();
-        let boxes = ["Remove overlaps", "Cap order", "Sew over fill"].map(|n| h.get_by_label(n).rect());
+        let boxes = ["Remove overlaps", "Group threads", "Cap order", "Sew over fill"].map(|n| h.get_by_label(n).rect());
         for b in boxes {
             assert!(b.top() >= heading.bottom() - 1.0, "{heading:?} {b:?}");
             assert_eq!(b.left(), boxes[0].left());
@@ -12073,7 +11778,7 @@ mod tests {
         // One on its own, there without More for being changed, is a row
         // like the others, by its own name.
         h.state_mut().prefs.set_fold("more-document", false);
-        h.state_mut().doc.settings.over_sewn = true;
+        h.state_mut().ed.doc.settings.over_sewn = true;
         h.run_steps(5);
         let said = |h: &Harness<'_, Studio>, name: &str| {
             h.query_all_by_role(egui::accesskit::Role::Label)
@@ -12086,7 +11791,7 @@ mod tests {
         assert!((travel.center().y - b.center().y).abs() < 3.0, "{travel:?} {b:?}");
         assert!(travel.right() <= b.left(), "{travel:?} {b:?}");
         // With another, they're under the heading again.
-        h.state_mut().doc.settings.hat_order = true;
+        h.state_mut().ed.doc.settings.hat_order = true;
         h.run_steps(5);
         assert!(said(&h, "Sewing").is_some() && said(&h, "Travel").is_none());
 
@@ -12120,7 +11825,7 @@ mod tests {
         h.run_steps(2);
         h.key_press(egui::Key::Enter);
         h.run_steps(5);
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[0]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[0]);
         assert!((b.width() - 200.0).abs() < 1.0, "typed: {}", b.width());
     }
 
@@ -12165,7 +11870,7 @@ mod tests {
         h.run_steps(5);
         let mut widths = Vec::new();
         for narrower in [0.0, 25.0, 35.0, 40.0, 60.0] {
-            let edge = Pos2::new(h.state().canvas_rect.max.x + 1.0, 400.0);
+            let edge = Pos2::new(h.state().ws.canvas_rect.max.x + 1.0, 400.0);
             if narrower > 0.0 {
                 let to = edge + Vec2::new(narrower, 0.0);
                 h.hover_at(edge);
@@ -12177,7 +11882,7 @@ mod tests {
                 h.drop_at(to);
                 h.run_steps(5);
             }
-            let w = 968.0 - h.state().canvas_rect.max.x;
+            let w = 968.0 - h.state().ws.canvas_rect.max.x;
             widths.push(w);
             for name in ["Angle", "Spacing", "Length"] {
                 let label = h
@@ -12240,7 +11945,7 @@ mod tests {
         h.run_steps(5);
         assert!(rare.iter().all(|n| label(&h, n) == 0));
         // One that's been changed shows all the same.
-        let mut spec = h.state().doc.lettering(0).expect("text");
+        let mut spec = h.state().ed.doc.lettering(0).expect("text");
         spec.spacing_mm = 1.5;
         h.state_mut().update_lettering(0, &spec).unwrap();
         h.run_steps(5);
@@ -12255,11 +11960,11 @@ mod tests {
         let svg = std::fs::read_to_string(badge).unwrap();
         let doc = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
         let mut h = compact_harness(PanelId::Stitch, doc);
-        let satin = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.shapes[i].params.kind == Some(Kind::Satin))
+        let satin = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.shapes[i].params.kind == Some(Kind::Satin))
             .expect("a satin");
-        let fill = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == Kind::Fill)
+        let fill = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == Kind::Fill)
             .expect("a fill");
         h.state_mut().set_selection(&[fill]);
         h.run_steps(10);
@@ -12298,7 +12003,7 @@ mod tests {
         let more = ["Flip Horizontal", "Unite"];
         // (In the panel: the bar on the canvas has some of them too.)
         let there = |h: &Harness<'_, Studio>, name: &str| {
-            let dock = h.state().canvas_rect.max.x;
+            let dock = h.state().ws.canvas_rect.max.x;
             h.query_all_by_label(name).filter(|n| n.rect().left() > dock).count()
         };
         assert_eq!(there(&h, "Center in Hoop"), 1);
@@ -12348,7 +12053,7 @@ mod tests {
         // in it runs past the window's edge (which would be cut off).
         let width = |h: &Harness<'_, Studio>| {
             use egui_kittest::kittest::{NodeT, Queryable};
-            let dock = h.state().canvas_rect.max.x + 8.0;
+            let dock = h.state().ws.canvas_rect.max.x + 8.0;
             for n in h.query_all(egui_kittest::kittest::By::new()) {
                 let n = n.accesskit_node();
                 let Some(b) = n.bounding_box() else { continue };
@@ -12367,13 +12072,13 @@ mod tests {
             .state_mut()
             .run_mcp_call("add_text", &serde_json::json!({ "text": "CAMP", "size_mm": 15.0 }));
         assert!(!r.is_error);
-        for i in 0..h.state().doc.shapes.len() {
+        for i in 0..h.state().ed.doc.shapes.len() {
             h.state_mut().set_selection(&[i]);
             h.run_steps(3);
-            let name = h.state().names[i].clone();
+            let name = h.state().ed.names[i].clone();
             assert!(width(&h) <= most, "{name} selected: {:.0} wide", width(&h));
             // Each stitch type it can take, with its own settings.
-            for k in crate::widgets::allowed_kinds(&h.state().doc.shapes[i]) {
+            for k in crate::widgets::allowed_kinds(&h.state().ed.doc.shapes[i]) {
                 h.state_mut().set_kind_selected(k);
                 h.run_steps(3);
                 assert!(width(&h) <= most, "{name} as {k:?}: {:.0} wide", width(&h));
@@ -12432,14 +12137,14 @@ mod tests {
             h.state_mut().prefs.compact = compact;
             h.run_steps(60);
             let at = |h: &Harness<'_, Studio>, name: &str| {
-                h.state().names.iter().position(|n| n.starts_with(name)).unwrap()
+                h.state().ed.names.iter().position(|n| n.starts_with(name)).unwrap()
             };
             let (line, one, two) = (at(&h, "line"), at(&h, "one"), at(&h, "two"));
-            let kind = |h: &Harness<'_, Studio>, i: usize| h.state().doc.shapes[i].params.kind;
+            let kind = |h: &Harness<'_, Studio>, i: usize| h.state().ed.doc.shapes[i].params.kind;
             // The panel's tiles: (name, whether it's lit, whether it can be
             // picked).
             let tile = |h: &Harness<'_, Studio>, name: &str| {
-                let dock = h.state().canvas_rect.max.x;
+                let dock = h.state().ws.canvas_rect.max.x;
                 h.query_all_by_label(name)
                     .filter(|n| n.rect().left() > dock && n.rect().height() > 50.0)
                     .map(|n| {
@@ -12474,21 +12179,21 @@ mod tests {
             assert!(h.query_by_label("Reset to Defaults").is_none());
             assert_eq!(h.query_by_label("More").is_some(), compact);
             // It isn't a type to pick.
-            let undo = h.state().undo.len();
+            let undo = h.state().ed.undo.len();
             click(&mut h, "Multiple");
-            assert_eq!(h.state().undo.len(), undo);
+            assert_eq!(h.state().ed.undo.len(), undo);
             // One is, for both, in one step: then their settings show.
             click(&mut h, "Fill");
             assert_eq!((kind(&h, one), kind(&h, two)), (Some(Kind::Fill), Some(Kind::Fill)));
-            assert_eq!(h.state().undo.len(), undo + 1);
+            assert_eq!(h.state().ed.undo.len(), undo + 1);
             assert!(tile(&h, "Multiple").is_none() && tile(&h, "Fill").unwrap().1);
             assert!(text(&h, "Spacing") && !text(&h, "Showing"));
             assert!(h.query_by_label("Reset to Defaults").is_some());
             // With a line, which can't be a fill, first or not: a fill can
             // still be picked, for the shape.
-            h.state_mut().doc.shapes[one].params.kind = Some(Kind::Contour);
+            h.state_mut().ed.doc.shapes[one].params.kind = Some(Kind::Contour);
             for sel in [[line, one], [one, line]] {
-                h.state_mut().doc.shapes[one].params.kind = Some(Kind::Contour);
+                h.state_mut().ed.doc.shapes[one].params.kind = Some(Kind::Contour);
                 h.state_mut().set_selection(&sel);
                 h.run_steps(8);
                 assert!(tile(&h, "Multiple").is_some());
@@ -12524,7 +12229,7 @@ mod tests {
             h.state_mut().prefs.compact = compact;
             h.run_steps(60);
             if narrower {
-                let edge = Pos2::new(h.state().canvas_rect.max.x, 400.0);
+                let edge = Pos2::new(h.state().ws.canvas_rect.max.x, 400.0);
                 h.hover_at(edge);
                 h.run_steps(2);
                 h.drag_at(edge);
@@ -12534,24 +12239,24 @@ mod tests {
                 h.drop_at(edge + Vec2::new(150.0, 0.0));
                 h.run_steps(20);
             }
-            let wide = 968.0 - h.state().canvas_rect.max.x;
+            let wide = 968.0 - h.state().ws.canvas_rect.max.x;
             let what = format!("compact {compact}, {wide} wide");
             let at = |h: &Harness<'_, Studio>, name: &str| {
-                h.state().names.iter().position(|n| n == name).unwrap_or_else(|| {
-                    panic!("no {name} in {:?}", h.state().names)
+                h.state().ed.names.iter().position(|n| n == name).unwrap_or_else(|| {
+                    panic!("no {name} in {:?}", h.state().ed.names)
                 })
             };
-            let param = |h: &Harness<'_, Studio>, i: usize| h.state().doc.shapes[i].params.clone();
+            let param = |h: &Harness<'_, Studio>, i: usize| h.state().ed.doc.shapes[i].params.clone();
             // How many question marks the panel has (as text).
             let marks = |h: &Harness<'_, Studio>| {
-                let dock = h.state().canvas_rect.max.x;
+                let dock = h.state().ws.canvas_rect.max.x;
                 h.query_all(egui_kittest::kittest::By::new())
                     .filter(|n| n.accesskit_node().value().is_some_and(|v| v == theme::MIXED))
                     .filter(|n| n.rect().left() > dock)
                     .count()
             };
             let shown = |h: &Harness<'_, Studio>, label: &str| {
-                let dock = h.state().canvas_rect.max.x;
+                let dock = h.state().ws.canvas_rect.max.x;
                 h.query_all_by_role(Role::Label)
                     .filter(|n| n.rect().left() > dock)
                     .any(|n| n.accesskit_node().value().is_some_and(|v| v == label))
@@ -12567,22 +12272,22 @@ mod tests {
             let (a, b) = (at(&h, "a"), at(&h, "b"));
             h.state_mut().set_selection(&[a, b]);
             h.run_steps(10);
-            let undo = h.state().undo.len();
+            let undo = h.state().ed.undo.len();
             // The angle, and the pull that's under More.
             assert!(marks(&h) >= 2, "{what}: {} marks", marks(&h));
             assert!(shown(&h, "Pull comp."), "{what}");
             assert!(!shown(&h, "Sewing") && !shown(&h, "Connect"), "{what}");
-            assert_eq!(h.state().undo.len(), undo, "showing them changes nothing");
+            assert_eq!(h.state().ed.undo.len(), undo, "showing them changes nothing");
 
             // Contours: the option that's the first one's already.
             let (c, d) = (at(&h, "c"), at(&h, "d"));
-            h.state_mut().doc.shapes[d].params.spiral = Some(true);
-            let doc = h.state().doc.clone();
-            h.state_mut().stable = doc;
+            h.state_mut().ed.doc.shapes[d].params.spiral = Some(true);
+            let doc = h.state().ed.doc.clone();
+            h.state_mut().ed.stable = doc;
             h.state_mut().set_selection(&[c, d]);
             h.run_steps(10);
-            let undo = h.state().undo.len();
-            let dock = h.state().canvas_rect.max.x;
+            let undo = h.state().ed.undo.len();
+            let dock = h.state().ws.canvas_rect.max.x;
             let rings = h
                 .query_all_by_label("Rings")
                 .map(|n| n.rect())
@@ -12590,18 +12295,18 @@ mod tests {
                 .unwrap_or_else(|| panic!("{what}: no Rings"));
             press(&mut h, rings.center());
             assert_eq!(param(&h, d).spiral, None, "{what}: rings, as the first is");
-            assert_eq!(h.state().undo.len(), undo + 1, "{what}");
+            assert_eq!(h.state().ed.undo.len(), undo + 1, "{what}");
 
             // Satins: a checkbox, checked for all whichever had it.
             let (e, f) = (at(&h, "e"), at(&h, "f"));
             for first_on in [true, false] {
-                h.state_mut().doc.shapes[e].params.short_stitches = Some(first_on);
-                h.state_mut().doc.shapes[f].params.short_stitches = Some(!first_on);
-                let doc = h.state().doc.clone();
-            h.state_mut().stable = doc;
+                h.state_mut().ed.doc.shapes[e].params.short_stitches = Some(first_on);
+                h.state_mut().ed.doc.shapes[f].params.short_stitches = Some(!first_on);
+                let doc = h.state().ed.doc.clone();
+            h.state_mut().ed.stable = doc;
                 h.state_mut().set_selection(&[e, f]);
                 h.run_steps(10);
-                let undo = h.state().undo.len();
+                let undo = h.state().ed.undo.len();
                 let node = h.get_by_role_and_label(Role::CheckBox, "Short stitches");
                 node.scroll_to_me();
                 h.run_steps(10);
@@ -12610,11 +12315,11 @@ mod tests {
                 for i in [e, f] {
                     assert!(param(&h, i).short_stitches_on(), "{what}: {first_on}");
                 }
-                assert_eq!(h.state().undo.len(), undo + 1, "{what}");
+                assert_eq!(h.state().ed.undo.len(), undo + 1, "{what}");
             }
 
             // One object: its Sewing rows are there.
-            h.state_mut().doc.shapes[a].params.trim = Some(true);
+            h.state_mut().ed.doc.shapes[a].params.trim = Some(true);
             h.state_mut().set_selection(&[a]);
             h.run_steps(10);
             assert!(shown(&h, "Sewing"), "{what}");
@@ -12639,7 +12344,7 @@ mod tests {
             h.state_mut().set_selection(&[0]);
             h.run_steps(20);
             let asked = |h: &Harness<'_, Studio>, i: usize| {
-                let p = &h.state().doc.shapes[i].params;
+                let p = &h.state().ed.doc.shapes[i].params;
                 (p.underlay, p.fill_underlay)
             };
             let menu = |h: &mut Harness<'_, Studio>, says: &str| {
@@ -12676,10 +12381,10 @@ mod tests {
             };
             menu(&mut h, "Automatic");
             assert!(on(&h, "Automatic") && on(&h, "Rows") && !on(&h, "Edge walk"));
-            let undo = h.state().undo.len();
+            let undo = h.state().ed.undo.len();
             click(&mut h, "Edge walk");
             assert_eq!(asked(&h, 0), (None, Some(WALK | ROWS)), "compact {compact}");
-            assert_eq!(h.state().undo.len(), undo + 1);
+            assert_eq!(h.state().ed.undo.len(), undo + 1);
             assert!(!on(&h, "Automatic"));
             click(&mut h, "Rows");
             click(&mut h, "Edge walk");
@@ -12687,7 +12392,7 @@ mod tests {
             click(&mut h, "Automatic");
             assert_eq!(asked(&h, 0), (None, None));
             // Off, as a file can say it: no part's on, and one turns it on.
-            h.state_mut().doc.shapes[0].params.underlay = Some(false);
+            h.state_mut().ed.doc.shapes[0].params.underlay = Some(false);
             h.run_steps(6);
             assert!(!on(&h, "Automatic") && !on(&h, "Rows"));
             click(&mut h, "Rows");
@@ -12695,9 +12400,9 @@ mod tests {
             h.key_press(egui::Key::Escape);
             h.run_steps(6);
             // Two, with different ones: Automatic is for both.
-            h.state_mut().doc.shapes[1].params.fill_underlay = Some(WALK);
-            let doc = h.state().doc.clone();
-            h.state_mut().stable = doc;
+            h.state_mut().ed.doc.shapes[1].params.fill_underlay = Some(WALK);
+            let doc = h.state().ed.doc.clone();
+            h.state_mut().ed.stable = doc;
             h.state_mut().set_selection(&[0, 1]);
             h.run_steps(10);
             menu(&mut h, theme::MIXED);
@@ -12857,6 +12562,39 @@ mod tests {
         assert!(!h.state().dock.iconic[1]);
     }
 
+    /// The Agent flown out beside its strip stays while a sign-in waits:
+    /// coming back from the browser is a click in the window, and the field
+    /// for the sign-in page's code is in it.
+    #[cfg(unix)]
+    #[test]
+    fn the_agent_stays_out_while_signing_in() {
+        let mut h = harness();
+        // (In the right dock, with the others: a dock of its own doesn't
+        // collapse to icons.)
+        h.state_mut().dock.move_panel(PanelId::Agent, Place::Right, None);
+        h.state_mut().dock.iconic = [false, true];
+        h.run_steps(4);
+        // (Its icon in the strip, not the tool strip's Agent button.)
+        h.query_all_by_label("Agent")
+            .max_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+            .unwrap()
+            .click();
+        h.run_steps(8);
+        assert_eq!(h.state().dock_ui.flyout, Some(PanelId::Agent));
+        let ctx = h.ctx.clone();
+        h.state_mut()
+            .agent
+            .setup
+            .waiting_stand_in(crate::agent::AgentKind::Antigravity, &ctx);
+        let elsewhere = Pos2::new(700.0, 500.0);
+        press_at(&mut h, elsewhere);
+        assert_eq!(h.state().dock_ui.flyout, Some(PanelId::Agent), "still out");
+        // Done waiting, a click elsewhere puts it away as usual.
+        h.state_mut().agent.setup.cancel();
+        press_at(&mut h, elsewhere);
+        assert_eq!(h.state().dock_ui.flyout, None);
+    }
+
     #[test]
     fn the_toolbars_sidebar_button_collapses_to_icons_and_back() {
         let mut h = harness();
@@ -12884,7 +12622,7 @@ mod tests {
         let mut h = harness();
         // Threads, dragged by its header onto the canvas, floats.
         let header = h.get_by_label("Threads panel").rect();
-        let canvas = h.state().canvas_rect.center();
+        let canvas = h.state().ws.canvas_rect.center();
         drag(&mut h, header.center(), canvas);
         assert_eq!(
             h.state().dock.place_of(PanelId::Threads),
@@ -12942,7 +12680,7 @@ mod tests {
             h.ctx.memory(|m| m.area_rect(id)).unwrap()
         };
         let panel = whole(&h);
-        let canvas = h.state().canvas_rect;
+        let canvas = h.state().ws.canvas_rect;
         let gap = theme::space::M;
         // (The frame reaches a little past the panel's own rect.)
         assert!((panel.left() - (canvas.left() + gap)).abs() < 4.0, "{panel:?} {canvas:?}");
@@ -12977,7 +12715,7 @@ mod tests {
         h.state_mut().dock.collapsed[PanelId::Agent.index()] = false;
         h.run_steps(3);
         let low = whole(&h);
-        assert!(low.bottom() <= h.state().canvas_rect.bottom() + 1.0, "{low:?}");
+        assert!(low.bottom() <= h.state().ws.canvas_rect.bottom() + 1.0, "{low:?}");
     }
 
     #[test]
@@ -12996,7 +12734,7 @@ mod tests {
         let mut h = harness();
         // The Agent, alone in the left dock, floated: that dock is empty.
         let header = h.get_by_label("Agent panel").rect().left_top() + Vec2::new(120.0, 12.0);
-        let canvas = h.state().canvas_rect.center();
+        let canvas = h.state().ws.canvas_rect.center();
         drag(&mut h, header, canvas);
         assert_eq!(h.state().dock.place_of(PanelId::Agent), Place::Float);
         assert!(h.state().panels_in(Place::Left).is_empty());
@@ -13025,7 +12763,7 @@ mod tests {
         assert_eq!(h.state().dock.place_of(PanelId::Agent), Place::Right, "docked right");
         // Back out to float, for the left side.
         let from = grab(&h);
-        let canvas = h.state().canvas_rect.center();
+        let canvas = h.state().ws.canvas_rect.center();
         drag(&mut h, from, canvas);
         assert_eq!(h.state().dock.place_of(PanelId::Agent), Place::Float);
         // Its left edge over the tool strip, the pointer still well inside
@@ -13077,7 +12815,7 @@ mod tests {
         assert_eq!(h.state().dock.place_of(PanelId::Threads), Place::Left);
         // Dragging a tab out takes just that panel, here onto the canvas.
         let tab = h.get_by_label("Threads tab").rect();
-        let canvas = h.state().canvas_rect.center();
+        let canvas = h.state().ws.canvas_rect.center();
         drag(&mut h, tab.center(), canvas);
         assert_eq!(h.state().dock.lead_of(PanelId::Threads), PanelId::Threads);
         assert_eq!(h.state().dock.place_of(PanelId::Threads), Place::Float);
@@ -13105,7 +12843,7 @@ mod tests {
             &serde_json::json!({ "object": "sun", "kind": "satin" }),
         );
         h.run_steps(3);
-        assert!(!h.state().issues.is_empty());
+        assert!(!h.state().ed.issues.is_empty());
         egui::Popup::close_id(&h.ctx, id);
         h.state_mut()
             .run_action(crate::commands::Action::ShowIssues);
@@ -13117,7 +12855,7 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("Issue: sun").click();
         h.run_steps(2);
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(h.state().sel_indices(), vec![sun]);
     }
 
@@ -13346,7 +13084,7 @@ mod tests {
         };
         let kinds: std::collections::HashSet<Kind> = h
             .state()
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .filter_map(|s| s.params.kind)
@@ -13354,8 +13092,8 @@ mod tests {
         assert!(kinds.len() >= 2, "{kinds:?}");
         // (A fill first: the panel is as tall as a fill's settings, once
         // it has laid one's out.)
-        let fill = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == Kind::Fill)
+        let fill = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == Kind::Fill)
             .expect("a fill");
         h.state_mut().select_index(Some(fill));
         h.run_steps(6);
@@ -13365,7 +13103,7 @@ mod tests {
         let held = h.state().dock_ui.stitch_fill_h[h.state().stitch_rows_shown()].expect("measured");
         assert!(all + PANEL_EDGE <= held && held < all + PANEL_EDGE + 2.5, "{all} in {held}");
         let (stitch, under) = (foot(&h, "Stitch"), foot(&h, "Transform"));
-        for i in 0..h.state().doc.shapes.len() {
+        for i in 0..h.state().ed.doc.shapes.len() {
             h.state_mut().select_index(Some(i));
             h.run_steps(4);
             assert!((foot(&h, "Stitch") - stitch).abs() < 0.5, "layer {i}: {} was {stitch}", foot(&h, "Stitch"));
@@ -13375,7 +13113,7 @@ mod tests {
         // (Given here, not dragged: a drag near all of what's in it for
         // the layer selected takes that, which is another test's.)
         h.state_mut().dock.heights[PanelId::Stitch.index()] = Some(held - 100.0);
-        for i in 0..h.state().doc.shapes.len() {
+        for i in 0..h.state().ed.doc.shapes.len() {
             h.state_mut().select_index(Some(i));
             h.run_steps(4);
             assert!((foot(&h, "Stitch") - (stitch - 100.0)).abs() < 0.5, "layer {i}");
@@ -13387,8 +13125,8 @@ mod tests {
         // Several stitch types: only as tall as the types, nothing cut
         // off or left empty, and back to its height for one of them. (And
         // whatever height it's been given, unless that's shorter.)
-        let other = (0..h.state().doc.shapes.len())
-            .find(|&i| h.state().doc.shapes[i].params.kind.unwrap_or(Kind::Fill) != Kind::Fill)
+        let other = (0..h.state().ed.doc.shapes.len())
+            .find(|&i| h.state().ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) != Kind::Fill)
             .expect("another type");
         let edge = |h: &Harness<'_, Studio>| {
             let r = h.get_by_label("Stitch panel height").rect();
@@ -13539,22 +13277,22 @@ mod tests {
             );
         h.state_mut().dock.toggle(PanelId::Agent);
         h.run_steps(2);
-        let mid = h.state().canvas_rect.center().y;
+        let mid = h.state().ws.canvas_rect.center().y;
         // A touch anywhere: from then on it's a touch screen.
-        let c = h.state().canvas_rect.center();
+        let c = h.state().ws.canvas_rect.center();
         finger_drag(&mut h, c, Vec2::ZERO);
         assert!(touch_screen(&h.ctx));
         // 9 points in from each dock's edge: past egui's 3 for a mouse,
         // inside a finger's 12. (Not out over the canvas, which takes the
         // touches there: it's on top.)
-        let canvas = h.state().canvas_rect;
+        let canvas = h.state().ws.canvas_rect;
         finger_drag(
             &mut h,
             Pos2::new(canvas.right() + 9.0, mid),
             Vec2::new(-60.0, 0.0),
         );
         // (As with a mouse, the edge goes to where the finger is.)
-        let wider = h.state().canvas_rect;
+        let wider = h.state().ws.canvas_rect;
         assert_eq!(
             wider.right(),
             canvas.right() + 9.0 - 60.0,
@@ -13565,13 +13303,13 @@ mod tests {
             Pos2::new(wider.left() - 9.0, mid),
             Vec2::new(60.0, 0.0),
         );
-        let both = h.state().canvas_rect;
+        let both = h.state().ws.canvas_rect;
         assert_eq!(
             both.left(),
             wider.left() - 9.0 + 60.0,
             "the left dock is wider: {wider:?} → {both:?}"
         );
-        assert_eq!(h.state().doc.shapes.len(), 0, "nothing drawn");
+        assert_eq!(h.state().ed.doc.shapes.len(), 0, "nothing drawn");
     }
 
     #[test]
@@ -13584,7 +13322,7 @@ mod tests {
             );
         h.run_steps(2);
         assert!(!touch_screen(&h.ctx), "no grabbers with a mouse");
-        let canvas = h.state().canvas_rect;
+        let canvas = h.state().ws.canvas_rect;
         let from = Pos2::new(canvas.right() + 9.0, canvas.center().y);
         h.hover_at(from);
         h.run_steps(1);
@@ -13594,7 +13332,7 @@ mod tests {
         h.run_steps(1);
         h.drop_at(from - Vec2::new(60.0, 0.0));
         h.run_steps(2);
-        assert_eq!(h.state().canvas_rect, canvas, "9 points off isn't the edge");
+        assert_eq!(h.state().ws.canvas_rect, canvas, "9 points off isn't the edge");
     }
 
     #[test]
@@ -13610,7 +13348,7 @@ mod tests {
         let mut texts = Studio::with_file(None, None);
         let r = texts.run_mcp_call("add_text", &serde_json::json!({ "text": "CAMP", "size_mm": 15.0 }));
         assert!(!r.is_error);
-        let texts = texts.doc.clone();
+        let texts = texts.ed.doc.clone();
         for (text, sel) in [(false, None), (false, Some(0)), (false, Some(2)), (false, Some(3)), (true, Some(0))] {
             for only in ALL {
                 let mut s = Studio::with_file((!text).then(|| badge.clone()), sel);
@@ -13627,7 +13365,7 @@ mod tests {
                     .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
                 h.run_steps(3);
                 // The dock's edge, dragged as far right as it goes.
-                let edge = Pos2::new(h.state().canvas_rect.max.x + 1.0, 400.0);
+                let edge = Pos2::new(h.state().ws.canvas_rect.max.x + 1.0, 400.0);
                 let to = edge + Vec2::new(200.0, 0.0);
                 h.hover_at(edge);
                 h.run_steps(1);
@@ -13637,7 +13375,7 @@ mod tests {
                 h.run_steps(1);
                 h.drop_at(to);
                 h.run_steps(3);
-                let dock = h.state().canvas_rect.max.x;
+                let dock = h.state().ws.canvas_rect.max.x;
                 // (Nothing to show: no dock.)
                 if size.x - dock < 100.0 {
                     continue;
@@ -13750,12 +13488,12 @@ mod tests {
             );
         h.run_steps(3);
         // (The dock starts 8 points past where the canvas ends.)
-        let width = |h: &Harness<'_, Studio>| 1400.0 - (h.state().canvas_rect.max.x + 8.0);
+        let width = |h: &Harness<'_, Studio>| 1400.0 - (h.state().ws.canvas_rect.max.x + 8.0);
         assert!((width(&h) - crate::app::RIGHT_DOCK_START).abs() < 1.5, "{}", width(&h));
         // Its edge dragged: wider, and it stays so.
         // (Beside the Layers list, clear of the foot of any panel: there
         // the few points of a panel's own edge, for its height, are on top.)
-        let edge = Pos2::new(h.state().canvas_rect.max.x + 8.0, 150.0);
+        let edge = Pos2::new(h.state().ws.canvas_rect.max.x + 8.0, 150.0);
         drag(&mut h, edge, edge - Vec2::new(60.0, 0.0));
         assert!(width(&h) > crate::app::RIGHT_DOCK_START + 40.0, "{}", width(&h));
         h.state_mut().run_action(crate::commands::Action::ResetPanels);
@@ -14037,7 +13775,7 @@ mod tests {
         h.run_steps(8);
         let with_unit = h
             .query_all_by_role(egui::accesskit::Role::SpinButton)
-            .filter(|n| n.rect().left() < h.state().canvas_rect.max.x)
+            .filter(|n| n.rect().left() < h.state().ws.canvas_rect.max.x)
             .filter_map(|n| n.accesskit_node().value())
             .filter(|v| v.ends_with(" mm"))
             .count();
@@ -14075,7 +13813,7 @@ mod tests {
                 h.state_mut().set_selection(&[0]);
                 h.run_steps(10);
                 let check = |h: &Harness<'_, Studio>, typing: bool| {
-                    let dock = h.state().canvas_rect.max.x;
+                    let dock = h.state().ws.canvas_rect.max.x;
                     let what = format!("{unit:?} {at:?}, {} wide, typing {typing}", 968.0 - dock);
                     let place = |name: &str, role: Option<Role>| {
                         h.query_all_by_label(name)
@@ -14125,11 +13863,11 @@ mod tests {
                     assert_eq!(w, "W 84.0 mm");
                 }
                 // From as wide as the dock goes to as narrow.
-                let edge = |h: &Harness<'_, Studio>| Pos2::new(h.state().canvas_rect.max.x + 1.0, 400.0);
+                let edge = |h: &Harness<'_, Studio>| Pos2::new(h.state().ws.canvas_rect.max.x + 1.0, 400.0);
                 let at_edge = edge(&h);
                 drag(&mut h, at_edge, at_edge - Vec2::new(400.0, 0.0));
                 h.run_steps(4);
-                let widest = 968.0 - h.state().canvas_rect.max.x;
+                let widest = 968.0 - h.state().ws.canvas_rect.max.x;
                 assert!(widest > 400.0, "{widest}");
                 // (One drag, 3 points at a time, each as it's drawn.)
                 let mut widths = std::collections::BTreeSet::new();
@@ -14143,7 +13881,7 @@ mod tests {
                     h.hover_at(to);
                     h.run_steps(3);
                     check(&h, false);
-                    widths.insert((968.0 - h.state().canvas_rect.max.x) as i32);
+                    widths.insert((968.0 - h.state().ws.canvas_rect.max.x) as i32);
                 }
                 h.drop_at(to);
                 h.run_steps(4);
@@ -14157,7 +13895,7 @@ mod tests {
                         drag(&mut h, at_edge, at_edge - Vec2::new(out, 0.0));
                     }
                     h.run_steps(3);
-                    let dock = h.state().canvas_rect.max.x;
+                    let dock = h.state().ws.canvas_rect.max.x;
                     let x = h
                         .query_all_by_label("X")
                         .filter(|n| n.accesskit_node().role() == Role::SpinButton)
@@ -14231,7 +13969,7 @@ mod tests {
             &serde_json::json!({ "object": "sun", "kind": "satin" }),
         );
         h.run_steps(3);
-        assert!(!h.state().issues.is_empty());
+        assert!(!h.state().ed.issues.is_empty());
         h.state_mut()
             .run_action(crate::commands::Action::ShowIssues);
         h.run_steps(3);
@@ -14281,7 +14019,7 @@ mod tests {
             .expect("a message to the agent");
         assert!(sent.starts_with("Fix these problems"), "{sent}");
         assert!(sent.contains("1. sun: "), "{sent}");
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(h.state().sel_indices(), vec![sun], "what it starts on");
         assert_eq!(h.state().agent.prompt, "half a thought", "the draft kept");
         let tab = h.state().session.rec;

@@ -115,6 +115,11 @@ cargo build --release --features gui,ble     # + the studio editor and Skitch up
 Linux needs the usual X11/Wayland and OpenGL dev libraries for `gui`. libdbus
 is vendored for `ble`.
 
+A copy built from source doesn't connect to zigzag.diy (sharing, signing in,
+Cloud Designs, the font catalogue, support messages) or look for updates:
+only ZigZag's own releases, built with `ZIGZAG_OFFICIAL_BUILD=1`, do.
+`ZIGZAG_SERVER` points any build at a server of your own.
+
 ## Development
 
 ```
@@ -256,7 +261,7 @@ Laid out like Illustrator, styled like a Mac app:
 - **Tabs, one per document** (as in VectorCraft and Illustrator): Open, drop or New opens a file in a tab of its own over the canvas (the empty document you start with makes way for the first one); a file that's already open just comes forward. Each tab keeps its own undo history, selection, zoom and stitches. Click a tab to switch, ⌃Tab / ⌃⇧Tab (or Window › Next / Previous Document) to step through them, drag one to reorder, middle-click or its × (or File › Close, ⌘W) to close it; + opens a new document and » lists every tab when they don't all fit. A dot in place of the × marks unsaved changes, and closing such a tab asks whether to save it first. Right-click a tab for Close Other Tabs and Copy Path. Quitting with unsaved changes asks too (Save, or Save All for several; Don't Save; Cancel), as VectorCraft does, though not saving loses nothing: every tab comes back next time, each with its unsaved changes, and the files stay as they were until you save.
 - **Lock and hide:** every row of the Layers list has an eye and a lock (Illustrator's Layers columns; Option-click for every other object, and Object › Lock ⌘2, Unlock All, Hide ⌘3, Show All). A hidden object isn't shown or sewn; a locked one can't be selected or moved, so a background stays put while you work on what's over it. Drag the Selection tool over empty canvas for a selection box; two-finger scroll, Space-drag or the Hand tool moves the canvas.
 - **Share a design** (File › Share…): a page for it at zigzag.diy with its picture, a stitch player and its machine files, ready to download in any format. Choose who can see it (anyone, a link that expires, or only you), its license (CC BY 4.0 unless you change it) and whether others get the design itself to edit or only its picture and machine files. No account is needed; a share made without one can be changed only from the computer that made it.
-- **Account** (Settings › Account): sign in to zigzag.diy with your email and a code, no password. Your shares then belong to the account, and your machines, thread palettes, thread chart and last font follow you to your other computers.
+- **Account** (Settings › Account): sign in to zigzag.diy with your email and a code, no password. Your shares then belong to the account, and your machines, thread palettes, thread chart, the charts you use and last font follow you to your other computers.
 - **Updates itself:** ZigZag looks at its latest release on GitHub when it opens, and the toolbar shows an Update button when there's a newer one. On a Mac, Install and Relaunch downloads it, checks it against the release's checksum and Apple's code signature (it has to be signed by the same developer as the copy that's running), swaps it in and reopens with your documents as they were. ZigZag › Check for Updates… looks on demand; Settings › General turns the automatic look off. Windows and Linux are told and taken to the download.
 - **Travel stays out of sight:** the thread gets from one part of an object to the next under stitches still to come or under what's sewn on top; a fill's sections are sewn in the order that allows it. Where there's no such way the thread is cut, or (Document panel › Travel › Sew over fill) sewn over the fill already there, which saves cuts and shows. The checks say when the planner's own travel crosses stitches already sewn in sight (not the thread you chose to show with Sew over fill or Connect).
 - **Menu bar** (File, Edit, Object, Type, View, Window, Help) with the usual ⌘ shortcuts. Help › Report an Issue… opens a new issue on GitHub in your browser, started with which ZigZag you have and what it's running on. It's the real macOS menu bar on a Mac, drawn in the window elsewhere.
@@ -606,6 +611,29 @@ Verified:
 - Studio run on Mesa OpenGL and driven by an agent over MCP.
 
 **Tested on a real Brother Skitch (PP1).**
+
+## Forks and the ZigZag name
+
+You're welcome to fork ZigZag under its [license](LICENSE). The license
+covers the code, not the name: Apache 2.0 grants no rights to the project's
+trademarks (section 6). If you publish a fork, give it its own identity:
+
+- **Name:** don't call it ZigZag, or a name that could be mistaken for it
+  ("ZigZag Pro", "ZigZag Studio", "ZagZig"). Saying it's "based on ZigZag" or
+  "a fork of ZigZag" is fine, and appreciated.
+- **Look:** use your own app icon, wordmark and colors, not ZigZag's icon,
+  wordmark, intro video or color scheme.
+- **Identifiers:** change the bundle identifier, file associations and
+  anything else that would let your build install over, or be mistaken for,
+  ZigZag on someone's computer.
+
+Builds made from source already leave zigzag.diy and ZigZag's update
+check alone (see [Build](#build)).
+
+The aim is that nobody installs your fork thinking it's ZigZag, or sends us
+a bug report for it. The more your project looks and sounds like its own
+thing, the better. If you're unsure whether something is too close, open an
+issue and ask.
 
 ## Credits
 

@@ -86,7 +86,7 @@ impl McpUi {
 
     fn tools(&mut self) -> &[(String, String)] {
         self.tools.get_or_insert_with(|| {
-            crate::tools::tool_specs()
+            crate::tools::cached_tool_specs()
                 .as_array()
                 .map(|v| {
                     v.iter()
@@ -102,14 +102,18 @@ impl McpUi {
 }
 
 /// "just now", "12 s ago", "3 min ago", "2 h ago".
-pub fn ago(t: Instant) -> String {
-    let s = t.elapsed().as_secs();
+pub fn ago_secs(s: u64) -> String {
     match s {
         0..=1 => tr("just now").into(),
         2..=59 => tr!("{s} s ago", s = s),
         60..=3599 => tr!("{min} min ago", min = s / 60),
         _ => tr!("{h} h ago", h = s / 3600),
     }
+}
+
+/// "just now", "12 s ago", "3 min ago", "2 h ago".
+pub fn ago(t: Instant) -> String {
+    ago_secs(t.elapsed().as_secs())
 }
 
 /// The `zigzag-mcp` bridge beside this app (in the .app bundle, or the
@@ -141,6 +145,15 @@ pub enum State {
 
 impl Studio {
     pub(crate) fn mcp_state(&self) -> State {
+        let recent_call = self
+            .mcp_ui
+            .calls
+            .back()
+            .is_some_and(|c| c.at.elapsed() < BUSY);
+        // (An agent elsewhere counts too: its calls come in the same way.)
+        if self.remote_connected() {
+            return if recent_call { State::Busy } else { State::Connected };
+        }
         let Some(server) = &self.mcp else {
             return if self.mcp_ui.start_error.is_some() {
                 State::Failed
@@ -153,11 +166,6 @@ impl Studio {
             .lock()
             .map(|a| a.clone())
             .unwrap_or_default();
-        let recent_call = self
-            .mcp_ui
-            .calls
-            .back()
-            .is_some_and(|c| c.at.elapsed() < BUSY);
         if recent_call || a.last_request.is_some_and(|t| t.elapsed() < BUSY) {
             State::Busy
         } else if !a.clients.is_empty() {
@@ -250,6 +258,7 @@ impl Studio {
             });
         });
         ui.add_space(space::XS);
+        self.remote_section(ui);
         let Some(server) = &self.mcp else {
             match &self.mcp_ui.start_error {
                 Some(e) => {
@@ -307,14 +316,11 @@ impl Studio {
         let bridge = bridge_path()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| "/path/to/zigzag-mcp".into());
-        let args = if port == crate::mcp::DEFAULT_PORT {
-            String::new()
-        } else {
-            format!(", \"args\": [\"--port\", \"{port}\"]")
-        };
-        let desktop = format!(
-            "{{ \"mcpServers\": {{ \"zigzag\": {{ \"command\": \"{bridge}\"{args} }} }} }}"
-        );
+        let mut entry = serde_json::json!({ "command": bridge });
+        if port != crate::mcp::DEFAULT_PORT {
+            entry["args"] = serde_json::json!(["--port", port.to_string()]);
+        }
+        let desktop = serde_json::json!({ "mcpServers": { "zigzag": entry } }).to_string();
         copy_block(ui, tr("Claude Desktop and other stdio clients"), &desktop);
 
         section_break(ui);

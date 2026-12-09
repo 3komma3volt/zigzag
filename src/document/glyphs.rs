@@ -81,8 +81,22 @@ impl Document {
         let Some(text) = find_text(tree.root(), id) else {
             return Vec::new();
         };
-        let base = text.abs_transform();
         let offset = self.offset;
+        // (In a BX font, where its own layout put each letter.)
+        if let Some(laid) = crate::formats::bx::lay_out(text) {
+            let n = spec.text.chars().count();
+            return laid
+                .boxes
+                .into_iter()
+                .filter(|(i, _, _)| *i < n)
+                .map(|(i, (lt, lb), (rt, rb))| GlyphBox {
+                    chars: i..i + 1,
+                    left: (lt - offset, lb - offset),
+                    right: (rt - offset, rb - offset),
+                })
+                .collect();
+        }
+        let base = text.abs_transform();
         let db = tree.fontdb();
         let chars: Vec<char> = spec.text.chars().collect();
         let mut pos = 0usize;

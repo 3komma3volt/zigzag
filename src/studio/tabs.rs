@@ -67,7 +67,7 @@ pub struct Tab {
     pub(crate) plan: crate::session::KeptPlan,
     /// Its conversation with the agent (each document has its own).
     pub(crate) chat: crate::agent::Chat,
-    /// What the agent deleted from it (see `Studio::deleted_names`).
+    /// What the agent deleted from it (see `Editor::deleted_names`).
     deleted_names: Vec<String>,
 }
 
@@ -240,9 +240,9 @@ impl Studio {
             .map(|i| {
                 if i == self.tabs.active {
                     TabInfo {
-                        name: display_name(&self.doc),
-                        modified: self.modified,
-                        path: self.doc.path.clone(),
+                        name: display_name(&self.ed.doc),
+                        modified: self.ed.modified,
+                        path: self.ed.doc.path.clone(),
                     }
                 } else {
                     let t = &self.tabs.list[i];
@@ -270,12 +270,35 @@ impl Studio {
     /// The tab in front has nothing in it worth keeping: no file, no
     /// objects, no history.
     pub fn tab_is_blank(&self) -> bool {
-        self.doc.path.is_none()
-            && !self.modified
-            && self.doc.shapes.is_empty()
-            && self.doc.references.is_empty()
+        self.ed.doc.path.is_none()
+            && !self.ed.modified
+            && self.ed.doc.shapes.is_empty()
+            && self.ed.doc.references.is_empty()
             && !self.images.import_busy()
-            && self.undo.is_empty()
+            && self.ed.undo.is_empty()
+    }
+
+    /// Propagate an edited machine profile to any non-active open tabs set up
+    /// for that machine.
+    pub(crate) fn update_inactive_tabs_machine(&mut self, p: &zigzag::machine::profile::Profile) {
+        for (i, t) in self.tabs.list.iter_mut().enumerate() {
+            if i == self.tabs.active || t.doc.settings.machine.as_deref() != Some(p.id.as_str()) {
+                continue;
+            }
+            let blank = t.doc.path.is_none()
+                && !t.modified
+                && t.doc.shapes.is_empty()
+                && t.doc.references.is_empty()
+                && t.undo.is_empty();
+            let old_hoop = t.doc.settings.hoop;
+            p.apply(&mut t.doc.settings, !blank);
+            if blank {
+                p.apply(&mut t.stable.settings, false);
+                if t.doc.settings.hoop != old_hoop {
+                    t.fit_pending = true;
+                }
+            }
+        }
     }
 
     /// Swap the document in front with tab `i`'s.
@@ -291,27 +314,27 @@ impl Studio {
     /// shown of it, not its recovery file or its chat.
     fn swap_doc(&mut self, t: &mut Tab) {
         use std::mem::swap;
-        swap(&mut self.doc, &mut t.doc);
-        swap(&mut self.stable, &mut t.stable);
-        swap(&mut self.design, &mut t.design);
-        swap(&mut self.issues, &mut t.issues);
-        swap(&mut self.names, &mut t.names);
-        swap(&mut self.dirty, &mut t.dirty);
-        swap(&mut self.plan_ms, &mut t.plan_ms);
-        swap(&mut self.modified, &mut t.modified);
-        swap(&mut self.selected, &mut t.selected);
-        swap(&mut self.layout.multi, &mut t.multi);
-        swap(&mut self.layout.images, &mut t.images);
-        swap(&mut self.layout.isolated, &mut t.isolated);
+        swap(&mut self.ed.doc, &mut t.doc);
+        swap(&mut self.ed.stable, &mut t.stable);
+        swap(&mut self.ed.design, &mut t.design);
+        swap(&mut self.ed.issues, &mut t.issues);
+        swap(&mut self.ed.names, &mut t.names);
+        swap(&mut self.ed.dirty, &mut t.dirty);
+        swap(&mut self.ed.plan_ms, &mut t.plan_ms);
+        swap(&mut self.ed.modified, &mut t.modified);
+        swap(&mut self.ed.selected, &mut t.selected);
+        swap(&mut self.ed.multi, &mut t.multi);
+        swap(&mut self.ed.images, &mut t.images);
+        swap(&mut self.ed.isolated, &mut t.isolated);
         swap(&mut self.layout.expanded, &mut t.expanded);
         swap(&mut self.layout.open_runs, &mut t.open_runs);
-        swap(&mut self.view, &mut t.view);
+        swap(&mut self.ws.view, &mut t.view);
         swap(&mut self.fit_pending, &mut t.fit_pending);
-        swap(&mut self.undo, &mut t.undo);
-        swap(&mut self.redo, &mut t.redo);
+        swap(&mut self.ed.undo, &mut t.undo);
+        swap(&mut self.ed.redo, &mut t.redo);
         swap(&mut self.player, &mut t.player);
-        swap(&mut self.plan_cache, &mut t.plan_cache);
-        swap(&mut self.deleted_names, &mut t.deleted_names);
+        swap(&mut self.ed.plan_cache, &mut t.plan_cache);
+        swap(&mut self.ed.deleted_names, &mut t.deleted_names);
     }
 
     /// A copy of the document in front, to keep aside: a lesson's, which
@@ -320,17 +343,17 @@ impl Studio {
     pub(crate) fn copy_aside(&self, fit: bool) -> Tab {
         Tab {
             fit_pending: fit,
-            modified: self.modified,
-            doc: self.doc.clone(),
-            stable: self.doc.clone(),
-            design: self.design.clone(),
-            issues: self.issues.clone(),
-            names: self.names.clone(),
-            dirty: self.dirty,
-            plan_ms: self.plan_ms,
-            selected: self.selected,
-            multi: self.layout.multi.clone(),
-            view: self.view,
+            modified: self.ed.modified,
+            doc: self.ed.doc.clone(),
+            stable: self.ed.doc.clone(),
+            design: self.ed.design.clone(),
+            issues: self.ed.issues.clone(),
+            names: self.ed.names.clone(),
+            dirty: self.ed.dirty,
+            plan_ms: self.ed.plan_ms,
+            selected: self.ed.selected,
+            multi: self.ed.multi.clone(),
+            view: self.ws.view,
             ..Tab::blank(u32::MAX)
         }
     }
@@ -372,18 +395,22 @@ impl Studio {
             return f(self);
         }
         let park = |s: &mut Studio| {
-            if s.planner.pending {
-                s.dirty = true;
+            if s.ed.planner.pending {
+                s.ed.dirty = true;
             }
-            s.planner.superseded();
+            s.ed.planner.superseded();
         };
         park(self);
         // (What's being watched while comments are pinned is the document
         // in front, which this doesn't change.)
         let watch = self.review.watch_kept();
+        let plan_cut_a = std::mem::replace(&mut self.ed.plan_cut, false);
         self.swap_live(a);
         self.swap_live(i);
         self.tabs.active = i;
+        // (What's kept by plan number or memo was the other document's.)
+        self.ed.replans += 1;
+        self.ed.clear_memos();
         let r = f(self);
         self.review.watch_put(watch);
         // (Its changes are kept for recovery like any other's.)
@@ -392,9 +419,10 @@ impl Studio {
         self.swap_live(i);
         self.swap_live(a);
         self.tabs.active = a;
-        // (What's kept by plan number was the other document's a moment ago.)
-        self.replans += 1;
-        *self.satin_memo.borrow_mut() = None;
+        self.ed.plan_cut = plan_cut_a;
+        // (What's kept by plan number or memo was the other document's a moment ago.)
+        self.ed.replans += 1;
+        self.ed.clear_memos();
         r
     }
 
@@ -404,13 +432,17 @@ impl Studio {
         // (Its chat written down while its document is still in front.)
         self.keep_chat();
         self.finish_typing();
-        // (A path the Curvature tool is part way through is kept, in the
-        // document it was drawn in; a loop or a drag in hand is let go.)
+        // (A path the Pen, Curvature or Column tool is part way through is
+        // kept, in the document it was drawn in; a loop or a drag in hand
+        // is let go.)
+        if !self.ws.view_tools.pen.is_empty() {
+            self.ws.finish_pen(&mut self.ed, false);
+        }
         self.finish_curvature(false);
         self.finish_column();
-        self.view_tools.stitch_edit = None;
-        self.view_tools.lasso.clear();
-        self.view_tools.build.cancel();
+        self.ws.close_rotate_dialog(&mut self.ed);
+        self.ws.cancel_drag(&mut self.ed);
+        self.after_ws();
         self.cancel_previews();
         // (The share panel is this document's.)
         self.share.open = None;
@@ -418,55 +450,54 @@ impl Studio {
         self.layout.offset_dialog = None;
         self.layout.cleanup_dialog = None;
         self.layout.swatch_dialog = None;
-        self.shapes.dialog = None;
-        self.view_tools.rotate = Default::default();
+        self.layout.recolor_dialog = None;
+        self.layout.convert_dialog = None;
         self.call_off_bracket();
         self.lettering.edit = None;
         self.close_picker();
-        self.drag = None;
         self.let_go_of_route();
         self.forget_planned_after();
         self.dock_ui.image_drag = None;
+        self.dock_ui.layer_drag = None;
         self.backing = None;
-        self.panning = false;
-        self.gesture = Default::default();
         // (A corner being rounded shows in the shapes: put them back.)
         self.cancel_point_drag();
-        self.path_edit = Default::default();
+        self.ws.reset_for_document();
         self.playing = false;
-        self.pending_history = None;
-        if self.editing {
+        self.ed.pending_history = None;
+        if self.ed.editing {
             // A slider drag in progress: what it did so far is the edit.
-            self.stable = self.doc.clone();
-            self.editing = false;
+            self.ed.stable = self.ed.doc.clone();
+            self.ed.editing = false;
         }
         // A plan still out on the worker is for this document: plan again
         // when it's back in front.
-        if self.planner.pending {
-            self.dirty = true;
+        if self.ed.planner.pending {
+            self.ed.dirty = true;
         }
-        self.planner.superseded();
+        self.ed.planner.superseded();
     }
 
     /// After a document comes to the front.
     fn enter_tab(&mut self) {
-        self.hovered = None;
-        // A different plan on screen: what's kept by plan number (bounds,
-        // density, the stitch meshes) is out of date.
-        self.replans += 1;
-        *self.satin_memo.borrow_mut() = None;
+        self.ws.hovered = None;
+        // A different plan on screen: what's kept by plan number or memo
+        // (bounds, density, satin rails, connections, stops, stitch meshes)
+        // is out of date.
+        self.ed.replans += 1;
+        self.ed.clear_memos();
         self.leave_review();
         // Planned here or on the worker as this document's own plans go,
         // not the last one's. One with stitches to show while it's planned
         // again (kept from last time, or from before an edit an agent made
         // at the back) shows them, rather than holding the window up.
         // And one never planned, with a lot in it, isn't planned here first.
-        let slow = self.plan_ms > crate::planner::SLOW_MS
-            || (self.dirty && (self.design.stitch_count() > 0 || self.heavy_to_plan()));
-        self.planner.entered(slow);
+        let slow = self.ed.plan_ms > crate::planner::SLOW_MS
+            || (self.ed.dirty && (self.ed.design.stitch_count() > 0 || self.heavy_to_plan()));
+        self.ed.planner.entered(slow);
         // (Stitches taken out for show were the last document's: this
         // one's plan is whole, or `dirty` says it's to be made again.)
-        self.plan_cut = false;
+        self.ed.plan_cut = false;
         // (Fonts that came while it was at the back, or that it lacks.)
         self.check_document_fonts();
     }
@@ -532,7 +563,7 @@ impl Studio {
                 self.switch_tab(i);
                 return false;
             }
-            if self.modified {
+            if self.ed.modified {
                 return false;
             }
         } else {
@@ -549,7 +580,7 @@ impl Studio {
             return;
         }
         let modified = if i == self.tabs.active {
-            self.modified
+            self.ed.modified
         } else {
             self.tabs.list[i].modified
         };
@@ -585,7 +616,7 @@ impl Studio {
             self.forget_review(rec);
             self.agent.forget_document();
             self.session.forget_recovery(rec);
-            self.status = tr("Closed.").into();
+            self.ws.status = tr("Closed.").into();
             return;
         }
         let name = shown_name(self.tab_infos()[i].name.clone());
@@ -616,7 +647,7 @@ impl Studio {
             self.tabs.active -= 1;
         }
         self.session.forget_recovery(rec);
-        self.status = tr!("Closed {name}.", name = name);
+        self.ws.status = tr!("Closed {name}.", name = name);
     }
 
     /// Move tab `from` to `to` (both in the order as it is now).
@@ -643,12 +674,16 @@ impl Studio {
     /// frame, with the keyboard's tab shortcuts.
     pub fn apply_tab_op(&mut self, ctx: &egui::Context) {
         // ⌃Tab / ⌃⇧Tab: the next and previous tab (as in Illustrator).
-        let (next, prev) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::CTRL, Key::Tab),
-                i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
-            )
-        });
+        let (next, prev) = if self.keys_dialog.is_some() {
+            (false, false)
+        } else {
+            ctx.input_mut(|i| {
+                (
+                    i.consume_key(Modifiers::CTRL, Key::Tab),
+                    i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab),
+                )
+            })
+        };
         let n = self.tab_count();
         if self.pending_tab_op_none() && n > 1 {
             if next {
@@ -675,7 +710,7 @@ impl Studio {
                 }
                 let left = self.tab_count() - 1;
                 if left > 0 {
-                    self.status = trn!(
+                    self.ws.status = trn!(
                         "Kept {n} tab with unsaved changes open.",
                         "Kept {n} tabs with unsaved changes open.",
                         n = left
@@ -684,7 +719,7 @@ impl Studio {
             }
             TabOp::New => {
                 self.new_tab();
-                self.status = tr("New document.").into();
+                self.ws.status = tr("New document.").into();
             }
             TabOp::Move { from, to } => self.move_tab(from, to),
         }
@@ -978,7 +1013,7 @@ impl Studio {
         (0..self.tab_count())
             .filter(|&i| {
                 if i == self.tabs.active {
-                    self.modified
+                    self.ed.modified
                 } else {
                     self.tabs.list[i].modified
                 }
@@ -1032,7 +1067,7 @@ impl Studio {
         for i in self.unsaved_tabs() {
             self.switch_tab(i);
             self.run_action(crate::commands::Action::Save);
-            if self.modified {
+            if self.ed.modified {
                 return false;
             }
         }
@@ -1064,7 +1099,7 @@ impl Studio {
         let heading = match unsaved.as_slice() {
             [i] => {
                 let name = shown_name(if *i == self.tabs.active {
-                    display_name(&self.doc)
+                    display_name(&self.ed.doc)
                 } else {
                     display_name(&self.tabs.list[*i].doc)
                 });
@@ -1133,7 +1168,7 @@ impl Studio {
         if !self.tabs.asking {
             return;
         }
-        let name = shown_name(display_name(&self.doc));
+        let name = shown_name(display_name(&self.ed.doc));
         let mut choice = None;
         use crate::dialog;
         let modal = dialog::show(
@@ -1177,7 +1212,7 @@ impl Studio {
                 self.tabs.asking = false;
                 self.run_action(crate::commands::Action::Save);
                 // (Save As… canceled: it stays open.)
-                if !self.modified {
+                if !self.ed.modified {
                     self.discard_tab(self.tabs.active);
                 }
             }
@@ -1333,7 +1368,7 @@ mod tests {
         // An agent connected from outside works on the one in front,
         // whatever the panel's is doing behind.
         s.switch_tab(1);
-        let front = s.doc.name.clone();
+        let front = s.ed.doc.name.clone();
         let r = s.answer_call("get_design", &json!({}), false);
         let v: serde_json::Value = serde_json::from_str(match &r.content[0] {
             crate::mcp::Content::Text(t) => t,
@@ -1344,7 +1379,7 @@ mod tests {
         // The panel's agent makes a document of its own: what it does
         // next is done there, and the one it was asked in is left alone.
         s.switch_tab(0);
-        let a_shapes = s.doc.shapes.len();
+        let a_shapes = s.ed.doc.shapes.len();
         assert!(!s.answer_mcp_call("new_document", &json!({})).is_error);
         assert_eq!(s.tab_count(), 3);
         assert_eq!(s.agent_tab(), Some(0), "its chat stays where it was asked");
@@ -1355,7 +1390,7 @@ mod tests {
                 .is_error
         );
         assert_eq!(s.active_tab(), new);
-        assert_eq!(s.doc.shapes.len(), 1, "drawn in the new document");
+        assert_eq!(s.ed.doc.shapes.len(), 1, "drawn in the new document");
         assert_eq!(
             s.tabs.list[0].doc.shapes.len(),
             a_shapes,
@@ -1365,12 +1400,12 @@ mod tests {
         let other = s.tab_with_path(&b).unwrap();
         assert_ne!(other, new);
         s.switch_tab(other);
-        let b_before = s.doc.to_svg().unwrap();
+        let b_before = s.ed.doc.to_svg().unwrap();
         assert!(
             !s.answer_mcp_call("set_object", &json!({ "object": "fox", "kind": "satin" }))
                 .is_error
         );
-        assert_eq!(s.doc.to_svg().unwrap(), b_before);
+        assert_eq!(s.ed.doc.to_svg().unwrap(), b_before);
         s.agent
             .stop_parked(&mut std::mem::take(&mut s.tabs.list[0].chat));
     }
@@ -1406,12 +1441,12 @@ mod tests {
         s.switch_tab(1);
         assert!(!s.agent.running(), "B's chat isn't the one working");
         assert_eq!(s.agent_tab(), Some(0));
-        let b_before = s.doc.to_svg().unwrap();
+        let b_before = s.ed.doc.to_svg().unwrap();
         let a_count = s.tabs.list[0].doc.shapes.len();
         let r = s.answer_mcp_call("delete_object", &json!({ "object": "a" }));
         assert!(!r.is_error);
         assert_eq!(s.active_tab(), 1, "B stays in front");
-        assert_eq!(s.doc.to_svg().unwrap(), b_before, "B untouched");
+        assert_eq!(s.ed.doc.to_svg().unwrap(), b_before, "B untouched");
         assert_eq!(s.tabs.list[0].doc.shapes.len(), a_count - 1, "A changed");
         // It can't open or bring forward documents from behind.
         assert!(
@@ -1449,33 +1484,33 @@ mod tests {
         assert_eq!(s.tab_count(), 1);
         // Edit A: delete an object, zoom in.
         s.structural(|d| d.delete(0)).unwrap();
-        s.view.scale = 4.5;
+        s.ws.view.scale = 4.5;
         s.select_index(Some(0));
-        let a_shapes = s.doc.shapes.len();
+        let a_shapes = s.ed.doc.shapes.len();
 
         s.load(&b);
         assert_eq!(s.tab_count(), 2, "B in a new tab");
         assert_eq!(s.active_tab(), 1);
-        assert_eq!(s.doc.name, "b");
-        assert!(!s.modified);
-        assert!(s.undo.is_empty(), "B's own history");
+        assert_eq!(s.ed.doc.name, "b");
+        assert!(!s.ed.modified);
+        assert!(s.ed.undo.is_empty(), "B's own history");
         assert_eq!(s.sel_index(), None);
 
         s.switch_tab(0);
-        assert_eq!(s.doc.name, "a");
-        assert_eq!(s.doc.shapes.len(), a_shapes);
-        assert!(s.modified, "A's changes are still there");
-        assert_eq!(s.view.scale, 4.5);
+        assert_eq!(s.ed.doc.name, "a");
+        assert_eq!(s.ed.doc.shapes.len(), a_shapes);
+        assert!(s.ed.modified, "A's changes are still there");
+        assert_eq!(s.ws.view.scale, 4.5);
         assert_eq!(s.sel_index(), Some(0));
         assert!(s.apply_history(crate::app::History::Undo), "and its undo");
-        assert_eq!(s.doc.shapes.len(), a_shapes + 1);
+        assert_eq!(s.ed.doc.shapes.len(), a_shapes + 1);
 
         // Opening A again brings its tab forward; nothing new opens.
         s.switch_tab(1);
         s.load(&a);
         assert_eq!(s.tab_count(), 2);
         assert_eq!(s.active_tab(), 0);
-        assert!(s.modified, "kept, not read again from disk");
+        assert!(s.ed.modified, "kept, not read again from disk");
     }
 
     #[test]
@@ -1488,7 +1523,7 @@ mod tests {
         s.new_tab();
         assert_eq!(s.tab_count(), 2);
         assert!(s.tab_is_blank());
-        assert_eq!(s.doc.shapes.len(), 0);
+        assert_eq!(s.ed.doc.shapes.len(), 0);
     }
 
     #[test]
@@ -1503,7 +1538,7 @@ mod tests {
         // (or the left one, at the end).
         s.close_tab(2);
         assert_eq!(s.tab_count(), 2);
-        assert_eq!(s.doc.name, "b");
+        assert_eq!(s.ed.doc.name, "b");
         // Unsaved: brought forward and asked about.
         s.switch_tab(0);
         s.structural(|d| d.delete(0)).unwrap();
@@ -1511,11 +1546,11 @@ mod tests {
         s.close_tab(0);
         assert_eq!(s.tab_count(), 2, "not closed yet");
         assert!(s.tabs.asking);
-        assert_eq!(s.doc.name, "a", "the one asked about is in front");
+        assert_eq!(s.ed.doc.name, "a", "the one asked about is in front");
         s.tabs.asking = false;
         s.discard_tab(0);
         assert_eq!(s.tab_count(), 1);
-        assert_eq!(s.doc.name, "b");
+        assert_eq!(s.ed.doc.name, "b");
         // The last tab closed leaves an empty document.
         s.close_tab(0);
         assert_eq!(s.tab_count(), 1);
@@ -1537,27 +1572,27 @@ mod tests {
             assert_eq!((s.tab_count(), s.active_tab()), (5, 2));
             s.close_tab(2);
             assert_eq!(s.tab_count(), 4);
-            assert_eq!(s.doc.name, "a", "back on the design it was opened from");
+            assert_eq!(s.ed.doc.name, "a", "back on the design it was opened from");
         }
         // The same for a file opened and closed.
         s.load(&svg_file("back", "d.svg"));
-        assert_eq!(s.doc.name, "d");
+        assert_eq!(s.ed.doc.name, "d");
         s.close_tab(s.active_tab());
-        assert_eq!(s.doc.name, "a");
+        assert_eq!(s.ed.doc.name, "a");
         // Once another tab has been looked at, closing is as ever: the
         // tab to the right comes forward (the left one at the end).
         s.new_tab();
         s.switch_tab(0);
         s.switch_tab(2);
         s.close_tab(2);
-        assert_eq!(s.doc.name, "b");
+        assert_eq!(s.ed.doc.name, "b");
         // The one it was opened from closed first: the same.
         s.switch_tab(0);
         s.new_tab();
         s.close_tab(0);
         assert_eq!(s.active_tab(), 0);
         s.close_tab(0);
-        assert_eq!(s.doc.name, "a");
+        assert_eq!(s.ed.doc.name, "a");
         let names: Vec<String> = s.tab_infos().into_iter().map(|t| t.name).collect();
         assert_eq!(names, ["a", "b", "c"]);
     }
@@ -1605,8 +1640,8 @@ mod tests {
             if k > 0 {
                 s.new_tab();
             }
-            s.doc.name = format!("design {k:02}");
-            s.modified = true;
+            s.ed.doc.name = format!("design {k:02}");
+            s.ed.modified = true;
         }
         h.run_steps(3);
         h
@@ -1622,7 +1657,7 @@ mod tests {
         let name = shown[1].0.clone();
         h.get_by_label(&format!("{name} tab")).click();
         h.run_steps(3);
-        assert_eq!(display_name(&h.state().doc), name);
+        assert_eq!(display_name(&h.state().ed.doc), name);
         assert_eq!(in_view(&h), shown, "no tab has moved");
         // One out of view brought forward: the strip moves that far, no further.
         let first = h.state().tab_infos().iter().position(|t| t.name == shown[0].0).unwrap();
@@ -1667,7 +1702,7 @@ mod tests {
         let mut want = before.clone();
         want.swap(at, at + 1);
         assert_eq!(order(&h), want, "it changed places with the tab it was dropped on");
-        assert_eq!(display_name(&h.state().doc), name, "and is in front");
+        assert_eq!(display_name(&h.state().ed.doc), name, "and is in front");
     }
 
     #[test]
@@ -1682,13 +1717,13 @@ mod tests {
         let names: Vec<String> = s.tab_infos().into_iter().map(|t| t.name).collect();
         assert_eq!(names, ["badge", "b", "c", "a"]);
         assert_eq!(s.active_tab(), 3);
-        assert_eq!(s.doc.name, "a");
+        assert_eq!(s.ed.doc.name, "a");
         s.move_tab(0, 2);
         let names: Vec<String> = s.tab_infos().into_iter().map(|t| t.name).collect();
         assert_eq!(names, ["b", "c", "badge", "a"]);
-        assert_eq!(s.doc.name, "a");
+        assert_eq!(s.ed.doc.name, "a");
         s.switch_tab(2);
-        assert_eq!(s.doc.name, "badge");
+        assert_eq!(s.ed.doc.name, "badge");
     }
 
     #[test]
@@ -1701,26 +1736,26 @@ mod tests {
                 Studio::with_file(Some(example("badge.svg")), None),
             );
         h.run_steps(3);
-        let badge = h.state().design.stitch_count();
+        let badge = h.state().ed.design.stitch_count();
         h.state_mut().load(&a);
         h.run_steps(3);
-        assert_ne!(h.state().design.stitch_count(), badge);
+        assert_ne!(h.state().ed.design.stitch_count(), badge);
         // Click the badge's tab.
         h.get_by_label("badge tab").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.name, "badge");
-        assert_eq!(h.state().design.stitch_count(), badge, "its own stitches");
-        assert!(!h.state().modified, "a switch isn't an edit");
-        assert!(h.state().undo.is_empty());
+        assert_eq!(h.state().ed.doc.name, "badge");
+        assert_eq!(h.state().ed.design.stitch_count(), badge, "its own stitches");
+        assert!(!h.state().ed.modified, "a switch isn't an edit");
+        assert!(h.state().ed.undo.is_empty());
         // ⌃Tab: the next one.
         h.key_press_modifiers(Modifiers::CTRL, Key::Tab);
         h.run_steps(3);
-        assert_eq!(h.state().doc.name, "a");
+        assert_eq!(h.state().ed.doc.name, "a");
         // Its ×.
         h.get_by_label("Close a").click();
         h.run_steps(3);
         assert_eq!(h.state().tab_count(), 1);
-        assert_eq!(h.state().doc.name, "badge");
+        assert_eq!(h.state().ed.doc.name, "badge");
         // + opens an empty one.
         h.get_by_label("New Tab").click();
         h.run_steps(3);

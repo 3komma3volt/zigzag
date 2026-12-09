@@ -35,7 +35,7 @@ impl P {
             P::new(0.0, 0.0)
         }
     }
-    /// Perpendicular (rotated 90° counter-clockwise in y-down space).
+    /// Perpendicular (rotated 90° clockwise / right of travel in y-down space).
     #[inline]
     pub fn perp(self) -> P {
         P::new(-self.y, self.x)

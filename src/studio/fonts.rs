@@ -8,258 +8,14 @@
 //! it before it's kept. The catalogue itself is kept too, so the font menu
 //! still lists the whole of it offline (those not downloaded greyed out).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use zigzag::svg::font_files;
-use std::sync::mpsc;
 
-use serde_json::Value;
-use zigzag::{i18n::tr, tr, trn};
+use zigzag::{i18n::tr, tr};
 
-/// One family in the catalogue.
-#[derive(Clone, Debug, PartialEq)]
-pub struct CatFont {
-    pub family: String,
-    pub slug: String,
-    /// display, serif, handwriting…
-    pub category: String,
-    pub license: String,
-    /// Made for embroidery (single-line fonts for running stitch, say),
-    /// rather than an ordinary font that sews well.
-    pub embroidery: bool,
-    pub variants: Vec<Variant>,
-}
-
-/// One font file of a family.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Variant {
-    /// normal or italic.
-    pub style: String,
-    pub weight: u16,
-    /// A variable font's weights, least to most.
-    pub weights: Option<(u16, u16)>,
-    pub url: String,
-    pub size: u64,
-    pub sha256: String,
-}
-
-/// The catalogue's families, from its JSON (entries it can't use left out).
-pub fn parse_catalogue(v: &Value) -> Vec<CatFont> {
-    let Some(list) = v["fonts"].as_array() else {
-        return Vec::new();
-    };
-    let text = |v: &Value, k: &str| v[k].as_str().unwrap_or("").to_string();
-    list.iter()
-        .filter_map(|f| {
-            let variants: Vec<Variant> = f["variants"]
-                .as_array()?
-                .iter()
-                .filter_map(|v| {
-                    let url = v["url"].as_str()?;
-                    let sha = v["sha256"].as_str()?;
-                    // (Only over https, and only a whole hash.)
-                    // (This computer only: not `http://127.0.0.1.example.com` or
-                    // `http://127.0.0.1:80@example.com`.)
-                    let local = url.strip_prefix("http://127.0.0.1").is_some_and(|rest| {
-                        rest.starts_with('/')
-                            || rest.strip_prefix(':').is_some_and(|p| {
-                                let port = p.split('/').next().unwrap_or("");
-                                !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
-                            })
-                    });
-                    (url.starts_with("https://") || local).then_some(())?;
-                    (sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(())?;
-                    let w = v["weights"].as_array();
-                    Some(Variant {
-                        style: v["style"].as_str().unwrap_or("normal").to_string(),
-                        weight: v["weight"].as_u64().unwrap_or(400) as u16,
-                        weights: w.and_then(|w| {
-                            Some((w.first()?.as_u64()? as u16, w.last()?.as_u64()? as u16))
-                        }),
-                        url: url.to_string(),
-                        size: v["size"].as_u64().unwrap_or(0),
-                        sha256: sha.to_ascii_lowercase(),
-                    })
-                })
-                .collect();
-            let family = text(f, "family");
-            let slug = text(f, "slug");
-            // (The slug names a folder: nothing that could leave it.)
-            let slug_ok = !slug.is_empty()
-                && slug
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-            if family.is_empty() || !slug_ok || variants.is_empty() {
-                return None;
-            }
-            let category = text(f, "category");
-            Some(CatFont {
-                embroidery: f["embroidery"].as_bool().unwrap_or(false)
-                    || matches!(category.as_str(), "embroidery" | "single-line"),
-                family,
-                slug,
-                category,
-                license: text(f, "license"),
-                variants,
-            })
-        })
-        .collect()
-}
-
-/// The files of a family lettering needs: regular, bold and their
-/// italics. A variable file covers every weight it has; of static files
-/// (Lato comes as eighteen) only the 400 and 700 weights are taken, or
-/// the nearest there is to each.
-pub fn files_to_fetch(f: &CatFont) -> Vec<&Variant> {
-    let mut out: Vec<&Variant> = Vec::new();
-    for style in ["normal", "italic"] {
-        let of: Vec<&Variant> = f.variants.iter().filter(|v| v.style == style).collect();
-        for want in [400u16, 700] {
-            let covers = |v: &Variant| match v.weights {
-                Some((lo, hi)) => lo <= want && want <= hi,
-                None => v.weight == want,
-            };
-            let pick = of.iter().find(|v| covers(v)).or_else(|| {
-                of.iter()
-                    .min_by_key(|v| (v.weight as i32 - want as i32).unsigned_abs())
-            });
-            if let Some(v) = pick
-                && !out.iter().any(|o| o.url == v.url)
-            {
-                out.push(v);
-            }
-        }
-    }
-    out
-}
-
-/// SHA-256 of `data`, as lowercase hex (FIPS 180-4).
-pub fn sha256_hex(data: &[u8]) -> String {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
-        0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe,
-        0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f,
-        0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7,
-        0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
-        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
-        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116,
-        0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
-        0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [
-        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
-        0x5be0cd19,
-    ];
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&((data.len() as u64).wrapping_mul(8)).to_be_bytes());
-    for block in msg.chunks_exact(64) {
-        let mut w = [0u32; 64];
-        for (i, c) in block.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([c[0], c[1], c[2], c[3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16]
-                .wrapping_add(s0)
-                .wrapping_add(w[i - 7])
-                .wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(K[i])
-                .wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) {
-            *x = x.wrapping_add(y);
-        }
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
-}
-
-/// Where a downloaded file is kept: under the family's slug, named by its
-/// hash (a new version of the font is a new file).
-pub fn cached_path(dir: &Path, f: &CatFont, v: &Variant) -> PathBuf {
-    let ext = match v.url.rsplit('.').next() {
-        Some(e) if matches!(e, "ttf" | "otf" | "ttc") => e,
-        _ => "ttf",
-    };
-    dir.join(&f.slug).join(format!("{}.{ext}", &v.sha256[..16]))
-}
-
-/// The family's files, downloaded with `get` into `dir` where they aren't
-/// there yet, each checked against its hash. The files, or why not.
-pub fn fetch_family(
-    dir: &Path,
-    f: &CatFont,
-    get: &dyn Fn(&str) -> Result<Vec<u8>, String>,
-) -> Result<Vec<PathBuf>, String> {
-    let mut out = Vec::new();
-    for v in files_to_fetch(f) {
-        let path = cached_path(dir, f, v);
-        if !path.exists() {
-            let bytes = get(&v.url)?;
-            if sha256_hex(&bytes) != v.sha256 {
-                return Err(tr!(
-                    "the download of {font} didn't match the catalogue (it may have been cut short)",
-                    font = f.family
-                ));
-            }
-            let folder = path.parent().ok_or("no folder")?;
-            std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-            // (Written beside it and moved into place: a file there is whole.)
-            let part = path.with_extension("part");
-            std::fs::write(&part, &bytes).map_err(|e| e.to_string())?;
-            std::fs::rename(&part, &path).map_err(|e| e.to_string())?;
-        }
-        out.push(path);
-    }
-    Ok(out)
-}
-
-/// The bundled fonts' list (`fonts/fonts.json`): family and whether it was
-/// made for embroidery.
-pub fn bundled_list(dir: &Path) -> Vec<(String, bool)> {
-    let Ok(text) = std::fs::read_to_string(dir.join("fonts.json")) else {
-        return Vec::new();
-    };
-    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    v["fonts"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .filter_map(|f| {
-                    Some((
-                        f["family"].as_str()?.to_string(),
-                        f["embroidery"].as_bool().unwrap_or(false),
-                    ))
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
+pub use zigzag::cloud::fonts::*;
 
 /// Where downloads and the catalogue are kept.
 fn cache_dir() -> Option<PathBuf> {
@@ -276,7 +32,199 @@ pub fn use_kept_fonts() {
     if let Some(d) = cache_dir() {
         zigzag::svg::use_fonts(font_files(&d));
     }
+    if let Some(d) = bx_dir() {
+        zigzag::formats::bx::use_fonts(&zigzag::formats::bx::font_files(&d));
+    }
 }
+
+/// Font files that can be added (the font menu's Add Fonts button, File ›
+/// Open, a drop): Embrilliance's BX, and outline fonts.
+pub const ADDABLE: [&str; 4] = ["bx", "ttf", "otf", "ttc"];
+
+/// Whether a file is named as a font that can be added.
+pub fn is_addable(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ADDABLE.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// Add an outline font (TTF, OTF, TTC): a copy kept with the downloaded
+/// ones (read at launch with them), and lettering can use it from now on.
+/// The families it adds (none if they were here already).
+pub fn add_outline_font(path: &Path) -> Result<Vec<String>, String> {
+    let dir = cache_dir()
+        .map(|d| d.join("added"))
+        .ok_or_else(|| tr("There's no folder to keep fonts in").to_string())?;
+    add_outline_font_in(&dir, path)
+}
+
+/// [`add_outline_font`], kept in `dir`.
+fn add_outline_font_in(dir: &Path, path: &Path) -> Result<Vec<String>, String> {
+    let name = path.file_name().ok_or_else(|| tr("That isn't a font file").to_string())?;
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    // (Read before anything is written: a file that isn't a font mustn't
+    // replace, then take away, a good one of the same name.)
+    let mut probe = usvg::fontdb::Database::new();
+    probe.load_font_data(bytes.clone());
+    if probe.faces().next().is_none() {
+        return Err(tr("ZigZag can't read it as a font").to_string());
+    }
+    // (Its faces, as far as their names can be read: a new weight or italic
+    // of a family that's here already is added too, and said so.)
+    let faces = faces_of(&bytes);
+    let here: HashSet<(String, u16, bool)> = zigzag::svg::fontdb()
+        .faces()
+        .flat_map(|f| {
+            let (weight, italic) = (f.weight.0, !matches!(f.style, usvg::fontdb::Style::Normal));
+            f.families.iter().map(move |(fam, _)| (fam.to_lowercase(), weight, italic))
+        })
+        .collect();
+    let mut new_faces: Vec<String> = Vec::new();
+    for (fam, w, it) in &faces {
+        if !here.contains(&(fam.to_lowercase(), *w, *it)) && !new_faces.iter().any(|n| n.eq_ignore_ascii_case(fam)) {
+            new_faces.push(fam.clone());
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let kept = kept_path(dir, path, name, &faces);
+    let before: HashSet<String> = zigzag::document::font_families().into_iter().map(|f| f.to_lowercase()).collect();
+    let copied = std::fs::canonicalize(path).ok() != std::fs::canonicalize(&kept).ok();
+    if copied {
+        zigzag::safe_write::write(&kept, &bytes).map_err(|e| e.to_string())?;
+    }
+    if zigzag::svg::add_fonts(std::slice::from_ref(&kept)) == 0 {
+        // (Nothing in it a font: not kept.)
+        if copied {
+            let _ = std::fs::remove_file(&kept);
+        }
+        return Err(tr("ZigZag can't read it as a font").to_string());
+    }
+    let mut added: Vec<String> = zigzag::document::font_families()
+        .into_iter()
+        .filter(|f| !before.contains(&f.to_lowercase()))
+        .collect();
+    for fam in new_faces {
+        if !added.iter().any(|a| a.eq_ignore_ascii_case(&fam)) {
+            added.push(fam);
+        }
+    }
+    Ok(added)
+}
+
+/// The faces in a font file's `bytes`: family, weight, italic.
+fn faces_of(bytes: &[u8]) -> Vec<(String, u16, bool)> {
+    let count = ttf_parser::fonts_in_collection(bytes).unwrap_or(1);
+    let mut faces = Vec::new();
+    for idx in 0..count {
+        if let Ok(face) = ttf_parser::Face::parse(bytes, idx) {
+            let named = |id: u16| face.names().into_iter().find(|n| n.name_id == id).and_then(|n| n.to_string());
+            if let Some(fam) = named(ttf_parser::name_id::TYPOGRAPHIC_FAMILY)
+                .or_else(|| named(ttf_parser::name_id::FAMILY))
+                .filter(|f| !f.is_empty())
+            {
+                faces.push((fam, face.weight().to_number(), face.is_italic() || face.is_oblique()));
+            }
+        }
+    }
+    faces
+}
+
+/// Where an added font is kept in `dir`: under its own name, replacing a
+/// file of that name of the same family (a newer copy of it), or beside
+/// one of another family as NAME-2, NAME-3….
+fn kept_path(dir: &Path, path: &Path, name: &std::ffi::OsStr, faces: &[(String, u16, bool)]) -> PathBuf {
+    let ours = |f: &Path| {
+        let Ok(old) = std::fs::read(f) else { return true };
+        std::fs::canonicalize(path).ok() == std::fs::canonicalize(f).ok()
+            || faces_of(&old).iter().any(|(fam, ..)| faces.iter().any(|(new, ..)| new.eq_ignore_ascii_case(fam)))
+    };
+    let kept = dir.join(name);
+    if !kept.exists() || ours(&kept) {
+        return kept;
+    }
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("font");
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("ttf");
+    (2..1000u32)
+        .map(|n| dir.join(format!("{stem}-{n}.{ext}")))
+        .find(|c| !c.exists() || ours(c))
+        .unwrap_or(kept)
+}
+
+/// Where the BX fonts added are kept (see [`add_bx_font`]).
+fn bx_dir() -> Option<PathBuf> {
+    Some(cache_dir()?.join("bx"))
+}
+
+/// Add an Embrilliance BX font (see [`zigzag::formats::bx`]): read, a
+/// copy kept with ZigZag's fonts, and lettering can use it from now on
+/// (one of the same name is replaced). The font, or why it can't be.
+pub fn add_bx_font(path: &std::path::Path) -> Result<std::sync::Arc<zigzag::formats::bx::BxFont>, String> {
+    let dir = bx_dir().ok_or_else(|| tr("There's no folder to keep fonts in").to_string())?;
+    add_bx_font_in(&dir, path)
+}
+
+/// Sanitize a BX font's display name into a safe cross-platform filename stem.
+fn safe_bx_stem(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(80)
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.');
+    let upper = trimmed.to_ascii_uppercase();
+    let reserved = matches!(
+        upper.as_str(),
+        "" | "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    );
+    if trimmed.is_empty() {
+        "bx-font".to_string()
+    } else if reserved {
+        format!("bx-{trimmed}")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// [`add_bx_font`], kept in `dir`.
+fn add_bx_font_in(dir: &Path, path: &Path) -> Result<std::sync::Arc<zigzag::formats::bx::BxFont>, String> {
+    let font = zigzag::formats::bx::BxFont::open(path).map_err(|e| format!("{e:#}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // (Named for the font: added again, it's replaced.)
+    let kept = dir.join(format!("{}.bx", safe_bx_stem(&font.name)));
+    if std::fs::canonicalize(path).ok() != std::fs::canonicalize(&kept).ok() {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        zigzag::safe_write::write(&kept, &bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(zigzag::formats::bx::insert_font(font))
+}
+
 
 /// Bytes at `url`, by curl (as the rest of the app reaches the network).
 fn curl_get(url: &str) -> Result<Vec<u8>, String> {
@@ -305,337 +253,14 @@ fn curl_get(url: &str) -> Result<Vec<u8>, String> {
     Ok(out.stdout)
 }
 
-/// Where a font in the menu stands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Have {
-    /// On this computer (its own, bundled, or downloaded).
-    Here,
-    /// In the catalogue, not downloaded yet.
-    Download,
-    /// Downloading now.
-    Getting,
-}
-
-/// A font as the menu lists it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FontItem {
-    pub name: String,
-    pub have: Have,
-    /// Made for embroidery: marked in the menu.
-    pub embroidery: bool,
-}
-
-/// What the background work reports.
-enum Done {
-    Catalogue(Result<Value, String>),
-    Family(String, Result<Vec<PathBuf>, String>),
-}
-
-/// The catalogue, what's downloading, and what came of it.
-pub struct FontStore {
-    pub catalogue: Vec<CatFont>,
-    /// The catalogue was read (from the server or the kept copy).
-    catalogue_read: bool,
-    asked_catalogue: bool,
-    /// The server answered about the catalogue this launch (or couldn't be
-    /// reached): until then a font the kept copy lacks may be a new one.
-    catalogue_settled: bool,
-    /// Bumped whenever the catalogue or in-progress downloads change (invalidates cached font menu).
-    catalogue_rev: u64,
-    getting: HashSet<String>,
-    /// Families that couldn't be downloaded, and why.
-    pub failed: HashMap<String, String>,
-    /// Families made for embroidery (bundled or in the catalogue).
-    embroidery: HashSet<String>,
-    tx: mpsc::Sender<Done>,
-    rx: mpsc::Receiver<Done>,
-    /// Families wanted before the catalogue was read, to look up in it
-    /// once it is.
-    pub wanted: HashSet<String>,
-    /// Per tab (its record), the fonts its document named that weren't
-    /// here when it was read: drawn in a stand-in until they are.
-    pub stand_in: HashMap<u32, Vec<String>>,
-    /// Lettering set in a font that wasn't here yet: measured in a
-    /// stand-in, so set again (its size worked out anew) once it's here.
-    pub reset: HashSet<(u32, String)>,
-    /// What to tell about a font that can't be had.
-    pub warning: Option<FontWarning>,
-    /// Fonts already warned about (once a launch each).
-    warned: HashSet<String>,
-    /// Planning waits for fonts on their way until then (not for long: a
-    /// slow line shouldn't keep the stitches from showing).
-    pub hold_until: Option<std::time::Instant>,
-    /// For tests: where files come from instead of the network.
-    #[allow(clippy::type_complexity)]
-    pub get: Option<std::sync::Arc<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync>>,
-    /// For tests: where downloads are kept instead of the settings folder.
-    pub dir: Option<PathBuf>,
-}
-
-impl Default for FontStore {
-    fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        let embroidery = zigzag::svg::bundled_font_dir()
-            .map(|d| bundled_list(&d))
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|(_, e)| *e)
-            .map(|(f, _)| f.to_lowercase())
-            .collect();
-        FontStore {
-            catalogue: Vec::new(),
-            catalogue_read: false,
-            catalogue_settled: false,
-            catalogue_rev: 0,
-            asked_catalogue: false,
-            getting: HashSet::new(),
-            failed: HashMap::new(),
-            embroidery,
-            tx,
-            rx,
-            wanted: HashSet::new(),
-            stand_in: HashMap::new(),
-            reset: HashSet::new(),
-            warning: None,
-            warned: HashSet::new(),
-            hold_until: None,
-            get: None,
-            dir: None,
-        }
-    }
-}
-
-/// What came in since last asked.
-#[derive(Debug, Default, PartialEq)]
-pub struct Arrived {
-    /// Families downloaded and added.
-    pub fonts: Vec<String>,
-    /// Families that couldn't be, with why.
-    pub failed: Vec<(String, String)>,
-    /// The catalogue came (or was found not to).
-    pub catalogue: bool,
-}
-
-impl FontStore {
-    fn dir(&self) -> Option<PathBuf> {
-        self.dir.clone().or_else(cache_dir)
-    }
-
-    fn getter(&self) -> std::sync::Arc<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync> {
-        self.get
-            .clone()
-            .unwrap_or_else(|| std::sync::Arc::new(curl_get))
-    }
-
-    /// The catalogue: the kept copy at once, and a fresh one from the
-    /// server in the background (once a launch).
-    pub fn want_catalogue(&mut self) {
-        if !self.catalogue_read
-            && let Some(d) = self.dir()
-            && let Ok(text) = std::fs::read_to_string(d.join("catalogue.json"))
-            && let Ok(v) = serde_json::from_str::<Value>(&text)
-        {
-            self.set_catalogue(&v);
-        }
-        if self.asked_catalogue {
-            return;
-        }
-        self.asked_catalogue = true;
-        let tx = self.tx.clone();
-        let get = self.getter();
-        let url = format!("{}/v1/fonts", crate::share::server());
-        std::thread::spawn(move || {
-            let v = get(&url).and_then(|b| {
-                serde_json::from_slice::<Value>(&b).map_err(|_| "unreadable catalogue".into())
-            });
-            let _ = tx.send(Done::Catalogue(v));
-        });
-    }
-
-    fn set_catalogue(&mut self, v: &Value) {
-        self.catalogue = parse_catalogue(v);
-        self.catalogue_read = true;
-        self.catalogue_rev += 1;
-        for f in &self.catalogue {
-            if f.embroidery {
-                self.embroidery.insert(f.family.to_lowercase());
-            }
-        }
-    }
-
-    pub fn catalogue_rev(&self) -> u64 {
-        self.catalogue_rev
-    }
-
-    pub fn find(&self, family: &str) -> Option<&CatFont> {
-        self.catalogue
-            .iter()
-            .find(|f| f.family.eq_ignore_ascii_case(family))
-    }
-
-    /// Whether what the catalogue lacks is known to be missing: the server
-    /// has answered this launch, or couldn't be reached. (The copy kept
-    /// from last time may be older than a font a design names.)
-    pub fn catalogue_known(&self) -> bool {
-        self.catalogue_settled
-    }
-
-    /// Download `family` (in the background) unless it's on its way.
-    /// False if the catalogue doesn't have it.
-    pub fn fetch(&mut self, family: &str) -> bool {
-        let Some(f) = self.find(family).cloned() else {
-            return false;
-        };
-        if !self.getting.insert(f.family.clone()) {
-            return true;
-        }
-        self.catalogue_rev += 1;
-        self.failed.remove(&f.family);
-        let Some(dir) = self.dir() else {
-            self.getting.remove(&f.family);
-            self.catalogue_rev += 1;
-            self.failed
-                .insert(f.family.clone(), tr("there's no settings folder to keep it in").into());
-            return true;
-        };
-        let tx = self.tx.clone();
-        let get = self.getter();
-        std::thread::spawn(move || {
-            let r = fetch_family(&dir, &f, &*get);
-            let _ = tx.send(Done::Family(f.family.clone(), r));
-        });
-        true
-    }
-
-    pub fn getting(&self, family: &str) -> bool {
-        self.getting.iter().any(|f| f.eq_ignore_ascii_case(family))
-    }
-
-    pub fn busy(&self) -> bool {
-        !self.getting.is_empty()
-    }
-
-    /// Take in what the background work finished: downloaded fonts are
-    /// added for lettering, the catalogue is kept.
-    pub fn poll(&mut self) -> Arrived {
-        let mut out = Arrived::default();
-        while let Ok(d) = self.rx.try_recv() {
-            match d {
-                Done::Catalogue(r) => {
-                    out.catalogue = true;
-                    self.catalogue_settled = true;
-                    match r {
-                        Ok(v) if v["fonts"].is_array() => {
-                            self.set_catalogue(&v);
-                            if let Some(d) = self.dir() {
-                                let _ = std::fs::create_dir_all(&d);
-                                let _ = std::fs::write(d.join("catalogue.json"), v.to_string());
-                            }
-                        }
-                        // (Offline: the kept copy, if any, stands.)
-                        _ => self.catalogue_read = true,
-                    }
-                }
-                Done::Family(family, r) => {
-                    if self.getting.remove(&family) {
-                        self.catalogue_rev += 1;
-                    }
-                    match r {
-                        Ok(files) => {
-                            zigzag::svg::add_fonts(&files);
-                            out.fonts.push(family);
-                        }
-                        Err(why) => {
-                            self.failed.insert(family.clone(), why.clone());
-                            out.failed.push((family, why));
-                        }
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    pub fn is_embroidery(&self, family: &str) -> bool {
-        self.embroidery.contains(&family.to_lowercase())
-    }
-
-    /// The font menu's list: the fonts here, and the catalogue's others
-    /// (marked to download), sorted by name.
-    pub fn menu(&self, here: &[String]) -> Vec<FontItem> {
-        let mut out: Vec<FontItem> = here
-            .iter()
-            .map(|n| FontItem {
-                name: n.clone(),
-                have: Have::Here,
-                embroidery: self.is_embroidery(n),
-            })
-            .collect();
-        let have: HashSet<String> = here.iter().map(|n| n.to_lowercase()).collect();
-        for f in &self.catalogue {
-            if !have.contains(&f.family.to_lowercase()) {
-                out.push(FontItem {
-                    name: f.family.clone(),
-                    have: if self.getting(&f.family) {
-                        Have::Getting
-                    } else {
-                        Have::Download
-                    },
-                    embroidery: f.embroidery || self.is_embroidery(&f.family),
-                });
-            }
-        }
-        out.sort_by_key(|i| i.name.to_lowercase());
-        out
-    }
-}
-
-/// Of the lettering fonts `named`, those another device can't get: neither
-/// bundled with ZigZag nor in zigzag.diy's catalogue (fonts this computer
-/// has of its own, which aren't ours to pass on). Nothing is said while the
-/// catalogue isn't known (offline, at first), rather than guess.
-pub fn only_here(named: &[String], bundled: &[String], catalogue: &[CatFont], known: bool) -> Vec<String> {
-    if !known {
-        return Vec::new();
-    }
-    let mut out: Vec<String> = Vec::new();
-    for f in named {
-        let shared = bundled.iter().any(|b| b.eq_ignore_ascii_case(f))
-            || catalogue.iter().any(|c| c.family.eq_ignore_ascii_case(f));
-        if !shared && !out.iter().any(|o| o.eq_ignore_ascii_case(f)) {
-            out.push(f.clone());
-        }
-    }
-    out
-}
-
-/// What the Share panel says about such fonts.
-pub fn only_here_note(fonts: &[String]) -> String {
-    let names = match fonts {
-        [one] => one.clone(),
-        [rest @ .., last] => tr!(
-            "{list} and {last}",
-            list = rest.iter().map(String::as_str).collect::<Vec<_>>().join(", "),
-            last = last
-        ),
-        [] => String::new(),
-    };
-    trn!(
-        "The lettering is in a font only this computer has ({names}). Elsewhere it's shown in a font like it until that one's installed. The machine files sew the same either way.",
-        "The lettering is in fonts only this computer has ({names}). Elsewhere it's shown in fonts like them until they're installed. The machine files sew the same either way.",
-        n = fonts.len(),
-        names = names
-    )
-}
-
-/// A font that can't be had, said in a dialog.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FontWarning {
-    pub family: String,
-    pub title: String,
-    pub body: String,
-    /// A download that failed can be tried again.
-    pub retry: bool,
+/// The font store as the desktop has it: its settings folder, zigzag.diy
+/// (in ZigZag's own releases), and curl.
+pub fn font_store() -> FontStore {
+    let mut s = FontStore::default();
+    s.dir = cache_dir();
+    s.server = crate::share::server();
+    s.fetch = curl_get;
+    s
 }
 
 /// How long opening a design waits for its fonts before planning with a
@@ -646,7 +271,7 @@ impl crate::app::Studio {
     /// The document's lettering fonts that another device can't get (see
     /// [`only_here`]).
     pub(crate) fn fonts_only_here(&self) -> Vec<String> {
-        let named: Vec<String> = self.doc.lettering_texts().into_iter().map(|t| t.0).collect();
+        let named: Vec<String> = self.ed.doc.lettering_texts().into_iter().map(|t| t.0).collect();
         if named.is_empty() {
             return Vec::new();
         }
@@ -668,7 +293,7 @@ impl crate::app::Studio {
         let rec = self.session.rec;
         // (A design with no text asks nothing of the fonts: the computer's
         // are still being read in the background as the first one opens.)
-        let texts = self.doc.lettering_texts();
+        let texts = self.ed.doc.lettering_texts();
         if texts.is_empty() {
             self.font_store.stand_in.remove(&rec);
             return;
@@ -710,7 +335,7 @@ impl crate::app::Studio {
         let here = self.fonts_here();
         if here.iter().any(|h| h.eq_ignore_ascii_case(font)) {
             // (Here, but has it every character that was typed?)
-            let texts = self.doc.lettering_texts();
+            let texts = self.ed.doc.lettering_texts();
             self.warn_missing_characters(&texts);
             return;
         }
@@ -729,7 +354,7 @@ impl crate::app::Studio {
         if !self.fonts_here().iter().any(|h| h.eq_ignore_ascii_case(font)) {
             self.font_store.want_catalogue();
             if self.font_store.fetch(font) {
-                self.status = tr!("Downloading the font {font}…", font = font);
+                self.ws.status = tr!("Downloading the font {font}…", font = font);
             }
         }
     }
@@ -743,7 +368,7 @@ impl crate::app::Studio {
             if opening {
                 self.font_store.hold_until = Some(std::time::Instant::now() + HOLD);
             }
-            self.status = tr!("Downloading the font {font}…", font = font);
+            self.ws.status = tr!("Downloading the font {font}…", font = font);
         } else if self.font_store.catalogue_known() {
             self.warn_font_missing(font);
         } else {
@@ -779,7 +404,7 @@ impl crate::app::Studio {
                 .map(|c| c.to_string())
                 .collect::<Vec<_>>()
                 .join(" ");
-            self.status = tr!(
+            self.ws.status = tr!(
                 "{font} has no {list}: it's left blank, or as the font's empty box.",
                 font = font,
                 list = list
@@ -791,7 +416,7 @@ impl crate::app::Studio {
         if !self.font_store.warned.insert(font.to_lowercase()) {
             return;
         }
-        self.status =
+        self.ws.status =
             tr!("The font {font} isn't on this computer: a stand-in is shown.", font = font);
         self.font_store.warning = Some(FontWarning {
             family: font.to_string(),
@@ -818,12 +443,46 @@ impl crate::app::Studio {
     /// Read the document in front again now that fonts it names are here,
     /// and set again what was set in them while they weren't (see
     /// [`FontStore::reset`]). Planned again on the next frame.
+    /// The font menu's Add Fonts button: a font file to add.
+    pub(crate) fn ask_add_font(&mut self) {
+        let req = crate::file_dialog::Request::open()
+            .filter(tr("Fonts"), &ADDABLE)
+            .filter(tr("BX fonts"), &["bx"]);
+        self.file_dialog(req, crate::file_dialog::Then::AddFont);
+    }
+
+    /// Add a font file (Add Fonts, File › Open, a drop): kept, in the font
+    /// menu from now on, and lettering already set in it drawn in it.
+    pub(crate) fn add_font_file(&mut self, path: &Path) {
+        let added = if zigzag::formats::bx::is_bx(path) {
+            add_bx_font(path).map(|f| vec![f.name.clone()])
+        } else {
+            add_outline_font(path)
+        };
+        match added {
+            Ok(names) if names.is_empty() => {
+                self.ws.status = tr!("{file} is in the font menu already.", file = path.display());
+            }
+            Ok(names) => {
+                self.ws.status = tr!("Added the font “{name}”.", name = names.join(", "));
+                self.reload_document_fonts();
+                // Marked new in the menu, and the text in hand set in it.
+                self.lettering.added.extend(names.iter().cloned());
+                self.lettering.font_menu = None;
+                self.use_added_font(&names[0]);
+            }
+            Err(e) => {
+                self.ws.status = tr!("Couldn't add the font {file}: {error}", file = path.display(), error = e);
+            }
+        }
+    }
+
     fn reload_document_fonts(&mut self) {
         let rec = self.session.rec;
         let here = self.fonts_here();
         let is_here = |f: &str| here.iter().any(|h| h.eq_ignore_ascii_case(f));
-        if let Err(e) = self.doc.reload_fonts() {
-            self.status = tr!("Couldn't redraw the lettering: {error}", error = format!("{e:#}"));
+        if let Err(e) = self.ed.doc.reload_fonts() {
+            self.ws.status = tr!("Couldn't redraw the lettering: {error}", error = format!("{e:#}"));
             return;
         }
         let resets: Vec<String> = self
@@ -837,18 +496,18 @@ impl crate::app::Studio {
         if !resets.is_empty() {
             let mut before: Option<Option<String>> = None;
             let mut any_reset = false;
-            for i in 0..self.doc.shapes.len() {
-                let Some(spec) = self.doc.lettering(i) else {
+            for i in 0..self.ed.doc.shapes.len() {
+                let Some(spec) = self.ed.doc.lettering(i) else {
                     continue;
                 };
                 if resets.iter().any(|f| f.eq_ignore_ascii_case(&spec.font)) {
-                    before.get_or_insert_with(|| self.doc.to_svg_without_references().ok());
-                    if self.doc.set_lettering(i, &spec).is_ok() {
+                    before.get_or_insert_with(|| self.ed.doc.to_svg_without_references().ok());
+                    if self.ed.doc.set_lettering(i, &spec).is_ok() {
                         any_reset = true;
                     }
                 }
             }
-            if any_reset && let Some(before) = before && self.doc.to_svg_without_references().ok() != before {
+            if any_reset && let Some(before) = before && self.ed.doc.to_svg_without_references().ok() != before {
                 changed = true;
             }
             self.font_store
@@ -856,7 +515,7 @@ impl crate::app::Studio {
                 .retain(|(r, f)| !(*r == rec && resets.contains(f)));
         }
         if changed {
-            self.modified = true;
+            self.ed.modified = true;
         }
         let still: Vec<String> = self
             .font_store
@@ -869,8 +528,8 @@ impl crate::app::Studio {
         } else {
             self.font_store.stand_in.insert(rec, still);
         }
-        self.stable = self.doc.clone();
-        self.dirty = true;
+        self.ed.stable = self.ed.doc.clone();
+        self.ed.dirty = true;
     }
 
     /// Each frame: take in downloaded fonts and the catalogue, and redraw
@@ -893,21 +552,21 @@ impl crate::app::Studio {
         };
         if arrived.fonts.iter().any(|f| waiting_here(self, f)) {
             self.reload_document_fonts();
-            self.status = tr!("Downloaded {fonts}.", fonts = arrived.fonts.join(", "));
+            self.ws.status = tr!("Downloaded {fonts}.", fonts = arrived.fonts.join(", "));
         }
         // (Only of a font the lettering still names: one tried on the way
         // to another is nobody's loss.)
         let named = if arrived.failed.is_empty() {
             Vec::new()
         } else {
-            self.doc.lettering_fonts()
+            self.ed.doc.lettering_fonts()
         };
         for (f, why) in arrived.failed {
             if waiting_here(self, &f)
                 && named.iter().any(|n| n.eq_ignore_ascii_case(&f))
                 && self.font_store.warned.insert(f.to_lowercase())
             {
-                self.status =
+                self.ws.status =
                     tr!("Couldn't download the font {font}: a stand-in is shown.", font = f);
                 self.font_store.warning = Some(FontWarning {
                     family: f.clone(),
@@ -970,6 +629,8 @@ impl crate::app::Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
+    use std::collections::HashMap;
     use serde_json::json;
 
     #[test]
@@ -1072,6 +733,33 @@ mod tests {
         assert_eq!(urls(&c[1]), ["https://x/inter/1/normal.ttf"]);
     }
 
+    #[test]
+    fn added_fonts_are_kept_and_what_isnt_one_is_refused() {
+        let dir = scratch("added");
+        // A file that isn't a font: refused, and not kept.
+        let junk = dir.join("junk.ttf");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&junk, b"not a font").unwrap();
+        let kept = dir.join("kept");
+        assert!(add_outline_font_in(&kept, &junk).is_err());
+        assert!(!kept.join("junk.ttf").exists());
+        assert!(add_bx_font_in(&kept, &junk).is_err());
+        // A font: kept, and lettering can use it.
+        let src = zigzag::svg::bundled_font_dir().unwrap();
+        let ttf = font_files(&src).into_iter().next().unwrap();
+        assert!(add_outline_font_in(&kept, &ttf).is_ok());
+        assert!(kept.join(ttf.file_name().unwrap()).is_file());
+        // A BX font, where the free ones are (see `zigzag::formats::bx`).
+        if let Some(samples) = std::env::var_os("ZIGZAG_BX_SAMPLES") {
+            let f = add_bx_font_in(&kept, &Path::new(&samples).join("Textured Font.bx")).unwrap();
+            assert!(kept.join("Textured Font.bx").is_file());
+            assert!(zigzag::formats::bx::names().contains(&f.name));
+        }
+        assert!(is_addable(Path::new("a.BX")) && is_addable(Path::new("b.otf")));
+        assert!(!is_addable(Path::new("c.pes")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("zigzag-fonts-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -1147,9 +835,9 @@ mod tests {
     fn studio_with(dir: &Path, files: HashMap<String, Vec<u8>>) -> (crate::app::Studio, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let mut s = crate::app::Studio::with_file(None, None);
-        s.font_store = FontStore {
-            dir: Some(dir.to_path_buf()),
-            get: Some({
+        s.font_store = FontStore::default();
+        s.font_store.dir = Some(dir.to_path_buf());
+        s.font_store.get = Some({
                 let calls = calls.clone();
                 std::sync::Arc::new(move |url: &str| {
                     if !url.ends_with("/v1/fonts") {
@@ -1161,9 +849,7 @@ mod tests {
                         .map(|(_, v)| v.clone())
                         .ok_or_else(|| "404".to_string())
                 })
-            }),
-            ..Default::default()
-        };
+            });
         (s, calls)
     }
 
@@ -1205,9 +891,9 @@ mod tests {
         // Downloaded once, checked, kept, and the design drawn in it: a
         // single-line font's lines.
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(matches!(s.doc.shapes[0].geometry, zigzag::svg::Geometry::Stroke { .. }));
-        assert!(s.dirty, "planned again");
-        assert!(!s.modified, "opening it changed nothing");
+        assert!(matches!(s.ed.doc.shapes[0].geometry, zigzag::svg::Geometry::Stroke { .. }));
+        assert!(s.ed.dirty, "planned again");
+        assert!(!s.ed.modified, "opening it changed nothing");
         assert!(s.font_store.warning.is_none());
         let kept = font_files(&dir);
         assert_eq!(kept.len(), 1);
@@ -1249,13 +935,13 @@ mod tests {
             ..Default::default()
         };
         let i = s.add_lettering(&spec, (0.0, 0.0)).unwrap();
-        let uid = s.doc.shapes[i].uid;
+        let uid = s.ed.doc.shapes[i].uid;
         wait_for_fonts(&mut s);
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-        let i = s.doc.shapes.iter().position(|x| x.uid == uid).unwrap();
-        assert!(matches!(s.doc.shapes[i].geometry, zigzag::svg::Geometry::Stroke { .. }));
+        let i = s.ed.doc.shapes.iter().position(|x| x.uid == uid).unwrap();
+        assert!(matches!(s.ed.doc.shapes[i].geometry, zigzag::svg::Geometry::Stroke { .. }));
         // Its size worked out in the font itself: capitals as tall as set.
-        let b = zigzag::svg::shapes_bounds(&s.doc.shapes[i..=i]);
+        let b = zigzag::svg::shapes_bounds(&s.ed.doc.shapes[i..=i]);
         assert!((b.height() / 10.0 - spec.size_mm).abs() < 0.15, "{}", b.height());
         assert!(s.font_store.reset.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1278,8 +964,8 @@ mod tests {
         ]);
         let (mut s, _) = studio_with(&dir, files);
         let i = s.add_lettering(&zigzag::document::TextSpec::default(), (0.0, 0.0)).unwrap();
-        let uid = s.doc.shapes[i].uid;
-        assert_eq!(s.doc.shapes[i].params.kind, Some(zigzag::params::Kind::Satin));
+        let uid = s.ed.doc.shapes[i].uid;
+        assert_eq!(s.ed.doc.shapes[i].params.kind, Some(zigzag::params::Kind::Satin));
         // The menu, once the catalogue is in (it lists the font): picked
         // from it.
         let ctx = eframe::egui::Context::default();
@@ -1293,16 +979,16 @@ mod tests {
             menu = s.fonts();
         }
         assert!(menu.iter().any(|f| f.name == "Hershey Ruun" && f.embroidery));
-        let mut spec = s.doc.lettering(i).unwrap();
+        let mut spec = s.ed.doc.lettering(i).unwrap();
         spec.font = "Hershey Ruun".into();
         crate::lettering::picked_font(&mut spec, &menu);
         s.update_lettering(i, &spec).unwrap();
         wait_for_fonts(&mut s);
         // Drawn in it once it came, and still a run (not the satin it
         // was, read back from the file as it was before the pick).
-        let i = s.doc.shapes.iter().position(|x| x.uid == uid).unwrap();
-        assert!(s.doc.shapes[i].is_single_line());
-        assert_eq!(s.doc.shapes[i].params.kind, Some(zigzag::params::Kind::Run));
+        let i = s.ed.doc.shapes.iter().position(|x| x.uid == uid).unwrap();
+        assert!(s.ed.doc.shapes[i].is_single_line());
+        assert_eq!(s.ed.doc.shapes[i].params.kind, Some(zigzag::params::Kind::Run));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1330,7 +1016,7 @@ mod tests {
         wait_for_fonts(&mut s);
         assert!(s.font_store.warning.is_none());
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-        assert!(matches!(s.doc.shapes[0].geometry, zigzag::svg::Geometry::Stroke { .. }));
+        assert!(matches!(s.ed.doc.shapes[0].geometry, zigzag::svg::Geometry::Stroke { .. }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1363,12 +1049,12 @@ mod tests {
         // line, no dialog, and the letters stay Hershey's lines.
         s.set_document(zigzag::document::Document::from_svg(&svg("Mom\u{2019}s"), "t", None).unwrap());
         assert!(s.font_store.warning.is_none());
-        assert_eq!(s.status, "Hershey Sans has no \u{2019}: it's left blank, or as the font's empty box.");
-        assert!(s.doc.shapes[0].is_single_line());
+        assert_eq!(s.ws.status, "Hershey Sans has no \u{2019}: it's left blank, or as the font's empty box.");
+        assert!(s.ed.doc.shapes[0].is_single_line());
         // Once: not again for the same font and character.
-        s.status.clear();
+        s.ws.status.clear();
         s.set_document(zigzag::document::Document::from_svg(&svg("Dad\u{2019}s"), "t", None).unwrap());
-        assert!(s.status.is_empty(), "{}", s.status);
+        assert!(s.ws.status.is_empty(), "{}", s.ws.status);
         // A design with no text asks nothing of the fonts.
         let plain = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30" fill="#c33"/></svg>"##;
         let doc = zigzag::document::Document::from_svg(plain, "t", None).unwrap();
@@ -1396,10 +1082,8 @@ mod tests {
 
     #[test]
     fn the_menu_lists_the_catalogue_with_what_is_not_here_marked() {
-        let mut store = FontStore {
-            dir: Some(scratch("menu")),
-            ..Default::default()
-        };
+        let mut store = FontStore::default();
+        store.dir = Some(scratch("menu"));
         store.set_catalogue(&catalogue());
         let menu = store.menu(&["Arial".to_string(), "inter".to_string()]);
         let rows: Vec<(&str, Have, bool)> = menu

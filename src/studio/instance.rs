@@ -420,7 +420,7 @@ mod tests {
         }
         let names: Vec<String> = window.tab_infos().into_iter().map(|t| t.name).collect();
         assert_eq!(names, ["first", "second"]);
-        assert_eq!(window.doc.name, "second");
+        assert_eq!(window.ed.doc.name, "second");
 
         // The first file again: its tab comes forward, no third one.
         let again = Request {
@@ -429,12 +429,12 @@ mod tests {
         };
         assert!(matches!(claim(&dir, &again), Start::HandedOver));
         let until = Instant::now() + Duration::from_secs(5);
-        while window.doc.name != "first" && Instant::now() < until {
+        while window.ed.doc.name != "first" && Instant::now() < until {
             window.take_handed_over(&ctx);
             std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(window.tab_count(), 2);
-        assert_eq!(window.doc.name, "first");
+        assert_eq!(window.ed.doc.name, "first");
     }
 
     #[test]

@@ -142,8 +142,8 @@ impl Studio {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
                         ui.set_min_width(200.0);
-                        ui.checkbox(&mut self.view_tools.grid, tr("Grid"));
-                        ui.checkbox(&mut self.view_tools.points, tr("Needle points"));
+                        ui.checkbox(&mut self.ws.view_tools.grid, tr("Grid"));
+                        ui.checkbox(&mut self.ws.view_tools.points, tr("Needle points"));
                         if ui
                             .checkbox(&mut self.prefs.show_jumps, tr("Jump stitches"))
                             .changed()
@@ -162,7 +162,7 @@ impl Studio {
                             self.prefs.save();
                         }
                         ui.horizontal(|ui| {
-                            ui.color_edit_button_srgb(&mut self.doc.settings.cloth);
+                            ui.color_edit_button_srgb(&mut self.ed.doc.settings.cloth);
                             ui.label(tr("Fabric color"));
                         });
                         ui.separator();
@@ -186,7 +186,7 @@ impl Studio {
     /// True once one was chosen (the panel goes, for the save dialog).
     pub(crate) fn export_list(&mut self, ui: &mut egui::Ui) -> bool {
         let mut chose = None;
-        let on = !self.design.blocks.is_empty();
+        let on = !self.ed.design.blocks.is_empty();
         let row = crate::share::format_row;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
@@ -261,7 +261,7 @@ impl Studio {
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             ui.add_space(8.0);
-            for (t, label, key) in TOOLS {
+            for (t, label, _) in TOOLS {
                 // Groups: the Pen's (Pen, Add / Delete Anchor Point, Anchor
                 // Point) and the shapes', each in one slot with a flyout.
                 match t {
@@ -286,10 +286,16 @@ impl Studio {
                             ui,
                             Icon::RotateTool,
                             trc("tool", "Rotate"),
-                            self.tool == Tool::Rotate,
+                            self.ws.tool == Tool::Rotate,
                             30.0,
                         )
-                        .on_hover_text(format!("{} (Shift+R)", trc("tool", "Rotate")));
+                        .on_hover_text(format!(
+                            "{} ({})",
+                            trc("tool", "Rotate"),
+                            self.shortcut_label(crate::shortcuts::Target::Action(Action::Tool(
+                                Tool::Rotate
+                            )))
+                        ));
                         if r.clicked() {
                             self.set_tool(Tool::Rotate);
                         }
@@ -319,8 +325,11 @@ impl Studio {
                 };
                 // (The names in `TOOLS`, translated here: see its note.)
                 let label = trc("tool", label);
-                let tip = format!("{label} ({})", key.name());
-                let r = icon_button(ui, icon, label, self.tool == t, 30.0).on_hover_text(tip);
+                let tip = format!(
+                    "{label} ({})",
+                    self.shortcut_label(crate::shortcuts::Target::Action(Action::Tool(t)))
+                );
+                let r = icon_button(ui, icon, label, self.ws.tool == t, 30.0).on_hover_text(tip);
                 if r.clicked() {
                     self.set_tool(t);
                 }
@@ -375,7 +384,7 @@ impl Studio {
             let resp = resp.on_hover_text(match thread {
                 SelThread::One(c) => tr!(
                     "Thread: {name} · click to change",
-                    name = crate::threads::named(self.view_tools.brand, c).1
+                    name = crate::threads::named(self.brand, c).1
                 ),
                 SelThread::Mixed => {
                     tr("Several threads · click to pick one for all the selected layers").into()
@@ -407,7 +416,11 @@ impl Studio {
                     i.pointer.any_pressed()
                         && i.pointer
                             .interact_pos()
-                            .is_some_and(|p| !area.response.rect.contains(p) && !r.contains(p))
+                            .is_some_and(|p| {
+                                !area.response.rect.contains(p)
+                                    && !r.contains(p)
+                                    && !self.palettes.search_rect.is_some_and(|s| s.contains(p))
+                            })
                 });
                 if outside && !egui::Popup::is_any_open(&ctx) {
                     self.close_picker();
@@ -461,6 +474,7 @@ impl Studio {
                         ui.painter().circle_filled(at, 3.5, p.accent);
                     }
                 }
+                self.agent_drop_icon(ui, r.rect);
                 if r.clicked() {
                     self.toggle_agent();
                 }
@@ -470,7 +484,7 @@ impl Studio {
 
     pub fn status_bar(&mut self, ui: &mut egui::Ui) {
         let p = pal_ui(ui);
-        let total = self.design.stitch_count();
+        let total = self.ed.design.stitch_count();
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let icon = if self.playing {
@@ -571,8 +585,8 @@ impl Studio {
             let b = self.design_bounds();
             let stats = [
                 crate::units::fmt_size(b.width(), b.height()),
-                trn!("{n} color", "{n} colors", n = self.design.blocks.len()),
-                trn!("{n} trim", "{n} trims", n = self.design.trim_count()),
+                trn!("{n} color", "{n} colors", n = self.ed.design.blocks.len()),
+                trn!("{n} trim", "{n} trims", n = self.ed.design.trim_count()),
                 tr!("~{minutes} min", minutes = (total as f64 / SPM).ceil() as u64),
             ];
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -599,7 +613,7 @@ impl Studio {
                     self.zoom_control(ui);
                 }
                 let all = stats.join(" · ");
-                if self.planner.pending {
+                if self.ed.planner.pending {
                     // A big design re-planning on the worker (or an edit
                     // waiting for a pause, in the Shapes view): the
                     // stitches are the last plan's until it's done. (In
@@ -626,7 +640,7 @@ impl Studio {
                     let about = tr!(
                         "Estimate at {spm} stitches/min. Planned in {ms} ms.",
                         spm = SPM,
-                        ms = format!("{:.1}", self.plan_ms)
+                        ms = format!("{:.1}", self.ed.plan_ms)
                     );
                     let tip = if shown == all { about } else { format!("{all}\n{about}") };
                     ui.label(small(&shown)).on_hover_text(tip);
@@ -660,8 +674,8 @@ impl Studio {
     fn issues_button(&mut self, ui: &mut egui::Ui) {
         use zigzag::checks::Level;
         let p = pal_ui(ui);
-        let n = self.issues.len();
-        let worst = self.issues.iter().map(|i| match i.level {
+        let n = self.ed.issues.len();
+        let worst = self.ed.issues.iter().map(|i| match i.level {
             Level::Error => 2,
             Level::Warning => 1,
             Level::Info => 0,
@@ -823,7 +837,7 @@ impl Studio {
         ui.add_sized(
             [w, 18.0],
             egui::Label::new(
-                egui::RichText::new(&self.status)
+                egui::RichText::new(&self.ws.status)
                     .size(11.0)
                     .color(p.secondary),
             )

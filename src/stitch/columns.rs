@@ -20,8 +20,24 @@
 //!
 //! A stroke that only bends (a C, an S) has no such corners: its tips are
 //! found as the pair of points that makes the narrowest column.
+//!
+//! A stem that another stroke leaves at its side (the arch of an h or an n,
+//! the bowl of a u) may be cut along the stem's side instead, past the notch
+//! there to where the stem's other side straightens again: the stem a column
+//! straight from end to end, the stroke ending against it, square to itself
+//! and carried on under it so the stem is sewn over its end. Tried after
+//! the rest, and kept only where it is no worse.
+//!
+//! A piece with no cut to end at may also end its column on a flat edge
+//! (the top of a u's stem) where the stitches leave it square, instead of
+//! at a point a little below, fanning from it. The shape is cut both ways
+//! (the second only where a piece could end flat) and the flat-ended
+//! columns kept only if they lean clearly less and nothing is worse for
+//! them: more stitches off the shape, pointed ends, bare cloth or heaped
+//! needle points.
 
-use super::satin::{AUTO_MAX_WIDTH, RING_LEAN, Rails, lean, pairs, split_at_tips};
+use super::satin::{self, AUTO_MAX_WIDTH, RING_LEAN, Rails, lean, pairs, split_at_tips};
+use crate::design::{POINTED, measure::crowded_among};
 use crate::geom::{FillRule, P, Polyline, cross, point_inside, polyline_length};
 
 /// A corner turns at least this sharply (radians), measured a little way
@@ -32,6 +48,15 @@ const WINDOW: f64 = 2.5;
 /// A cut is a column's end when the outline turns at least this much at
 /// both of its ends (else it lies along the column's side).
 const END_TURN: f64 = 0.7;
+/// A flat end is square to its column when the cosine of the angle
+/// between the end and the way the column runs is under this.
+const SQUARE_END: f64 = 0.15;
+/// A column between flat ends is kept over one between tips only if its
+/// stitches lean this many degrees less on average.
+const SQUARER: f64 = 1.0;
+/// A column between flat ends is taken over one between tips when its
+/// stitches lean less than this share as much.
+const FLAT_SQUARER: f64 = 0.7;
 /// A piece smaller than this (square units) isn't worth a column.
 const MIN_AREA: f64 = 40.0;
 /// How many cuts deep the search goes, and how many pieces it will try.
@@ -42,6 +67,10 @@ const BUDGET: usize = 600;
 const RING_BUDGET: usize = 60;
 /// Cuts tried at each step, nearest first.
 const TRIES: usize = 6;
+/// How near a line the outline comes back to it to be alongside it, and
+/// the least way along the line (units): see [`Piece::alongside`].
+const ALONGSIDE: f64 = 4.0;
+const APART: f64 = 10.0;
 /// Columns whose stitches lean less than this from square across them, on
 /// average (degrees), are as good as columns get.
 const SQUARE: f64 = 3.0;
@@ -62,15 +91,18 @@ struct Piece {
 }
 
 /// What a piece is as one column (see [`Piece::column`]).
+#[derive(Clone)]
 enum Found {
     None,
     /// A ring round its hole, if that's a column.
     Ring(Option<Rails>),
-    /// A column between its ends, and whether its stitches stay inside
-    /// the shape. (Whether it may turn corners is the asker's to say.)
+    /// A column between its ends, whether its stitches stay inside the
+    /// shape, and whether it turns a corner. (Whether it may is the
+    /// asker's to say.)
     Open {
         rails: Rails,
         valid: bool,
+        turns: bool,
     },
 }
 
@@ -86,6 +118,38 @@ struct Seen {
     cuts: std::collections::HashMap<u64, std::rc::Rc<Vec<(At, At)>>>,
     /// By piece and which of its cuts.
     pieces: std::collections::HashMap<(u64, usize), Option<std::rc::Rc<Vec<Piece>>>>,
+    /// Whether a column may end flat where its piece has no cut to end
+    /// at (see [`tip_rails`]).
+    flats: bool,
+    /// Whether a cut may run along a stem's side (see [`Piece::alongside`])
+    /// and a column be given rungs square across it ([`squarer`]): the way
+    /// of cutting a stem and what leaves it that [`stemmed`] tries.
+    chords: bool,
+    /// The pieces that, with `flats` off, could have ended flat (two edges
+    /// to end on: [`squarely_flat`]): the only ones whose column changes
+    /// when it's turned on, and the one reason to search again.
+    could_be_flat: std::collections::HashSet<u64>,
+    /// Their columns between points, which turning `flats` on leaves as
+    /// they were (and is the work of finding, for a long stroke).
+    points: std::collections::HashMap<u64, Option<Rails>>,
+    /// The pieces with one cut end, the only ones whose column `chords`
+    /// changes (see [`squarer`]).
+    one_ended: std::collections::HashSet<u64>,
+}
+
+/// What a piece's [`Piece::found`] has to go by, and tells the search.
+#[derive(Default)]
+struct Ends {
+    /// Whether a column may end flat (see [`tip_rails`]).
+    flats: bool,
+    /// See [`Seen::chords`].
+    chords: bool,
+    /// Whether, with `flats` off, the piece could have ended flat.
+    chance: bool,
+    /// Whether it has one cut end (see [`Seen::one_ended`]).
+    one_end: bool,
+    /// Its column between points, once it's been found.
+    points: Option<Option<Rails>>,
 }
 
 pub(super) fn area(pts: &[P]) -> f64 {
@@ -317,7 +381,7 @@ impl Piece {
     /// The cuts worth trying, best first: each from a sharp inside corner,
     /// across to another, or on along one of the corner's edges (or
     /// between them) to the outline opposite.
-    fn cuts(&self) -> Vec<(At, At)> {
+    fn cuts(&self, chords: bool) -> Vec<(At, At)> {
         let outlines = self.outlines();
         let mut corners: Vec<At> = Vec::new();
         for (k, r) in self.rings().enumerate() {
@@ -357,6 +421,16 @@ impl Piece {
                     found.push((rank, len, *a, h));
                 }
             }
+            // (And, along the side of a stem that the outline comes back to
+            // a little way on, if it's wanted: the cut that leaves the stem
+            // straight and its other stroke ending against it.)
+            if chords {
+                for dir in [into, -out] {
+                    if let Some(v) = self.alongside(&outlines, a.p, dir) {
+                        found.push((1, a.p.dist(v.p), *a, v));
+                    }
+                }
+            }
         }
         found.sort_by(|x, y| (x.0, x.1).partial_cmp(&(y.0, y.1)).unwrap());
         // Much the same cut twice is one cut.
@@ -371,6 +445,37 @@ impl Piece {
             }
         }
         out
+    }
+
+    /// Where the outline first comes back alongside the line from `from`
+    /// along `dir`, within [`ALONGSIDE`] of it and at least [`APART`] on:
+    /// the end of a cut that runs the way a stem's side does, past the
+    /// notch where another stroke leaves it, to where its other side
+    /// straightens again.
+    fn alongside(&self, outlines: &[Polyline], from: P, dir: P) -> Option<At> {
+        if dir.len() < 0.5 {
+            return None;
+        }
+        let mut best: Option<(f64, At)> = None;
+        for (k, r) in self.rings().enumerate() {
+            for (i, &p) in r.pts.iter().enumerate() {
+                let (s, off) = ((p - from).dot(dir), cross(dir, p - from).abs());
+                if (APART..=AUTO_MAX_WIDTH).contains(&s)
+                    && off <= ALONGSIDE
+                    && best.is_none_or(|(bs, _)| s < bs)
+                    && self.clear(outlines, from, p)
+                {
+                    let at = At {
+                        ring: k,
+                        edge: i,
+                        t: 0.0,
+                        p,
+                    };
+                    best = Some((s, at));
+                }
+            }
+        }
+        best.map(|(_, at)| at)
     }
 
     /// The pieces a cut from `a` to `b` leaves: two, when both ends are on
@@ -521,15 +626,39 @@ impl Piece {
     /// With `turns`, a column may turn sharp corners (its stitches fanning
     /// round each); without, only straight and curving columns will do.
     fn column(&self, turns: bool, seen: &mut Seen) -> Option<Rails> {
+        let key = self.key();
+        let mut how = Ends {
+            flats: seen.flats,
+            chords: seen.chords,
+            points: if seen.columns.contains_key(&key) {
+                None
+            } else {
+                seen.points.remove(&key)
+            },
+            ..Ends::default()
+        };
         let found = seen
             .columns
-            .entry(self.key())
-            .or_insert_with(|| self.found());
+            .entry(key)
+            .or_insert_with(|| self.found(&mut how));
+        if how.chance {
+            seen.could_be_flat.insert(key);
+        }
+        if how.one_end {
+            seen.one_ended.insert(key);
+        }
+        if let Some(points) = how.points.filter(|_| how.chance) {
+            seen.points.insert(key, points);
+        }
         match found {
             Found::None => None,
             Found::Ring(rails) => rails.clone(),
-            Found::Open { rails, valid } => {
-                if !turns && turns_corner(rails) {
+            Found::Open {
+                rails,
+                valid,
+                turns: corner,
+            } => {
+                if !turns && *corner {
                     return None;
                 }
                 valid.then(|| rails.clone())
@@ -540,15 +669,25 @@ impl Piece {
     /// What [`Piece::column`] goes by, whichever columns will do: the
     /// work of finding it, done once for a piece however often the
     /// search comes to it.
-    fn found(&self) -> Found {
+    fn found(&self, how: &mut Ends) -> Found {
         let outlines = self.outlines();
         let walls = self.walls();
         match self.holes.len() {
-            0 => match self.open_column(&outlines, &walls) {
+            0 => match self.open_column(how, &outlines, &walls) {
                 Some(rails) => {
                     let rails = squared(rails);
                     let valid = valid(&rails, &outlines, &walls);
-                    Found::Open { rails, valid }
+                    // (By its corner rungs alone: not the rungs square
+                    // across a column [`tip_rails`] ended flat came with.)
+                    let turns = turns_corner(&Rails {
+                        sync: corner_rungs(&rails),
+                        ..rails.clone()
+                    });
+                    Found::Open {
+                        rails,
+                        valid,
+                        turns,
+                    }
                 }
                 None => Found::None,
             },
@@ -563,7 +702,12 @@ impl Piece {
         }
     }
 
-    fn open_column(&self, outlines: &[Polyline], walls: &[(P, P)]) -> Option<Rails> {
+    fn open_column(
+        &self,
+        how: &mut Ends,
+        outlines: &[Polyline],
+        walls: &[(P, P)],
+    ) -> Option<Rails> {
         let r = &self.outer;
         let n = r.len();
         // The cuts that are ends of the column: (first point, last point).
@@ -612,8 +756,18 @@ impl Piece {
             out
         };
         match ends.as_slice() {
-            [] => tip_rails(&r.pts, outlines, walls),
+            [] => {
+                // (Flat ends only for a piece with at most one cut along
+                // its side: a column that two others end against, a
+                // t's crossbar, is the middle of a letter, and where it
+                // ends the thread leaves the letter is the planner's to
+                // choose from the columns as they were.)
+                let cuts = (0..n).filter(|&i| r.cut[i] && !r.cut[(i + n - 1) % n]).count();
+                how.chance |= !how.flats && cuts <= 1 && squarely_flat(&r.pts) >= 2;
+                tip_rails(&r.pts, how.flats && cuts <= 1, &mut how.points, outlines, walls)
+            }
             &[(i, j)] => {
+                how.one_end = true;
                 // From the cut's far point round to its near one, with the
                 // column's other end somewhere between: a flat end (an edge
                 // between two corners) or a point, whichever makes the
@@ -643,7 +797,13 @@ impl Piece {
                 for k in 1..pts.len().saturating_sub(1) {
                     tries.push(rails(&pts[..=k], &pts[k..]));
                 }
-                narrowest(tries, flat, outlines, walls)
+                narrowest(tries, flat, outlines, walls).map(|r| {
+                    if how.chords {
+                        squarer(r, outlines, walls)
+                    } else {
+                        r
+                    }
+                })
             }
             &[(i, j), (k, l)] => {
                 let a = path(j, k);
@@ -764,9 +924,260 @@ fn corner_rungs(r: &Rails) -> Vec<(f64, f64)> {
     kept
 }
 
+/// How far apart (units) the rungs [`ray_rungs`] sets are along a side.
+const RAY: f64 = 5.0;
+
+/// Rungs square across a column from each of its sides: from a point every
+/// [`RAY`] units along one, where the line square to it meets the other.
+/// (In step along both rails, or not a rung.)
+fn ray_rungs(r: &Rails) -> Vec<(f64, f64)> {
+    let (la, lb) = (polyline_length(&r.a), polyline_length(&r.b));
+    let (arc_a, arc_b) = (satin::Arc::new(&r.a), satin::Arc::new(&r.b));
+    let mut found: Vec<(f64, f64)> = Vec::new();
+    for (far, swap, len, arc) in [(&r.b, false, la, &arc_a), (&r.a, true, lb, &arc_b)] {
+        let mut s = RAY;
+        while s < len - RAY {
+            let p = arc.at(s);
+            let d = (arc.at((s + 1.5).min(len)) - arc.at((s - 1.5).max(0.0))).norm();
+            let hit = [d.perp(), -d.perp()]
+                .into_iter()
+                .filter_map(|n| ray_on_line(p, n, far))
+                .filter(|h| h.0 <= AUTO_MAX_WIDTH * 1.2)
+                .min_by(|x, y| x.0.total_cmp(&y.0));
+            if let Some((_, t)) = hit {
+                found.push(if swap { (t, s) } else { (s, t) });
+            }
+            s += RAY;
+        }
+    }
+    found.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let mut kept: Vec<(f64, f64)> = Vec::new();
+    for (a, b) in found {
+        if a > RAY * 0.5
+            && b > RAY * 0.5
+            && a < la - RAY * 0.5
+            && b < lb - RAY * 0.5
+            && kept.last().is_none_or(|l| a > l.0 + 1.0 && b > l.1 + 1.0)
+        {
+            kept.push((a, b));
+        }
+    }
+    kept
+}
+
+/// `rails` with rungs square across it (see [`ray_rungs`]), where that
+/// leaves its stitches leaning clearly less and still inside the shape: a
+/// column that runs the length of a stem and round a bowl, whose sides
+/// differ in length, would lean all the way along it with its rungs only
+/// where its corners are.
+fn squarer(rails: Rails, outlines: &[Polyline], walls: &[(P, P)]) -> Rails {
+    let mut square = rails.clone();
+    square.sync = ray_rungs(&rails);
+    let lean_of = |r: &Rails| lean(std::slice::from_ref(r));
+    if valid(&square, outlines, walls) && lean_of(&square) + SQUARER < lean_of(&rails) {
+        square
+    } else {
+        rails
+    }
+}
+
+/// How far a column that ends against a straight one's side is carried
+/// on into it, units: its last stitches are sewn under the stem.
+const ENTER: f64 = 10.0;
+/// How far inside the stem the last row of a column carried on under it lies, at
+/// the least, units: [`ENTER`] along a way at least 45° off the stem's side
+/// ([`ENTER_COS`]) is 7.1 deep. A column that ends deeper than this in another
+/// is sewn under it already (the planner adds no row to lap it).
+pub(crate) const BURIED: f64 = 0.7 * ENTER;
+/// The most the way a column runs may lie along the stem's side (cosine
+/// of 45°) for it to be carried on under it.
+const ENTER_COS: f64 = 0.7;
+/// A row of a column is square across it when its cosine with the way the
+/// column runs is under this; and how far back from its end the last such
+/// row is looked for (units).
+const SQUARE_ROW: f64 = 0.3;
+const SQUARE_REACH: f64 = 40.0;
+/// How much a stem's side may turn where another column ends on it for
+/// the stem to be straight there (radians), and how far back from the end
+/// of the cut that is looked at (units).
+const STRAIGHT_SIDE: f64 = 0.45;
+const STRAIGHT_FROM: f64 = 20.0;
+
+/// `line` as far as arc `arc` (`at`, the point there), then straight on to
+/// `to`.
+fn run_on(line: &[P], arc: f64, at: P, to: P) -> Polyline {
+    let mut out: Polyline = Vec::new();
+    let mut gone = 0.0;
+    for (k, &p) in line.iter().enumerate() {
+        if k > 0 {
+            gone += p.dist(line[k - 1]);
+        }
+        if gone >= arc - 1e-9 {
+            break;
+        }
+        out.push(p);
+    }
+    if out.last().is_none_or(|l| l.dist(at) > 1e-9) {
+        out.push(at);
+    }
+    out.push(to);
+    out
+}
+
+/// The last end of column `k` made square and carried on under the straight
+/// side of another that it ends against (a bowl or an arch leaving a stem).
+///
+/// Its end is the cut along the stem's side, and the stitches turn round
+/// to lie along it over the column's last stretch: they fan in to the
+/// cut's corner, a pile of needle points on the notch with the stem's
+/// own. The column stops instead at its last row that's still square
+/// across it, and is carried on from there, rows parallel, past the cut and
+/// [`ENTER`] more into the stem.
+///
+/// The two overlap by that much, and either may be sewn last: the stem over
+/// the end carried under it, or the stroke after the stem, its first rows on
+/// top of the stem's. The planner chooses by where the letter then ends
+/// (beside the next letter, for an exit); the rows are the same either way.
+///
+/// `None` where the end is square already (an arm against its stem), or
+/// the cut isn't along a straight side of another column, or the way on
+/// would leave the shape.
+fn stem_end(comp: &[Polyline], columns: &[Rails], k: usize) -> Option<Rails> {
+    let r = &columns[k];
+    let (pa, pb) = (*r.a.last()?, *r.b.last()?);
+    if r.closed || r.a.len() < 2 || r.b.len() < 2 || pa.dist(pb) < 1.0 {
+        return None;
+    }
+    let chord = (pb - pa).norm();
+    // The cut is a stretch of another column's side, that runs straight
+    // into it.
+    let straight = columns.iter().enumerate().any(|(j, o)| {
+        j != k
+            && !o.closed
+            && [&o.a, &o.b].iter().any(|side| {
+                side.windows(2).enumerate().any(|(i, w)| {
+                    let on = (w[0].dist(pa) < 0.5 && w[1].dist(pb) < 0.5)
+                        || (w[0].dist(pb) < 0.5 && w[1].dist(pa) < 0.5);
+                    on && side[..=i]
+                        .iter()
+                        .rev()
+                        .find(|q| q.dist(w[0]) >= STRAIGHT_FROM)
+                        .is_some_and(|&q| {
+                            let (into, onto) = ((w[0] - q).norm(), (w[1] - w[0]).norm());
+                            cross(into, onto).atan2(into.dot(onto)).abs() < STRAIGHT_SIDE
+                        })
+                })
+            })
+    });
+    if !straight {
+        return None;
+    }
+    let rows = pairs(r, 3.0);
+    let n = rows.len();
+    if n < 6 {
+        return None;
+    }
+    let mid = |k: usize| rows[k].0.lerp(rows[k].1, 0.5);
+    let cos = |k: usize| {
+        let along = (mid(k + 1) - mid(k - 1)).norm();
+        (rows[k].1 - rows[k].0).norm().dot(along).abs()
+    };
+    // (Square at its end already: left as it is. Else, the last row
+    // that's square.)
+    if cos(n - 2) < SQUARE_ROW {
+        return None;
+    }
+    let last = (1..n - 1).rev().find(|&k| cos(k) < SQUARE_ROW)?;
+    if mid(last).dist(mid(n - 1)) > SQUARE_REACH {
+        return None;
+    }
+    let (a, b) = rows[last];
+    let d = (mid(last + 1) - mid(last - 1)).norm();
+    // (Not one that leaves the stem at a slant, a diagonal: carried on
+    // under the stem it would run on into it, the way the stem does.)
+    if d.dot(chord).abs() > ENTER_COS {
+        return None;
+    }
+    // How far on the cut is, the way the column runs, and ENTER more: as
+    // far as the shape goes.
+    let c = cross(d, chord);
+    if c.abs() < 1e-9 {
+        return None;
+    }
+    let reach = cross(pa - mid(last), chord) / c;
+    if reach <= 0.0 {
+        return None;
+    }
+    let inside = |p: P| point_inside(comp, FillRule::EvenOdd, p);
+    let mut on = reach + ENTER;
+    while on >= reach
+        && !(0..=4).all(|i| inside((a + d * on).lerp(b + d * on, f64::from(i) / 4.0)))
+    {
+        on -= 1.0;
+    }
+    if on < reach {
+        return None;
+    }
+    let (arc_a, arc_b) = (crate::design::nearest_along(&r.a, a).1, crate::design::nearest_along(&r.b, b).1);
+    let mut sync: Vec<(f64, f64)> = r
+        .sync
+        .iter()
+        .copied()
+        .filter(|&(sa, sb)| sa < arc_a - 1.0 && sb < arc_b - 1.0)
+        .collect();
+    sync.push((arc_a, arc_b));
+    Some(Rails {
+        a: run_on(&r.a, arc_a, a, a + d * on),
+        b: run_on(&r.b, arc_b, b, b + d * on),
+        closed: false,
+        sync,
+    })
+}
+
+/// `columns` with each end that meets the straight side of another made
+/// square and carried on into it (see [`stem_end`]; the order they're sewn in
+/// is the planner's), where that leaves no more of its stitches astray or the
+/// shape's cloth bare; and how many ends were.
+fn stem_over(comp: &[Polyline], mut columns: Vec<Rails>) -> (Vec<Rails>, usize) {
+    let mut made = 0;
+    let mut grid: Option<BareGrid> = None;
+    let mut cur_bare: Option<usize> = None;
+    for k in 0..columns.len() {
+        let mut base_astray: Option<usize> = None;
+        for turned in [false, true] {
+            let flip = |r: &Rails| if turned { satin::reversed(r) } else { r.clone() };
+            let mut trial = columns.clone();
+            trial[k] = flip(&columns[k]);
+            let Some(now) = stem_end(comp, &trial, k) else {
+                continue;
+            };
+            trial[k] = flip(&now);
+            let old_astray = *base_astray.get_or_insert_with(|| astray(comp, &columns[k]));
+            let new_astray = astray(comp, &trial[k]);
+            if new_astray > old_astray {
+                continue;
+            }
+            let g = grid.get_or_insert_with(|| BareGrid::new(comp));
+            let old_bare = *cur_bare.get_or_insert_with(|| g.bare_sewn(&columns));
+            let new_bare = g.bare_sewn(&trial);
+            if new_bare <= old_bare + 1 {
+                columns = trial;
+                base_astray = Some(new_astray);
+                cur_bare = Some(new_bare);
+                made += 1;
+            }
+        }
+    }
+    (columns, made)
+}
+
 /// `rails` with the rungs its corners want.
 fn squared(mut rails: Rails) -> Rails {
-    rails.sync = corner_rungs(&rails);
+    // (Rungs it came with are kept: those of a column [`tip_rails`] ended
+    // flat, whose sides differ in length.)
+    if rails.sync.is_empty() {
+        rails.sync = corner_rungs(&rails);
+    }
     rails
 }
 
@@ -896,7 +1307,7 @@ fn narrowest(
 /// A column for a ring with no cuts: split at its tips as ever, or (a
 /// stroke that curls round, whose tips are near each other) at the pair of
 /// points that makes the narrowest column.
-fn tip_rails(ring: &[P], outlines: &[Polyline], walls: &[(P, P)]) -> Option<Rails> {
+fn point_rails(ring: &[P], outlines: &[Polyline], walls: &[(P, P)]) -> Option<Rails> {
     if let Some(r) = split_at_tips(ring).filter(|r| valid(r, outlines, walls)) {
         return Some(r);
     }
@@ -1082,6 +1493,120 @@ fn narrowest_splits_in_full(pts: &[P]) -> Vec<(f64, usize, usize)> {
     ranked
 }
 
+/// Whether a column leaves its end square, its rails (taken from that
+/// end) running off at right angles to the end rung: within
+/// [`SQUARE_END`]. Not the slanted cut that ends a c, an e or an s,
+/// whose rung is only the nearer of two corners.
+fn leaves_square(a: impl Iterator<Item = P>, b: impl Iterator<Item = P>) -> bool {
+    let (a, b): (Vec<P>, Vec<P>) = (a.collect(), b.collect());
+    let (edge, half) = ((b[0] - a[0]).norm(), a[0].dist(b[0]) * 0.5);
+    // The way a rail runs on over half the rung's length.
+    let run = |v: &[P]| (*v.iter().find(|q| q.dist(v[0]) >= half).unwrap_or(&v[0]) - v[0]).norm();
+    let axis = run(&a) + run(&b);
+    axis.len() > 1e-6 && axis.norm().dot(edge).abs() <= SQUARE_END
+}
+
+/// The edges of `ring` that a column could end on: short ones between two
+/// corners, where the outline turns in on the letter at both ends.
+fn flat_edges(ring: &[P]) -> Vec<usize> {
+    let m = ring.len();
+    let turn = |a: P, b: P| cross(a, b).atan2(a.x * b.x + a.y * b.y);
+    let dir = |k: usize| (ring[(k + 1) % m] - ring[k]).norm();
+    (0..m)
+        .filter(|&k| {
+            ring[k].dist(ring[(k + 1) % m]) <= AUTO_MAX_WIDTH
+                && turn(dir((k + m - 1) % m), dir(k)) > END_TURN
+                && turn(dir(k), dir((k + 1) % m)) > END_TURN
+        })
+        .collect()
+}
+
+/// How many of `ring`'s flat edges its outline leaves square, both ways
+/// (see [`leaves_square`]): the ends a flat-ended column could have. Fewer
+/// than two and [`flat_rails`] has nothing to find, which is told far
+/// sooner than by looking.
+fn squarely_flat(ring: &[P]) -> usize {
+    let m = ring.len();
+    flat_edges(ring)
+        .into_iter()
+        .filter(|&e| {
+            leaves_square(
+                (0..m).map(|k| ring[(e + 1 + k) % m]),
+                (0..m).map(|k| ring[(e + m - k) % m]),
+            )
+        })
+        .count()
+}
+
+/// A column for a ring with no cuts, between two flat ends: edges between
+/// two corners (where the outline turns in on the letter at both ends)
+/// that the column leaves square, as the tops of a u's stems are. The pair
+/// that makes the narrowest column. Its rungs are square across it, as
+/// it's sewn: a stroke whose sides differ in length (a u's, the inner
+/// rail shorter than the outer) fans where its rails are followed in
+/// proportion, and isn't a column without them.
+fn flat_rails(ring: &[P], outlines: &[Polyline], walls: &[(P, P)]) -> Option<Rails> {
+    let m = ring.len();
+    let flat = flat_edges(ring);
+    // The column from flat edge i to flat edge j: its first rung edge i,
+    // its last edge j. Check length balance and squareness before paying for
+    // `satin::squared`.
+    let mut ranked: Vec<(f64, Rails)> = Vec::new();
+    for (x, &i) in flat.iter().enumerate() {
+        for &j in &flat[x + 1..] {
+            if j < i + 2 || j - i > m - 2 {
+                continue;
+            }
+            let raw = Rails {
+                a: (i + 1..=j).map(|k| ring[k]).collect(),
+                b: (0..m - j + i).map(|k| ring[(i + m - k) % m]).collect(),
+                closed: false,
+                sync: Vec::new(),
+            };
+            let (la, lb) = (polyline_length(&raw.a), polyline_length(&raw.b));
+            if la.min(lb) < la.max(lb) * 0.45
+                || !leaves_square(raw.a.iter().copied(), raw.b.iter().copied())
+                || !leaves_square(raw.a.iter().rev().copied(), raw.b.iter().rev().copied())
+            {
+                continue;
+            }
+            let rails = satin::squared(&squared(raw));
+            let ps = pairs(&rails, la.max(lb) / 12.0);
+            let w = ps.iter().map(|(a, b)| a.dist(*b)).sum::<f64>() / ps.len().max(1) as f64;
+            ranked.push((w, rails));
+        }
+    }
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranked
+        .into_iter()
+        .take(12)
+        .map(|(_, rails)| rails)
+        .find(|rails| valid(rails, outlines, walls))
+}
+
+/// A column for a ring with no cuts: between its tips, or between flat
+/// ends where that's clearly squarer (a u comes to a point a little below
+/// each flat top, and its stitches fan from there).
+fn tip_rails(
+    ring: &[P],
+    flats: bool,
+    points: &mut Option<Option<Rails>>,
+    outlines: &[Polyline],
+    walls: &[(P, P)],
+) -> Option<Rails> {
+    let points = points
+        .get_or_insert_with(|| point_rails(ring, outlines, walls))
+        .clone();
+    let Some(flat) = flats.then(|| flat_rails(ring, outlines, walls)).flatten() else {
+        return points;
+    };
+    let flat_lean = lean(std::slice::from_ref(&flat));
+    match points {
+        Some(p) if flat_lean >= lean(&[satin::squared(&squared(p.clone()))]) * FLAT_SQUARER => Some(p),
+        _ => Some(flat),
+    }
+}
+
 /// The columns `piece` can be sewn as, cutting it up to `depth` more times
 /// (`turns`: see [`Piece::column`]).
 fn solve(
@@ -1102,10 +1627,11 @@ fn solve(
         return None;
     }
     let key = piece.key();
+    let seen_chords = seen.chords;
     let cuts = seen
         .cuts
         .entry(key)
-        .or_insert_with(|| std::rc::Rc::new(piece.cuts()))
+        .or_insert_with(|| std::rc::Rc::new(piece.cuts(seen_chords)))
         .clone();
     let mut tried = 0;
     for (k, &(a, b)) in cuts.iter().enumerate() {
@@ -1270,8 +1796,510 @@ pub fn overlapping(comp: &[Polyline]) -> Option<Vec<Rails>> {
 
 /// The satin columns for one filled component (its outer ring, then its
 /// holes) that isn't a single column: `None` if it can't be made into
-/// columns whose stitches stay inside it.
+/// columns whose stitches stay inside it. (Cut along a stem's side, see
+/// [`stemmed`], only where a piece could end flat, and where its columns
+/// look better for it: [`split_stems`] leaves that to the caller, to judge
+/// as they're sewn.)
 pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
+    let (cut, stems) = split_stems(comp);
+    stems.or(cut)
+}
+
+/// [`split`]'s columns, and apart from them the shape cut along its stems'
+/// sides (see [`stemmed`]) where that might be better, for the caller to
+/// judge finished as they'll be sewn (see [`sewn_no_worse`]): the columns'
+/// own lean, which is all [`stemmed`] has to go by, can say it's better
+/// where the stitches lean more (an r's arm carried into its stem).
+pub fn split_stems(comp: &[Polyline]) -> (Option<Vec<Rails>>, Option<Vec<Rails>>) {
+    let shared = Shared::default();
+    let mut seen = Seen::default();
+    let plain = split_with(comp, &shared, &mut seen);
+    // (Only a shape with a piece that could end flat has another way to
+    // be cut. And what the search found of the rest of its pieces, and
+    // where they can be cut, stands.)
+    if seen.could_be_flat.is_empty() {
+        return (plain, None);
+    }
+    seen.columns.retain(|k, _| !seen.could_be_flat.contains(k));
+    seen.flats = true;
+    // The same, with columns that may end flat where a piece has no cut to
+    // end at (the tops of a u's stems, not a point a little below each):
+    // taken where it's squarer, and nothing else is worse for it. (A piece
+    // of a letter ending flat can leave the cut it was taken from a wedge,
+    // or a column that comes to a point.)
+    let Some(flat) = split_with(comp, &shared, &mut seen) else {
+        return (plain, None);
+    };
+    // (With no columns the other way there's nothing to be better than
+    // but a fill: they're taken only with none of their stitches off the
+    // shape. A bold M whose middle point is ended flat: 2 astray, 22
+    // heaped needle points, against a part filled.)
+    let Some(was) = plain else {
+        let off = flat.iter().map(|r| astray(comp, r)).sum::<usize>();
+        return ((off == 0).then_some(flat), None);
+    };
+    let better = clearly_better(comp, &flat, &was);
+    let was = if better { flat } else { was };
+    let stems = stemmed(comp, &shared, &seen, &was);
+    (Some(was), stems)
+}
+
+/// How many more of any one of [`sewn_no_worse`]'s counts (but the lean)
+/// are no worse: an r's arm carried into its stem leans 13 degrees where
+/// it leaned 25, its seams and pointed end gone and 7 fewer needle points
+/// heaped, with 2 stitches more off square to the edge.
+const SEWN_SLACK: usize = 2;
+
+/// Whether columns `now` sew no worse than `was`, both finished as they'll
+/// be sewn, as the letter census counts it: the most any one leans, and
+/// (give or take [`SEWN_SLACK`]) stitches skewed or off square to the
+/// edge, stitches off the shape, pointed ends, seams and heaped needle
+/// points.
+pub fn sewn_no_worse(comp: &[Polyline], now: &[Rails], was: &[Rails]) -> bool {
+    let counts = |c: &[Rails]| {
+        let most_lean = c
+            .iter()
+            .map(|r| lean(std::slice::from_ref(r)).round() as usize)
+            .max()
+            .unwrap_or(0);
+        let pointed: usize = c
+            .iter()
+            .filter(|r| !r.closed && !r.a.is_empty() && !r.b.is_empty())
+            .map(|r| {
+                let ps = pairs(r, 3.0);
+                let mut w: Vec<f64> = ps.iter().map(|(a, b)| a.dist(*b)).collect();
+                w.sort_by(f64::total_cmp);
+                let usual = w.get(w.len() / 2).copied().unwrap_or(0.0).max(1.0);
+                [(r.a[0], r.b[0]), (r.a[r.a.len() - 1], r.b[r.b.len() - 1])]
+                    .iter()
+                    .filter(|(a, b)| a.dist(*b) < 0.25 * usual)
+                    .count()
+            })
+            .sum();
+        [
+            most_lean,
+            skewed(comp, c),
+            c.iter().map(|r| off_square(comp, r)).sum(),
+            c.iter().map(|r| astray(comp, r)).sum(),
+            pointed,
+            seams(comp, c),
+            crowded_sewn(c),
+        ]
+    };
+    let (now, was) = (counts(now), counts(was));
+    now[0] <= was[0] && now.iter().zip(&was).all(|(n, w)| *n <= w + SEWN_SLACK)
+}
+
+/// How far either side of a point a rail's turn is looked at for a
+/// corner, of the column's usual width: an outer side of a bend turns this
+/// much less than [`CORNER`] (a quarter of a width each way round a radius
+/// of at least one width), a mitred corner turns all of its angle.
+const BEND_WINDOW: f64 = 0.25;
+/// How far from each end of a column, of its usual width, a turn is part
+/// of the end and not a corner of the stroke.
+const BEND_END: f64 = 1.6;
+
+/// Whether a column only bends: neither of its sides has a corner (a
+/// mitre), however tightly the other curls round inside it. Its ends are
+/// not looked at.
+fn only_bends(r: &Rails) -> bool {
+    let ps = pairs(r, 3.0);
+    let mut w: Vec<f64> = ps.iter().map(|(a, b)| a.dist(*b)).collect();
+    w.sort_by(f64::total_cmp);
+    let Some(&usual) = w.get(w.len() / 2) else {
+        return false;
+    };
+    let win = (BEND_WINDOW * usual).max(1.0);
+    // (A rounded end turns all of a right angle within a width of its tip.)
+    let end = (BEND_END * usual).max(win);
+    [(&r.a, &r.b), (&r.b, &r.a)].into_iter().all(|(near, far)| {
+        let arc = satin::Arc::new(near);
+        let len = polyline_length(near);
+        let mut s = end;
+        while s < len - end {
+            let (p, q, t) = (arc.at(s - win), arc.at(s), arc.at(s + win));
+            let (d1, d2) = ((q - p).norm(), (t - q).norm());
+            let turn = cross(d1, d2).atan2(d1.dot(d2));
+            // The outer side of a turn is the one the other side lies on
+            // the inside of.
+            let toward = far
+                .iter()
+                .min_by(|x, y| x.dist(q).total_cmp(&y.dist(q)))
+                .is_some_and(|f| cross(d1, *f - q) * turn > 0.0);
+            if turn.abs() >= CORNER && toward {
+                return false;
+            }
+            s += win;
+        }
+        true
+    })
+}
+
+/// A stroke curls when its axis turns at least this much (radians) in all,
+/// one way or the other: an s, a c, a hook.
+const CURL: f64 = 1.5;
+/// And it curls gently, not turning more than this within a width of its
+/// length (a right angle and a little more): a V with a rounded foot, a
+/// 5 with a rounded corner, turn a corner there, and are better
+/// left to the cuts that square it.
+const GENTLE: f64 = 1.75;
+
+/// How much a column's axis turns in all, either way, and the most it
+/// turns within a width of its length (radians).
+fn axis_turns(r: &Rails) -> (f64, f64) {
+    let ps = pairs(r, 3.0);
+    let mut w: Vec<f64> = ps.iter().map(|(a, b)| a.dist(*b)).collect();
+    w.sort_by(f64::total_cmp);
+    let usual = w.get(w.len() / 2).copied().unwrap_or(0.0);
+    // (Rows half a width apart, the first and last, which lie along the
+    // ends, left out.)
+    let rows = pairs(r, (0.5 * usual).max(2.0));
+    let heads: Vec<P> = rows
+        .iter()
+        .skip(1)
+        .take(rows.len().saturating_sub(2))
+        .map(|(a, b)| a.lerp(*b, 0.5))
+        .collect::<Vec<P>>()
+        .windows(2)
+        .map(|m| (m[1] - m[0]).norm())
+        .collect();
+    let turn = |a: P, b: P| cross(a, b).atan2(a.dot(b)).abs();
+    let total = heads.windows(2).map(|h| turn(h[0], h[1])).sum();
+    let steepest = heads.windows(3).map(|h| turn(h[0], h[2])).fold(0.0, f64::max);
+    (total, steepest)
+}
+
+/// A column sewn as a stock satin is: the spacing and underlay its width
+/// gets, short stitches on the inside of a bend. What the rows of
+/// [`crowded`] and [`bare_sewn`] can't say: a column whose inner side
+/// curls tightly has its points pulled apart (and cloth left bare) by
+/// short stitches, or heaped by the underlay a column just wide enough
+/// for it is given and the narrower pieces it replaces aren't.
+fn stitched(r: &Rails) -> Polyline {
+    let (p, f) = (crate::params::Params::default(), &crate::params::FABRICS[0]);
+    let ps = pairs(r, 10.0);
+    let w = ps.iter().map(|(a, b)| a.dist(*b)).sum::<f64>() / ps.len().max(1) as f64 / 10.0;
+    let sp = satin::SatinParams {
+        spacing: p.satin_spacing_for(f, w) * 10.0,
+        pull: p.satin_pull(f) * 10.0,
+        underlay: p.satin_underlay_for(f, w),
+        underlay_inset: p.underlay_inset_mm() * 10.0,
+        run_len: 25.0,
+        short_stitches: p.short_stitches_on(),
+        split: p.satin_split().map(|m| m * 10.0),
+        style: p.satin_style(),
+        lean: p.satin_lean().to_radians(),
+        even: p.satin_even(),
+        rows: None,
+    };
+    satin::column(r, &sp)
+}
+
+/// How many needle points of `columns` are crowded (see [`crowded_among`])
+/// as they're [`stitched`].
+fn crowded_sewn(columns: &[Rails]) -> usize {
+    let pts: Vec<P> = columns.iter().flat_map(stitched).collect();
+    crowded_among(&pts)
+}
+
+/// A shape that is one stroke which only bends (an s, a c, a hook: no
+/// corner, no junction, no hole) as the one column its chordal axis makes
+/// of it, from one end to the other, with `was`, the columns it was cut
+/// into, the alternative: the column only where nothing is worse for it
+/// (stitches off the shape, bare cloth, heaped needle points, pointed
+/// ends, seams, skewed or crossing stitches, lean). A stroke like that is
+/// cut where it bends in two or three, its stitches fanning round each
+/// tight inside turn at the joins, where one column keeps them square
+/// across the spine.
+pub fn one_stroke(comp: &[Polyline], was: &[Rails]) -> Option<Rails> {
+    if comp.len() != 1 || was.len() < 2 {
+        return None;
+    }
+    let mut cat = super::cat::columns(comp, true)?;
+    if cat.len() != 1 {
+        return None;
+    }
+    let r = cat.remove(0);
+    if r.closed {
+        return None;
+    }
+    // Its ends flat where the stroke's are (an s's terminals), as for any
+    // stroke read by its axis.
+    let r = match satin::flat_ends(&r, comp) {
+        Some(flat) if holds(comp, &flat, &r) && crate::design::only_pointed_ends_moved(&r, &flat) => flat,
+        _ => r,
+    };
+    let now = std::slice::from_ref(&r);
+    let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
+    let (total, steepest) = axis_turns(&r);
+    if !only_bends(&r) || total < CURL || steepest > GENTLE {
+        return None;
+    }
+    if super::skeleton::crossed(&r) || off(now) > off(was) || tips(now) > tips(was).max(2) {
+        return None;
+    }
+    let (seams_now, seams_was) = (seams(comp, now), seams(comp, was));
+    let (crowd_now, crowd_was) = (crowded_sewn(now), crowded_sewn(was));
+    let (skew_now, skew_was) = (skewed(comp, now), skewed(comp, was));
+    if seams_now > seams_was || crowd_now > crowd_was || skew_now > skew_was {
+        return None;
+    }
+    let better = seams_now < seams_was || crowd_now < crowd_was || skew_now < skew_was;
+    let (lean_now, lean_was) = (lean(now), lean(was));
+    if !(lean_now <= lean_was || (better && lean_now <= lean_was + SQUARE)) {
+        return None;
+    }
+    let grid = BareGrid::new(comp);
+    (grid.bare_sewn(now) <= grid.bare_sewn(was)
+        && grid.bare_stitched(now) <= grid.bare_stitched(was))
+    .then_some(r)
+}
+
+/// Whether `now` has columns that lean clearly less than `was`, and nothing
+/// else worse for it: more stitches off the shape, pointed ends, bare cloth
+/// or heaped needle points.
+fn clearly_better(comp: &[Polyline], now: &[Rails], was: &[Rails]) -> bool {
+    let worst = |c: &[Rails]| c.iter().map(|r| lean(std::slice::from_ref(r))).fold(0.0, f64::max);
+    let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
+    if lean(now) + SQUARER > lean(was) || worst(now) > worst(was) {
+        return false;
+    }
+    let (tips_now, tips_was) = (tips(now), tips(was));
+    let (off_now, off_was) = (off(now), off(was));
+    if !(tips_now < tips_was || off_now < off_was) || tips_now > tips_was || off_now > off_was {
+        return false;
+    }
+    let grid = BareGrid::new(comp);
+    grid.bare(now) <= grid.bare(was) && crowded(now) <= crowded(was)
+}
+
+/// The seams of `columns` (see [`crate::design::measure::seams`]), as the
+/// census counts them, for a shape `comp`.
+fn seams(comp: &[Polyline], columns: &[Rails]) -> usize {
+    crate::design::measure::seams(comp, FillRule::EvenOdd, columns)
+}
+
+/// How many stitches of `columns` are skewed ([`crate::design::measure::skewed`]),
+/// as the census counts them, for a shape `comp`.
+fn skewed(comp: &[Polyline], columns: &[Rails]) -> usize {
+    columns
+        .iter()
+        .map(|r| crate::design::measure::skewed(comp, r, &pairs(r, 3.0)))
+        .sum()
+}
+
+/// `was`, or the shape cut along its stems' sides where that is better: a
+/// stem a column straight from end to end, and a bowl or an arch that
+/// leaves it ending against its side, square to itself and carried on into
+/// the stem (see [`stem_end`]). Cut at the neck of what leaves it, or across
+/// it on a slant, the stem's stitches fan round the notch with the stroke's
+/// and the row that laps them: a heap of needle points.
+///
+/// Only where the columns lean clearly less (on average, or the worst of
+/// them), some stroke is carried into a stem, and none is more astray,
+/// pointed, bare, seamed or skewed. (Needle points heaped on a notch are
+/// what the columns' own ends say little of: this was judged on the stitches,
+/// over the bundled faces.) Taken only for a shape with a piece that could end
+/// flat ([`split`] looks no further).
+fn stemmed(comp: &[Polyline], shared: &Shared, flat: &Seen, was: &[Rails]) -> Option<Vec<Rails>> {
+    // (The pieces' columns found with flat ends stand, but for those with
+    // one cut end: a piece's cuts, and so what it's cut into, are new.)
+    let mut seen = Seen {
+        flats: true,
+        chords: true,
+        columns: flat
+            .columns
+            .iter()
+            .filter(|(k, _)| !flat.one_ended.contains(k))
+            .map(|(k, f)| (*k, f.clone()))
+            .collect(),
+        ..Seen::default()
+    };
+    let cut = split_with(comp, shared, &mut seen)?;
+    let (now, made) = stem_over(comp, cut);
+    let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
+    let worst = |c: &[Rails]| c.iter().map(|r| lean(std::slice::from_ref(r))).fold(0.0, f64::max);
+    let better = made > 0
+        && lean(&now) <= lean(was)
+        && worst(&now) <= worst(was)
+        && (lean(&now) + SQUARER <= lean(was) || worst(&now) + SQUARER <= worst(was))
+        && tips(&now) <= tips(was)
+        && off(&now) <= off(was)
+        && {
+            let grid = BareGrid::new(comp);
+            grid.bare_sewn(&now) <= grid.bare_sewn(was)
+        }
+        && seams(comp, &now) <= seams(comp, was)
+        && skewed(comp, &now) <= skewed(comp, was);
+    better.then_some(now)
+}
+
+/// Reusable grid of cells well inside `comp` for counting bare cloth across
+/// multiple candidate column layouts without rebuilding `Banded` or rescanning
+/// the outline each time.
+struct BareGrid {
+    lo: P,
+    size: f64,
+    w: usize,
+    h: usize,
+    deep: Vec<usize>,
+}
+
+impl BareGrid {
+    fn new(comp: &[Polyline]) -> Self {
+        let (mut lo, mut hi) = (
+            P::new(f64::INFINITY, f64::INFINITY),
+            P::new(f64::NEG_INFINITY, f64::NEG_INFINITY),
+        );
+        for p in comp.iter().flatten() {
+            lo = P::new(lo.x.min(p.x), lo.y.min(p.y));
+            hi = P::new(hi.x.max(p.x), hi.y.max(p.y));
+        }
+        if !lo.x.is_finite() || !hi.x.is_finite() {
+            return BareGrid {
+                lo: P::default(),
+                size: 1.0,
+                w: 0,
+                h: 0,
+                deep: Vec::new(),
+            };
+        }
+        let size = ((hi.x - lo.x + 1.0) * (hi.y - lo.y + 1.0) / BARE_CELLS)
+            .sqrt()
+            .max(1.0);
+        let (w, h) = (
+            ((hi.x - lo.x) / size).ceil() as usize + 1,
+            ((hi.y - lo.y) / size).ceil() as usize + 1,
+        );
+        let shape = crate::geom::Banded::new(comp, FillRule::EvenOdd);
+        let inside = |p: P| shape.inside(p);
+        let mut deep = Vec::new();
+        for y in 0..h {
+            let py = lo.y + (y as f64 + 0.5) * size;
+            for x in 0..w {
+                let p = P::new(lo.x + (x as f64 + 0.5) * size, py);
+                if inside(p)
+                    && [(3.0, 0.0), (-3.0, 0.0), (0.0, 3.0), (0.0, -3.0)]
+                        .iter()
+                        .all(|&(dx, dy)| inside(P::new(p.x + dx, p.y + dy)))
+                {
+                    deep.push(y * w + x);
+                }
+            }
+        }
+        BareGrid { lo, size, w, h, deep }
+    }
+
+    fn count(&self, columns: &[Rails], rows: impl Fn(&Rails) -> Vec<(P, P)>) -> usize {
+        if self.deep.is_empty() {
+            return 0;
+        }
+        // (A row covers what lies within 2 units of it.)
+        let r_cells = 2.0 / self.size;
+        let r2 = r_cells * r_cells;
+        let reach = r_cells.ceil() as i32;
+        let mut sewn = vec![false; self.w * self.h];
+        for (a, b) in columns.iter().flat_map(rows) {
+            let n = a.dist(b).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let p = a.lerp(b, k as f64 / n as f64);
+                let (cx, cy) = ((p.x - self.lo.x) / self.size, (p.y - self.lo.y) / self.size);
+                let (ix, iy) = (cx.floor() as i32, cy.floor() as i32);
+                for dy in -reach..=reach {
+                    let y = iy.saturating_add(dy);
+                    if y < 0 || (y as usize) >= self.h {
+                        continue;
+                    }
+                    let dy2 = y as f64 + 0.5 - cy;
+                    let dy2_sq = dy2 * dy2;
+                    if dy2_sq > r2 {
+                        continue;
+                    }
+                    let row = y as usize * self.w;
+                    for dx in -reach..=reach {
+                        let x = ix.saturating_add(dx);
+                        if x < 0 || (x as usize) >= self.w {
+                            continue;
+                        }
+                        let dx2 = x as f64 + 0.5 - cx;
+                        if dx2 * dx2 + dy2_sq <= r2 {
+                            sewn[row + x as usize] = true;
+                        }
+                    }
+                }
+            }
+        }
+        self.deep.iter().filter(|&&idx| !sewn[idx]).count()
+    }
+
+    fn bare(&self, columns: &[Rails]) -> usize {
+        self.count(columns, |r| pairs(r, 4.0))
+    }
+
+    fn bare_sewn(&self, columns: &[Rails]) -> usize {
+        self.count(columns, |r| satin::pairs_leaning(r, 3.5, 0.0))
+    }
+
+    fn bare_stitched(&self, columns: &[Rails]) -> usize {
+        self.count(columns, |r| {
+            let line = stitched(r);
+            line.windows(2).map(|w| (w[0], w[1])).collect()
+        })
+    }
+}
+
+/// [`bare_sewn`] for callers evaluating a single layout (tests).
+#[cfg(test)]
+fn bare_sewn(comp: &[Polyline], columns: &[Rails]) -> usize {
+    BareGrid::new(comp).bare_sewn(columns)
+}
+
+/// How many cells [`bare`] looks at, at most.
+const BARE_CELLS: f64 = 4_000_000.0;
+
+/// How many needle points (the ends of rows 4 units apart) the census
+/// would count as crowded: where rows fan from one place and the thread
+/// heaps up.
+fn crowded(columns: &[Rails]) -> usize {
+    let pts: Vec<P> = columns
+        .iter()
+        .flat_map(|r| pairs(r, 4.0))
+        .flat_map(|(a, b)| [a, b])
+        .collect();
+    crowded_among(&pts)
+}
+
+/// How many column ends come to a point: narrower than [`POINTED`] of the
+/// column's usual width.
+fn tips(columns: &[Rails]) -> usize {
+    columns
+        .iter()
+        .map(|r| {
+            let ps = pairs(r, 8.0);
+            let mut w: Vec<f64> = ps.iter().map(|(a, b)| a.dist(*b)).collect();
+            w.sort_by(f64::total_cmp);
+            let usual = w.get(w.len() / 2).copied().unwrap_or(0.0);
+            [ps.first(), ps.last()]
+                .into_iter()
+                .flatten()
+                .filter(|(a, b)| a.dist(*b) < usual * POINTED)
+                .count()
+        })
+        .sum()
+}
+
+/// What [`split_with`] works out the same whether columns may end flat or
+/// not, once and only if asked.
+#[derive(Default)]
+struct Shared {
+    /// Whether the shape is a ring one column would do round.
+    ring: std::cell::OnceCell<bool>,
+    /// The columns of its skeleton's strokes.
+    skeleton: std::cell::OnceCell<Option<(Vec<Rails>, bool)>>,
+}
+
+/// [`split`], with columns allowed to end flat or not (`seen.flats`).
+fn split_with(comp: &[Polyline], shared: &Shared, seen: &mut Seen) -> Option<Vec<Rails>> {
     (|| {
         let outer = Ring::new(comp.first()?, true)?;
         let holes: Vec<Ring> = comp[1..]
@@ -1282,15 +2310,19 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
         // shape can be cut into those: cleaner than a column turning a
         // sharp corner. Else columns that turn corners too.
         let piece = Piece { outer, holes };
-        let tries = if piece.holes.len() == 1 && super::satin::auto_rails(comp).is_ok() {
+        let ring = piece.holes.len() == 1
+            && *shared
+                .ring
+                .get_or_init(|| super::satin::auto_rails(comp).is_ok());
+        let tries = if ring {
             RING_BUDGET
         } else {
             BUDGET
         };
-        let mut seen = Seen::default();
+        let chords = seen.chords;
         let mut cut = |turns: bool| {
             let mut budget = tries;
-            let first = solve(&piece, MAX_DEPTH, &mut budget, turns, &mut seen);
+            let first = solve(&piece, MAX_DEPTH, &mut budget, turns, seen);
             // The search takes the first way of cutting the shape that
             // works, trying the shortest cuts first, and that needn't be
             // the best. So it starts again from each of the first few
@@ -1300,7 +2332,7 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
             if best.as_ref().is_some_and(|(l, _)| *l < SQUARE) {
                 return best.map(|(_, c)| c);
             }
-            let cuts = piece.cuts();
+            let cuts = piece.cuts(chords);
             for &(a, b) in cuts.iter().take(TRIES) {
                 let Some(pieces) = piece.cut(a, b) else {
                     continue;
@@ -1308,7 +2340,7 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
                 let mut budget = tries;
                 let mut all = Vec::new();
                 let whole = pieces.iter().all(|p| {
-                    solve(p, MAX_DEPTH - 1, &mut budget, turns, &mut seen)
+                    solve(p, MAX_DEPTH - 1, &mut budget, turns, seen)
                         .map(|rails| all.extend(rails))
                         .is_some()
                 });
@@ -1336,10 +2368,14 @@ pub fn split(comp: &[Polyline]) -> Option<Vec<Rails>> {
         // a stroke's column may span a nick in the outline that the cut
         // pieces stop at.)
         let off = |c: &[Rails]| c.iter().map(|r| astray(comp, r)).sum::<usize>();
-        let stroked = super::skeleton::columns(comp).filter(|(c, _)| {
-            leaning.is_none_or(|l| lean(c) < l * 0.7)
-                && cornered.as_deref().is_none_or(|was| off(c) <= off(was) + 1)
-        });
+        let stroked = shared
+            .skeleton
+            .get_or_init(|| super::skeleton::columns(comp))
+            .clone()
+            .filter(|(c, _)| {
+                leaning.is_none_or(|l| lean(c) < l * 0.7)
+                    && cornered.as_deref().is_none_or(|was| off(c) <= off(was) + 1)
+            });
         match stroked {
             Some((columns, false)) => Some(columns),
             // (Strokes only to be had by one of the less sure readings:
@@ -1965,5 +3001,220 @@ mod tests {
         assert_eq!(rails.len(), 1);
         assert!(rails[0].closed);
         assert!(lean(&rails) < 2.0);
+    }
+
+    // An h and a u (outlines in 0.1 mm: a stem with an arch, a bowl, leaving
+    // its side, the foot of the u's stem a hair out from the rest of it),
+    // as a serif-less face draws them.
+    #[allow(clippy::approx_constant)] // (a glyph's coordinate that happens to read 3.14)
+    const H: [(f64, f64); 41] = [
+        (-27.08, -100.00), (-27.08, -26.47), (-19.37, -34.28),
+        (-11.08, -40.35), (-2.21, -44.69), (7.23, -47.29),
+        (17.26, -48.16), (25.79, -47.61), (33.75, -45.98),
+        (41.13, -43.25), (47.64, -39.67), (52.99, -35.49),
+        (57.16, -30.70), (61.70, -22.65), (64.53, -13.78),
+        (65.63, -6.46), (66.29, 3.14), (66.51, 15.01),
+        (66.51, 100.00), (28.17, 100.00), (28.17, 23.47),
+        (28.04, 13.11), (27.63, 4.84), (26.94, -1.35),
+        (25.99, -5.46), (22.97, -10.97), (18.28, -15.21),
+        (12.06, -17.92), (4.43, -18.83), (-1.71, -18.31),
+        (-7.39, -16.77), (-12.62, -14.19), (-17.17, -10.57),
+        (-20.84, -5.91), (-23.60, -0.20), (-25.53, 7.02),
+        (-26.69, 16.23), (-27.08, 27.42), (-27.08, 100.00),
+        (-65.42, 100.00), (-65.42, -100.00),
+    ];
+    const U: [(f64, f64); 44] = [
+        (30.29, 70.81), (30.29, 49.11), (24.46, 56.30),
+        (17.52, 62.39), (9.48, 67.39), (0.73, 71.11),
+        (-8.34, 73.34), (-17.74, 74.08), (-27.13, 73.37),
+        (-35.86, 71.23), (-43.93, 67.67), (-50.95, 62.82),
+        (-56.54, 56.81), (-60.71, 49.66), (-63.59, 40.94),
+        (-65.32, 30.26), (-65.89, 17.60), (-65.89, -74.08),
+        (-27.56, -74.08), (-27.56, -7.50), (-27.47, 3.77),
+        (-27.22, 13.16), (-26.80, 20.65), (-26.20, 26.24),
+        (-25.44, 29.95), (-22.46, 36.12), (-17.74, 40.86),
+        (-13.67, 43.10), (-8.94, 44.44), (-3.55, 44.88),
+        (2.77, 44.29), (8.64, 42.49), (14.05, 39.50),
+        (18.69, 35.61), (22.24, 31.16), (24.69, 26.13),
+        (25.72, 22.01), (26.53, 16.04), (27.10, 8.22),
+        (27.44, -1.44), (27.56, -12.96), (27.56, -74.08),
+        (65.89, -74.08), (65.89, 70.81),
+    ];
+
+    /// How far a point is from a polyline's nearest edge (closed up).
+    fn off_ring(ring: &[P], p: P) -> f64 {
+        (0..ring.len())
+            .map(|i| {
+                let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+                let e = b - a;
+                let t = ((p - a).dot(e) / e.dot(e).max(1e-12)).clamp(0.0, 1.0);
+                a.lerp(b, t).dist(p)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Whether a side runs straight: within `slack` units of the line
+    /// from its first point to its last.
+    fn runs_straight(side: &[P], slack: f64) -> bool {
+        let (a, b) = (side[0], *side.last().unwrap());
+        side.iter().all(|&p| off_ring(&[a, b], p) <= slack)
+    }
+
+    /// The column of `columns` that runs straight, both sides, from one
+    /// end of the shape at least `long` units off to the other.
+    fn straight_column(columns: &[Rails], long: f64) -> Option<&Rails> {
+        columns.iter().find(|r| {
+            runs_straight(&r.a, 3.0)
+                && runs_straight(&r.b, 3.5)
+                && r.a[0].dist(*r.a.last().unwrap()) >= long
+        })
+    }
+
+    #[test]
+    fn an_arch_ends_square_under_the_stem_it_leaves() {
+        // The stem a column straight from top to foot (not cut at the
+        // neck of the arch, its side bulging round the foot of it, the
+        // stitches fanning round the notch); the arch ends against it square
+        // across itself, carried on under the stem, to be sewn over.
+        let comp = vec![poly(&H)];
+        let columns = split(&comp).expect("columns");
+        assert_eq!(columns.len(), 2, "a stem and an arch with its leg");
+        let stem = straight_column(&columns, 190.0).expect("a stem its full height");
+        let arch = columns
+            .iter()
+            .find(|r| !std::ptr::eq(*r, stem))
+            .expect("the arch");
+        let ring = &stem.outline()[0];
+        // (Its end, the one that's inside the stem.)
+        let (a, b) = [(arch.a[0], arch.b[0]), (*arch.a.last().unwrap(), *arch.b.last().unwrap())]
+            .into_iter()
+            .find(|&(a, b)| point_inside(std::slice::from_ref(ring), FillRule::EvenOdd, a.lerp(b, 0.5)))
+            .expect("the arch's end inside the stem");
+        let mid = a.lerp(b, 0.5);
+        assert!(
+            off_ring(ring, mid) > 5.0,
+            "the arch's end is only {:.1} units inside the stem",
+            off_ring(ring, mid)
+        );
+        // Square to the arch's own direction there, and no narrower than
+        // the arch is where it leaves the stem (not a neck to fan from).
+        let rows = pairs(arch, 3.0);
+        let first = if rows[0].0.dist(a) < 1.0 { 0 } else { rows.len() - 1 };
+        let toward = |k: usize| if first == 0 { k } else { rows.len() - 1 - k };
+        let centre = |k: usize| rows[toward(k)].0.lerp(rows[toward(k)].1, 0.5);
+        let along = (centre(0) - centre(4)).norm();
+        assert!(
+            (b - a).norm().dot(along).abs() < 0.3,
+            "the arch's end runs {:.2} along its own direction",
+            (b - a).norm().dot(along).abs()
+        );
+        assert!(a.dist(b) >= 0.9 * rows[toward(4)].0.dist(rows[toward(4)].1));
+        // And everything of the shape is covered, inside it.
+        assert!(columns.iter().all(|r| astray(&comp, r) == 0));
+        assert!(bare_sewn(&comp, &columns) <= 1, "{} bare", bare_sewn(&comp, &columns));
+    }
+
+    #[test]
+    fn a_bowl_ends_square_against_a_stem_with_a_foot() {
+        // A u whose right stem is a hair out at its foot, where the bowl
+        // meets it: the stem is one column from its flat top to the foot, not
+        // a wedge at the foot with the bowl's last rows fanned over its
+        // diagonal; the bowl ends against it.
+        let comp = vec![poly(&U)];
+        let columns = split(&comp).expect("columns");
+        assert_eq!(columns.len(), 2, "a stem and the bowl with the other stem");
+        let stem = straight_column(&columns, 140.0).expect("the right stem its full height");
+        assert!(stem.a[0].x > 0.0 && stem.b[0].x > 0.0, "the right one");
+        let bowl = columns
+            .iter()
+            .find(|r| !std::ptr::eq(*r, stem))
+            .expect("the bowl");
+        // Its end is under the stem's side.
+        let ring = &stem.outline()[0];
+        let in_stem = |p: P| point_inside(std::slice::from_ref(ring), FillRule::EvenOdd, p);
+        let (a, b) = (bowl.a[0], bowl.b[0]);
+        let (c, d) = (*bowl.a.last().unwrap(), *bowl.b.last().unwrap());
+        assert!(
+            in_stem(a.lerp(b, 0.5)) || in_stem(c.lerp(d, 0.5)),
+            "the bowl doesn't end in the stem"
+        );
+        assert!(columns.iter().all(|r| astray(&comp, r) == 0));
+        assert!(lean(&columns) < 5.0, "{}", lean(&columns));
+    }
+
+    const S_ARIAL: [(f64, f64); 90] = [
+        (-67.67, 31.11), (-29.2, 25.24), (-27.0, 32.1),
+        (-23.68, 37.76), (-19.24, 42.22), (-13.57, 45.44),
+        (-6.56, 47.38), (1.77, 48.02), (10.87, 47.42),
+        (18.33, 45.6), (24.15, 42.56), (26.95, 39.73),
+        (28.63, 36.32), (29.2, 32.33), (28.51, 28.34),
+        (26.47, 25.1), (23.77, 23.33), (19.49, 21.65),
+        (13.64, 20.05), (-0.88, 16.69), (-13.51, 13.43),
+        (-24.25, 10.27), (-33.11, 7.2), (-40.08, 4.23),
+        (-45.16, 1.36), (-51.35, -3.69), (-56.16, -9.48),
+        (-59.6, -16.01), (-61.66, -23.26), (-62.35, -31.24),
+        (-61.42, -40.28), (-58.63, -48.57), (-53.98, -56.11),
+        (-47.48, -62.89), (-40.87, -67.51), (-32.96, -71.1),
+        (-23.74, -73.66), (-13.21, -75.2), (-1.36, -75.72),
+        (12.55, -75.11), (24.56, -73.29), (34.65, -70.27),
+        (42.84, -66.03), (49.51, -60.61), (55.05, -54.02),
+        (59.46, -46.28), (62.76, -37.38), (26.6, -30.7),
+        (24.59, -35.9), (21.66, -40.22), (17.8, -43.66),
+        (12.87, -46.16), (6.71, -47.66), (-0.68, -48.16),
+        (-9.82, -47.69), (-17.05, -46.28), (-22.37, -43.93),
+        (-25.65, -40.48), (-26.74, -36.15), (-25.78, -32.37),
+        (-22.92, -29.2), (-19.83, -27.54), (-14.7, -25.64),
+        (-7.54, -23.48), (1.66, -21.08), (12.89, -18.42),
+        (27.05, -14.74), (38.9, -10.68), (48.44, -6.22),
+        (55.66, -1.36), (60.91, 4.25), (64.67, 10.88),
+        (66.92, 18.51), (67.67, 27.15), (66.63, 36.76),
+        (63.51, 45.67), (58.3, 53.88), (51.02, 61.39),
+        (43.73, 66.55), (35.15, 70.56), (25.3, 73.42),
+        (14.18, 75.14), (1.77, 75.72), (-12.26, 74.97),
+        (-24.74, 72.71), (-35.69, 68.96), (-45.09, 63.71),
+        (-52.97, 57.17), (-59.36, 49.56), (-64.26, 40.87),
+    ];
+
+    #[test]
+    fn an_s_is_one_column_from_terminal_to_terminal() {
+        // Arial's s (20 mm): cut at the inside of its bends into three
+        // columns, its stitches fanning at the joins and leaning along the
+        // spine. It is one stroke that only bends, and one column
+        // along its axis, flat at both terminals, is no worse.
+        let comp = vec![poly(&S_ARIAL)];
+        let split = split(&comp).expect("columns");
+        assert_eq!(split.len(), 3, "the premise: the cuts make three");
+        let one = one_stroke(&comp, &split).expect("one column");
+        assert!(!one.closed);
+        assert!(!super::super::skeleton::crossed(&one), "stitches cross");
+        assert_eq!(astray(&comp, &one), 0);
+        assert_eq!(tips(std::slice::from_ref(&one)), 0, "an end comes to a point");
+        assert!(lean(std::slice::from_ref(&one)) <= lean(&split));
+        assert!(skewed(&comp, std::slice::from_ref(&one)) <= skewed(&comp, &split));
+        assert!(crowded_sewn(std::slice::from_ref(&one)) <= crowded_sewn(&split));
+        assert!(bare_sewn(&comp, std::slice::from_ref(&one)) <= bare_sewn(&comp, &split));
+        // From one terminal to the other: its ends are the two terminals
+        // (the rows at its ends are as long as the terminals are across).
+        let ends = [
+            (one.a[0], one.b[0]),
+            (*one.a.last().unwrap(), *one.b.last().unwrap()),
+        ];
+        let terminals = [P::new(62.76, -37.38), P::new(-67.67, 31.11)];
+        for t in terminals {
+            assert!(
+                ends.iter().any(|&(a, b)| a.dist(t) < 1.0 || b.dist(t) < 1.0),
+                "no end at the terminal {t:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_letter_with_a_junction_is_not_one_stroke() {
+        // The H's stem and crossbar meet: it stays the columns it was cut
+        // into, however well one might lean.
+        let comp = vec![poly(&H)];
+        let columns = split(&comp).expect("columns");
+        assert!(columns.len() >= 2);
+        assert!(one_stroke(&comp, &columns).is_none());
     }
 }

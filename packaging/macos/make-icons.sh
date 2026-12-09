@@ -17,3 +17,5 @@ for appearance in AppIcon AppIcon-dark; do
     # (And small, for where the studio draws its own icon: see wlan.rs.)
     sips -z 128 128 "$appearance.png" --out "../../src/studio/$appearance-128.png" >/dev/null
 done
+# Windows and Linux: the window's icon, and Linux's menus (see link.rs).
+sips -z 256 256 AppIcon.png --out ../../src/studio/AppIcon-256.png >/dev/null

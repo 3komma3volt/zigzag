@@ -231,6 +231,23 @@ pub enum Link {
 }
 
 impl Link {
+    /// The longest Link Letters may be set to, mm.
+    pub const LINK_MAX: f64 = 20.0;
+
+    /// A text's Link Letters as written in its settings: the link's code
+    /// and how far, `j3` (a jump of up to 3 mm). Only Jump and Run link.
+    pub fn link_code((how, mm): (Link, f64)) -> String {
+        debug_assert_ne!(how, Link::Trim);
+        format!("{}{}", how.code(), fmt_num(mm.clamp(0.5, Self::LINK_MAX)))
+    }
+
+    /// The reverse of [`Self::link_code`]: `None` for anything else.
+    pub fn parse_link(v: &str) -> Option<(Link, f64)> {
+        let how = Link::of(v.chars().next()?).filter(|l| *l != Link::Trim)?;
+        let mm = v[1..].parse::<f64>().ok().filter(|m| m.is_finite() && *m > 0.0)?;
+        Some((how, mm.clamp(0.5, Self::LINK_MAX)))
+    }
+
     fn code(self) -> char {
         match self {
             Link::Trim => 't',
@@ -642,6 +659,159 @@ impl Params {
         self.hide == Some(true)
     }
 
+    /// Deterministic hash of all fields without heap allocation (replacing
+    /// `format!("{:?}", params)` in cache and fingerprint keys).
+    pub fn hash_canonical(&self, h: &mut impl std::hash::Hasher) {
+        use std::hash::Hash;
+        #[inline]
+        fn fbits(v: f64) -> u64 {
+            if v == 0.0 {
+                0.0f64.to_bits()
+            } else if v.is_nan() {
+                f64::NAN.to_bits()
+            } else {
+                v.to_bits()
+            }
+        }
+        #[inline]
+        fn hopt_f64(v: Option<f64>, h: &mut impl std::hash::Hasher) {
+            v.map(fbits).hash(h);
+        }
+        #[inline]
+        fn hline(pts: Option<&[LinePoint]>, h: &mut impl std::hash::Hasher) {
+            pts.is_some().hash(h);
+            if let Some(pts) = pts {
+                pts.len().hash(h);
+                for p in pts {
+                    // (Every field named: a new one fails to build here.)
+                    let LinePoint { x, y, h_in, h_out } = p;
+                    for v in [*x, *y, h_in.0, h_in.1, h_out.0, h_out.1] {
+                        fbits(v).hash(h);
+                    }
+                }
+            }
+        }
+        let Params {
+            kind,
+            angle,
+            spacing,
+            len,
+            underlay,
+            satin_underlay,
+            fill_underlay,
+            pull,
+            underlay_inset,
+            satin_position,
+            repeats,
+            width,
+            border,
+            short_stitches,
+            thread,
+            order,
+            split,
+            lean,
+            even,
+            cut,
+            mitred,
+            overlap,
+            rails,
+            start,
+            end,
+            spiral,
+            style,
+            colors,
+            sett,
+            cell,
+            fade,
+            motif,
+            guide,
+            tile,
+            layout,
+            contrast,
+            dark,
+            no_background,
+            tolerance,
+            via,
+            trim,
+            join,
+            step,
+            agent_set,
+            letters,
+            trim_before,
+            hide,
+            lock,
+            stop,
+            keep,
+        } = self;
+        kind.hash(h);
+        hopt_f64(*angle, h);
+        hopt_f64(*spacing, h);
+        hopt_f64(*len, h);
+        underlay.hash(h);
+        satin_underlay.hash(h);
+        fill_underlay.hash(h);
+        hopt_f64(*pull, h);
+        hopt_f64(*underlay_inset, h);
+        hopt_f64(*satin_position, h);
+        repeats.hash(h);
+        hopt_f64(*width, h);
+        border.hash(h);
+        short_stitches.hash(h);
+        thread.hash(h);
+        order.hash(h);
+        hopt_f64(*split, h);
+        hopt_f64(*lean, h);
+        even.hash(h);
+        cut.hash(h);
+        mitred.hash(h);
+        overlap.hash(h);
+        rails.hash(h);
+        hopt_f64(*start, h);
+        hopt_f64(*end, h);
+        spiral.hash(h);
+        style.hash(h);
+        colors.hash(h);
+        sett.is_some().hash(h);
+        if let Some(sett) = sett {
+            sett.len().hash(h);
+            for &(c, w) in sett {
+                c.hash(h);
+                fbits(w).hash(h);
+            }
+        }
+        hopt_f64(*cell, h);
+        hopt_f64(*fade, h);
+        motif.is_some().hash(h);
+        if let Some(motif) = motif {
+            motif.len().hash(h);
+            for line in motif {
+                line.len().hash(h);
+                for &(x, y) in line {
+                    fbits(x).hash(h);
+                    fbits(y).hash(h);
+                }
+            }
+        }
+        hline(guide.as_deref(), h);
+        tile.map(|(w, ht)| (fbits(w), fbits(ht))).hash(h);
+        layout.hash(h);
+        hopt_f64(*contrast, h);
+        dark.hash(h);
+        no_background.hash(h);
+        hopt_f64(*tolerance, h);
+        hline(via.as_deref(), h);
+        trim.hash(h);
+        join.hash(h);
+        step.hash(h);
+        agent_set.hash(h);
+        letters.hash(h);
+        trim_before.hash(h);
+        hide.hash(h);
+        lock.hash(h);
+        stop.hash(h);
+        keep.hash(h);
+    }
+
     /// Locked: not to be selected or moved on the canvas.
     pub fn locked(&self) -> bool {
         self.lock == Some(true)
@@ -979,8 +1149,8 @@ impl Params {
         };
         match k {
             "a" | "angle" => self.angle = num,
-            "s" | "spacing" | "d" | "density" => self.spacing = num.filter(|v| *v > MIN_SPACING),
-            "l" | "len" | "length" => self.len = num.filter(|v| *v > MIN_LEN),
+            "s" | "spacing" | "d" | "density" => self.spacing = num.filter(|v| *v >= MIN_SPACING),
+            "l" | "len" | "length" => self.len = num.filter(|v| *v >= MIN_LEN),
             "u" | "underlay" => self.underlay = flag,
             "ul" => self.satin_underlay = underlay::parse(v),
             "fu" => self.fill_underlay = fill_underlay::parse(v),
@@ -1724,5 +1894,25 @@ mod tests {
         assert_eq!(Params::parse("b via=10:20").via, Some(vec![LinePoint::corner(10.0, 20.0)]));
         assert_eq!(Params::parse("b sett=ff0000:inf").sett, None);
         assert_eq!(Params::parse("b sett=ff0000:NaN").sett, None);
+    }
+
+    #[test]
+    fn link_parse_and_encode_clamp_sub_minimum_distances() {
+        let parsed = Link::parse_link("j0.0001").expect("clamped link");
+        assert_eq!(parsed, (Link::Jump, 0.5));
+        let encoded = Link::link_code((Link::Jump, 0.0001));
+        assert_eq!(encoded, "j0.5");
+        assert_eq!(Link::parse_link(&encoded), Some((Link::Jump, 0.5)));
+        assert_eq!(Link::parse_link("r999"), Some((Link::Run, Link::LINK_MAX)));
+    }
+
+    #[test]
+    fn apply_token_accepts_exact_minimum_spacing_and_length() {
+        let p = Params::parse(&format!("s={MIN_SPACING} l={MIN_LEN}"));
+        assert_eq!(p.spacing, Some(MIN_SPACING));
+        assert_eq!(p.len, Some(MIN_LEN));
+        let below = Params::parse("s=0.01 l=0.1");
+        assert_eq!(below.spacing, None);
+        assert_eq!(below.len, None);
     }
 }

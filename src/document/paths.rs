@@ -1395,6 +1395,52 @@ impl Document {
         Ok(self.uid_indices(&made))
     }
 
+    /// Fill lines (strokes) to sew them as `kind`, a fill-type stitch: each
+    /// line's path closed (its end joined back to its start, as an open path
+    /// is filled) and made a filled shape, keeping its thread, settings,
+    /// name and place in the sewing order. However the line was drawn,
+    /// even far from closed, it's filled (non-zero: a line that crosses
+    /// itself is filled through, not left with holes). Text isn't a line.
+    /// Returns the filled shapes' indices.
+    pub fn fill_lines(&mut self, indices: &[usize], kind: Kind) -> Result<Vec<usize>> {
+        let uids: Vec<usize> = indices
+            .iter()
+            .filter(|&&i| self.lettering(i).is_none())
+            .filter_map(|&i| self.shapes.get(i))
+            .filter(|s| matches!(s.geometry, Geometry::Stroke { .. }))
+            .map(|s| s.uid)
+            .collect();
+        if uids.is_empty() {
+            bail!("select a line (a stroke) to fill");
+        }
+        self.sync()?;
+        let mut made = Vec::new();
+        for uid in uids {
+            let Some(i) = self.shapes.iter().position(|s| s.uid == uid) else {
+                continue;
+            };
+            let mut path = self.edit_path(i)?;
+            // (Two points with a curve between them still close round an
+            // area; two joined straight don't.)
+            path.retain(|sp| sp.anchors.len() >= 3 || (sp.anchors.len() == 2 && sp.anchors.iter().any(|a| a.has_handles())));
+            if path.is_empty() {
+                bail!("a straight line has nothing to fill");
+            }
+            for sp in &mut path {
+                sp.closed = true;
+            }
+            let mut params = self.shapes[i].params.clone();
+            params.kind = Some(kind);
+            let (color, name) = (self.shapes[i].color, self.name_of(i));
+            let id = self.insert_shape_painted(&path, Some(i), &name, "fill=\"#000\"")?;
+            let i = self.shapes.iter().position(|s| s.uid == uid).unwrap();
+            self.delete(i)?;
+            let n = self.finish_new(&id, color, params)?;
+            made.push(self.shapes[n].uid);
+        }
+        Ok(self.uid_indices(&made))
+    }
+
     /// Object › Path › Add Outline: give each filled shape a stroke along
     /// its edge, sewn as `kind` (a running stitch or satin), `width_mm`
     /// wide (as wide as the satin is; a running stitch is a line, and
@@ -1876,20 +1922,38 @@ impl Document {
     /// after another (nothing in another thread between them) and touch,
     /// as indices in sewing order; with `alike`, only ones sewn as the
     /// same stitch type. `None` when there are none left.
-    fn touching_run(&self, alike: bool) -> Option<Vec<usize>> {
+    fn touching_run(&self, alike: bool, from: usize) -> Option<(usize, Vec<usize>)> {
         let sewn = |s: &svg::Shape| s.params.kind != Some(Kind::Skip) && !s.params.hidden();
         let n = self.shapes.len();
         let mut id_counts: HashMap<&str, usize> = HashMap::with_capacity(n);
         for s in &self.shapes {
             *id_counts.entry(s.id.as_str()).or_insert(0) += 1;
         }
-        let mut start = 0;
+        let mut start = from;
         while start < n {
-            // A run: up to the next sewn layer in another thread.
+            if !sewn(&self.shapes[start]) || !self.unitable(start, &id_counts) {
+                start += 1;
+                continue;
+            }
+            // A run: contiguous unitable sewn shapes of one thread (stopped by
+            // another color, a machine stop, or any non-unitable sewn layer
+            // such as an outline, lettering, appliqué or photo so uniting
+            // never moves an upper fill underneath an intervening layer).
             let color = self.shapes[start].color;
             let mut end = start;
-            while end < n && (!sewn(&self.shapes[end]) || self.shapes[end].color == color) {
-                end += 1;
+            while end < n {
+                let s = &self.shapes[end];
+                if sewn(s) {
+                    if s.color != color || !self.unitable(end, &id_counts) {
+                        break;
+                    }
+                    end += 1;
+                    if s.params.stop == Some(true) {
+                        break;
+                    }
+                } else {
+                    end += 1;
+                }
             }
             let run: Vec<usize> = (start..end)
                 .filter(|&i| sewn(&self.shapes[i]) && self.unitable(i, &id_counts))
@@ -1928,18 +1992,19 @@ impl Document {
                     )
                     .is_empty()
                 };
-                // The first layer, and everything it reaches through
-                // layers that touch.
-                let mut in_group = vec![false; run.len()];
+                // Connected components of touching shapes, each visited once.
+                let mut visited = vec![false; run.len()];
                 for first in 0..run.len() {
+                    if visited[first] {
+                        continue;
+                    }
                     let mut group = vec![first];
-                    in_group.fill(false);
-                    in_group[first] = true;
+                    visited[first] = true;
                     let mut k = 0;
                     while k < group.len() {
                         for other in 0..run.len() {
-                            if !in_group[other] && near(group[k], other) {
-                                in_group[other] = true;
+                            if !visited[other] && near(group[k], other) {
+                                visited[other] = true;
                                 group.push(other);
                             }
                         }
@@ -1947,7 +2012,7 @@ impl Document {
                     }
                     if group.len() >= 2 {
                         group.sort_unstable();
-                        return Some(group.into_iter().map(|k| run[k]).collect());
+                        return Some((start, group.into_iter().map(|k| run[k]).collect()));
                     }
                 }
             }
@@ -1967,8 +2032,10 @@ impl Document {
     pub(super) fn unite_touching(&mut self, alike: bool) -> Result<usize> {
         self.sync()?;
         let mut gone = 0;
+        let mut resume = 0;
         // (Each pass unites one group, so this ends: layers only go.)
-        while let Some(idx) = self.touching_run(alike) {
+        while let Some((run_start, idx)) = self.touching_run(alike, resume) {
+            resume = run_start;
             let parts: Vec<(Vec<Polyline>, FillRule)> = idx.iter().map(|&i| self.area(i)).collect();
             let size = |(rings, _): &(Vec<Polyline>, FillRule)| {
                 let mut b = crate::geom::Bounds::empty();

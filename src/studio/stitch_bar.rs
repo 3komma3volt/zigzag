@@ -105,38 +105,15 @@ pub(crate) fn has_keys(ctx: &egui::Context) -> bool {
 }
 
 impl Studio {
-    /// Cached `(stops, stop_blocks)` computed once per plan (`self.replans`).
-    fn stops_and_blocks(&self) -> (std::rc::Rc<[usize]>, std::rc::Rc<[usize]>) {
-        if let Some((plan, stops, blocks)) = self.stops_memo.borrow().as_ref()
-            && *plan == self.replans
-        {
-            return (std::rc::Rc::clone(stops), std::rc::Rc::clone(blocks));
-        }
-        let mut at = vec![0];
-        let mut blocks = Vec::new();
-        let mut n = 0;
-        for (k, b) in self.design.blocks.iter().enumerate() {
-            let len: usize = b.runs.iter().map(|r| r.pts.len()).sum();
-            if len > 0 {
-                n += len;
-                at.push(n);
-                blocks.push(k);
-            }
-        }
-        let stops: std::rc::Rc<[usize]> = at.into();
-        let blocks: std::rc::Rc<[usize]> = blocks.into();
-        *self.stops_memo.borrow_mut() = Some((
-            self.replans,
-            std::rc::Rc::clone(&stops),
-            std::rc::Rc::clone(&blocks),
-        ));
-        (stops, blocks)
+    /// Cached `(stops, stop_blocks)` computed once per plan (the core's).
+    fn stops_and_blocks(&self) -> (std::sync::Arc<[usize]>, std::sync::Arc<[usize]>) {
+        self.ed.stops_and_blocks()
     }
 
     /// Where each stop begins in the sewing order, and the end: `[0, the
     /// first block's stitches, …, all of them]`. (Blocks with no stitches
     /// add nothing.)
-    pub(crate) fn stops(&self) -> std::rc::Rc<[usize]> {
+    pub(crate) fn stops(&self) -> std::sync::Arc<[usize]> {
         self.stops_and_blocks().0
     }
 
@@ -296,7 +273,7 @@ impl Studio {
         });
         let mut hovered = None;
         for (k, (&bi, w)) in blocks.iter().zip(stops.windows(2)).enumerate() {
-            let b = &self.design.blocks[bi];
+            let b = &self.ed.design.blocks[bi];
             let (a, z) = (w[0], w[1]);
             // (The same between any two: the shortest has room for it.)
             let trim = gap / 2.0;
@@ -371,19 +348,19 @@ impl Studio {
 
     /// The design's blocks that have stitches, one per stop on the bar.
     #[cfg(test)]
-    fn stop_blocks(&self) -> std::rc::Rc<[usize]> {
+    fn stop_blocks(&self) -> std::sync::Arc<[usize]> {
         self.stops_and_blocks().1
     }
 
     /// A thread's name, as the Threads panel gives it.
     fn thread_name(&self, c: [u8; 3]) -> String {
-        let (_, name, number) = crate::threads::named(self.view_tools.brand, c);
+        let (_, name, number) = crate::threads::named(self.brand, c);
         crate::threads::label(name, number)
     }
 
     /// A stop's hover text: just its thread.
     fn stop_tip(&self, blocks: &[usize], k: usize) -> Tip {
-        Tip::Thread(self.design.blocks[blocks[k]].color)
+        Tip::Thread(self.ed.design.blocks[blocks[k]].color)
     }
 
     /// A break's hover text: the thread before and after it (the stretch
@@ -391,7 +368,7 @@ impl Studio {
     /// machine there in the same thread.
     fn break_tip(&self, blocks: &[usize], j: usize) -> Tip {
         let (before, after) = (blocks[j - 1], blocks[j]);
-        let (from, to) = (self.design.blocks[before].color, self.design.blocks[after].color);
+        let (from, to) = (self.ed.design.blocks[before].color, self.ed.design.blocks[after].color);
         if from != to {
             Tip::Change(from, to)
         } else {
@@ -493,12 +470,12 @@ impl Studio {
     /// its tack-down. None for another stop (an object's own Stop).
     fn applique_step(&self, before: usize, after: usize) -> Option<usize> {
         use zigzag::params::Kind;
-        let shapes = &self.design.block_shapes;
+        let shapes = &self.ed.design.block_shapes;
         let next = shapes.get(after)?;
         let i = shapes.get(before)?.iter().copied().find(|&i| {
             next.contains(&i)
                 && self
-                    .doc
+                    .ed.doc
                     .shapes
                     .get(i)
                     .is_some_and(|s| s.params.kind == Some(Kind::Applique))
@@ -536,7 +513,7 @@ mod tests {
             );
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().planner.pending && h.state().design.stitch_count() > 0 {
+            if !h.state().ed.planner.pending && h.state().ed.design.stitch_count() > 0 {
                 break;
             }
         }
@@ -589,10 +566,10 @@ mod tests {
     fn with_the_keyboard_the_arrows_move_the_needle_a_stitch() {
         use eframe::egui::{Key, Modifiers};
         let mut h = studio();
-        let total = h.state().design.stitch_count();
+        let total = h.state().ed.design.stitch_count();
         h.state_mut().set_selection(&[0]);
         h.run_steps(2);
-        let at = format!("{:?}", h.state().doc.shapes[0].geometry);
+        let at = format!("{:?}", h.state().ed.doc.shapes[0].geometry);
         h.get_by_label("Stitch position").focus();
         h.run_steps(2);
         assert!(super::has_keys(&h.ctx));
@@ -612,14 +589,14 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().player, None);
         // (The bar's keys, not the selection's: nothing was moved.)
-        assert_eq!(format!("{:?}", h.state().doc.shapes[0].geometry), at);
+        assert_eq!(format!("{:?}", h.state().ed.doc.shapes[0].geometry), at);
     }
 
     #[test]
     fn the_needle_steps_from_stop_to_stop() {
         let mut h = studio();
         let stops = h.state().stops();
-        let total = h.state().design.stitch_count();
+        let total = h.state().ed.design.stitch_count();
         assert!(stops.len() > 2, "the badge has several threads: {stops:?}");
         assert_eq!(*stops.last().unwrap(), total);
         // From the whole design, back to where the last stop began…
@@ -713,7 +690,7 @@ mod tests {
             );
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().planner.pending && h.state().design.stitch_count() > 0 {
+            if !h.state().ed.planner.pending && h.state().ed.design.stitch_count() > 0 {
                 break;
             }
         }
@@ -737,7 +714,7 @@ mod tests {
         // panel names the thread too: the tooltip is one more.)
         let thread = {
             let s = h.state();
-            s.thread_name(s.design.blocks[s.stop_blocks()[0]].color)
+            s.thread_name(s.ed.design.blocks[s.stop_blocks()[0]].color)
         };
         let before = h.query_all_by_label(&thread).count();
         h.hover_at(at);
@@ -763,7 +740,7 @@ mod tests {
         let at = eframe::egui::pos2(bar.left() + 10.0, bar.center().y);
         let thread = {
             let s = h.state();
-            s.thread_name(s.design.blocks[s.stop_blocks()[0]].color)
+            s.thread_name(s.ed.design.blocks[s.stop_blocks()[0]].color)
         };
         let before = h.query_all_by_label(&thread).count();
         h.drag_at(at);
@@ -780,11 +757,11 @@ mod tests {
         let (blocks, stops) = (s.stop_blocks(), s.stops());
         let total = *stops.last().unwrap();
         let j = (1..blocks.len())
-            .find(|&j| s.design.blocks[blocks[j - 1]].color != s.design.blocks[blocks[j]].color)
+            .find(|&j| s.ed.design.blocks[blocks[j - 1]].color != s.ed.design.blocks[blocks[j]].color)
             .unwrap();
         let names = [
-            s.thread_name(s.design.blocks[blocks[j - 1]].color),
-            s.thread_name(s.design.blocks[blocks[j]].color),
+            s.thread_name(s.ed.design.blocks[blocks[j - 1]].color),
+            s.thread_name(s.ed.design.blocks[blocks[j]].color),
         ];
         let bar = h.get_by_label("Stitch position").rect();
         let inner = bar.width() - 2.0 * super::INSET;
@@ -813,11 +790,11 @@ mod tests {
         let total = *stops.last().unwrap();
         // The first break between two different threads.
         let j = (1..blocks.len())
-            .find(|&j| s.design.blocks[blocks[j - 1]].color != s.design.blocks[blocks[j]].color)
+            .find(|&j| s.ed.design.blocks[blocks[j - 1]].color != s.ed.design.blocks[blocks[j]].color)
             .expect("the badge changes thread");
         let (from, to) = (
-            s.thread_name(s.design.blocks[blocks[j - 1]].color),
-            s.thread_name(s.design.blocks[blocks[j]].color),
+            s.thread_name(s.ed.design.blocks[blocks[j - 1]].color),
+            s.thread_name(s.ed.design.blocks[blocks[j]].color),
         );
         let bar = h.get_by_label("Stitch position").rect();
         let inner = bar.width() - 2.0 * super::INSET;

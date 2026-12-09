@@ -90,7 +90,7 @@ impl Kit {
 fn thread(brand: Brand, number: &str) -> Option<[u8; 3]> {
     match brand {
         Brand::Brother => brother_thread(number).map(|t| t.0),
-        Brand::Janome | Brand::Madeira => chart(brand)
+        Brand::Janome | Brand::Madeira | Brand::Line(_) => chart(brand)
             .into_iter()
             .find(|t| t.2 == Some(number))
             .map(|t| t.0),

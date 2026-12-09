@@ -50,7 +50,7 @@ impl Made {
 struct Want {
     mode: Mode,
     opts: TraceOptions,
-    use_threads: bool,
+    threads: Option<crate::palettes::Source>,
     flash: FlashOptions,
 }
 
@@ -80,8 +80,9 @@ pub struct TraceUi {
     pub opts: TraceOptions,
     /// For a photo.
     pub flash: FlashOptions,
-    /// Use the active palette's threads.
-    pub use_threads: bool,
+    /// The threads the traced colours become: a chart or one of your
+    /// palettes; none keeps the picture's own colours.
+    pub threads: Option<crate::palettes::Source>,
     /// Lock the height to the width (aspect kept): height from width.
     aspect: f64,
     pub result: Option<Result<Made, String>>,
@@ -90,6 +91,10 @@ pub struct TraceUi {
     show_original: bool,
     /// The options of the trace running now, and how far the request count is.
     running: Option<(u64, Receiver<Done>)>,
+    /// What sewing the traced shapes comes to, worked out after the trace
+    /// (a plan takes longer): thread changes and trims, for request `n`.
+    counting: Option<Receiver<(u64, (usize, usize))>>,
+    counts: Option<(u64, (usize, usize))>,
     asked: u64,
     shown: u64,
     traced: Option<Want>,
@@ -105,7 +110,7 @@ impl TraceUi {
         Want {
             mode: self.mode,
             opts: self.opts.clone(),
-            use_threads: self.use_threads,
+            threads: self.threads,
             flash,
         }
     }
@@ -319,21 +324,53 @@ fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, a
     );
 }
 
+/// A picture file being read, on a thread of its own.
+pub struct Reading {
+    path: PathBuf,
+    target: Target,
+    rx: Receiver<std::io::Result<Vec<u8>>>,
+}
+
 impl Studio {
-    /// Start tracing an image file (from Open, a drop or Place).
+    /// Start tracing an image file (from Open, a drop or Place): read off
+    /// the window's thread, then traced in the Trace Image window. (A file
+    /// in iCloud that isn't downloaded yet is fetched as it's read, which
+    /// can take minutes: the app carries on meanwhile.)
     pub fn open_image(&mut self, path: &Path, target: Target) {
-        let bytes = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.status = tr!("Couldn't read {file}: {error}", file = path.display(), error = e);
+        let (tx, rx) = channel();
+        let read = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(std::fs::read(&read));
+        });
+        self.reading_image = Some(Reading { path: path.to_path_buf(), target, rx });
+        self.ws.status = tr!("Reading {file}…", file = path.display());
+    }
+
+    /// The picture being read, once it's read: opened in the window.
+    fn image_read(&mut self, ctx: &egui::Context) {
+        let Some(r) = &self.reading_image else { return };
+        let bytes = match r.rx.try_recv() {
+            Ok(Ok(b)) => b,
+            Ok(Err(e)) => {
+                self.ws.status = tr!("Couldn't read {file}: {error}", file = r.path.display(), error = e);
+                self.reading_image = None;
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.reading_image = None;
                 return;
             }
         };
+        let Some(Reading { path, target, .. }) = self.reading_image.take() else { return };
         let name = path
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.open_image_bytes(path, name, bytes, target);
+        self.open_image_bytes(&path, name, bytes, target);
     }
 
     /// Start tracing a picture pasted from another app (⌘V with an image
@@ -358,12 +395,16 @@ impl Studio {
         let image = match Image::decode(&bytes) {
             Ok(i) => i,
             Err(e) => {
-                self.status = tr!("Couldn't open {file}: {error}", file = path.display(), error = format!("{e:#}"));
+                self.ws.status = tr!("Couldn't open {file}: {error}", file = path.display(), error = format!("{e:#}"));
                 return;
             }
         };
         let (w, h) = image.size();
         let aspect = h as f64 / w.max(1) as f64;
+        // Threads: the chart chosen in Settings (My Charts), when there is
+        // one; else the picture's own colours.
+        let threads = (!self.prefs.my_charts.is_empty())
+            .then(|| crate::palettes::Source::Chart(self.chart_in_use()));
         // As big as fits 80% of the hoop.
         let opts = TraceOptions {
             width_mm: image.width_for(self.hoop_dims()),
@@ -379,28 +420,30 @@ impl Studio {
             mode: Mode::Shapes,
             opts,
             flash: FlashOptions {
-                dark_fabric: is_dark(self.doc.settings.cloth),
+                dark_fabric: is_dark(self.ed.doc.settings.cloth),
                 ..FlashOptions::default()
             },
-            use_threads: false,
+            threads,
             aspect,
             result: None,
             preview: None,
             original: None,
             show_original: false,
             running: None,
+            counting: None,
+            counts: None,
             asked: 0,
             shown: 0,
             traced: None,
         });
-        self.status = tr!("Tracing {file}…", file = path.display());
+        self.ws.status = tr!("Tracing {file}…", file = path.display());
     }
 
-    fn trace_threads(&self) -> Vec<[u8; 3]> {
+    fn trace_threads(&self, source: crate::palettes::Source) -> Vec<[u8; 3]> {
         self.palettes
-            .colors(self.palettes.source, crate::threads::Brand::Brother)
-            .into_iter()
-            .map(|(c, _)| c)
+            .colors(source, crate::threads::Brand::Brother)
+            .iter()
+            .map(|&(c, _)| c)
             .collect()
     }
 
@@ -409,6 +452,18 @@ impl Studio {
         let Some(t) = self.trace.as_mut() else {
             return;
         };
+        if let Some(rx) = &t.counting {
+            match rx.try_recv() {
+                Ok(done) => {
+                    t.counts = Some(done);
+                    t.counting = None;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+                Err(_) => t.counting = None,
+            }
+        }
         if let Some((n, rx)) = &t.running {
             match rx.try_recv() {
                 Ok((n, done)) => {
@@ -441,12 +496,11 @@ impl Studio {
         if t.traced.as_ref() == Some(&want) {
             return;
         }
-        let need_threads = want.mode == Mode::Shapes && t.use_threads;
-        let threads = if need_threads {
-            self.trace_threads()
-        } else {
-            Vec::new()
+        let threads = match want.threads {
+            Some(source) if want.mode == Mode::Shapes => self.trace_threads(source),
+            _ => Vec::new(),
         };
+        let settings = self.ed.doc.settings.clone();
         let Some(t) = self.trace.as_mut() else {
             return;
         };
@@ -458,6 +512,8 @@ impl Studio {
         let image = t.image.clone();
         let picture = t.picture.clone();
         let (tx, rx) = channel();
+        let (count_tx, count_rx) = channel();
+        t.counting = (want.mode == Mode::Shapes).then_some(count_rx);
         let repaint = ctx.clone();
         std::thread::spawn(move || {
             let r = match want.mode {
@@ -479,8 +535,22 @@ impl Studio {
                         })
                 }
             };
+            // The shapes' plan, for what sewing them comes to, after the
+            // picture's shown (sent on: a later request may be waiting).
+            let svg = match &r {
+                Ok((Made::Shapes(t), _)) => Some(t.svg.clone()),
+                _ => None,
+            };
             let _ = tx.send((n, r));
             repaint.request_repaint();
+            if let Some(svg) = svg
+                && let Ok(mut doc) = zigzag::document::Document::from_svg(&svg, "trace", None)
+            {
+                doc.settings = settings;
+                let d = doc.plan();
+                let _ = count_tx.send((n, (d.blocks.len().saturating_sub(1), d.trim_count())));
+                repaint.request_repaint();
+            }
         });
         t.running = Some((n, rx));
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
@@ -489,13 +559,16 @@ impl Studio {
     /// The Trace Image window is open and still tracing (or about to,
     /// an option having changed): its result isn't there to place yet.
     pub(crate) fn trace_busy(&self) -> bool {
-        self.trace
-            .as_ref()
-            .is_some_and(|t| t.running.is_some() || t.traced.as_ref() != Some(&t.want()))
+        self.reading_image.is_some()
+            || self
+                .trace
+                .as_ref()
+                .is_some_and(|t| t.running.is_some() || t.traced.as_ref() != Some(&t.want()))
     }
 
     /// The Trace Image window.
     pub fn trace_window(&mut self, ctx: &egui::Context) {
+        self.image_read(ctx);
         if self.trace.is_none() {
             return;
         }
@@ -503,12 +576,24 @@ impl Studio {
         // (A field being typed in takes Enter: asked before the fields are
         // drawn, as one gives up its focus on the Enter that ends it.)
         let typing = ctx.egui_wants_keyboard_input();
-        // ("Use Brother thread colors", for a chart: its maker's name.)
-        let palette_name = match self.palettes.source {
-            crate::palettes::Source::Chart(b) => b.label().to_string(),
-            s => self.palettes.name(s),
-        };
-        let cloth = self.doc.settings.cloth;
+        // What the traced colours may become: the picture's own, a chart
+        // of My Charts (every chart when none is chosen), or your palettes.
+        let thread_choices: Vec<(Option<crate::palettes::Source>, String)> =
+            std::iter::once((None, tr("Picture's colors").to_string()))
+                .chain(
+                    crate::threads::Brand::shown()
+                        .into_iter()
+                        .map(|b| (Some(crate::palettes::Source::Chart(b)), b.chart_name().to_string())),
+                )
+                .chain(
+                    self.palettes
+                        .mine
+                        .iter()
+                        .enumerate()
+                        .map(|(k, p)| (Some(crate::palettes::Source::Mine(k)), p.name.clone())),
+                )
+                .collect();
+        let cloth = self.ed.doc.settings.cloth;
         let Some(t) = self.trace.as_mut() else {
             return;
         };
@@ -599,6 +684,13 @@ impl Studio {
                                 if r.lines > 0 {
                                     parts.push(trn!("{n} line", "{n} lines", n = r.lines));
                                 }
+                                // What sewing it comes to (once planned).
+                                if let Some((n, (changes, trims))) = t.counts
+                                    && n == t.shown
+                                {
+                                    parts.push(trn!("{n} thread change", "{n} thread changes", n = changes));
+                                    parts.push(trn!("{n} trim", "{n} trims", n = trims));
+                                }
                                 // (How it was traced: a table in zigzag::trace.)
                                 parts.push(tr(r.method).to_string());
                                 parts.join(" · ")
@@ -667,6 +759,33 @@ impl Studio {
                                     .response
                                     .labelled_by(l);
                             });
+                            f.row(tr("Threads"), |ui, l| {
+                                let name = |s: Option<crate::palettes::Source>| {
+                                    thread_choices
+                                        .iter()
+                                        .find(|(c, _)| *c == s)
+                                        .map(|(_, n)| n.clone())
+                                        .unwrap_or_default()
+                                };
+                                egui::ComboBox::from_id_salt("trace-threads")
+                                    .width(ui.available_width())
+                                    .height(360.0)
+                                    .selected_text(name(t.threads))
+                                    .truncate()
+                                    .show_ui(ui, |ui| {
+                                        for (k, (c, n)) in thread_choices.iter().enumerate() {
+                                            // (The picture's own, the charts, your palettes.)
+                                            if k == 1
+                                                || matches!(c, Some(crate::palettes::Source::Mine(0)))
+                                            {
+                                                ui.separator();
+                                            }
+                                            ui.selectable_value(&mut t.threads, *c, n);
+                                        }
+                                    })
+                                    .response
+                                    .labelled_by(l);
+                            });
                             f.row(tr("Width"), |ui, l| {
                                 ui.add(crate::units::drag_mm(&mut o.width_mm, 5.0..=400.0, 0.5))
                                     .labelled_by(l);
@@ -683,8 +802,10 @@ impl Studio {
                         ui.add_space(space::S);
                         ui.spacing_mut().item_spacing.y = space::S;
                         ui.checkbox(&mut o.remove_background, tr("Remove white background"));
-                        ui.checkbox(&mut t.use_threads, tr!("Use {palette} thread colors", palette = palette_name));
                         ui.checkbox(&mut o.lines, tr("Sew thin lines as lines"));
+                        ui.checkbox(&mut o.sewing_order, tr("Order for sewing")).on_hover_text(tr(
+                            "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims.",
+                        ));
                         theme::form(ui, "trace-lines", |f| {
                             if o.lines {
                                 f.row(tr("Up to"), |ui, l| {
@@ -735,7 +856,7 @@ impl Studio {
             }
         } else if cancel || !open {
             self.trace = None;
-            self.status = tr("Trace canceled.").into();
+            self.ws.status = tr("Trace canceled.").into();
         }
     }
 
@@ -773,9 +894,9 @@ impl Studio {
                     match add(&mut doc) {
                         Ok(_) => {
                             self.open_document(doc);
-                            self.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
+                            self.ws.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
                         }
-                        Err(e) => self.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
+                        Err(e) => self.ws.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
                     }
                 }
                 Target::Place => {
@@ -786,9 +907,9 @@ impl Studio {
                     }) {
                         Ok(()) => {
                             self.set_selection(&added);
-                            self.status = tr!("Placed traced {what}.", what = what);
+                            self.ws.status = tr!("Placed traced {what}.", what = what);
                         }
-                        Err(e) => self.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
+                        Err(e) => self.ws.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
                     }
                 }
             }
@@ -802,9 +923,9 @@ impl Studio {
                     // needn't be the usual one.
                     doc.settings.hoop = self.hoop_dims();
                     self.open_document(doc);
-                    self.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
+                    self.ws.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
                 }
-                Err(e) => self.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
+                Err(e) => self.ws.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
             },
             Target::Place => {
                 let mut added = Vec::new();
@@ -814,9 +935,9 @@ impl Studio {
                 }) {
                     Ok(()) => {
                         self.set_selection(&added);
-                        self.status = tr!("Placed traced {what}.", what = what);
+                        self.ws.status = tr!("Placed traced {what}.", what = what);
                     }
-                    Err(e) => self.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
+                    Err(e) => self.ws.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
                 }
             }
         }
@@ -844,6 +965,20 @@ mod tests {
         let path = dir.join("logo.png");
         std::fs::write(&path, png).unwrap();
         path
+    }
+
+    /// Open a picture in the window, once it's read.
+    fn open(h: &mut Harness<'_, Studio>, path: &Path, target: Target) {
+        h.state_mut().open_image(path, target);
+        for _ in 0..300 {
+            h.run_steps(1);
+            if h.state().reading_image.is_none() {
+                assert!(h.state().trace.is_some(), "{}", h.state().ws.status);
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the picture was never read");
     }
 
     fn wait_for_trace(h: &mut Harness<'_, Studio>) {
@@ -887,7 +1022,7 @@ mod tests {
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400.0, 1000.0))
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let (w, ht) = (120usize, 80usize);
         let pixels = (0..w * ht)
             .map(|i| {
@@ -909,11 +1044,11 @@ mod tests {
         h.run_steps(3);
         let s = h.state();
         assert!(s.trace.is_none());
-        assert_eq!(s.doc.shapes.len(), n + 1);
-        let photo = s.doc.shapes.last().unwrap().photo.as_ref().expect("a photo, with its picture");
+        assert_eq!(s.ed.doc.shapes.len(), n + 1);
+        let photo = s.ed.doc.shapes.last().unwrap().photo.as_ref().expect("a photo, with its picture");
         assert!(photo.source.starts_with("data:image/png;base64,"));
         // (The picture as pasted: dark on the left.)
-        let design = s.doc.plan();
+        let design = s.ed.doc.plan();
         let pts: Vec<_> = design.shape_stitches(n).into_iter().flatten().collect();
         let (lo, hi) = pts.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
         let mid = (lo + hi) / 2.0;
@@ -947,7 +1082,7 @@ mod tests {
                     .clone(),
             );
             h.ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
-            h.state_mut().open_image(&png, Target::Open);
+            open(&mut h, &png, Target::Open);
             h.run_steps(2);
             let t = h.state_mut().trace.as_mut().unwrap();
             t.mode = mode;
@@ -1000,7 +1135,7 @@ mod tests {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().open_image(&png, Target::Open);
+        open(&mut h, &png, Target::Open);
         wait_for_trace(&mut h);
         let size = |h: &Harness<'_, Studio>| {
             h.ctx
@@ -1047,8 +1182,8 @@ mod tests {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().doc.settings.hoop = (130.0, 180.0);
-        h.state_mut().open_image(&png, Target::Open);
+        h.state_mut().ed.doc.settings.hoop = (130.0, 180.0);
+        open(&mut h, &png, Target::Open);
         wait_for_trace(&mut h);
         // As big as suits the hoop in front.
         assert_eq!(h.state().trace.as_ref().unwrap().opts.width_mm, 104.0);
@@ -1090,13 +1225,13 @@ mod tests {
         h.get_by_label("Open").click();
         h.run_steps(3);
         assert!(h.state().trace.is_none());
-        assert_eq!(h.state().doc.name, "portrait");
-        assert_eq!(h.state().doc.settings.hoop, (130.0, 180.0), "in the hoop it was sized for");
+        assert_eq!(h.state().ed.doc.name, "portrait");
+        assert_eq!(h.state().ed.doc.settings.hoop, (130.0, 180.0), "in the hoop it was sized for");
         // One object: the photo's frame, as big as the window said, with
         // its picture and the settings it was given there.
         {
             use zigzag::params::Kind;
-            let doc = &h.state().doc;
+            let doc = &h.state().ed.doc;
             assert_eq!(doc.shapes.len(), 1);
             let s = &doc.shapes[0];
             assert_eq!(s.params.kind, Some(Kind::Photo));
@@ -1111,7 +1246,7 @@ mod tests {
         }
         // Sewn as the window showed it: one thread, no trims.
         h.state_mut().plan_now();
-        let d = h.state().design.clone();
+        let d = h.state().ed.design.clone();
         assert_eq!((d.blocks.len(), d.trim_count()), (1, 0));
         assert!(d.stitch_count().abs_diff(fewer) < 20, "{} for {fewer}", d.stitch_count());
         // Selected, its settings are the Stitch panel's: the window's rows.
@@ -1127,41 +1262,41 @@ mod tests {
         // stitches; for dark cloth, in the light thread.
         h.get_by_label("Remove background").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].params.no_background, Some(true));
+        assert_eq!(h.state().ed.doc.shapes[0].params.no_background, Some(true));
         assert!(shown(&h, "Tolerance"));
         h.state_mut().plan_now();
-        let bare = h.state().design.stitch_count();
+        let bare = h.state().ed.design.stitch_count();
         assert!(bare < fewer * 3 / 4, "{bare} of {fewer}");
-        let dark = h.state().doc.shapes[0].color;
+        let dark = h.state().ed.doc.shapes[0].color;
         h.get_by_label("Dark").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].params.dark, Some(true));
-        assert_eq!(h.state().doc.shapes[0].color, LIGHT_THREAD);
+        assert_eq!(h.state().ed.doc.shapes[0].params.dark, Some(true));
+        assert_eq!(h.state().ed.doc.shapes[0].color, LIGHT_THREAD);
         h.get_by_label("Light").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].color, dark);
+        assert_eq!(h.state().ed.doc.shapes[0].color, dark);
         // Made bigger, more rows: not the same stitches further apart.
-        h.state_mut().doc.transform(&[0], zigzag::geom::scale_about(zigzag::geom::P::new(0., 0.), 1.5, 1.5)).unwrap();
-        h.state_mut().dirty = true;
+        h.state_mut().ed.doc.transform(&[0], zigzag::geom::scale_about(zigzag::geom::P::new(0., 0.), 1.5, 1.5)).unwrap();
+        h.state_mut().ed.dirty = true;
         h.state_mut().plan_now();
-        let bigger = h.state().design.stitch_count();
+        let bigger = h.state().ed.design.stitch_count();
         assert!(bigger > bare * 2, "{bigger} from {bare}");
         // Placed in that design, it's a second photo, selected.
         // (The first, selected, has a Photo tile in the Stitch panel too.)
-        h.state_mut().open_image(&png, Target::Place);
+        open(&mut h, &png, Target::Place);
         wait_for_trace(&mut h);
         h.state_mut().trace.as_mut().unwrap().mode = Mode::Photo;
         h.run_steps(2);
         wait_for_trace(&mut h);
         h.get_by_label("Place").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), 2);
         assert_eq!(h.state().sel_indices().len(), 1);
-        assert!(h.state().doc.shapes.iter().all(|s| s.photo.is_some()));
+        assert!(h.state().ed.doc.shapes.iter().all(|s| s.photo.is_some()));
         // (Undone, it's gone, and the first is as it was.)
-        h.state_mut().pending_history = Some(crate::app::History::Undo);
+        h.state_mut().ed.pending_history = Some(crate::app::History::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1176,7 +1311,7 @@ mod tests {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().open_image(&png, Target::Open);
+        open(&mut h, &png, Target::Open);
         wait_for_trace(&mut h);
         let window = |h: &Harness<'_, Studio>| {
             h.ctx
@@ -1213,6 +1348,38 @@ mod tests {
     }
 
     #[test]
+    fn the_threads_start_as_the_chart_chosen_in_settings() {
+        let dir = std::env::temp_dir().join(format!("tl-trace-chart-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = logo_png(&dir);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        let source = |h: &Harness<'_, Studio>| h.state().trace.as_ref().unwrap().threads;
+        // None chosen: the picture's own colours.
+        h.state_mut().set_my_charts(Vec::new());
+        open(&mut h, &png, Target::Open);
+        assert_eq!(source(&h), None);
+        h.state_mut().trace = None;
+        // My Charts: the chart in use.
+        let isacord = crate::threads::Brand::shown()
+            .into_iter()
+            .find(|b| b.chart_name().starts_with("Isacord"))
+            .unwrap();
+        h.state_mut().set_my_charts(vec![isacord]);
+        open(&mut h, &png, Target::Open);
+        assert_eq!(source(&h), Some(crate::palettes::Source::Chart(isacord)));
+        wait_for_trace(&mut h);
+        let chart: Vec<[u8; 3]> = crate::threads::chart(isacord).into_iter().map(|c| c.0).collect();
+        assert!(traced(&h).colors.iter().all(|c| chart.contains(c)));
+        h.state_mut().set_my_charts(Vec::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn opening_a_png_traces_it_into_a_design() {
         let dir = std::env::temp_dir().join(format!("tl-trace-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -1223,12 +1390,31 @@ mod tests {
                 |ui, s: &mut Studio| s.frame(ui),
                 Studio::with_file(None, None),
             );
-        h.state_mut().open_image(&png, Target::Open);
+        open(&mut h, &png, Target::Open);
         wait_for_trace(&mut h);
         let r = traced(&h);
         assert_eq!(r.colors.len(), 2);
+        // What sewing it comes to, once planned: one thread change.
+        for _ in 0..300 {
+            h.run_steps(1);
+            if h.state().trace.as_ref().unwrap().counts.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.run_steps(2);
+        assert!(h.query_by_label_contains("1 thread change").is_some(), "the summary line");
+        // Off, the tracer's own order: traced again.
+        h.get_by_label("Order for sewing").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        assert!(!h.state().trace.as_ref().unwrap().opts.sewing_order);
+        h.get_by_label("Order for sewing").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
         // Snap to the Brother threads, then open it.
-        h.get_by_label("Use Brother thread colors").click();
+        h.state_mut().trace.as_mut().unwrap().threads =
+            Some(crate::palettes::Source::Chart(crate::threads::Brand::Brother));
         h.run_steps(2);
         wait_for_trace(&mut h);
         let r = traced(&h);
@@ -1236,7 +1422,6 @@ mod tests {
             .into_iter()
             .map(|c| c.0)
             .collect();
-        assert!(h.state().trace.as_ref().unwrap().use_threads, "checkbox");
         assert!(
             r.colors.iter().all(|c| brother.contains(c)),
             "{:?}",
@@ -1245,14 +1430,14 @@ mod tests {
         h.get_by_label("Open").click();
         h.run_steps(3);
         assert!(h.state().trace.is_none());
-        assert_eq!(h.state().doc.shapes.len(), 2);
-        assert_eq!(h.state().doc.name, "logo");
+        assert_eq!(h.state().ed.doc.shapes.len(), 2);
+        assert_eq!(h.state().ed.doc.name, "logo");
         // Placing it again adds two more, selected.
-        h.state_mut().open_image(&png, Target::Place);
+        open(&mut h, &png, Target::Place);
         wait_for_trace(&mut h);
         h.get_by_label("Place").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 4);
+        assert_eq!(h.state().ed.doc.shapes.len(), 4);
         assert_eq!(h.state().sel_indices().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }

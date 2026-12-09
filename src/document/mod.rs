@@ -66,6 +66,9 @@ pub struct Settings {
     pub fabric: String,
     pub remove_overlaps: bool,
     pub hat_order: bool,
+    /// Sew each thread in as few blocks as what's on top of what allows
+    /// (see `design::PlanOptions::group_colors`); off, exactly as listed.
+    pub group_colors: bool,
     /// The hoop's sewing field, width and height in mm: one of the editor's
     /// standard hoops or any other size.
     pub hoop: (f64, f64),
@@ -163,6 +166,7 @@ impl Default for Settings {
             fabric: "standard".into(),
             remove_overlaps: true,
             hat_order: false,
+            group_colors: true,
             hoop: DEFAULT_HOOP,
             connect_mm: 0.0,
             blend_mm: 0.0,
@@ -189,6 +193,7 @@ impl Settings {
                 "fabric" if Fabric::by_id(v).is_some() => s.fabric = v.into(),
                 "overlaps" => s.remove_overlaps = v == "1",
                 "hat" => s.hat_order = v == "1",
+                "group" => s.group_colors = v != "0",
                 "hoop" => {
                     let old = || OLD_HOOPS.get(v.parse::<usize>().ok()?).copied();
                     s.hoop = parse_hoop(v).or_else(old).unwrap_or(DEFAULT_HOOP);
@@ -229,6 +234,9 @@ impl Settings {
             self.hat_order as u8,
             format_hoop(self.hoop)
         );
+        if !self.group_colors {
+            s.push_str(" group=0");
+        }
         if self.connect_mm > 0.0 {
             s.push_str(&format!(
                 " connect={}",
@@ -325,6 +333,9 @@ pub struct Document {
     pub(crate) lettering_ids: HashSet<String>,
     /// The prompts agents made elements for (by element id; see [`PROMPT_ATTR`]).
     prompts: HashMap<String, String>,
+    /// The threads a machine file gave the objects opened from it (by
+    /// element id; see [`crate::formats::read::THREAD_ATTR`]).
+    originals: HashMap<String, crate::formats::read::OriginalThread>,
     /// Groups' names as they were given (`<g data-zigzag-name>`, by group id):
     /// an id keeps only the words that aren't stitch settings, so a placed
     /// "Fun Run 5k.pes" is id `Fun_5k` but still named "Fun Run 5k".
@@ -445,6 +456,7 @@ impl Document {
             next_group,
             lettering_ids: HashSet::new(),
             prompts: HashMap::new(),
+            originals: HashMap::new(),
             group_names: HashMap::new(),
             tree: None,
             text_trees: HashMap::new(),
@@ -529,6 +541,16 @@ impl Document {
                     ))
                 })
                 .collect();
+            let originals: HashMap<String, crate::formats::read::OriginalThread> = doc
+                .descendants()
+                .filter_map(|n| {
+                    let v = n.attribute(crate::formats::read::THREAD_ATTR)?;
+                    Some((
+                        n.attribute("id")?.to_string(),
+                        crate::formats::read::OriginalThread::parse(v)?,
+                    ))
+                })
+                .collect();
             let group_names: HashMap<String, String> = doc
                 .descendants()
                 .filter(|n| n.is_element() && n.tag_name().name() == "g")
@@ -556,18 +578,25 @@ impl Document {
                     }
                 }
             }
-            (ids, prompts, group_names, stitches)
+            (ids, (prompts, originals), group_names, stitches)
         };
         let (mut shapes, tree, found) =
             svg::load_with_tree_and(self.xml.as_bytes(), lettering_ids)?;
-        let (ids, prompts, group_names, mut stitches) = found.unwrap_or_default();
+        let (ids, (prompts, originals), group_names, mut stitches) = found.unwrap_or_default();
         if !stitches.is_empty() {
             for s in &mut shapes {
-                s.stitches = stitches.remove(&(s.id.clone(), s.part));
+                let kept = stitches.remove(&(s.id.clone(), s.part));
+                // (Lettering in a BX font that's here has its letters'
+                // stitches from the font: the ones kept with it are what
+                // sews where the font isn't.)
+                if s.stitches.is_none() {
+                    s.stitches = kept;
+                }
             }
         }
         self.lettering_ids = ids;
         self.prompts = prompts;
+        self.originals = originals;
         self.group_names = group_names;
         self.tree = Some(std::sync::Arc::new(tree));
         self.text_trees.clear();
@@ -1397,6 +1426,7 @@ impl Document {
             fabric: self.settings.fabric(),
             remove_overlaps: self.settings.remove_overlaps,
             hat_order: self.settings.hat_order,
+            group_colors: self.settings.group_colors,
             connect: self.settings.connect_mm * 10.0,
             blend: self.settings.blend_mm * 10.0,
             // (Only where it's asked about: the plan needn't be made
@@ -1429,8 +1459,20 @@ impl Document {
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                let said = s.params.letters.as_ref().filter(|l| !l.is_empty())?;
-                let marks = self.letter_places(i, said);
+                let said = s.params.letters.as_deref().unwrap_or(&[]);
+                // (Its Link Letters: only a text has one, and anything
+                // else is told apart at once, a text's settings kept.)
+                let link = self
+                    .lettering(i)
+                    .and_then(|t| t.link)
+                    .map(|(how, mm)| (how, mm * 10.0));
+                if said.is_empty() && link.is_none() {
+                    return None;
+                }
+                let mut marks = self.letter_places(i, said);
+                for m in &mut marks {
+                    m.link = link;
+                }
                 (!marks.is_empty()).then_some((i, marks))
             })
             .collect()
@@ -1449,6 +1491,7 @@ impl Document {
             .map(|(k, g)| crate::design::LetterMark {
                 corners: [g.left.0, g.right.0, g.right.1, g.left.1],
                 after: said.iter().find(|l| l.0 == k).map(|l| l.1),
+                link: None,
             })
             .collect()
     }
@@ -1749,6 +1792,71 @@ fn xml_escape(s: &str) -> String {
 
 impl Document {
     /// The prompt an agent made object `i` for, if it was kept.
+    /// The thread the machine file object `i` was opened from gave it, if
+    /// it came from one.
+    pub fn original_thread(&self, i: usize) -> Option<&crate::formats::read::OriginalThread> {
+        self.originals.get(&self.shapes.get(i)?.id)
+    }
+
+    /// Whether objects are in other colors than the machine file they came
+    /// from gave them (so [`Document::restore_original_colors`] would do
+    /// something).
+    pub fn recolored_from_file(&self) -> bool {
+        self.shapes.iter().any(|s| {
+            self.originals
+                .get(&s.id)
+                .and_then(|o| o.color)
+                .is_some_and(|c| c != s.color)
+        })
+    }
+
+    /// Every object opened from a machine file back in the color the file
+    /// gave it. How many changed.
+    pub fn restore_original_colors(&mut self) -> usize {
+        let mut n = 0;
+        for s in &mut self.shapes {
+            if let Some(c) = self.originals.get(&s.id).and_then(|o| o.color)
+                && s.color != c
+            {
+                s.color = c;
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Whether objects came from a machine file that gave no colors (DST,
+    /// EXP): theirs were made up.
+    pub fn colors_missing_from_file(&self) -> bool {
+        self.shapes
+            .iter()
+            .any(|s| self.originals.get(&s.id).is_some_and(|o| o.color.is_none()))
+    }
+
+    /// The thread a machine file named for color `c`, where objects still
+    /// in that color are the file's own in it.
+    pub fn file_thread(&self, c: [u8; 3]) -> Option<&crate::formats::read::FileThread> {
+        self.shapes.iter().find_map(|s| {
+            let o = self.originals.get(&s.id)?;
+            (s.color == c && o.color == Some(c)).then_some(o.thread.as_ref()?)
+        })
+    }
+
+    /// Each color a machine file named a thread for, with that thread
+    /// (see [`Document::file_thread`]).
+    pub fn file_threads(&self) -> Vec<([u8; 3], crate::formats::read::FileThread)> {
+        let mut out: Vec<([u8; 3], crate::formats::read::FileThread)> = Vec::new();
+        for s in &self.shapes {
+            if out.iter().any(|(c, _)| *c == s.color) {
+                continue;
+            }
+            if let Some(t) = self.file_thread(s.color) {
+                out.push((s.color, t.clone()));
+            }
+        }
+        out
+    }
+
     pub fn prompt(&self, i: usize) -> Option<&str> {
         self.prompts
             .get(&self.shapes.get(i)?.id)
@@ -1969,6 +2077,29 @@ use crate::geom::{affine_inv as mat_inv, affine_mul as mat_mul};
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn group_threads_off_is_saved_and_sews_as_listed() {
+        // Red, blue, red apart: grouped, two blocks; as listed, three.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="20mm" viewBox="0 0 60 20">
+            <rect id="a" x="1" y="1" width="10" height="10" fill="#c00000"/>
+            <rect id="b" x="21" y="1" width="10" height="10" fill="#0000c0"/>
+            <rect id="c" x="41" y="1" width="10" height="10" fill="#c00000"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        assert!(d.settings.group_colors);
+        assert_eq!(d.plan().blocks.len(), 2);
+        d.settings.group_colors = false;
+        assert_eq!(d.plan().blocks.len(), 3);
+        let saved = d.to_svg().unwrap();
+        assert!(saved.contains("group=0"), "{saved}");
+        let back = Document::from_svg(&saved, "t", None).unwrap();
+        assert!(!back.settings.group_colors);
+        // On again: nothing said, as before there was a setting.
+        let mut back = back;
+        back.settings.group_colors = true;
+        assert!(!back.to_svg().unwrap().contains("group="));
+    }
+
     /// What Blend comes to on the designs in `ZIGZAG_DESIGNS`: the cuts
     /// with it off, and at 6 and 12 mm (with the gaps it sews across).
     #[test]

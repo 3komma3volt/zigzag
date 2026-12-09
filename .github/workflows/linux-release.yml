@@ -99,6 +99,10 @@ jobs:
 
       - name: Build release binaries
         working-directory: source
+        env:
+          # ZigZag's own release talks to zigzag.diy and looks for updates;
+          # a fork's run of this workflow builds a copy that doesn't.
+          ZIGZAG_OFFICIAL_BUILD: ${{ github.repository == 'simpsoka/zigzag' && '1' || '' }}
         run: >
           cargo build --locked --release --features gui,ble
           --target x86_64-unknown-linux-gnu

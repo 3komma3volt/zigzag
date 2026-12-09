@@ -44,6 +44,7 @@ out.
 | Live Corners | `src/bezier.rs`, `src/document/paths.rs`, `src/document/edit.rs`, `src/studio/path_edit.rs` | `crates/doc/src/corners.rs` `crates/tools/src/corners.rs` |
 | Curve fitting (least squares) | `src/bezier.rs` | `crates/pathops/src/fit.rs` |
 | Freehand fit (Brush) | `src/bezier.rs` (`fit_stroke`), `src/studio/brush.rs` | `crates/engine/src/cmd/draw2/freehand.rs` |
+| Pencil (Fill, Fidelity) | `src/editor/tools/brush.rs` (`finish_pencil`, `pencil_bar`) | `crates/tools/src/draw2/gesture.rs` |
 | Curvature tool's curve and edit rules | `src/bezier.rs` (`curvature_*`), `src/studio/curvature.rs` | `crates/tools/src/draw2.rs` `crates/tools/src/draw2/curvature.rs` |
 | Distort & Transform effects | `src/distort.rs`, `src/studio/distort.rs`, `src/document/effects.rs` | `crates/effects/src/distort.rs` `crates/effects/src/util.rs` `crates/doc/src/live/warp.rs` |
 | Smooth, Path Eraser, Simplify levels | `src/pathtools.rs`, `src/document/cleanup.rs`, `src/studio/path_tools.rs`, `src/studio/tools.rs` (`simplify`) | `crates/engine/src/cmd/draw2/smooth.rs` `crates/pathops/src/edit.rs` `crates/ui-egui/src/dialogs/simplify_slider.rs` `crates/ui-egui/src/dialogs/smooth_slider.rs` |
@@ -54,6 +55,7 @@ out.
 | Task bar's grip and pinning | `src/studio/taskbar.rs` | `crates/ui-egui/src/canvas/task_bar.rs` |
 | Rotate tool and its dialog | `src/studio/rotate.rs`, `src/studio/icons.rs`, `src/studio/chrome.rs` | `crates/tools/src/xform/transform.rs` `crates/ui-egui/src/dialogs/transform.rs` |
 | Text on a path | `src/document/lettering.rs` (`path_span`), `src/studio/path_text.rs` | `crates/doc/src/text/runs.rs` `crates/tools/src/pathtype.rs` |
+| Recolor Artwork's color math (Preserve, methods, Global Adjust, random generator) | `src/recolor.rs` | `crates/color/src/recolor.rs` |
 
 Differences kept on purpose:
 
@@ -87,6 +89,7 @@ Differences kept on purpose:
 | Dialog layout | `src/studio/dialog.rs` | `crates/ui-egui/src/dialogs.rs` |
 | Direct Selection, isolation mode | `src/studio/path_edit.rs`, `src/studio/stitch_edit.rs`, `src/studio/app.rs` | `crates/tools/src/direct.rs` `crates/tools/src/select.rs` |
 | Transform Again; Paste in Front, in Back, in Place | `src/studio/layout.rs`, `src/studio/commands.rs` | `crates/engine/src/cmd/object/transform.rs` `crates/engine/src/cmd/clipboard.rs` |
+| Recolor Artwork (rows, a row's arrow, Preserve, Limit to Library, preview) | `src/studio/recolor_artwork.rs` | `crates/ui-egui/src/dialogs/recolor.rs` |
 
 The geometry under Pathfinder and the build tools is ZigZag's own (areas
 flattened, combined with i_overlay, curves fitted to the result), so

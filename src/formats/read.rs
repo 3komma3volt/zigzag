@@ -17,6 +17,115 @@ pub struct StitchBlock {
     /// For each run: whether the thread was cut before it (the file said
     /// trim, or, as DST and JEF say it, three or more jumps in a row).
     pub trims: Vec<bool>,
+    /// Whether the file gave this color (DST and EXP give none: theirs are
+    /// stand-ins).
+    pub given: bool,
+    /// The thread as the file names it, where it does (PES from version 5,
+    /// VP3).
+    pub thread: Option<FileThread>,
+}
+
+/// A thread as a machine file names it: its maker (and line), number and
+/// name, any of which may be empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileThread {
+    pub brand: String,
+    pub number: String,
+    pub name: String,
+}
+
+impl FileThread {
+    /// The maker and its line as one, without saying the line twice
+    /// ("Madeira" + "Madeira Rayon").
+    fn new(brand: &str, line: &str, number: &str, name: &str) -> Option<FileThread> {
+        let clean = |s: &str| s.trim().trim_matches('\0').trim().to_string();
+        let (brand, line) = (clean(brand), clean(line));
+        let brand = if line.is_empty() || brand.to_lowercase().contains(&line.to_lowercase()) {
+            brand
+        } else if brand.is_empty() || line.to_lowercase().contains(&brand.to_lowercase()) {
+            line
+        } else {
+            format!("{brand} {line}")
+        };
+        // (Some writers put the color itself where the name goes: "#cc2222",
+        // "R255 G197 B0". That's no name.)
+        let name = clean(name);
+        let is_color = |n: &str| {
+            let hex = n.strip_prefix('#').unwrap_or(n);
+            (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) && n.starts_with('#'))
+                || n.split_whitespace().count() == 3
+                    && n.split_whitespace().zip(["R", "G", "B"]).all(|(w, k)| {
+                        w.strip_prefix(k).is_some_and(|v| v.parse::<u8>().is_ok())
+                    })
+        };
+        let t = FileThread {
+            brand,
+            number: clean(number),
+            name: if is_color(&name) { String::new() } else { name },
+        };
+        (t != FileThread::default()).then_some(t)
+    }
+}
+
+/// On an object opened from a machine file: the thread the file gave it,
+/// as `#rrggbb;maker;number;name` (the last three may be empty), or `none`
+/// where the file gave no color (DST, EXP). Kept as the object is
+/// recolored, so the file's own colors can be named and put back.
+pub const THREAD_ATTR: &str = "data-zigzag-thread";
+
+/// An object's thread as the file gave it (see [`THREAD_ATTR`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OriginalThread {
+    /// `None`: the file gave no color.
+    pub color: Option<[u8; 3]>,
+    pub thread: Option<FileThread>,
+}
+
+impl OriginalThread {
+    pub fn parse(v: &str) -> Option<OriginalThread> {
+        let v = v.trim();
+        if v == "none" {
+            return Some(OriginalThread::default());
+        }
+        let mut f = v.splitn(4, ';');
+        let color = crate::params::parse_hex(f.next()?)?;
+        let (brand, number, name) = (
+            f.next().unwrap_or(""),
+            f.next().unwrap_or(""),
+            f.next().unwrap_or(""),
+        );
+        let thread = FileThread {
+            brand: brand.into(),
+            number: number.into(),
+            name: name.into(),
+        };
+        Some(OriginalThread {
+            color: Some(color),
+            thread: (thread != FileThread::default()).then_some(thread),
+        })
+    }
+    pub fn format(&self) -> String {
+        let Some([r, g, b]) = self.color else {
+            return "none".into();
+        };
+        let mut s = format!("#{r:02x}{g:02x}{b:02x}");
+        if let Some(t) = &self.thread {
+            // (No field may hold the separator but the last.)
+            let field = |v: &str| v.replace(';', ",");
+            s.push_str(&format!(";{};{};{}", field(&t.brand), field(&t.number), t.name));
+        }
+        s
+    }
+}
+
+impl StitchBlock {
+    /// The thread this block was given, as kept on its objects.
+    pub fn original(&self) -> OriginalThread {
+        OriginalThread {
+            color: self.given.then_some(self.color),
+            thread: self.thread.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -26,6 +135,9 @@ pub struct StitchFile {
     /// What's wrong with the file itself, in plain words (cut short, codes
     /// it doesn't know, a header that disagrees with the stitches).
     pub notes: Vec<String>,
+    /// Read from a machine file (not made here): its objects keep the
+    /// threads it gave them ([`THREAD_ATTR`]).
+    pub opened: bool,
 }
 
 /// Jumps in a row a machine takes as a trim, in formats with no trim of
@@ -43,6 +155,10 @@ struct Builder {
     /// The file's end mark was read.
     ended: bool,
     notes: Vec<String>,
+    /// Each block's thread as the file names it, by block.
+    threads: Vec<Option<FileThread>>,
+    /// Blocks whose color is a stand-in although one was passed, by block.
+    stand_ins: Vec<bool>,
 }
 
 impl Builder {
@@ -55,6 +171,8 @@ impl Builder {
             jumps: 0,
             ended: false,
             notes: Vec::new(),
+            threads: Vec::new(),
+            stand_ins: Vec::new(),
         }
     }
     fn stitch(&mut self, dx: f64, dy: f64) {
@@ -107,10 +225,12 @@ impl Builder {
             self.note("It ends without the mark that closes a design: the file may have been cut short, so the end of the design may be missing.");
         }
         for (i, b) in self.blocks.iter_mut().enumerate() {
+            b.given = i < colors.len() && !self.stand_ins.get(i).copied().unwrap_or(false);
             b.color = colors
                 .get(i)
                 .copied()
                 .unwrap_or(DEFAULT_COLORS[i % DEFAULT_COLORS.len()]);
+            b.thread = self.threads.get(i).cloned().flatten();
             // Drop the single-point runs left by jumps (a cut before one
             // goes to the run after it).
             let mut runs = Vec::with_capacity(b.runs.len());
@@ -167,10 +287,10 @@ fn has_box_offset(d: &[u8], i: usize) -> bool {
     if w[0] & 0x80 == 0 || w[2] & 0x80 == 0 {
         return false;
     }
-    let left = -signed12(u16::from_be_bytes([w[0], w[1]]));
-    let top = -signed12(u16::from_be_bytes([w[2], w[3]]));
-    let (mut x, mut y) = (0i32, 0i32);
-    let (mut min_x, mut min_y) = (i32::MAX, i32::MAX);
+    let left = -i64::from(signed12(u16::from_be_bytes([w[0], w[1]])));
+    let top = -i64::from(signed12(u16::from_be_bytes([w[2], w[3]])));
+    let (mut x, mut y) = (0i64, 0i64);
+    let (mut min_x, mut min_y) = (i64::MAX, i64::MAX);
     let mut k = i + 4;
     while let Some(&v1) = d.get(k) {
         if v1 == 0xFF {
@@ -194,13 +314,13 @@ fn has_box_offset(d: &[u8], i: usize) -> bool {
                 k += 1;
             }
         }
-        x += delta[0];
-        y += delta[1];
+        x = x.saturating_add(i64::from(delta[0]));
+        y = y.saturating_add(i64::from(delta[1]));
         min_x = min_x.min(x);
         min_y = min_y.min(y);
     }
     // A unit or two of slack for writers that round the box differently.
-    min_x != i32::MAX && (min_x - left).abs() <= 2 && (min_y - top).abs() <= 2
+    min_x != i64::MAX && min_x.abs_diff(left) <= 2 && min_y.abs_diff(top) <= 2
 }
 
 fn i32le(d: &[u8], at: usize) -> Option<i32> {
@@ -208,7 +328,81 @@ fn i32le(d: &[u8], at: usize) -> Option<i32> {
 }
 
 /// Decode a PEC block starting at `start` (just after any "#PEC0001").
+/// The threads a PES file lists in its header (from version 5): each one's
+/// color and, where it says, its maker, number and name. Empty for older
+/// versions and for headers with fills, motifs or feathers it can't step
+/// over. (The layouts are pyembroidery's, MIT License, Copyright (c) 2018
+/// Tatarize.)
+fn pes_threads(d: &[u8]) -> Vec<([u8; 3], Option<FileThread>)> {
+    // What comes before the thread list, by version: bytes to step over,
+    // and where a string (a hoop's or an image's name) sits between them.
+    let steps: &[usize] = match d.get(4..8) {
+        Some(b"0050" | b"0055" | b"0056") => &[24, 24],
+        Some(b"0060" | b"0070") => &[36, 24],
+        Some(b"0080") => &[38, 26],
+        Some(b"0090") => &[14, 30, 34],
+        Some(b"0100") => &[14, 38, 34],
+        _ => return Vec::new(),
+    };
+    // (After the magic, the PEC block's offset and four bytes.)
+    let at = 12 + 4;
+    let string = |at: &mut usize| -> Option<String> {
+        let n = *d.get(*at)? as usize;
+        let s = d.get(*at + 1..*at + 1 + n)?;
+        *at += 1 + n;
+        Some(String::from_utf8_lossy(s).into_owned())
+    };
+    let u16le = |at: &mut usize| -> Option<usize> {
+        let b = d.get(*at..*at + 2)?;
+        *at += 2;
+        Some(u16::from_le_bytes([b[0], b[1]]) as usize)
+    };
+    let read = || -> Option<Vec<([u8; 3], Option<FileThread>)>> {
+        let mut at = at;
+        for _ in 0..5 {
+            string(&mut at)?; // name, category, author, keywords, comments
+        }
+        for (k, &n) in steps.iter().enumerate() {
+            at += n;
+            if k + 1 < steps.len() {
+                string(&mut at)?;
+            }
+        }
+        // Programmable fills, motifs, feather patterns: each would have to
+        // be read to get past it.
+        for _ in 0..3 {
+            if u16le(&mut at)? != 0 {
+                return None;
+            }
+        }
+        let count = u16le(&mut at)?;
+        let mut threads = Vec::with_capacity(count.min(256));
+        for _ in 0..count {
+            let number = string(&mut at)?;
+            let c = d.get(at..at + 3)?;
+            let color = [c[0], c[1], c[2]];
+            at += 3 + 5;
+            let name = string(&mut at)?;
+            let brand = string(&mut at)?;
+            let line = string(&mut at)?;
+            threads.push((color, FileThread::new(&brand, &line, &number, &name)));
+        }
+        Some(threads)
+    };
+    read().unwrap_or_default()
+}
+
 fn read_pec(d: &[u8], start: usize) -> Result<StitchFile> {
+    read_pec_with(d, start, Vec::new())
+}
+
+/// A PEC block, its threads as the PES header lists them (`table`; empty:
+/// the PEC's own palette colors).
+fn read_pec_with(
+    d: &[u8],
+    start: usize,
+    mut table: Vec<([u8; 3], Option<FileThread>)>,
+) -> Result<StitchFile> {
     let label_at = start + 3;
     let name = String::from_utf8_lossy(d.get(label_at..label_at + 16).unwrap_or_default())
         .trim()
@@ -218,13 +412,40 @@ fn read_pec(d: &[u8], start: usize) -> Result<StitchFile> {
         bail!("PEC header is truncated")
     };
     let ncolors = cc as usize + 1;
-    let palette: Vec<[u8; 3]> = (0..ncolors)
-        .map(|i| {
-            let idx = d.get(cc_at + 1 + i).copied().unwrap_or(0) as usize % PEC_PALETTE.len();
-            let (r, g, b, _) = PEC_PALETTE[idx];
-            [r, g, b]
-        })
+    let indices: Vec<usize> = (0..ncolors)
+        .map(|i| d.get(cc_at + 1 + i).copied().unwrap_or(0) as usize % PEC_PALETTE.len())
         .collect();
+    // The PES header's threads, where it lists them: one for each thread
+    // change, or (fewer) one for each PEC color, in the order the colors
+    // first come. Else the PEC palette's.
+    let threads: Vec<([u8; 3], Option<FileThread>)> = if table.len() >= ncolors {
+        table.truncate(ncolors);
+        table
+    } else if !table.is_empty() {
+        let mut table = table.into_iter();
+        let mut by_index: Vec<(usize, ([u8; 3], Option<FileThread>))> = Vec::new();
+        indices
+            .iter()
+            .map(|&idx| {
+                if let Some((_, t)) = by_index.iter().find(|(k, _)| *k == idx) {
+                    return t.clone();
+                }
+                let (r, g, b, _) = PEC_PALETTE[idx];
+                let t = table.next().unwrap_or(([r, g, b], None));
+                by_index.push((idx, t.clone()));
+                t
+            })
+            .collect()
+    } else {
+        indices
+            .iter()
+            .map(|&idx| {
+                let (r, g, b, _) = PEC_PALETTE[idx];
+                ([r, g, b], None)
+            })
+            .collect()
+    };
+    let palette: Vec<[u8; 3]> = threads.iter().map(|t| t.0).collect();
     let mut i = cc_at + 1 + ncolors + (0x1D0 - cc as usize);
     i += 3; // stitch block length (u24)
     i += 0x0B;
@@ -291,8 +512,14 @@ fn read_pec(d: &[u8], start: usize) -> Result<StitchFile> {
             if changes == 2 { "" } else { "s" }
         ));
     }
+    bld.threads = threads.into_iter().map(|t| t.1).collect();
     let (blocks, notes) = bld.finish(&palette, true);
-    Ok(StitchFile { name, blocks, notes })
+    Ok(StitchFile {
+        name,
+        blocks,
+        notes,
+        opened: false,
+    })
 }
 
 fn read_dst(d: &[u8]) -> Result<StitchFile> {
@@ -391,16 +618,24 @@ pub(super) fn read_dst_colored(
     }
     // A color given from outside, else the header's for that thread, else
     // a stand-in.
-    let colors: Vec<[u8; 3]> = given
+    let colors: Vec<Option<[u8; 3]>> = given
         .iter()
         .zip(&thread_of)
-        .map(|(c, &t)| {
-            c.or_else(|| colors.get(t).copied())
-                .unwrap_or(DEFAULT_COLORS[t % DEFAULT_COLORS.len()])
-        })
+        .map(|(c, &t)| c.or_else(|| colors.get(t).copied()))
+        .collect();
+    bld.stand_ins = colors.iter().map(Option::is_none).collect();
+    let colors: Vec<[u8; 3]> = colors
+        .iter()
+        .zip(&thread_of)
+        .map(|(c, &t)| c.unwrap_or(DEFAULT_COLORS[t % DEFAULT_COLORS.len()]))
         .collect();
     let (blocks, notes) = bld.finish(&colors, true);
-    Ok(StitchFile { name, blocks, notes })
+    Ok(StitchFile {
+        name,
+        blocks,
+        notes,
+        opened: false,
+    })
 }
 
 /// EXP and JEF share the stitch encoding; `jump_code` differs (EXP 0x04, JEF 0x02).
@@ -471,6 +706,7 @@ fn read_jef(d: &[u8]) -> Result<StitchFile> {
         name: String::new(),
         blocks,
         notes,
+        opened: false,
     })
 }
 
@@ -503,8 +739,12 @@ impl<'a> Vp3<'a> {
     }
     /// A length-prefixed string (16-bit byte count), skipped.
     fn skip_string(&mut self) -> Result<()> {
+        self.string().map(|_| ())
+    }
+    /// A length-prefixed string (16-bit byte count).
+    fn string(&mut self) -> Result<String> {
         let n = self.u16()?;
-        self.take(n).map(|_| ())
+        Ok(String::from_utf8_lossy(self.take(n)?).into_owned())
     }
     /// A position field: thousandths of a millimetre, as 0.1 mm units.
     fn units(&mut self) -> Result<f64> {
@@ -532,6 +772,7 @@ fn read_vp3(d: &[u8]) -> Result<StitchFile> {
     let count = f.u16()?;
     let mut bld = Builder::new();
     let mut colors = Vec::new();
+    let mut threads = Vec::new();
     for k in 0..count {
         if f.at >= d.len() {
             // Fewer blocks than the header promised: keep what's there.
@@ -576,9 +817,10 @@ fn read_vp3(d: &[u8]) -> Result<StitchFile> {
             }
             colors.push(color);
             f.take(2)?; // thread type, weight
-            for _ in 0..3 {
-                f.skip_string()?; // catalog number, description, brand
-            }
+            let number = f.string()?;
+            let name = f.string()?;
+            let brand = f.string()?;
+            threads.push(FileThread::new(&brand, "", &number, &name));
             f.take(15)?; // offset to the next block, 00 01 00, stitch bytes length
             f.take(3)?; // 0A F6 00
             let Some(body) = d.get(f.at..end) else {
@@ -629,16 +871,24 @@ fn read_vp3(d: &[u8]) -> Result<StitchFile> {
         }
     }
     // (A VP3 has no mark at its end: its blocks say how long they are.)
+    bld.threads = threads;
     let (blocks, notes) = bld.finish(&colors, false);
     Ok(StitchFile {
         name: String::new(),
         blocks,
         notes,
+        opened: false,
     })
 }
 
 /// Read a machine file by extension.
 pub fn read_stitch_file(data: &[u8], ext: &str) -> Result<StitchFile> {
+    let mut file = read_any(data, ext)?;
+    file.opened = true;
+    Ok(file)
+}
+
+fn read_any(data: &[u8], ext: &str) -> Result<StitchFile> {
     match ext.to_ascii_lowercase().as_str() {
         "pes" => {
             if !data.starts_with(b"#PES") {
@@ -650,7 +900,7 @@ pub fn read_stitch_file(data: &[u8], ext: &str) -> Result<StitchFile> {
             let Ok(off) = usize::try_from(off) else {
                 bail!("PES header points before the start of the file")
             };
-            read_pec(data, off)
+            read_pec_with(data, off, pes_threads(data))
         }
         "pec" => read_pec(data, 8),
         "dst" => read_dst(data),
@@ -660,6 +910,7 @@ pub fn read_stitch_file(data: &[u8], ext: &str) -> Result<StitchFile> {
                 name: String::new(),
                 blocks,
                 notes,
+                opened: false,
             })
         }
         "jef" => read_jef(data),
@@ -711,11 +962,16 @@ fn to_svg_in_group(f: &StitchFile, group: Option<&str>) -> String {
             for run in &blk.runs {
                 let _ = writeln!(
                     s,
-                    r##"    <path id="manual" d="{}" fill="none" stroke="#{:02x}{:02x}{:02x}" stroke-width="0.4"/>"##,
+                    r##"    <path id="manual" d="{}" fill="none" stroke="#{:02x}{:02x}{:02x}" stroke-width="0.4"{}/>"##,
                     path_d(run, c),
                     blk.color[0],
                     blk.color[1],
-                    blk.color[2]
+                    blk.color[2],
+                    if f.opened {
+                        format!(r#" {THREAD_ATTR}="{}""#, attr_escape(&blk.original().format()))
+                    } else {
+                        String::new()
+                    }
                 );
             }
         }
@@ -728,10 +984,15 @@ fn to_svg_in_group(f: &StitchFile, group: Option<&str>) -> String {
             blk.color[0], blk.color[1], blk.color[2]
         );
         let _ = writeln!(s, r#"  <g id="color_{}">"#, bi + 1);
+        let original = if f.opened {
+            format!(r#" {THREAD_ATTR}="{}""#, attr_escape(&blk.original().format()))
+        } else {
+            String::new()
+        };
         for (ri, run) in blk.runs.iter().enumerate() {
             let _ = writeln!(
                 s,
-                r#"    <path id="stitches_{}_{}_manual" d="{}" fill="none" stroke="{col}" stroke-width="0.4"/>"#,
+                r#"    <path id="stitches_{}_{}_manual" d="{}" fill="none" stroke="{col}" stroke-width="0.4"{original}/>"#,
                 bi + 1,
                 ri + 1,
                 path_d(run, c)
@@ -967,6 +1228,166 @@ mod tests {
                 assert_eq!(colors, [[237, 23, 31], [10, 85, 163]]);
             }
         }
+    }
+
+    /// `pes` (a version 1 file, as ZigZag writes) with a version 6 header
+    /// listing `threads` (number, color, name, maker, line) in front of
+    /// its PEC block.
+    fn pes_v6(pes: &[u8], threads: &[(&str, [u8; 3], &str, &str, &str)]) -> Vec<u8> {
+        let pec = &pes[i32le(pes, 8).unwrap() as usize..];
+        let string = |h: &mut Vec<u8>, v: &str| {
+            h.push(v.len() as u8);
+            h.extend_from_slice(v.as_bytes());
+        };
+        let mut h = b"#PES0060".to_vec();
+        h.extend_from_slice(&[0; 4]); // the PEC block's offset, below
+        h.extend_from_slice(&[0; 4]);
+        for _ in 0..5 {
+            string(&mut h, ""); // name, category, author, keywords, comments
+        }
+        h.extend_from_slice(&[0; 36]);
+        string(&mut h, ""); // the image's name
+        h.extend_from_slice(&[0; 24]);
+        h.extend_from_slice(&[0; 6]); // no fills, motifs or feathers
+        h.extend_from_slice(&(threads.len() as u16).to_le_bytes());
+        for (number, c, name, maker, line) in threads {
+            string(&mut h, number);
+            h.extend_from_slice(c);
+            h.extend_from_slice(&[0; 5]);
+            string(&mut h, name);
+            string(&mut h, maker);
+            string(&mut h, line);
+        }
+        let at = h.len() as u32;
+        h[8..12].copy_from_slice(&at.to_le_bytes());
+        h.extend_from_slice(pec);
+        h
+    }
+
+    /// A PES that lists its threads opens in them (not the nearest in
+    /// Brother's 64-color palette), with their makers, numbers and names.
+    #[test]
+    fn a_pes_opens_in_the_threads_its_header_lists() {
+        let pes = pes::write_pes(&sample());
+        let plain = read_stitch_file(&pes, "pes").unwrap();
+        let file = pes_v6(
+            &pes,
+            &[
+                ("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "Madeira Rayon"),
+                ("61425", [0x00, 0x51, 0xb3], "R0 G81 B179", "Gunold Poly40", ""),
+            ],
+        );
+        let f = read_stitch_file(&file, "pes").unwrap();
+        assert_eq!(f.blocks.len(), 2);
+        assert_eq!(f.blocks[0].color, [0x9a, 0xb8, 0xd8]);
+        assert_eq!(f.blocks[1].color, [0x00, 0x51, 0xb3]);
+        assert_eq!(
+            f.blocks[0].thread,
+            Some(FileThread {
+                brand: "Madeira Rayon".into(),
+                number: "1147".into(),
+                name: "Light Blue".into()
+            })
+        );
+        // (A "name" that is only the color is none.)
+        let t = f.blocks[1].thread.as_ref().unwrap();
+        assert_eq!((t.brand.as_str(), t.number.as_str(), t.name.as_str()), ("Gunold Poly40", "61425", ""));
+        // The stitches are the same either way.
+        for (a, b) in f.blocks.iter().zip(&plain.blocks) {
+            assert_eq!(a.runs, b.runs);
+        }
+        // Without a list, the palette's, given but unnamed.
+        assert!(plain.blocks.iter().all(|b| b.given && b.thread.is_none()));
+        // Fewer threads listed than colors: one for each PEC color, in the
+        // order the colors first come (both blocks are the same color here,
+        // so they share the one thread).
+        let mut same = sample();
+        same.blocks[1].color = same.blocks[0].color;
+        let file = pes_v6(&pes::write_pes(&same), &[("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "")]);
+        let f = read_stitch_file(&file, "pes").unwrap();
+        assert!(f.blocks.iter().all(|b| b.color == [0x9a, 0xb8, 0xd8]));
+        // A header cut short is read as having no list.
+        let cut = &file[..30];
+        assert!(pes_threads(cut).is_empty());
+    }
+
+    /// An opened design keeps each object's thread as the file gave it:
+    /// named by it, put back in it after recoloring, saved with it.
+    #[test]
+    fn an_opened_design_keeps_its_files_threads() {
+        let file = pes_v6(
+            &pes::write_pes(&sample()),
+            &[
+                ("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "Rayon"),
+                ("1800", [0x10, 0x10, 0x10], "Black", "Madeira", "Rayon"),
+            ],
+        );
+        let f = read_stitch_file(&file, "pes").unwrap();
+        let mut doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
+        assert!(!doc.recolored_from_file() && !doc.colors_missing_from_file());
+        let t = doc.file_thread([0x9a, 0xb8, 0xd8]).unwrap();
+        assert_eq!((t.brand.as_str(), t.number.as_str()), ("Madeira Rayon", "1147"));
+        // Recolored, it isn't that thread any more; put back, it is.
+        let blue: Vec<usize> = (0..doc.shapes.len())
+            .filter(|&i| doc.shapes[i].color == [0x9a, 0xb8, 0xd8])
+            .collect();
+        assert!(!blue.is_empty());
+        for &i in &blue {
+            doc.shapes[i].color = [200, 0, 0];
+        }
+        doc.sync().unwrap();
+        assert!(doc.file_thread([200, 0, 0]).is_none());
+        assert!(doc.recolored_from_file());
+        // Saved and opened again, it still knows.
+        let mut doc = crate::document::Document::from_svg(&doc.xml, "t", None).unwrap();
+        assert!(doc.recolored_from_file());
+        assert_eq!(doc.restore_original_colors(), blue.len());
+        doc.sync().unwrap();
+        let doc = crate::document::Document::from_svg(&doc.xml, "t", None).unwrap();
+        assert!(blue.iter().all(|&i| doc.shapes[i].color == [0x9a, 0xb8, 0xd8]));
+        assert!(!doc.recolored_from_file());
+        assert_eq!(doc.file_threads().len(), 2);
+        // A design not from a file has none of this.
+        let photo = StitchFile {
+            blocks: f.blocks.clone(),
+            ..StitchFile::default()
+        };
+        assert!(!to_svg(&photo).contains(THREAD_ATTR));
+    }
+
+    /// A DST gives no colors: they're stand-ins, and that's known.
+    #[test]
+    fn a_dst_says_it_gave_no_colors() {
+        let f = read_stitch_file(&dst::write_dst(&sample()), "dst").unwrap();
+        assert!(f.blocks.iter().all(|b| !b.given && b.thread.is_none()));
+        let mut doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
+        assert!(doc.colors_missing_from_file());
+        assert_eq!(doc.restore_original_colors(), 0);
+        assert!(!doc.recolored_from_file());
+        // A VP3 gives them.
+        let f = read_stitch_file(&more::write_vp3(&sample()), "vp3").unwrap();
+        assert!(f.blocks.iter().all(|b| b.given));
+        let doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
+        assert!(!doc.colors_missing_from_file());
+    }
+
+    #[test]
+    fn original_threads_read_back_as_written() {
+        for o in [
+            OriginalThread::default(),
+            OriginalThread { color: Some([1, 2, 3]), thread: None },
+            OriginalThread {
+                color: Some([255, 0, 16]),
+                thread: Some(FileThread {
+                    brand: "Isacord".into(),
+                    number: "0700".into(),
+                    name: "Bright; White".into(),
+                }),
+            },
+        ] {
+            assert_eq!(OriginalThread::parse(&o.format()), Some(o));
+        }
+        assert_eq!(OriginalThread::parse("nonsense"), None);
     }
 
     #[test]

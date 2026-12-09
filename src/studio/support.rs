@@ -138,7 +138,7 @@ pub fn details(studio: &Studio, ctx: Option<&egui::Context>) -> Vec<(&'static st
             None => "CPU".to_string(),
         },
     ));
-    if let Some(m) = &studio.doc.settings.machine {
+    if let Some(m) = &studio.ed.doc.settings.machine {
         d.push(("Machine", m.clone()));
     }
     if let Ok(lang) = std::env::var("LANG")
@@ -208,7 +208,8 @@ impl Studio {
             .account
             .base
             .clone()
-            .unwrap_or_else(crate::share::server);
+            .or_else(crate::share::server);
+        let no_server = crate::share::no_server();
         let device = self.account.signed_in().map(|a| a.device);
         let s = &mut self.support;
         let body = request(s.topic, &s.message, &s.email, &s.details);
@@ -217,7 +218,10 @@ impl Studio {
         let _ = std::thread::Builder::new()
             .name("zigzag-support".into())
             .spawn(move || {
-                let _ = tx.send(send(&base, device.as_deref(), &body));
+                let _ = tx.send(match base {
+                    Some(base) => send(&base, device.as_deref(), &body),
+                    None => Err(no_server),
+                });
                 if let Some(c) = &ctx {
                     c.request_repaint();
                 }
@@ -236,7 +240,7 @@ impl Studio {
                 Ok(()) => {
                     self.support.sent = true;
                     self.support.message.clear();
-                    self.status = tr("Your message is on its way to ZigZag's support.").into();
+                    self.ws.status = tr("Your message is on its way to ZigZag's support.").into();
                 }
                 Err(e) => self.support.error = Some(e),
             }

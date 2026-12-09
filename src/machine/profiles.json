@@ -78,6 +78,17 @@
       "tested": false
     },
     {
+      "id": "brother-v3le",
+      "brand": "Brother",
+      "name": "Brother Innov-is V3 LE",
+      "hoops": ["200x300", "200x200"],
+      "default_hoop": "200x300",
+      "format": "pes",
+      "link": "brother-usb",
+      "source": "Retailer listings of the V3 Limited Edition (Brother UK dealers): 200 × 300 and 200 × 200 hoops included, reads PES from a USB stick, no Wireless LAN. Untested from ZigZag.",
+      "tested": false
+    },
+    {
       "id": "brother-pr",
       "brand": "Brother",
       "name": "Brother PR (6-needle)",

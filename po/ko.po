@@ -27,6 +27,10 @@ msgstr "최근 사용 열기"
 msgid "Clear Menu"
 msgstr "메뉴 지우기"
 
+#: src/studio/commands.rs
+msgid "Browse…"
+msgstr "찾아보기…"
+
 #: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Place…"
 msgstr "가져오기…"
@@ -62,6 +66,10 @@ msgstr "공유…"
 #: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "내보내기"
+
+#: src/studio/commands.rs
+msgid "Your Machine…"
+msgstr "내 자수기…"
 
 #: src/studio/commands.rs
 msgid "PES (Brother, Baby Lock: PE800, PE900, Skitch USB)"
@@ -115,7 +123,7 @@ msgstr "자수기로 보내기…"
 msgid "Edit"
 msgstr "편집"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "실행 취소"
 
@@ -172,6 +180,18 @@ msgid "Select Same Stitch Type"
 msgstr "같은 스티치 유형 선택"
 
 #: src/studio/commands.rs
+msgid "Edit Colors"
+msgstr "색상 편집"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Recolor Artwork…"
+msgstr "아트워크 다시 칠하기…"
+
+#: src/studio/commands.rs src/studio/settings.rs
+msgid "Keyboard Shortcuts…"
+msgstr "키보드 단축키…"
+
+#: src/studio/commands.rs
 msgid "Object"
 msgstr "오브젝트"
 
@@ -183,11 +203,11 @@ msgstr "스티치 유형"
 msgid "Fill"
 msgstr "채우기"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
 msgid "Satin"
 msgstr "새틴"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "런"
 
@@ -223,7 +243,7 @@ msgstr "타탄"
 msgid "Motif Fill"
 msgstr "모티프 채우기"
 
-#: src/studio/commands.rs src/studio/view_tools.rs
+#: src/editor/tools/pen.rs src/studio/commands.rs
 msgid "Manual Stitches"
 msgstr "수동 스티치"
 
@@ -703,7 +723,7 @@ msgstr "변형"
 msgid "Lettering"
 msgstr "레터링"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/sew.rs src/studio/simplify.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui.rs
 msgid "Threads"
 msgstr "실"
 
@@ -1119,7 +1139,7 @@ msgstr "모티프"
 msgid "Manual"
 msgstr "수동"
 
-#: src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
+#: src/studio/mcp_chip.rs src/studio/remote.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
 msgid "Off"
 msgstr "끔"
 
@@ -1554,6 +1574,11 @@ msgstr "기준점"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Pencil"
+msgstr "연필"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Blob Brush"
 msgstr "물방울 브러시"
 
@@ -1973,13 +1998,966 @@ msgstr "자수기"
 msgid "Language"
 msgstr "언어"
 
+#: src/cloud/designs.rs
+msgid "Recent"
+msgstr "최근"
+
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+msgid "Name"
+msgstr "이름"
+
+#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "크기"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "just now"
+msgstr "방금"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "{min} min ago"
+msgstr "{min}분 전"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "{h} h ago"
+msgstr "{h}시간 전"
+
+#: src/cloud/designs.rs src/cloud/share.rs src/studio/history.rs
+msgid "yesterday"
+msgstr "어제"
+
+#: src/cloud/designs.rs src/cloud/share.rs src/studio/history.rs
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n}일 전"
+
+#: src/cloud/designs.rs
+msgid "“{name}” isn't in the cloud any more."
+msgstr "“{name}”: 더 이상 클라우드에 없습니다."
+
+#: src/cloud/fonts.rs
+msgid "the download of {font} didn't match the catalogue (it may have been cut short)"
+msgstr "{font} 다운로드가 카탈로그와 일치하지 않습니다(중간에 끊겼을 수 있음)"
+
+#: src/cloud/fonts.rs
+msgid "there's no settings folder to keep it in"
+msgstr "보관할 설정 폴더가 없습니다"
+
+#: src/cloud/fonts.rs
+msgid "{list} and {last}"
+msgstr "{list} 및 {last}"
+
+#: src/cloud/fonts.rs
+msgid "The lettering is in a font only this computer has ({names}). Elsewhere it's shown in a font like it until that one's installed. The machine files sew the same either way."
+msgid_plural "The lettering is in fonts only this computer has ({names}). Elsewhere it's shown in fonts like them until they're installed. The machine files sew the same either way."
+msgstr[0] "레터링에 이 컴퓨터에만 있는 서체({names})가 사용되었습니다. 다른 곳에서는 해당 서체를 설치할 때까지 비슷한 서체로 표시됩니다. 자수기 파일은 어느 쪽이든 똑같이 수놓아집니다."
+
+#: src/cloud/mod.rs
+msgid "no answer"
+msgstr "응답 없음"
+
+#: src/cloud/mod.rs
+msgid "zigzag.diy answered {status}."
+msgstr "zigzag.diy 응답: {status}."
+
+#: src/cloud/mod.rs
+msgid "Couldn't reach zigzag.diy ({error})."
+msgstr "zigzag.diy에 연결할 수 없습니다({error})."
+
+#: src/cloud/mod.rs
+msgid "zigzag.diy didn't sign this computer in."
+msgstr "zigzag.diy에서 이 컴퓨터를 로그인시키지 않았습니다."
+
+#: src/cloud/share.rs
+msgid "You've been signed out. Sign in again in Settings › Account to change your shares."
+msgstr "로그아웃되었습니다. 공유를 변경하려면 설정 › 계정에서 다시 로그인하십시오."
+
+#: src/cloud/share.rs
+msgid "This computer's shares aren't known to zigzag.diy any more, so they can't be changed. Delete shares.json in ZigZag's settings folder to share as someone new."
+msgstr "zigzag.diy에서 이 컴퓨터의 공유를 더 이상 알지 못해 변경할 수 없습니다. 새 사용자로 공유하려면 ZigZag 설정 폴더의 shares.json을 삭제하십시오."
+
+#: src/cloud/share.rs
+msgid "zigzag.diy didn't make a file for it."
+msgstr "zigzag.diy에서 파일을 만들지 않았습니다."
+
+#: src/cloud/share.rs
+msgid "nothing to upload"
+msgstr "업로드할 것이 없음"
+
+#: src/cloud/share.rs
+msgid "Never expires"
+msgstr "만료 없음"
+
+#: src/cloud/share.rs
+msgid "Expired"
+msgstr "만료됨"
+
+#: src/cloud/share.rs
+msgid "Expires in {n} day"
+msgid_plural "Expires in {n} days"
+msgstr[0] "{n}일 후 만료"
+
+#: src/cloud/share.rs
+msgid "Expires in {n} hour"
+msgid_plural "Expires in {n} hours"
+msgstr[0] "{n}시간 후 만료"
+
+#: src/cloud/share.rs
+msgid "Expires within the hour"
+msgstr "1시간 이내 만료"
+
+#: src/cloud/share.rs
+msgid "today"
+msgstr "오늘"
+
+#: src/cloud/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "시안 · 고객 답변 대기 중"
+
+#: src/cloud/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "시안 · 답변 후 변경됨: 다시 대기 중"
+
+#: src/cloud/share.rs
+msgid "Proof · Approved {when}"
+msgstr "시안 · {when} 승인됨"
+
+#: src/cloud/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "시안 · {when} 수정 요청됨"
+
+#: src/editor/machines.rs
+msgid "Custom"
+msgstr "사용자 지정"
+
+#: src/editor/objects.rs
+msgid "object"
+msgstr "오브젝트"
+
+#: src/editor/objects.rs src/studio/dock.rs src/studio/layout.rs src/studio/trace_ui.rs
+msgid "{n} object"
+msgid_plural "{n} objects"
+msgstr[0] "오브젝트 {n}개"
+
+#: src/editor/sequence.rs src/studio/app.rs src/studio/dock.rs
+msgid "{n} layer"
+msgid_plural "{n} layers"
+msgstr[0] "레이어 {n}개"
+
+#: src/editor/sequence.rs src/studio/app.rs
+msgid "Moved {what} in the sewing order."
+msgstr "{what}: 자수 순서를 이동했습니다."
+
+#: src/editor/tools/agent.rs
+msgid "Select a small drawing (a line) and the shapes to fill with it."
+msgstr "작은 그림(선)과 그것으로 채울 도형을 선택하세요."
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't use it as a motif: {error}"
+msgstr "모티프로 사용할 수 없습니다: {error}"
+
+#: src/editor/tools/agent.rs
+msgid "The drawing is the motif now: set its size and layout in the Stitch panel."
+msgstr "그림이 이제 모티프입니다. 크기와 배치는 스티치 패널에서 설정하세요."
+
+#: src/editor/tools/agent.rs
+msgid "Select the line to route along and the object the thread goes to."
+msgstr "따라갈 선과 실이 향할 오브젝트를 선택하세요."
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't route it: {error}"
+msgstr "실 경로를 지정할 수 없습니다: {error}"
+
+#: src/editor/tools/agent.rs
+msgid "The thread is sewn to {name} along that line ({n} point)."
+msgid_plural "The thread is sewn to {name} along that line ({n} points)."
+msgstr[0] "실이 그 선을 따라 {name}까지 바느질됩니다(점 {n}개)."
+
+#: src/editor/tools/agent.rs
+msgid "Select an object the thread is routed to."
+msgstr "실 경로가 지정된 오브젝트를 선택하세요."
+
+#: src/editor/tools/agent.rs
+msgid "That route is straight: draw a line for it and use Route Thread Along Path."
+msgstr "그 경로는 직선입니다. 선을 그리고 '패스를 따라 실 경로 지정'을 사용하세요."
+
+#: src/editor/tools/agent.rs
+msgid "Reshape the green line, then Object › Route Thread Along Path."
+msgstr "초록 선의 모양을 바꾼 다음 오브젝트 › 패스를 따라 실 경로 지정을 선택하세요."
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't make its line: {error}"
+msgstr "선을 만들 수 없습니다: {error}"
+
+#: src/editor/tools/brush.rs
+msgid "Draw a shape freehand: it's smoothed and filled, closed if you don't close it · Alt for a straight line"
+msgstr "자유롭게 모양 그리기: 매끄럽게 다듬어 채웁니다. 닫지 않아도 닫힘 · Alt로 직선"
+
+#: src/editor/tools/brush.rs
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "선 그리기: 매끄럽게 다듬어 새틴(또는 런)으로 수놓습니다 · 시작한 곳에서 끝내면 닫힘 · Alt로 직선(Shift: 45° 단위)"
+
+#: src/editor/tools/brush.rs
+msgid "Painted a satin line {width} mm wide ({n} points)."
+msgstr "폭 {width} mm 새틴 선을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/brush.rs
+msgid "Painted a closed satin line {width} mm wide ({n} points)."
+msgstr "폭 {width} mm 닫힌 새틴 선을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/brush.rs
+msgid "Painted a running-stitch line ({n} points)."
+msgstr "런 스티치 선을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/brush.rs
+msgid "Painted a closed running-stitch line ({n} points)."
+msgstr "닫힌 런 스티치 선을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/brush.rs
+msgid "Couldn't add the line: {error}"
+msgstr "선을 추가할 수 없습니다: {error}"
+
+#: src/editor/tools/brush.rs
+msgid "Draw round a shape to fill it."
+msgstr "채우려면 모양을 둘러 그리세요."
+
+#: src/editor/tools/brush.rs
+msgid "Drew a filled shape."
+msgstr "채운 모양을 그렸습니다."
+
+#: src/editor/tools/brush.rs
+msgid "Drew a running-stitch line."
+msgstr "런 스티치 선을 그렸습니다."
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Width"
+msgstr "폭"
+
+#: src/editor/tools/brush.rs
+msgid "Satin column width. Keep it under 7 mm."
+msgstr "새틴 열의 폭. 7 mm 미만으로 유지하십시오."
+
+#: src/editor/tools/brush.rs src/editor/tools/build_tools.rs src/editor/tools/path_tools.rs
+msgid "Smoothness"
+msgstr "매끄러움"
+
+#: src/editor/tools/brush.rs src/editor/tools/build_tools.rs
+msgid "How much of the hand's wobble is taken out"
+msgstr "손떨림을 얼마나 없앨지"
+
+#: src/editor/tools/build_tools.rs
+msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
+msgstr "채운 모양을 완전히 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
+
+#: src/editor/tools/build_tools.rs
+msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
+msgstr "선택한 모양을 완전히 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
+
+#: src/editor/tools/build_tools.rs
+msgid "Cut into {n} piece."
+msgid_plural "Cut into {n} pieces."
+msgstr[0] "{n}조각으로 잘랐습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing cut: {error}."
+msgstr "자르지 않음: {error}."
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "지울 곳을 드래그 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "선택한 도형 위를 드래그해 지우기 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "지우개 아래에 선택한 도형이 없습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "지우개 아래에 아무것도 없습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "오브젝트 {n}개의 일부를 지웠습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "오브젝트 {n}개를 모두 지웠습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "지울 수 없음: {error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "지우개의 너비. [ 와 ]로도 바꿀 수 있습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "패스의 윤곽선을 클릭하면 그곳에서 자릅니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "선을 클릭해 둘로 자르거나, 도형의 윤곽선을 클릭해 그곳을 엽니다"
+
+#: src/editor/tools/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "그곳에서 윤곽선을 열었습니다: 자른 곳에서 시작하고 끝납니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Cut the line in two."
+msgstr "선을 둘로 잘랐습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "그곳에서 자를 수 없음: {error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
+msgstr "채운 모양 칠하기: 닿은 같은 실의 채우기와 합쳐집니다 · [ 및 ]로 브러시 크기 조절"
+
+#: src/editor/tools/build_tools.rs
+msgid "Painted onto the fill it touched."
+msgstr "닿은 채우기에 칠했습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Painted a new fill."
+msgstr "새 채우기를 칠했습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't paint that: {error}"
+msgstr "칠할 수 없습니다: {error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "How wide the brush paints. [ and ] change it too."
+msgstr "브러시가 칠하는 폭. [ 및 ]로도 바꿀 수 있습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Select overlapping shapes first (V), then drag across their parts here"
+msgstr "먼저 겹친 모양을 선택한(V) 다음 여기서 부분을 가로질러 드래그"
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag across parts to make one shape of them · click a part to make it a shape of its own · Alt takes parts away"
+msgstr "부분을 가로질러 드래그하면 하나의 모양으로 · 부분을 클릭하면 별도의 모양으로 · Alt를 누르면 부분 제거"
+
+#: src/editor/tools/build_tools.rs
+msgid "Took those parts away."
+msgstr "해당 부분을 제거했습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Made one shape of those parts."
+msgstr "해당 부분을 하나의 모양으로 만들었습니다."
+
+#: src/editor/tools/column.rs
+msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
+msgstr "컬럼의 한쪽 가장자리를 클릭한 다음 반대쪽을 클릭하세요. 한 쌍마다 가로지르는 스티치가 됩니다 · 클릭은 모퉁이, 오른쪽 클릭은 곡선"
+
+#: src/editor/tools/column.rs
+msgid "Click one edge of the column, then the other: each pair is a stitch across it"
+msgstr "컬럼의 한쪽 가장자리를 클릭한 다음 반대쪽을 클릭하세요. 한 쌍마다 가로지르는 스티치가 됩니다"
+
+#: src/editor/tools/column.rs
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "반대쪽 가장자리를 클릭하세요. 여기의 스티치는 점에서 점으로 놓입니다 · Shift: 정반대편 또는 45° 단위"
+
+#: src/editor/tools/column.rs
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "더 나아가 다음 쌍을 클릭(클릭: 모퉁이, 오른쪽 클릭: 곡선, Shift: 45° 단위) · 점을 드래그해 이동 · Backspace로 마지막 점 취소 · Enter로 컬럼 끝내기"
+
+#: src/editor/tools/column.rs
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "더 나아가 다음 쌍을 클릭(Alt 클릭: 모퉁이, Shift: 45° 단위) · 점을 드래그해 이동 · Backspace로 마지막 점 취소 · Enter로 컬럼 끝내기"
+
+#: src/editor/tools/column.rs
+msgid "A column needs two pairs of points: nothing drawn."
+msgstr "컬럼에는 점 두 쌍이 필요합니다. 아무것도 그리지 않았습니다."
+
+#: src/editor/tools/column.rs
+msgid "Drew a satin column with {n} rung."
+msgid_plural "Drew a satin column with {n} rungs."
+msgstr[0] "가로대 {n}개인 새틴 컬럼을 그렸습니다."
+
+#: src/editor/tools/column.rs
+msgid "Couldn't add the column: {error}"
+msgstr "컬럼을 추가할 수 없습니다: {error}"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Added a point."
+msgstr "점을 추가했습니다."
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Moved points."
+msgstr "점을 이동했습니다."
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_tools.rs src/editor/tools/pen.rs
+msgid "Closed the path."
+msgstr "패스를 닫았습니다."
+
+#: src/editor/tools/curvature.rs src/editor/tools/pen.rs
+msgid "Extended the path ({n} point)."
+msgid_plural "Extended the path ({n} points)."
+msgstr[0] "패스를 연장했습니다(점 {n}개)."
+
+#: src/editor/tools/curvature.rs
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "클릭하면 이 끝에서 이어집니다(Alt 클릭: 모퉁이, Shift: 45° 단위) · 반대쪽 끝을 클릭해 닫기 · Enter로 끝 놓기"
+
+#: src/editor/tools/curvature.rs
+msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
+msgstr "점을 드래그해 이동 · 두 번 클릭해 매끄러운 점과 모퉁이 전환 · 윤곽선을 클릭해 점 추가 · Backspace로 고른 점 삭제 · 떨어진 곳을 클릭해 그리기"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Made a corner point."
+msgstr "모퉁이 점을 만들었습니다."
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Made a smooth point."
+msgstr "매끄러운 점을 만들었습니다."
+
+#: src/editor/tools/curvature.rs
+msgid "Drew a shape through {n} point."
+msgid_plural "Drew a shape through {n} points."
+msgstr[0] "{n}개의 점을 지나는 도형을 그렸습니다."
+
+#: src/editor/tools/curvature.rs
+msgid "Drew a line through {n} point."
+msgid_plural "Drew a line through {n} points."
+msgstr[0] "{n}개의 점을 지나는 선을 그렸습니다."
+
+#: src/editor/tools/curvature.rs src/editor/tools/pen.rs
+msgid "Couldn't add the drawing: {error}"
+msgstr "그림을 추가할 수 없습니다: {error}"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Click an object first, to read its thread and settings."
+msgstr "먼저 오브젝트를 클릭해 실과 설정을 읽으세요."
+
+#: src/editor/tools/eyedropper.rs
+msgid "Read {object}: Alt-click an object to give it this thread and these settings."
+msgstr "{object}을(를) 읽었습니다. Alt 키를 누른 채 오브젝트를 클릭하면 이 실과 설정이 적용됩니다."
+
+#: src/editor/tools/eyedropper.rs
+msgid "Nothing to change: it's sewn that way already."
+msgstr "바꿀 것이 없습니다. 이미 그렇게 바느질됩니다."
+
+#: src/editor/tools/eyedropper.rs
+msgid "Eyedropper: {n} object given the thread."
+msgid_plural "Eyedropper: {n} objects given the thread."
+msgstr[0] "스포이드: 오브젝트 {n}개에 실을 적용했습니다."
+
+#: src/editor/tools/eyedropper.rs
+msgid "Eyedropper: {n} object given the thread and stitch settings."
+msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
+msgstr[0] "스포이드: 오브젝트 {n}개에 실과 스티치 설정을 적용했습니다."
+
+#: src/editor/tools/lasso.rs
+msgid "{n} needle point selected."
+msgid_plural "{n} needle points selected."
+msgstr[0] "바늘 땀 {n}개를 선택했습니다."
+
+#: src/editor/tools/lasso.rs
+msgid "{n} point of {object} selected."
+msgid_plural "{n} points of {object} selected."
+msgstr[0] "{object}의 점 {n}개를 선택했습니다."
+
+#: src/editor/tools/lasso.rs src/studio/dock.rs
+msgid "Nothing selected."
+msgstr "선택 항목이 없습니다."
+
+#: src/editor/tools/lasso.rs
+msgid "{n} object selected."
+msgid_plural "{n} objects selected."
+msgstr[0] "오브젝트 {n}개를 선택했습니다."
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't copy: {error}"
+msgstr "복사할 수 없습니다: {error}"
+
+#: src/editor/tools/layout.rs
+msgid "Pasted {n} object."
+msgid_plural "Pasted {n} objects."
+msgstr[0] "오브젝트 {n}개를 붙여넣었습니다."
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't paste: {error}"
+msgstr "붙여넣을 수 없습니다: {error}"
+
+#: src/editor/tools/layout.rs src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/reference_images.rs
+msgid "Couldn't change it: {error}"
+msgstr "바꿀 수 없습니다: {error}"
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't duplicate: {error}"
+msgstr "복제할 수 없습니다: {error}"
+
+#: src/editor/tools/layout.rs
+msgid "Deleted {object}, with the path it was on."
+msgstr "삭제함: {object} 및 텍스트가 있던 패스."
+
+#: src/editor/tools/layout.rs
+msgid "Deleted {object}."
+msgstr "삭제함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't delete: {error}"
+msgstr "삭제할 수 없습니다: {error}"
+
+#: src/editor/tools/layout.rs
+msgid "Moved {object}."
+msgstr "이동함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Nudged {object}."
+msgstr "조금 이동함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Resized {object}."
+msgstr "크기 조절함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Rotated {object}."
+msgstr "회전함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Flipped {object}."
+msgstr "뒤집음: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Centered {object}."
+msgstr "가운데에 배치함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Fitted {object}."
+msgstr "맞춤: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Transformed {object}."
+msgstr "변형함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Transformed again: {object}."
+msgstr "다시 변형함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Copied {object}."
+msgstr "복사함: {object}."
+
+#: src/editor/tools/layout.rs
+msgid "Duplicated {object}."
+msgstr "복제함: {object}."
+
+#: src/editor/tools/path_edit.rs
+msgid "A connection's ends stay where the thread leaves one object and begins the next."
+msgstr "연결의 양 끝은 실이 한 개체를 떠나고 다음 개체가 시작되는 곳에 그대로 있습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Couldn't edit the path: {error}"
+msgstr "패스를 편집할 수 없습니다: {error}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Reshaped the curve."
+msgstr "곡선 모양을 변경했습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Rounded the corners."
+msgstr "모퉁이를 둥글게 했습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Made the corners sharp."
+msgstr "모퉁이를 뾰족하게 했습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Couldn't round the corners: {error}"
+msgstr "모퉁이를 둥글게 할 수 없습니다: {error}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag a corner's circle to round every corner."
+msgstr "모퉁이의 원을 드래그하면 모든 모퉁이가 둥글게 됩니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag to round just this corner. Shift-click picks more; click it again for all of them."
+msgstr "드래그하면 이 모퉁이만 둥글게 됩니다. Shift-클릭으로 더 선택하고, 다시 클릭하면 전체가 선택됩니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag to round this {n} corner."
+msgid_plural "Drag to round these {n} corners."
+msgstr[0] "드래그하여 모퉁이 {n}개를 둥글게 합니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Already a corner: drag from it to pull out handles."
+msgstr "이미 모퉁이입니다. 드래그하면 핸들을 끌어낼 수 있습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Took the handle in."
+msgstr "핸들을 거두었습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "This object has no points to edit."
+msgstr "이 오브젝트에는 편집할 점이 없습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Click a path's outline to add a point."
+msgstr "패스의 윤곽선을 클릭하여 점을 추가하십시오."
+
+#: src/editor/tools/path_edit.rs
+msgid "Click a path's point to delete it."
+msgstr "패스의 점을 클릭하여 삭제하십시오."
+
+#: src/editor/tools/path_edit.rs
+msgid "Click on the outline to add a point there."
+msgstr "윤곽선을 클릭하여 그곳에 점을 추가하십시오."
+
+#: src/editor/tools/path_edit.rs src/editor/tools/select.rs src/studio/curvature.rs
+msgid "Deleted a point."
+msgstr "점을 삭제했습니다."
+
+#: src/editor/tools/path_edit.rs
+msgid "Click on a point to delete it."
+msgstr "점을 클릭하여 삭제하십시오."
+
+#: src/editor/tools/path_edit.rs
+msgid "Radius {radius}"
+msgstr "반경 {radius}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Deleted {n} point."
+msgid_plural "Deleted {n} points."
+msgstr[0] "점 {n}개를 삭제했습니다."
+
+#: src/editor/tools/path_edit.rs src/editor/tools/pen.rs
+msgid "Converted the point."
+msgstr "점을 변환했습니다."
+
+#: src/editor/tools/path_text.rs
+msgid "Click a path, or a shape's edge, to put text along it."
+msgstr "패스나 도형의 가장자리를 클릭하면 그 위에 텍스트를 배치합니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Drag along a selected path to smooth it: fewer points, smoother curves · drag again for more"
+msgstr "선택한 패스를 따라 드래그하여 매끄럽게: 점은 적게, 곡선은 매끄럽게 · 다시 드래그하면 더 매끄럽게"
+
+#: src/editor/tools/path_tools.rs
+msgid "Drag across a selected path to erase that part of it"
+msgstr "선택한 패스를 가로질러 드래그하여 그 부분 지우기"
+
+#: src/editor/tools/path_tools.rs
+msgid "Scrub between two open ends to join them (selected paths, or any) · an open path's own ends close it"
+msgstr "열린 두 끝 사이를 문질러 연결(선택한 패스 또는 아무 패스) · 열린 패스의 두 끝이면 패스가 닫힘"
+
+#: src/editor/tools/path_tools.rs
+msgid "How far a stroke may move the path to smooth it: right for smoother, left to stay closer"
+msgstr "매끄럽게 할 때 획이 패스를 얼마나 옮길 수 있는지: 오른쪽은 더 매끄럽게, 왼쪽은 원본에 더 가깝게"
+
+#: src/editor/tools/path_tools.rs
+msgid "Select a path first (or start the drag on one)."
+msgstr "먼저 패스를 선택하십시오(또는 패스 위에서 드래그를 시작)."
+
+#: src/editor/tools/path_tools.rs
+msgid "Already smooth there."
+msgstr "이미 매끄럽습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Nothing of the selected paths under the eraser."
+msgstr "지우개 아래에 선택한 패스가 없습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Smoothed {n} path."
+msgid_plural "Smoothed {n} paths."
+msgstr[0] "패스 {n}개를 매끄럽게 했습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Erased part of {n} path."
+msgid_plural "Erased part of {n} paths."
+msgstr[0] "패스 {n}개의 일부를 지웠습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Erased {n} path entirely."
+msgid_plural "Erased {n} paths entirely."
+msgstr[0] "패스 {n}개를 완전히 지웠습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Couldn't change the path: {error}"
+msgstr "패스를 변경할 수 없습니다: {error}"
+
+#: src/editor/tools/path_tools.rs
+msgid "Scrub from one open end to another to join them."
+msgstr "열린 끝에서 다른 끝으로 문질러 연결하십시오."
+
+#: src/editor/tools/path_tools.rs
+msgid "Joined."
+msgstr "연결했습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Couldn't join: {error}"
+msgstr "연결할 수 없습니다: {error}"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} stray point"
+msgid_plural "{n} stray points"
+msgstr[0] "남은 점 {n}개"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} tiny object"
+msgid_plural "{n} tiny objects"
+msgstr[0] "아주 작은 오브젝트 {n}개"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} extra point"
+msgid_plural "{n} extra points"
+msgstr[0] "불필요한 점 {n}개"
+
+#: src/editor/tools/path_tools.rs
+msgid "Nothing to clean up."
+msgstr "정리할 것이 없습니다."
+
+#: src/editor/tools/path_tools.rs
+msgid "Removed {list}."
+msgstr "제거함: {list}."
+
+#: src/editor/tools/pen.rs
+msgid "Shape or Line"
+msgstr "모양 또는 선"
+
+#: src/editor/tools/pen.rs
+msgid "Couldn't extend the path: {error}"
+msgstr "패스를 연장할 수 없습니다: {error}"
+
+#: src/editor/tools/pen.rs
+msgid "Drew a shape ({n} point)."
+msgid_plural "Drew a shape ({n} points)."
+msgstr[0] "모양을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/pen.rs
+msgid "Drew a line ({n} point)."
+msgid_plural "Drew a line ({n} points)."
+msgstr[0] "선을 그렸습니다(점 {n}개)."
+
+#: src/editor/tools/pen.rs
+msgid "Joined the paths ({n} point)."
+msgid_plural "Joined the paths ({n} points)."
+msgstr[0] "패스를 연결했습니다(점 {n}개)."
+
+#: src/editor/tools/pen.rs
+msgid "Couldn't join the paths: {error}"
+msgstr "패스를 연결할 수 없습니다: {error}"
+
+#: src/editor/tools/rotate.rs
+msgid "Click an object to rotate it"
+msgstr "회전할 오브젝트를 클릭하십시오"
+
+#: src/editor/tools/rotate.rs
+msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
+msgstr "클릭하여 기준점 설정 · 드래그하여 회전 · Shift: 45° 단위 · Option: 복사본 · Option-클릭으로 정확한 각도"
+
+#: src/editor/tools/select.rs
+msgid "Drag a point of the line to bend it, or an end to turn it."
+msgstr "선의 점을 드래그해 구부리거나, 끝을 드래그해 돌립니다."
+
+#: src/editor/tools/select.rs
+msgid "Drag a point of the connection to move it, or a straight stretch to pull a point out of it."
+msgstr "연결의 점을 드래그해 옮기거나, 곧은 구간을 드래그해 점을 끌어냅니다."
+
+#: src/editor/tools/select.rs
+msgid "{angle}° copy"
+msgstr "{angle}° 복사본"
+
+#: src/editor/tools/shapes.rs
+msgid "{size} across · {n} side"
+msgid_plural "{size} across · {n} sides"
+msgstr[0] "지름 {size} · 변 {n}개"
+
+#: src/editor/tools/shapes.rs
+msgid "{size} across · {n} point"
+msgid_plural "{size} across · {n} points"
+msgstr[0] "지름 {size} · 꼭짓점 {n}개"
+
+#: src/editor/tools/shapes.rs
+msgid "Drag to draw · Option: from the center · Shift: square, circle, upright or 45° · arrow keys while dragging: sides or points · click to type a size"
+msgstr "드래그하여 그리기 · Option: 중앙에서 · Shift: 정사각형, 원, 수직 또는 45° · 드래그 중 화살표 키: 변 또는 꼭짓점 수 · 클릭하여 크기 입력"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a rectangle ({what})."
+msgstr "사각형을 그렸습니다({what})."
+
+#: src/editor/tools/shapes.rs
+msgid "Drew an ellipse ({what})."
+msgstr "타원을 그렸습니다({what})."
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a polygon ({what})."
+msgstr "다각형을 그렸습니다({what})."
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a star ({what})."
+msgstr "별을 그렸습니다({what})."
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a line ({what})."
+msgstr "선을 그렸습니다({what})."
+
+#: src/editor/tools/shapes.rs
+msgid "Couldn't add the shape: {error}"
+msgstr "모양을 추가할 수 없습니다: {error}"
+
+#: src/editor/tools/shapes.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs
+msgid "Corners"
+msgstr "모퉁이"
+
+#: src/editor/tools/shapes.rs
+msgid "Sides"
+msgstr "변"
+
+#: src/editor/tools/shapes.rs
+msgctxt "star"
+msgid "Points"
+msgstr "꼭짓점"
+
+#: src/editor/tools/shapes.rs
+msgid "Inner"
+msgstr "안쪽"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Select one object to edit its stitches."
+msgstr "스티치를 편집하려면 오브젝트를 하나 선택하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
+msgstr "텍스트는 텍스트로 편집합니다. 문자 › 윤곽선 만들기로 도형으로 바꾸면 그 스티치를 편집할 수 있습니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object isn't sewn: it has no stitches to edit."
+msgstr "이 오브젝트는 수놓지 않습니다. 편집할 스티치가 없습니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object is sewn in several threads or steps: its stitches can't be edited one by one."
+msgstr "이 오브젝트는 여러 실 또는 단계로 수놓습니다. 스티치를 하나씩 편집할 수 없습니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object's stitches can't be edited one by one."
+msgstr "이 오브젝트의 스티치는 하나씩 편집할 수 없습니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "‘{name}’의 스티치를 편집하는 중입니다: 가장자리 새틴. 위치 선과 고정 스티치는 언더레이를 체크하면 나옵니다. 마치면 Esc."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
+msgstr "‘{name}’의 스티치를 편집하는 중입니다. 바늘 땀을 드래그해 옮기세요. +는 추가, -는 제거. 마치면 Esc."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "The stitches are still being worked out. Try again in a moment."
+msgstr "스티치를 아직 계산하는 중입니다. 잠시 후 다시 시도하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That edit wasn't kept: needle points can be moved, added and taken out here."
+msgstr "이 편집은 반영되지 않았습니다. 여기서는 바늘 땀을 옮기고 추가하고 제거할 수 있습니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "An object keeps at least two needle points. To leave it out, set it to Don't Stitch."
+msgstr "오브젝트에는 바늘 땀이 두 개 이상 있어야 합니다. 빼려면 스티치 안 함으로 설정하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "{what} This object is now sewn as edited: changing its shape or a stitch setting makes its stitches again."
+msgstr "{what} 이제 이 오브젝트는 편집한 대로 수놓습니다. 모양이나 스티치 설정을 바꾸면 스티치를 다시 만듭니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Couldn't edit: {error}"
+msgstr "편집할 수 없습니다: {error}"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Discarded the stitch edits of {n} object: its stitches are made again."
+msgid_plural "Discarded the stitch edits of {n} objects: their stitches are made again."
+msgstr[0] "오브젝트 {n}개의 스티치 편집 내용을 버렸습니다. 스티치를 다시 만듭니다."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Pick a needle point first."
+msgstr "먼저 바늘 땀을 선택하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "그 줄의 마지막 바늘 땀입니다. 앞에 하나 추가한 다음 드래그하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "그 줄의 첫 바늘 땀입니다. 뒤에 하나 추가한 다음 드래그하세요."
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "바늘 땀 {n}개를 추가했습니다."
+
+#: src/editor/tools/strip.rs
+msgid "Direct Selection Tools"
+msgstr "직접 선택 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Pen Tools"
+msgstr "펜 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Shape Tools"
+msgstr "모양 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Brush Tools"
+msgstr "브러시 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Shape Builder Tools"
+msgstr "도형 구성 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Eyedropper Tools"
+msgstr "스포이드 도구"
+
+#: src/editor/tools/strip.rs
+msgid "Type Tools"
+msgstr "문자 도구"
+
+#: src/editor/tools/view_tools.rs
+msgid "Cancelled."
+msgstr "취소했습니다."
+
+#: src/editor/tools/view_tools.rs
+msgid "Sewing starts there. Drag the marker to move it."
+msgstr "여기서 수놓기가 시작됩니다. 마커를 드래그하여 이동합니다."
+
+#: src/editor/tools/view_tools.rs
+msgid "Sewing ends there. Drag the marker to move it."
+msgstr "여기서 수놓기가 끝납니다. 마커를 드래그하여 이동합니다."
+
+#: src/editor/tools/view_tools.rs
+msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
+msgstr "D  {distance}\n각도  {angle}°\nW  {width}    H  {height}"
+
+#: src/editor/workspace.rs
+msgid "Undone."
+msgstr "실행 취소했습니다."
+
+#: src/editor/workspace.rs
+msgid "Redone."
+msgstr "실행 복귀했습니다."
+
+#: src/editor/workspace.rs
+msgid "The stitch edits of {n} object are gone: its stitches were made again. Undo brings them back."
+msgid_plural "The stitch edits of {n} objects are gone: their stitches were made again. Undo brings them back."
+msgstr[0] "오브젝트 {n}개의 스티치 편집 내용이 사라졌습니다. 스티치를 다시 만들었기 때문입니다. 실행 취소하면 되돌아옵니다."
+
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
 msgstr "버전 {version} · SVG를 기계 자수로"
 
-#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
+#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
 msgid "OK"
 msgstr "확인"
+
+#: src/studio/account.rs
+msgid "We sent a new code. Use the newest one."
+msgstr "새 코드를 보냈습니다. 가장 최근 코드를 사용하세요."
 
 #: src/studio/account.rs
 msgid "Signed in as {email}."
@@ -2001,7 +2979,7 @@ msgstr "로그인 계정"
 msgid "Screen name"
 msgstr "표시 이름"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/recolor_artwork.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "취소"
 
@@ -2030,8 +3008,8 @@ msgid "Sign In"
 msgstr "로그인"
 
 #: src/studio/account.rs
-msgid "Sign in to save designs to the cloud and open them on any computer or iPad, and to change the designs you've shared. We'll email you a code; no password."
-msgstr "로그인하면 디자인을 클라우드에 저장하고 어느 컴퓨터나 iPad에서든 열 수 있으며, 공유한 디자인도 변경할 수 있습니다. 비밀번호 없이 이메일로 코드를 보내 드립니다."
+msgid "Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."
+msgstr "로그인하면 디자인을 클라우드에 저장하고 어느 컴퓨터에서든 열 수 있으며, 공유한 디자인도 변경할 수 있습니다. 비밀번호 없이 이메일로 코드를 보내 드립니다."
 
 #: src/studio/account.rs
 msgid "Code"
@@ -2045,9 +3023,21 @@ msgstr "계속"
 msgid "Use Another Email"
 msgstr "다른 이메일 사용"
 
+#: src/studio/account.rs src/studio/sew.rs src/studio/wlan.rs
+msgid "Send Again"
+msgstr "다시 보내기"
+
+#: src/studio/account.rs
+msgid "Another code can be sent a minute after the last."
+msgstr "다음 코드는 마지막 코드로부터 1분 후에 보낼 수 있습니다."
+
 #: src/studio/account.rs
 msgid "We sent a 6-digit code to {email}. It works for 10 minutes."
 msgstr "{email}(으)로 6자리 코드를 보냈습니다. 10분 동안 유효합니다."
+
+#: src/studio/account.rs
+msgid "Nothing there? Check your spam folder and that the address is spelled right."
+msgstr "받지 못했나요? 스팸함과 주소 철자를 확인하세요."
 
 #: src/studio/account.rs
 msgid "Talking to zigzag.diy…"
@@ -2114,7 +3104,7 @@ msgstr[0] "{n}단계"
 msgid "No longer kept"
 msgstr "더 이상 보관되지 않음"
 
-#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+#: src/studio/agent.rs src/studio/browse.rs src/studio/library.rs src/studio/trace_ui.rs
 msgid "Open"
 msgstr "열기"
 
@@ -2402,8 +3392,8 @@ msgid "Remove image"
 msgstr "이미지 제거"
 
 #: src/studio/agent.rs
-msgid "Describe a design, or a change…"
-msgstr "디자인이나 변경 사항을 설명하십시오…"
+msgid "Describe a design…"
+msgstr "디자인을 설명하십시오…"
 
 #: src/studio/agent.rs
 msgid "Prompt"
@@ -2570,20 +3560,12 @@ msgid "Checking the code…"
 msgstr "코드 확인 중…"
 
 #: src/studio/agent.rs
-msgid "Waiting for you in the sign-in window…"
-msgstr "로그인 윈도우에서 기다리는 중…"
-
-#: src/studio/agent.rs
 msgid "Waiting for you in your browser…"
 msgstr "브라우저에서 기다리는 중…"
 
 #: src/studio/agent.rs
 msgid "Sign in to {agent}"
 msgstr "{agent}에 로그인"
-
-#: src/studio/agent.rs
-msgid "Sign in with your Google account in that window, within a minute."
-msgstr "1분 이내에 해당 윈도우에서 Google 계정으로 로그인하십시오."
 
 #: src/studio/agent.rs
 msgid "Sign in with your Google account, then paste the code here within a minute."
@@ -2710,25 +3692,13 @@ msgstr "{file} 열림. 자수틀보다 커서 {percent}%로 축소했습니다. 
 msgid "Couldn't open {file}: {error}"
 msgstr "{file}을(를) 열 수 없습니다: {error}"
 
-#: src/studio/app.rs src/studio/planner.rs
+#: src/studio/app.rs
 msgid "Couldn't update the stitches ({error}); showing the last plan."
 msgstr "스티치를 업데이트할 수 없습니다({error}). 마지막 계획을 표시합니다."
 
 #: src/studio/app.rs
-msgid "Undone."
-msgstr "실행 취소했습니다."
-
-#: src/studio/app.rs
-msgid "Redone."
-msgstr "실행 복귀했습니다."
-
-#: src/studio/app.rs
 msgid "Showing lengths in {unit}."
 msgstr "길이를 {unit} 단위로 표시합니다."
-
-#: src/studio/app.rs
-msgid "Custom"
-msgstr "사용자 지정"
 
 #: src/studio/app.rs
 msgid "Saved {file} (settings are stored in the object names)"
@@ -2772,11 +3742,6 @@ msgstr "방향 반전: 이제 반대쪽 끝에서부터 수놓습니다."
 msgid "Couldn't reverse: {error}"
 msgstr "방향을 반전할 수 없습니다: {error}"
 
-#: src/studio/app.rs src/studio/dock.rs
-msgid "{n} layer"
-msgid_plural "{n} layers"
-msgstr[0] "레이어 {n}개"
-
 #: src/studio/app.rs
 msgid "Moved {what} into {group}."
 msgstr "{what}: {group} 그룹으로 이동했습니다."
@@ -2814,10 +3779,6 @@ msgstr[0] "레이어 {n}개를 그룹에서 꺼냈습니다."
 #: src/studio/app.rs
 msgid "Couldn't ungroup: {error}"
 msgstr "그룹을 해제할 수 없습니다: {error}"
-
-#: src/studio/app.rs src/studio/dock.rs
-msgid "Moved {what} in the sewing order."
-msgstr "{what}: 자수 순서를 이동했습니다."
 
 #: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
@@ -2871,18 +3832,6 @@ msgstr "그룹 나가기"
 #: src/studio/app.rs
 msgid "Leave this group (Esc)"
 msgstr "이 그룹에서 나가기(Esc)"
-
-#: src/studio/app.rs
-msgid "Drag a point of the line to bend it, or an end to turn it."
-msgstr "선의 점을 드래그해 구부리거나, 끝을 드래그해 돌립니다."
-
-#: src/studio/app.rs src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Deleted a point."
-msgstr "점을 삭제했습니다."
-
-#: src/studio/app.rs
-msgid "Drag a point of the connection to move it, or a straight stretch to pull a point out of it."
-msgstr "연결의 점을 드래그해 옮기거나, 곧은 구간을 드래그해 점을 끌어냅니다."
 
 #: src/studio/app.rs
 msgid "Click a path's outline to add a point · Option deletes points instead"
@@ -2958,156 +3907,94 @@ msgstr "{file}을(를) 첨부할 수 없습니다: {error}"
 msgid "Couldn't attach that: {error}"
 msgstr "첨부할 수 없습니다: {error}"
 
-#: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
-msgstr "선 그리기: 매끄럽게 다듬어 새틴(또는 런)으로 수놓습니다 · 시작한 곳에서 끝내면 닫힘 · Alt로 직선(Shift: 45° 단위)"
+#: src/studio/browse.rs
+msgid "couldn't be read"
+msgstr "읽을 수 없습니다"
 
-#: src/studio/brush.rs
-msgid "Painted a satin line {width} mm wide ({n} points)."
-msgstr "폭 {width} mm 새틴 선을 그렸습니다(점 {n}개)."
+#: src/studio/browse.rs
+msgid "Too big to be a machine file."
+msgstr "자수기 파일이라기엔 너무 큽니다."
 
-#: src/studio/brush.rs
-msgid "Painted a closed satin line {width} mm wide ({n} points)."
-msgstr "폭 {width} mm 닫힌 새틴 선을 그렸습니다(점 {n}개)."
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan.rs
+msgid "Refresh"
+msgstr "새로 고침"
 
-#: src/studio/brush.rs
-msgid "Painted a running-stitch line ({n} points)."
-msgstr "런 스티치 선을 그렸습니다(점 {n}개)."
+#: src/studio/browse.rs
+msgid "Enclosing Folder"
+msgstr "상위 폴더"
 
-#: src/studio/brush.rs
-msgid "Painted a closed running-stitch line ({n} points)."
-msgstr "닫힌 런 스티치 선을 그렸습니다(점 {n}개)."
+#: src/studio/browse.rs
+msgid "Choose Folder…"
+msgstr "폴더 선택…"
 
-#: src/studio/brush.rs
-msgid "Couldn't add the line: {error}"
-msgstr "선을 추가할 수 없습니다: {error}"
+#: src/studio/browse.rs
+msgid "Choose a folder to see the embroidery files in it."
+msgstr "폴더를 선택하면 그 안의 자수 파일이 보입니다."
 
-#: src/studio/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Width"
-msgstr "폭"
+#: src/studio/browse.rs
+msgid "Looking in the folder…"
+msgstr "폴더를 읽는 중…"
 
-#: src/studio/brush.rs
-msgid "Satin column width. Keep it under 7 mm."
-msgstr "새틴 열의 폭. 7 mm 미만으로 유지하십시오."
+#: src/studio/browse.rs
+msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
+msgstr "여기에 자수 파일이 없습니다. ZigZag는 PES, PEC, DST, EXP, JEF, VP3, CSE 파일과 그 파일이 있을 수 있는 폴더를 보여 줍니다."
 
-#: src/studio/brush.rs src/studio/build_tools.rs src/studio/path_tools.rs
-msgid "Smoothness"
-msgstr "매끄러움"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "수정일"
 
-#: src/studio/brush.rs src/studio/build_tools.rs
-msgid "How much of the hand's wobble is taken out"
-msgstr "손떨림을 얼마나 없앨지"
+#: src/studio/browse.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "디자인 {n}개"
 
-#: src/studio/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "채운 모양을 완전히 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
+#: src/studio/browse.rs
+msgid "{designs}, {folders}"
+msgstr "{designs}, {folders}"
 
-#: src/studio/build_tools.rs
-msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
-msgstr "선택한 모양을 완전히 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
+#: src/studio/browse.rs
+msgid "{n} folder"
+msgid_plural "{n} folders"
+msgstr[0] "폴더 {n}개"
 
-#: src/studio/build_tools.rs
-msgid "Cut into {n} piece."
-msgid_plural "Cut into {n} pieces."
-msgstr[0] "{n}조각으로 잘랐습니다."
+#: src/studio/browse.rs
+msgid "Place in This Design"
+msgstr "이 디자인으로 가져오기"
 
-#: src/studio/build_tools.rs
-msgid "Nothing cut: {error}."
-msgstr "자르지 않음: {error}."
+#: src/studio/browse.rs
+msgid "Show in Finder"
+msgstr "Finder에서 보기"
 
-#: src/studio/build_tools.rs
-msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
-msgstr "지울 곳을 드래그 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+#: src/studio/browse.rs
+msgid "Show in Explorer"
+msgstr "탐색기에서 보기"
 
-#: src/studio/build_tools.rs
-msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
-msgstr "선택한 도형 위를 드래그해 지우기 · Alt로 사각형(Shift: 정사각형) · [ 와 ]로 크기 조절"
+#: src/studio/browse.rs
+msgid "Show in Folder"
+msgstr "폴더에서 보기"
 
-#: src/studio/build_tools.rs
-msgid "Nothing of the selected shapes under the eraser."
-msgstr "지우개 아래에 선택한 도형이 없습니다."
+#: src/studio/browse.rs src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n}땀"
 
-#: src/studio/build_tools.rs
-msgid "Nothing under the eraser."
-msgstr "지우개 아래에 아무것도 없습니다."
+#: src/studio/browse.rs src/studio/chrome.rs src/studio/review.rs src/studio/trace_ui.rs src/studio/wlan.rs
+msgid "{n} color"
+msgid_plural "{n} colors"
+msgstr[0] "{n}색"
 
-#: src/studio/build_tools.rs
-msgid "Erased part of {n} object."
-msgid_plural "Erased part of {n} objects."
-msgstr[0] "오브젝트 {n}개의 일부를 지웠습니다."
+#: src/studio/browse.rs src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} trim"
+msgid_plural "{n} trims"
+msgstr[0] "실 자르기 {n}회"
 
-#: src/studio/build_tools.rs
-msgid "Rubbed out {n} object entirely."
-msgid_plural "Rubbed out {n} objects entirely."
-msgstr[0] "오브젝트 {n}개를 모두 지웠습니다."
+#: src/studio/browse.rs
+msgid "Can't be read: {why}"
+msgstr "읽을 수 없음: {why}"
 
-#: src/studio/build_tools.rs
-msgid "Couldn't erase that: {error}"
-msgstr "지울 수 없음: {error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "크기"
-
-#: src/studio/build_tools.rs
-msgid "How wide the eraser rubs out. [ and ] change it too."
-msgstr "지우개의 너비. [ 와 ]로도 바꿀 수 있습니다."
-
-#: src/studio/build_tools.rs
-msgid "Click on a path's outline to cut it there."
-msgstr "패스의 윤곽선을 클릭하면 그곳에서 자릅니다."
-
-#: src/studio/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "선을 클릭해 둘로 자르거나, 도형의 윤곽선을 클릭해 그곳을 엽니다"
-
-#: src/studio/build_tools.rs
-msgid "Opened the outline there: it starts and ends at the cut."
-msgstr "그곳에서 윤곽선을 열었습니다: 자른 곳에서 시작하고 끝납니다."
-
-#: src/studio/build_tools.rs
-msgid "Cut the line in two."
-msgstr "선을 둘로 잘랐습니다."
-
-#: src/studio/build_tools.rs
-msgid "Couldn't cut there: {error}"
-msgstr "그곳에서 자를 수 없음: {error}"
-
-#: src/studio/build_tools.rs
-msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
-msgstr "채운 모양 칠하기: 닿은 같은 실의 채우기와 합쳐집니다 · [ 및 ]로 브러시 크기 조절"
-
-#: src/studio/build_tools.rs
-msgid "Painted onto the fill it touched."
-msgstr "닿은 채우기에 칠했습니다."
-
-#: src/studio/build_tools.rs
-msgid "Painted a new fill."
-msgstr "새 채우기를 칠했습니다."
-
-#: src/studio/build_tools.rs
-msgid "Couldn't paint that: {error}"
-msgstr "칠할 수 없습니다: {error}"
-
-#: src/studio/build_tools.rs
-msgid "How wide the brush paints. [ and ] change it too."
-msgstr "브러시가 칠하는 폭. [ 및 ]로도 바꿀 수 있습니다."
-
-#: src/studio/build_tools.rs
-msgid "Select overlapping shapes first (V), then drag across their parts here"
-msgstr "먼저 겹친 모양을 선택한(V) 다음 여기서 부분을 가로질러 드래그"
-
-#: src/studio/build_tools.rs
-msgid "Drag across parts to make one shape of them · click a part to make it a shape of its own · Alt takes parts away"
-msgstr "부분을 가로질러 드래그하면 하나의 모양으로 · 부분을 클릭하면 별도의 모양으로 · Alt를 누르면 부분 제거"
-
-#: src/studio/build_tools.rs
-msgid "Took those parts away."
-msgstr "해당 부분을 제거했습니다."
-
-#: src/studio/build_tools.rs
-msgid "Made one shape of those parts."
-msgstr "해당 부분을 하나의 모양으로 만들었습니다."
+#: src/studio/browse.rs
+msgid "Can't be read"
+msgstr "읽을 수 없음"
 
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
@@ -3190,7 +4077,7 @@ msgstr "회전"
 msgid "Thread Color: several"
 msgstr "실 색상: 여러 개"
 
-#: src/studio/chrome.rs src/studio/threads.rs
+#: src/studio/chrome.rs
 msgid "Thread Color"
 msgstr "실 색상"
 
@@ -3237,16 +4124,6 @@ msgstr "재생 속도"
 #: src/studio/chrome.rs
 msgid "Thread"
 msgstr "실"
-
-#: src/studio/chrome.rs src/studio/review.rs src/studio/trace_ui.rs src/studio/wlan.rs
-msgid "{n} color"
-msgid_plural "{n} colors"
-msgstr[0] "{n}색"
-
-#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
-msgid "{n} trim"
-msgid_plural "{n} trims"
-msgstr[0] "실 자르기 {n}회"
 
 #: src/studio/chrome.rs
 msgid "~{minutes} min"
@@ -3305,43 +4182,6 @@ msgstr "미리보기 원단"
 msgid "The fabric to preview on, in that color (saved with the design; doesn't change the stitches)"
 msgstr "이 색으로 미리 볼 원단(디자인과 함께 저장되며 스티치는 바뀌지 않음)"
 
-#: src/studio/column.rs
-msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
-msgstr "컬럼의 한쪽 가장자리를 클릭한 다음 반대쪽을 클릭하세요. 한 쌍마다 가로지르는 스티치가 됩니다 · 클릭은 모퉁이, 오른쪽 클릭은 곡선"
-
-#: src/studio/column.rs
-msgid "Click one edge of the column, then the other: each pair is a stitch across it"
-msgstr "컬럼의 한쪽 가장자리를 클릭한 다음 반대쪽을 클릭하세요. 한 쌍마다 가로지르는 스티치가 됩니다"
-
-#: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
-msgstr "반대쪽 가장자리를 클릭하세요. 여기의 스티치는 점에서 점으로 놓입니다 · Shift: 정반대편 또는 45° 단위"
-
-#: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "더 나아가 다음 쌍을 클릭(클릭: 모퉁이, 오른쪽 클릭: 곡선, Shift: 45° 단위) · 점을 드래그해 이동 · Backspace로 마지막 점 취소 · Enter로 컬럼 끝내기"
-
-#: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "더 나아가 다음 쌍을 클릭(Alt 클릭: 모퉁이, Shift: 45° 단위) · 점을 드래그해 이동 · Backspace로 마지막 점 취소 · Enter로 컬럼 끝내기"
-
-#: src/studio/column.rs
-msgid "A column needs two pairs of points: nothing drawn."
-msgstr "컬럼에는 점 두 쌍이 필요합니다. 아무것도 그리지 않았습니다."
-
-#: src/studio/column.rs
-msgid "Drew a satin column with {n} rung."
-msgid_plural "Drew a satin column with {n} rungs."
-msgstr[0] "가로대 {n}개인 새틴 컬럼을 그렸습니다."
-
-#: src/studio/column.rs
-msgid "Couldn't add the column: {error}"
-msgstr "컬럼을 추가할 수 없습니다: {error}"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/reference_images.rs
-msgid "Couldn't change it: {error}"
-msgstr "바꿀 수 없습니다: {error}"
-
 #: src/studio/commands.rs src/studio/tabs.rs
 msgid "New document."
 msgstr "새 문서."
@@ -3357,6 +4197,10 @@ msgstr "SVG 아트워크"
 #: src/studio/commands.rs
 msgid "Images to trace"
 msgstr "따라 그릴 이미지"
+
+#: src/studio/commands.rs src/studio/fonts.rs
+msgid "Fonts"
+msgstr "서체"
 
 #: src/studio/commands.rs
 msgid "{file} isn't there any more."
@@ -3414,53 +4258,6 @@ msgstr "나중에"
 msgid "Show Log"
 msgstr "로그 보기"
 
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Added a point."
-msgstr "점을 추가했습니다."
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Moved points."
-msgstr "점을 이동했습니다."
-
-#: src/studio/curvature.rs src/studio/path_tools.rs src/studio/pen.rs
-msgid "Closed the path."
-msgstr "패스를 닫았습니다."
-
-#: src/studio/curvature.rs src/studio/pen.rs
-msgid "Extended the path ({n} point)."
-msgid_plural "Extended the path ({n} points)."
-msgstr[0] "패스를 연장했습니다(점 {n}개)."
-
-#: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
-msgstr "클릭하면 이 끝에서 이어집니다(Alt 클릭: 모퉁이, Shift: 45° 단위) · 반대쪽 끝을 클릭해 닫기 · Enter로 끝 놓기"
-
-#: src/studio/curvature.rs
-msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
-msgstr "점을 드래그해 이동 · 두 번 클릭해 매끄러운 점과 모퉁이 전환 · 윤곽선을 클릭해 점 추가 · Backspace로 고른 점 삭제 · 떨어진 곳을 클릭해 그리기"
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Made a corner point."
-msgstr "모퉁이 점을 만들었습니다."
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Made a smooth point."
-msgstr "매끄러운 점을 만들었습니다."
-
-#: src/studio/curvature.rs
-msgid "Drew a shape through {n} point."
-msgid_plural "Drew a shape through {n} points."
-msgstr[0] "{n}개의 점을 지나는 도형을 그렸습니다."
-
-#: src/studio/curvature.rs
-msgid "Drew a line through {n} point."
-msgid_plural "Drew a line through {n} points."
-msgstr[0] "{n}개의 점을 지나는 선을 그렸습니다."
-
-#: src/studio/curvature.rs src/studio/pen.rs
-msgid "Couldn't add the drawing: {error}"
-msgstr "그림을 추가할 수 없습니다: {error}"
-
 #: src/studio/distort.rs
 msgid "Relative"
 msgstr "상대"
@@ -3477,17 +4274,13 @@ msgstr "매끄럽게"
 msgid "Corner"
 msgstr "모퉁이"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/recolor_artwork.rs
 msgid "Shuffle"
 msgstr "섞기"
 
 #: src/studio/distort.rs
 msgid "Another random arrangement"
 msgstr "다른 무작위 배치"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/shapes.rs
-msgid "Corners"
-msgstr "모퉁이"
 
 #: src/studio/distort.rs
 msgid "Drag the corners."
@@ -3738,6 +4531,26 @@ msgid "Keep the stitch types to one row: those that don't fit are behind …. Of
 msgstr "스티치 유형을 한 줄로 유지합니다. 들어가지 않는 항목은 … 안에 있습니다. 끄면 여러 줄에 모두 표시됩니다."
 
 #: src/studio/dock.rs
+msgid "Convert Threads…"
+msgstr "실 변환…"
+
+#: src/studio/dock.rs
+msgid "Every thread in the design to its nearest in another maker's chart, each swap shown first"
+msgstr "디자인의 모든 실을 다른 제조사 색상표에서 가장 가까운 실로, 바꾸기 전에 모두 표시"
+
+#: src/studio/dock.rs
+msgid "New threads for the design, one by one or from a preset"
+msgstr "디자인의 실을 하나씩 또는 사전 설정으로 바꿉니다"
+
+#: src/studio/dock.rs
+msgid "Restore Original Colors"
+msgstr "원래 색상 복원"
+
+#: src/studio/dock.rs
+msgid "Put every object back in the thread its file gave it"
+msgstr "모든 오브젝트를 파일의 원래 실로 되돌립니다"
+
+#: src/studio/dock.rs
 msgid "Show Palette"
 msgstr "팔레트 보기"
 
@@ -3792,6 +4605,10 @@ msgstr "간결하게를 선택하면 막대가 얇아지고 패널이 좁은 도
 #: src/studio/dock.rs
 msgid "Hide Panel"
 msgstr "패널 숨기기"
+
+#: src/studio/dock.rs
+msgid "Drop to attach"
+msgstr "놓아서 첨부"
 
 #: src/studio/dock.rs
 msgid "Always Show Trims"
@@ -4086,11 +4903,6 @@ msgstr "문제: {name}"
 msgid "{group} · {n} object"
 msgid_plural "{group} · {n} objects"
 msgstr[0] "{group} · 오브젝트 {n}개"
-
-#: src/studio/dock.rs src/studio/layout.rs src/studio/trace_ui.rs
-msgid "{n} object"
-msgid_plural "{n} objects"
-msgstr[0] "오브젝트 {n}개"
 
 #: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
@@ -4656,6 +5468,14 @@ msgstr "겹침 제거"
 msgid "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)"
 msgstr "위에 있는 오브젝트가 덮을 영역은 채우지 않기(0.5 mm 겹침 유지)"
 
+#: src/studio/dock.rs
+msgid "Group threads"
+msgstr "실 묶기"
+
+#: src/studio/dock.rs
+msgid "Sew each thread in as few goes as the layering allows, so there are fewer thread changes. Off: sewn exactly in the order listed. Objects moved by hand in the Sequence view stay where they're put either way."
+msgstr "레이어가 허용하는 한 각 실을 최소한의 횟수로 수놓아 실 교체를 줄입니다. 끄면: 목록 순서 그대로 수놓습니다. 시퀀스에서 직접 옮긴 개체는 어느 쪽이든 놓은 자리에 남습니다."
+
 #: src/studio/dock.rs src/studio/simplify.rs
 msgid "Order"
 msgstr "순서"
@@ -4683,10 +5503,6 @@ msgstr "미리보기 색상"
 #: src/studio/dock.rs
 msgid "Your hat's color, for the preview (saved with the design; doesn't change the stitches)"
 msgstr "미리보기용 모자 색상(디자인과 함께 저장되며 스티치는 바뀌지 않음)"
-
-#: src/studio/dock.rs src/studio/lasso.rs
-msgid "Nothing selected."
-msgstr "선택 항목이 없습니다."
 
 #: src/studio/dock.rs
 msgid "{n} cut down to {cuts}"
@@ -4788,28 +5604,6 @@ msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "파일 {n}개를 {file}(으)로 내보냄"
 
-#: src/studio/eyedropper.rs
-msgid "Click an object first, to read its thread and settings."
-msgstr "먼저 오브젝트를 클릭해 실과 설정을 읽으세요."
-
-#: src/studio/eyedropper.rs
-msgid "Read {object}: Alt-click an object to give it this thread and these settings."
-msgstr "{object}을(를) 읽었습니다. Alt 키를 누른 채 오브젝트를 클릭하면 이 실과 설정이 적용됩니다."
-
-#: src/studio/eyedropper.rs
-msgid "Nothing to change: it's sewn that way already."
-msgstr "바꿀 것이 없습니다. 이미 그렇게 바느질됩니다."
-
-#: src/studio/eyedropper.rs
-msgid "Eyedropper: {n} object given the thread."
-msgid_plural "Eyedropper: {n} objects given the thread."
-msgstr[0] "스포이드: 오브젝트 {n}개에 실을 적용했습니다."
-
-#: src/studio/eyedropper.rs
-msgid "Eyedropper: {n} object given the thread and stitch settings."
-msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
-msgstr[0] "스포이드: 오브젝트 {n}개에 실과 스티치 설정을 적용했습니다."
-
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
 msgstr "파일 대화 상자가 열려 있습니다. 여기서 Esc를 누르면 취소됩니다."
@@ -4817,34 +5611,6 @@ msgstr "파일 대화 상자가 열려 있습니다. 여기서 Esc를 누르면 
 #: src/studio/file_dialog.rs
 msgid "Exported {file}"
 msgstr "내보냄: {file}"
-
-#: src/studio/flyout.rs
-msgid "Direct Selection Tools"
-msgstr "직접 선택 도구"
-
-#: src/studio/flyout.rs
-msgid "Pen Tools"
-msgstr "펜 도구"
-
-#: src/studio/flyout.rs
-msgid "Shape Tools"
-msgstr "모양 도구"
-
-#: src/studio/flyout.rs
-msgid "Brush Tools"
-msgstr "브러시 도구"
-
-#: src/studio/flyout.rs
-msgid "Shape Builder Tools"
-msgstr "도형 구성 도구"
-
-#: src/studio/flyout.rs
-msgid "Eyedropper Tools"
-msgstr "스포이드 도구"
-
-#: src/studio/flyout.rs
-msgid "Type Tools"
-msgstr "문자 도구"
 
 #: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
@@ -4871,21 +5637,16 @@ msgid "Close {group}"
 msgstr "{group} 닫기"
 
 #: src/studio/fonts.rs
-msgid "the download of {font} didn't match the catalogue (it may have been cut short)"
-msgstr "{font} 다운로드가 카탈로그와 일치하지 않습니다(중간에 끊겼을 수 있음)"
+msgid "There's no folder to keep fonts in"
+msgstr "서체를 보관할 폴더가 없습니다"
 
 #: src/studio/fonts.rs
-msgid "there's no settings folder to keep it in"
-msgstr "보관할 설정 폴더가 없습니다"
+msgid "That isn't a font file"
+msgstr "서체 파일이 아닙니다"
 
 #: src/studio/fonts.rs
-msgid "{list} and {last}"
-msgstr "{list} 및 {last}"
-
-#: src/studio/fonts.rs
-msgid "The lettering is in a font only this computer has ({names}). Elsewhere it's shown in a font like it until that one's installed. The machine files sew the same either way."
-msgid_plural "The lettering is in fonts only this computer has ({names}). Elsewhere it's shown in fonts like them until they're installed. The machine files sew the same either way."
-msgstr[0] "레터링에 이 컴퓨터에만 있는 서체({names})가 사용되었습니다. 다른 곳에서는 해당 서체를 설치할 때까지 비슷한 서체로 표시됩니다. 자수기 파일은 어느 쪽이든 똑같이 수놓아집니다."
+msgid "ZigZag can't read it as a font"
+msgstr "ZigZag가 이 파일을 서체로 읽을 수 없습니다"
 
 #: src/studio/fonts.rs
 msgid "Downloading the font {font}…"
@@ -4906,6 +5667,22 @@ msgstr "이 컴퓨터에 {font} 없음"
 #: src/studio/fonts.rs
 msgid "This design's lettering is set in {font}, which isn't installed here and isn't one ZigZag can download. It's shown, and would sew, in a stand-in font. Install {font} and open the design again to see it as it was made."
 msgstr "이 디자인의 레터링은 {font} 서체로 되어 있지만, 여기에 설치되어 있지 않고 ZigZag에서 다운로드할 수도 없습니다. 대체 서체로 표시되며 수놓기도 대체 서체로 됩니다. 만든 그대로 보려면 {font}을(를) 설치하고 디자인을 다시 여십시오."
+
+#: src/studio/fonts.rs
+msgid "BX fonts"
+msgstr "BX 서체"
+
+#: src/studio/fonts.rs
+msgid "{file} is in the font menu already."
+msgstr "{file}은(는) 이미 서체 메뉴에 있습니다."
+
+#: src/studio/fonts.rs
+msgid "Added the font “{name}”."
+msgstr "서체 “{name}”을(를) 추가했습니다."
+
+#: src/studio/fonts.rs
+msgid "Couldn't add the font {file}: {error}"
+msgstr "서체 {file}을(를) 추가할 수 없습니다: {error}"
 
 #: src/studio/fonts.rs
 msgid "Couldn't redraw the lettering: {error}"
@@ -4931,27 +5708,6 @@ msgstr "이 레터링은 {font} 서체로 되어 있지만 ZigZag에서 다운�
 msgid "Try Again"
 msgstr "다시 시도"
 
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "just now"
-msgstr "방금"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "{min} min ago"
-msgstr "{min}분 전"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "{h} h ago"
-msgstr "{h}시간 전"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
-msgid "yesterday"
-msgstr "어제"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
-msgid "{n} day ago"
-msgid_plural "{n} days ago"
-msgstr[0] "{n}일 전"
-
 #: src/studio/history.rs
 msgid "The agent is working: open an earlier chat once it's done."
 msgstr "에이전트 작업 중: 끝나면 이전 채팅을 여십시오."
@@ -4959,21 +5715,6 @@ msgstr "에이전트 작업 중: 끝나면 이전 채팅을 여십시오."
 #: src/studio/history.rs
 msgid "This chat was with {agent}: {now} will start a new session from here."
 msgstr "이 채팅은 {agent}와 나눈 것입니다. {now}에서 여기부터 새 세션을 시작합니다."
-
-#: src/studio/lasso.rs
-msgid "{n} needle point selected."
-msgid_plural "{n} needle points selected."
-msgstr[0] "바늘 땀 {n}개를 선택했습니다."
-
-#: src/studio/lasso.rs
-msgid "{n} point of {object} selected."
-msgid_plural "{n} points of {object} selected."
-msgstr[0] "{object}의 점 {n}개를 선택했습니다."
-
-#: src/studio/lasso.rs
-msgid "{n} object selected."
-msgid_plural "{n} objects selected."
-msgstr[0] "오브젝트 {n}개를 선택했습니다."
 
 #: src/studio/layout.rs
 msgid "W"
@@ -4988,10 +5729,6 @@ msgid "Reference point: X and Y show this point; resizing keeps it in place"
 msgstr "기준점: X와 Y가 이 점을 표시하며, 크기를 조절해도 제자리에 유지됩니다"
 
 #: src/studio/layout.rs
-msgid "Editing group \"{group}\". Press Esc or double-click empty canvas to leave it."
-msgstr "그룹 편집 중: \"{group}\". Esc를 누르거나 빈 캔버스를 이중 클릭하면 나갑니다."
-
-#: src/studio/layout.rs
 msgid "Editing group \"{group}\"."
 msgstr "그룹 편집 중: \"{group}\"."
 
@@ -5002,18 +5739,6 @@ msgstr "{hoop} 자수틀에 맞도록 선택 항목을 {percent}%({size})로 조
 #: src/studio/layout.rs
 msgid "Scaled the design to {percent}% ({size}) to fit the {hoop} hoop."
 msgstr "{hoop} 자수틀에 맞도록 디자인을 {percent}%({size})로 조절했습니다."
-
-#: src/studio/layout.rs
-msgid "object"
-msgstr "오브젝트"
-
-#: src/studio/layout.rs
-msgid "Couldn't duplicate: {error}"
-msgstr "복제할 수 없습니다: {error}"
-
-#: src/studio/layout.rs
-msgid "Couldn't copy: {error}"
-msgstr "복사할 수 없습니다: {error}"
 
 #: src/studio/layout.rs
 msgid "{operation}: {objects} into one shape."
@@ -5180,31 +5905,6 @@ msgid "A new shape around each selected object (inside, if negative), sewn just 
 msgstr "선택한 각 오브젝트 둘레에 새 모양(음수면 안쪽)을 만들어 바로 앞에 수놓습니다."
 
 #: src/studio/layout.rs
-msgid "Pasted {n} object."
-msgid_plural "Pasted {n} objects."
-msgstr[0] "오브젝트 {n}개를 붙여넣었습니다."
-
-#: src/studio/layout.rs
-msgid "Couldn't paste: {error}"
-msgstr "붙여넣을 수 없습니다: {error}"
-
-#: src/studio/layout.rs
-msgid "Deleted {object}, with the path it was on."
-msgstr "삭제함: {object} 및 텍스트가 있던 패스."
-
-#: src/studio/layout.rs
-msgid "Deleted {object}."
-msgstr "삭제함: {object}."
-
-#: src/studio/layout.rs
-msgid "Couldn't delete: {error}"
-msgstr "삭제할 수 없습니다: {error}"
-
-#: src/studio/layout.rs
-msgid "{angle}° copy"
-msgstr "{angle}° 복사본"
-
-#: src/studio/layout.rs
 msgid "Proportions locked"
 msgstr "비율 고정됨"
 
@@ -5232,50 +5932,6 @@ msgstr "모양 모드"
 msgid "Pathfinders"
 msgstr "패스파인더"
 
-#: src/studio/layout.rs
-msgid "Moved {object}."
-msgstr "이동함: {object}."
-
-#: src/studio/layout.rs
-msgid "Nudged {object}."
-msgstr "조금 이동함: {object}."
-
-#: src/studio/layout.rs
-msgid "Resized {object}."
-msgstr "크기 조절함: {object}."
-
-#: src/studio/layout.rs
-msgid "Rotated {object}."
-msgstr "회전함: {object}."
-
-#: src/studio/layout.rs
-msgid "Flipped {object}."
-msgstr "뒤집음: {object}."
-
-#: src/studio/layout.rs
-msgid "Centered {object}."
-msgstr "가운데에 배치함: {object}."
-
-#: src/studio/layout.rs
-msgid "Fitted {object}."
-msgstr "맞춤: {object}."
-
-#: src/studio/layout.rs
-msgid "Transformed {object}."
-msgstr "변형함: {object}."
-
-#: src/studio/layout.rs
-msgid "Transformed again: {object}."
-msgstr "다시 변형함: {object}."
-
-#: src/studio/layout.rs
-msgid "Copied {object}."
-msgstr "복사함: {object}."
-
-#: src/studio/layout.rs
-msgid "Duplicated {object}."
-msgstr "복제함: {object}."
-
 #: src/studio/lettering.rs
 msgid "Space between the letters at the cursor, or those selected ({keys} at the cursor)"
 msgstr "커서 위치 또는 선택한 글자 사이의 간격(커서 위치에서 {keys})"
@@ -5283,6 +5939,10 @@ msgstr "커서 위치 또는 선택한 글자 사이의 간격(커서 위치에�
 #: src/studio/lettering.rs
 msgid "Search fonts"
 msgstr "서체 검색"
+
+#: src/studio/lettering.rs
+msgid "BX font: its letters are stitched as they were digitized"
+msgstr "BX 서체: 글자는 디지타이징된 그대로 수놓아집니다"
 
 #: src/studio/lettering.rs
 msgid "Made for embroidery"
@@ -5296,6 +5956,14 @@ msgstr "자수용. 선택하면 zigzag.diy에서 다운로드"
 msgid "Downloads from zigzag.diy when picked"
 msgstr "선택하면 zigzag.diy에서 다운로드"
 
+#: src/studio/lettering.rs
+msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
+msgstr "글자는 높이 {size}로 디지타이징되었습니다. 이만큼 달라지면 땀이 늘어나거나 촘촘해집니다."
+
+#: src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "레터링을 업데이트할 수 없습니다: {error}"
+
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "텍스트"
@@ -5304,9 +5972,17 @@ msgstr "텍스트"
 msgid "Your text"
 msgstr "텍스트 입력"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
+#: src/studio/lettering.rs src/studio/tool_options.rs
 msgid "Font"
 msgstr "서체"
+
+#: src/studio/lettering.rs
+msgid "Add Fonts"
+msgstr "서체 추가"
+
+#: src/studio/lettering.rs
+msgid "Add a font file: BX, TTF or OTF"
+msgstr "서체 파일 추가: BX, TTF 또는 OTF"
 
 #: src/studio/lettering.rs src/studio/taskbar.rs
 msgid "Bold"
@@ -5335,6 +6011,26 @@ msgstr "자간"
 #: src/studio/lettering.rs
 msgid "Letter spacing"
 msgstr "글자 간격"
+
+#: src/studio/lettering.rs
+msgid "Link"
+msgstr "연결"
+
+#: src/studio/lettering.rs
+msgid "Jump"
+msgstr "점프"
+
+#: src/studio/lettering.rs
+msgid "Letters this near are joined by a jump, uncut: a loose thread to snip"
+msgstr "이만큼 가까운 글자는 자르지 않고 점프로 연결합니다: 나중에 자를 실이 남습니다"
+
+#: src/studio/lettering.rs
+msgid "Letters this near are joined by running stitches, uncut"
+msgstr "이만큼 가까운 글자는 자르지 않고 런닝 스티치로 연결합니다"
+
+#: src/studio/lettering.rs
+msgid "How far apart letters may be and still be joined"
+msgstr "연결할 수 있는 글자 사이의 최대 간격"
 
 #: src/studio/lettering.rs
 msgid "Kern"
@@ -5519,22 +6215,6 @@ msgstr "추가함: \"{text}\"."
 msgid "Lettering updated."
 msgstr "레터링을 업데이트했습니다."
 
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "레터링을 업데이트할 수 없습니다: {error}"
-
-#: src/studio/library.rs
-msgid "Recent"
-msgstr "최근"
-
-#: src/studio/library.rs src/studio/settings.rs src/studio/share.rs
-msgid "Name"
-msgstr "이름"
-
-#: src/studio/library.rs
-msgid "“{name}” isn't in the cloud any more."
-msgstr "“{name}”: 더 이상 클라우드에 없습니다."
-
 #: src/studio/library.rs
 msgid "Sort by {column}"
 msgstr "{column} 기준 정렬"
@@ -5596,20 +6276,24 @@ msgid "This copy has changes that haven't gone up yet: save it to put them in th
 msgstr "이 사본에 아직 올라가지 않은 변경 사항이 있습니다. 저장하면 클라우드에 들어갑니다."
 
 #: src/studio/library.rs
+msgid "This Computer"
+msgstr "이 컴퓨터"
+
+#: src/studio/library.rs
 msgid "Cloud Designs"
 msgstr "클라우드 디자인"
-
-#: src/studio/library.rs src/studio/wlan.rs
-msgid "Refresh"
-msgstr "새로 고침"
 
 #: src/studio/library.rs
 msgid "What the designs are sorted by"
 msgstr "디자인 정렬 기준"
 
 #: src/studio/library.rs
-msgid "Sign in to keep designs in your zigzag.diy account and open them on any computer or iPad signed in to it."
-msgstr "로그인하면 디자인을 zigzag.diy 계정에 보관하고, 같은 계정으로 로그인한 어느 컴퓨터나 iPad에서든 열 수 있습니다."
+msgid "Keep your designs in the cloud"
+msgstr "디자인을 클라우드에 보관하세요"
+
+#: src/studio/library.rs
+msgid "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it."
+msgstr "zigzag.diy 계정으로 무료: 디자인용 {size}, 로그인한 어느 컴퓨터에서든 열 수 있습니다."
 
 #: src/studio/library.rs
 msgid "Sign In…"
@@ -5622,10 +6306,6 @@ msgstr "디자인을 가져오는 중…"
 #: src/studio/library.rs
 msgid "Nothing here yet. Save to Cloud puts the design in front here, to open anywhere you're signed in."
 msgstr "아직 아무것도 없습니다. 클라우드에 저장하면 디자인이 여기 맨 앞에 놓여, 로그인한 곳 어디서든 열 수 있습니다."
-
-#: src/studio/library.rs
-msgid "Modified"
-msgstr "수정일"
 
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
@@ -5816,6 +6496,10 @@ msgstr "작업 종료"
 #: src/studio/machine.rs
 msgid "{doing} didn't work: {error}"
 msgstr "실패({doing}): {error}"
+
+#: src/studio/machine_export.rs
+msgid "{format} ({machine})…"
+msgstr "{format}({machine})…"
 
 #: src/studio/machines.rs
 msgid "Your machines"
@@ -6056,8 +6740,8 @@ msgid "Bring All to Front"
 msgstr "모두 앞으로 가져오기"
 
 #: src/studio/palettes.rs
-msgid "All {brand} Colors"
-msgstr "{brand} 전체 색상"
+msgid "{brand} Colors"
+msgstr "{brand} 색상"
 
 #: src/studio/palettes.rs
 msgid "{hex} · near {name}"
@@ -6070,6 +6754,20 @@ msgstr "팔레트 {n}"
 #: src/studio/palettes.rs
 msgid "Palette"
 msgstr "팔레트"
+
+#: src/studio/palettes.rs
+msgid "Find a thread by its name or number"
+msgstr "이름이나 번호로 실 찾기"
+
+#: src/studio/palettes.rs
+msgctxt "palette view"
+msgid "Swatches"
+msgstr "견본"
+
+#: src/studio/palettes.rs
+msgctxt "palette view"
+msgid "List"
+msgstr "목록"
 
 #: src/studio/palettes.rs
 msgid "Palette menu"
@@ -6087,6 +6785,10 @@ msgstr "실 세트에서 새 팔레트"
 msgid "{about} ({n} thread)"
 msgid_plural "{about} ({n} threads)"
 msgstr[0] "{about}(실 {n}개)"
+
+#: src/studio/palettes.rs
+msgid "All {brand} Colors"
+msgstr "{brand} 전체 색상"
 
 #: src/studio/palettes.rs
 msgid "Every color in the {brand} chart ({n} thread)"
@@ -6134,149 +6836,8 @@ msgid "Empty. Select an object and click + to add its thread."
 msgstr "비어 있음. 오브젝트를 선택하고 +를 클릭하여 실을 추가하십시오."
 
 #: src/studio/path_edit.rs
-msgid "A connection's ends stay where the thread leaves one object and begins the next."
-msgstr "연결의 양 끝은 실이 한 개체를 떠나고 다음 개체가 시작되는 곳에 그대로 있습니다."
-
-#: src/studio/path_edit.rs
-msgid "Couldn't edit the path: {error}"
-msgstr "패스를 편집할 수 없습니다: {error}"
-
-#: src/studio/path_edit.rs
-msgid "Reshaped the curve."
-msgstr "곡선 모양을 변경했습니다."
-
-#: src/studio/path_edit.rs
-msgid "Rounded the corners."
-msgstr "모퉁이를 둥글게 했습니다."
-
-#: src/studio/path_edit.rs
-msgid "Made the corners sharp."
-msgstr "모퉁이를 뾰족하게 했습니다."
-
-#: src/studio/path_edit.rs
-msgid "Couldn't round the corners: {error}"
-msgstr "모퉁이를 둥글게 할 수 없습니다: {error}"
-
-#: src/studio/path_edit.rs
-msgid "Drag a corner's circle to round every corner."
-msgstr "모퉁이의 원을 드래그하면 모든 모퉁이가 둥글게 됩니다."
-
-#: src/studio/path_edit.rs
-msgid "Drag to round just this corner. Shift-click picks more; click it again for all of them."
-msgstr "드래그하면 이 모퉁이만 둥글게 됩니다. Shift-클릭으로 더 선택하고, 다시 클릭하면 전체가 선택됩니다."
-
-#: src/studio/path_edit.rs
-msgid "Drag to round this {n} corner."
-msgid_plural "Drag to round these {n} corners."
-msgstr[0] "드래그하여 모퉁이 {n}개를 둥글게 합니다."
-
-#: src/studio/path_edit.rs
-msgid "Already a corner: drag from it to pull out handles."
-msgstr "이미 모퉁이입니다. 드래그하면 핸들을 끌어낼 수 있습니다."
-
-#: src/studio/path_edit.rs
-msgid "Took the handle in."
-msgstr "핸들을 거두었습니다."
-
-#: src/studio/path_edit.rs
-msgid "This object has no points to edit."
-msgstr "이 오브젝트에는 편집할 점이 없습니다."
-
-#: src/studio/path_edit.rs
-msgid "Click a path's outline to add a point."
-msgstr "패스의 윤곽선을 클릭하여 점을 추가하십시오."
-
-#: src/studio/path_edit.rs
-msgid "Click a path's point to delete it."
-msgstr "패스의 점을 클릭하여 삭제하십시오."
-
-#: src/studio/path_edit.rs
-msgid "Click on the outline to add a point there."
-msgstr "윤곽선을 클릭하여 그곳에 점을 추가하십시오."
-
-#: src/studio/path_edit.rs
-msgid "Click on a point to delete it."
-msgstr "점을 클릭하여 삭제하십시오."
-
-#: src/studio/path_edit.rs
-msgid "Radius {radius}"
-msgstr "반경 {radius}"
-
-#: src/studio/path_edit.rs
-msgid "Deleted {n} point."
-msgid_plural "Deleted {n} points."
-msgstr[0] "점 {n}개를 삭제했습니다."
-
-#: src/studio/path_edit.rs
 msgid "Nudged points."
 msgstr "점을 조금 이동했습니다."
-
-#: src/studio/path_edit.rs src/studio/pen.rs
-msgid "Converted the point."
-msgstr "점을 변환했습니다."
-
-#: src/studio/path_text.rs
-msgid "Click a path, or a shape's edge, to put text along it."
-msgstr "패스나 도형의 가장자리를 클릭하면 그 위에 텍스트를 배치합니다."
-
-#: src/studio/path_tools.rs
-msgid "Drag along a selected path to smooth it: fewer points, smoother curves · drag again for more"
-msgstr "선택한 패스를 따라 드래그하여 매끄럽게: 점은 적게, 곡선은 매끄럽게 · 다시 드래그하면 더 매끄럽게"
-
-#: src/studio/path_tools.rs
-msgid "Drag across a selected path to erase that part of it"
-msgstr "선택한 패스를 가로질러 드래그하여 그 부분 지우기"
-
-#: src/studio/path_tools.rs
-msgid "Scrub between two open ends to join them (selected paths, or any) · an open path's own ends close it"
-msgstr "열린 두 끝 사이를 문질러 연결(선택한 패스 또는 아무 패스) · 열린 패스의 두 끝이면 패스가 닫힘"
-
-#: src/studio/path_tools.rs
-msgid "How far a stroke may move the path to smooth it: right for smoother, left to stay closer"
-msgstr "매끄럽게 할 때 획이 패스를 얼마나 옮길 수 있는지: 오른쪽은 더 매끄럽게, 왼쪽은 원본에 더 가깝게"
-
-#: src/studio/path_tools.rs
-msgid "Select a path first (or start the drag on one)."
-msgstr "먼저 패스를 선택하십시오(또는 패스 위에서 드래그를 시작)."
-
-#: src/studio/path_tools.rs
-msgid "Already smooth there."
-msgstr "이미 매끄럽습니다."
-
-#: src/studio/path_tools.rs
-msgid "Nothing of the selected paths under the eraser."
-msgstr "지우개 아래에 선택한 패스가 없습니다."
-
-#: src/studio/path_tools.rs
-msgid "Smoothed {n} path."
-msgid_plural "Smoothed {n} paths."
-msgstr[0] "패스 {n}개를 매끄럽게 했습니다."
-
-#: src/studio/path_tools.rs
-msgid "Erased part of {n} path."
-msgid_plural "Erased part of {n} paths."
-msgstr[0] "패스 {n}개의 일부를 지웠습니다."
-
-#: src/studio/path_tools.rs
-msgid "Erased {n} path entirely."
-msgid_plural "Erased {n} paths entirely."
-msgstr[0] "패스 {n}개를 완전히 지웠습니다."
-
-#: src/studio/path_tools.rs
-msgid "Couldn't change the path: {error}"
-msgstr "패스를 변경할 수 없습니다: {error}"
-
-#: src/studio/path_tools.rs
-msgid "Scrub from one open end to another to join them."
-msgstr "열린 끝에서 다른 끝으로 문질러 연결하십시오."
-
-#: src/studio/path_tools.rs
-msgid "Joined."
-msgstr "연결했습니다."
-
-#: src/studio/path_tools.rs
-msgid "Couldn't join: {error}"
-msgstr "연결할 수 없습니다: {error}"
 
 #: src/studio/path_tools.rs src/studio/taskbar.rs
 msgid "Simplify"
@@ -6321,7 +6882,7 @@ msgstr[0] "단순화함: 점 {n}개, 이전 {before}개."
 msgid "Clean Up"
 msgstr "정리"
 
-#: src/studio/path_tools.rs
+#: src/studio/path_tools.rs src/studio/shortcuts.rs
 msgid "none"
 msgstr "없음"
 
@@ -6352,52 +6913,6 @@ msgstr "겹쳐 있는 점, 직선 중간에 있는 점"
 #: src/studio/path_tools.rs
 msgid "Couldn't clean up: {error}"
 msgstr "정리할 수 없습니다: {error}"
-
-#: src/studio/path_tools.rs
-msgid "{n} stray point"
-msgid_plural "{n} stray points"
-msgstr[0] "남은 점 {n}개"
-
-#: src/studio/path_tools.rs
-msgid "{n} tiny object"
-msgid_plural "{n} tiny objects"
-msgstr[0] "아주 작은 오브젝트 {n}개"
-
-#: src/studio/path_tools.rs
-msgid "{n} extra point"
-msgid_plural "{n} extra points"
-msgstr[0] "불필요한 점 {n}개"
-
-#: src/studio/path_tools.rs
-msgid "Nothing to clean up."
-msgstr "정리할 것이 없습니다."
-
-#: src/studio/path_tools.rs
-msgid "Removed {list}."
-msgstr "제거함: {list}."
-
-#: src/studio/pen.rs
-msgid "Couldn't extend the path: {error}"
-msgstr "패스를 연장할 수 없습니다: {error}"
-
-#: src/studio/pen.rs
-msgid "Drew a shape ({n} point)."
-msgid_plural "Drew a shape ({n} points)."
-msgstr[0] "모양을 그렸습니다(점 {n}개)."
-
-#: src/studio/pen.rs
-msgid "Drew a line ({n} point)."
-msgid_plural "Drew a line ({n} points)."
-msgstr[0] "선을 그렸습니다(점 {n}개)."
-
-#: src/studio/pen.rs
-msgid "Joined the paths ({n} point)."
-msgid_plural "Joined the paths ({n} points)."
-msgstr[0] "패스를 연결했습니다(점 {n}개)."
-
-#: src/studio/pen.rs
-msgid "Couldn't join the paths: {error}"
-msgstr "패스를 연결할 수 없습니다: {error}"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -6480,7 +6995,7 @@ msgstr "각 파일 옆에 작업 지시서(HTML), 이름을 제목으로"
 msgid "Folder"
 msgstr "폴더"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
 msgstr "선택…"
 
@@ -6521,14 +7036,135 @@ msgid "Not written: {error}"
 msgstr "쓰지 못함: {error}"
 
 #: src/studio/personalise.rs
-msgid "{n} stitch"
-msgid_plural "{n} stitches"
-msgstr[0] "{n}땀"
-
-#: src/studio/personalise.rs
 msgid "Exported {n} name to {folder}"
 msgid_plural "Exported {n} names to {folder}"
 msgstr[0] "이름 {n}개를 {folder}에 내보냄"
+
+#: src/studio/recolor_artwork.rs src/studio/review.rs src/studio/trace_ui.rs
+msgid "Original"
+msgstr "원본"
+
+#: src/studio/recolor_artwork.rs
+msgid "Red"
+msgstr "빨강"
+
+#: src/studio/recolor_artwork.rs
+msgid "Orange"
+msgstr "주황"
+
+#: src/studio/recolor_artwork.rs
+msgid "Yellow"
+msgstr "노랑"
+
+#: src/studio/recolor_artwork.rs
+msgid "Green"
+msgstr "초록"
+
+#: src/studio/recolor_artwork.rs
+msgid "Teal"
+msgstr "청록"
+
+#: src/studio/recolor_artwork.rs
+msgid "Blue"
+msgstr "파랑"
+
+#: src/studio/recolor_artwork.rs
+msgid "Purple"
+msgstr "보라"
+
+#: src/studio/recolor_artwork.rs
+msgid "Pink"
+msgstr "분홍"
+
+#: src/studio/recolor_artwork.rs
+msgid "Pastel"
+msgstr "파스텔"
+
+#: src/studio/recolor_artwork.rs
+msgid "Vivid"
+msgstr "비비드"
+
+#: src/studio/recolor_artwork.rs
+msgid "Soft"
+msgstr "소프트"
+
+#: src/studio/recolor_artwork.rs
+msgid "Autumn"
+msgstr "가을"
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolor Artwork"
+msgstr "아트워크 다시 칠하기"
+
+#: src/studio/recolor_artwork.rs
+msgid "Limit to"
+msgstr "제한"
+
+#: src/studio/recolor_artwork.rs
+msgid "Preserve"
+msgstr "보존"
+
+#: src/studio/recolor_artwork.rs
+msgid "White"
+msgstr "흰색"
+
+#: src/studio/recolor_artwork.rs
+msgid "Black"
+msgstr "검정"
+
+#: src/studio/recolor_artwork.rs
+msgid "Grays"
+msgstr "회색 계열"
+
+#: src/studio/recolor_artwork.rs
+msgid "No threads to recolor."
+msgstr "다시 칠할 실이 없습니다."
+
+#: src/studio/recolor_artwork.rs
+msgid "Let this thread change"
+msgstr "이 실을 바꿀 수 있게 하기"
+
+#: src/studio/recolor_artwork.rs
+msgid "Keep this thread"
+msgstr "이 실 유지"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Choose another"
+msgstr "다른 실 선택"
+
+#: src/studio/recolor_artwork.rs
+msgid "Find by name or number"
+msgstr "이름 또는 번호로 찾기"
+
+#: src/studio/recolor_artwork.rs
+msgid "Presets"
+msgstr "사전 설정"
+
+#: src/studio/recolor_artwork.rs
+msgid "The main color in another hue, at random"
+msgstr "주 색상을 무작위로 다른 색조로"
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolor {n} Thread"
+msgid_plural "Recolor {n} Threads"
+msgstr[0] "실 {n}개 다시 칠하기"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Copy List"
+msgstr "목록 복사"
+
+#: src/studio/recolor_artwork.rs
+msgid "The threads in sewing order, as text: to buy or get out"
+msgstr "자수 순서대로 된 실 목록(텍스트): 구입하거나 준비할 때"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Copied the list of threads."
+msgstr "실 목록을 복사했습니다."
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolored {n} thread."
+msgid_plural "Recolored {n} threads."
+msgstr[0] "실 {n}개의 색을 바꿨습니다."
 
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
@@ -6553,6 +7189,38 @@ msgstr "참조 이미지를 이미 가져오는 중입니다. 완료될 때까�
 #: src/studio/reference_images.rs
 msgid "Reference image added and locked. Right-click it in Layers to unlock it or change its opacity."
 msgstr "참조 이미지를 추가하고 잠갔습니다. 잠금을 해제하거나 불투명도를 바꾸려면 레이어에서 이미지를 오른쪽 클릭하세요."
+
+#: src/studio/remote.rs
+msgid "Off while the AI features are off"
+msgstr "AI 기능이 꺼져 있는 동안 꺼짐"
+
+#: src/studio/remote.rs
+msgid "Sign in under Account to let agents in"
+msgstr "에이전트를 들이려면 계정에서 로그인하세요"
+
+#: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
+msgid "Connecting…"
+msgstr "연결 중…"
+
+#: src/studio/remote.rs
+msgid "Can't reach zigzag.diy ({error}). Trying again."
+msgstr "zigzag.diy에 연결할 수 없습니다({error}). 다시 시도하는 중입니다."
+
+#: src/studio/remote.rs
+msgid "Connected. {agent} worked here {ago}."
+msgstr "연결됨. {agent}이(가) {ago} 여기서 작업했습니다."
+
+#: src/studio/remote.rs
+msgid "Connected, waiting for an agent"
+msgstr "연결됨, 에이전트를 기다리는 중"
+
+#: src/studio/remote.rs src/studio/settings.rs
+msgid "Agents Elsewhere"
+msgstr "원격 에이전트"
+
+#: src/studio/remote.rs src/studio/sew.rs
+msgid "Disconnect"
+msgstr "연결 해제"
 
 #: src/studio/review.rs
 msgid "Annotate"
@@ -6687,10 +7355,6 @@ msgstr "원본 사용 중."
 msgid "Using the {version}."
 msgstr "사용 중: {version}."
 
-#: src/studio/review.rs src/studio/trace_ui.rs
-msgid "Original"
-msgstr "원본"
-
 #: src/studio/review.rs
 msgid "Making {letter}…"
 msgstr "{letter} 만드는 중…"
@@ -6718,14 +7382,6 @@ msgstr "이것 사용"
 #: src/studio/review.rs
 msgid "The agent's versions show here as it makes them."
 msgstr "에이전트가 만드는 버전이 여기에 표시됩니다."
-
-#: src/studio/rotate.rs
-msgid "Click an object to rotate it"
-msgstr "회전할 오브젝트를 클릭하십시오"
-
-#: src/studio/rotate.rs
-msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
-msgstr "클릭하여 기준점 설정 · 드래그하여 회전 · Shift: 45° 단위 · Option: 복사본 · Option-클릭으로 정확한 각도"
 
 #: src/studio/rotate.rs
 msgid "Copy (make a transformed copy)"
@@ -6816,6 +7472,50 @@ msgstr "{part} 편집 완료"
 #: src/studio/settings.rs
 msgid "Edit {part}"
 msgstr "{part} 편집"
+
+#: src/studio/settings.rs
+msgid "Agents"
+msgstr "에이전트"
+
+#: src/studio/settings.rs
+msgid "Looking…"
+msgstr "불러오는 중…"
+
+#: src/studio/settings.rs
+msgid "No agents yet"
+msgstr "아직 에이전트 없음"
+
+#: src/studio/settings.rs
+msgid "Look and change"
+msgstr "보기 및 변경"
+
+#: src/studio/settings.rs
+msgid "Look"
+msgstr "보기"
+
+#: src/studio/settings.rs
+msgid "last worked {ago}"
+msgstr "마지막 작업 {ago}"
+
+#: src/studio/settings.rs
+msgid "let in {ago}"
+msgstr "허용됨 {ago}"
+
+#: src/studio/settings.rs
+msgid "Revoke"
+msgstr "취소"
+
+#: src/studio/settings.rs
+msgid "Latest"
+msgstr "최근"
+
+#: src/studio/settings.rs
+msgid "{agent}: {tool}, {ago}"
+msgstr "{agent}: {tool}, {ago}"
+
+#: src/studio/settings.rs
+msgid "Revoke ends an agent's access at once; it can ask to be let in again. Signing out everywhere ends them all."
+msgstr "취소하면 에이전트의 접근이 즉시 끝납니다. 다시 허용을 요청할 수 있습니다. 모든 곳에서 로그아웃하면 모두 끝납니다."
 
 #: src/studio/settings.rs
 msgid "Back and forth"
@@ -6990,6 +7690,23 @@ msgid "What lengths are shown and typed in"
 msgstr "길이를 표시하고 입력하는 단위"
 
 #: src/studio/settings.rs
+msgid "Charts"
+msgstr "색상표"
+
+#: src/studio/settings.rs
+msgid "All Thread Charts"
+msgstr "모든 실 색상표"
+
+#: src/studio/settings.rs
+msgid "{n} Thread Chart"
+msgid_plural "{n} Thread Charts"
+msgstr[0] "실 색상표 {n}개"
+
+#: src/studio/settings.rs
+msgid "The thread charts you use: menus, search and thread names show only these"
+msgstr "사용하는 실 색상표: 메뉴, 검색, 실 이름에 이것만 표시됩니다"
+
+#: src/studio/settings.rs
 msgid "Show advanced settings"
 msgstr "고급 설정 보기"
 
@@ -7036,6 +7753,10 @@ msgstr "표준"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "간결하게"
+
+#: src/studio/settings.rs
+msgid "Shortcuts"
+msgstr "단축키"
 
 #: src/studio/settings.rs
 msgid "Zoom Keys"
@@ -7190,6 +7911,18 @@ msgid "Each design's chats with the agent, kept in ZigZag's settings folder (not
 msgstr "각 디자인의 에이전트 채팅은 파일이 아니라 ZigZag 설정 폴더에 보관됩니다. 디자인의 마지막 채팅은 하루 동안 디자인과 함께 다시 열리며, 이전 채팅은 에이전트 패널의 시계 아래에 있습니다."
 
 #: src/studio/settings.rs
+msgid "Exports"
+msgstr "내보내기"
+
+#: src/studio/settings.rs
+msgid "Back to Documents/ZigZag"
+msgstr "문서/ZigZag로 되돌리기"
+
+#: src/studio/settings.rs
+msgid "Where agents put the files they save or export when you don't say where: the Agent panel's and those connected to the Agent Server."
+msgstr "위치를 말하지 않았을 때 에이전트가 저장하거나 내보내는 파일을 두는 곳입니다. 에이전트 패널의 에이전트와 에이전트 서버에 연결된 에이전트가 사용합니다."
+
+#: src/studio/settings.rs
 msgid "Agent Server"
 msgstr "에이전트 서버"
 
@@ -7220,6 +7953,14 @@ msgstr "포트 {port}에서 수신 대기 중"
 #: src/studio/settings.rs
 msgid "A change to the server takes effect the next time ZigZag opens."
 msgstr "서버 변경 사항은 다음에 ZigZag를 열 때 적용됩니다."
+
+#: src/studio/settings.rs
+msgid "Allow remote agents"
+msgstr "원격 에이전트 허용"
+
+#: src/studio/settings.rs
+msgid "For Claude.ai, ChatGPT and agents running in the cloud, through zigzag.diy: add https://api.zigzag.diy/mcp as a connector there and allow it. They work on the design in front while ZigZag is open, and can't open or save files on this computer or send to your machine."
+msgstr "Claude.ai, ChatGPT, 클라우드 에이전트용(zigzag.diy 경유): 그곳에서 https://api.zigzag.diy/mcp를 커넥터로 추가하고 허용하세요. ZigZag가 열려 있는 동안 앞에 있는 디자인에서 작업하며, 이 컴퓨터의 파일을 열거나 저장하거나 기계로 보낼 수는 없습니다."
 
 #: src/studio/settings.rs
 msgid "Log"
@@ -7283,10 +8024,6 @@ msgid "Skitch Menu"
 msgstr "Skitch 메뉴"
 
 #: src/studio/sew.rs
-msgid "Disconnect"
-msgstr "연결 해제"
-
-#: src/studio/sew.rs
 msgid "Connect to a Simulated Machine"
 msgstr "시뮬레이션 자수기에 연결"
 
@@ -7305,10 +8042,6 @@ msgstr "보낸 후 시험 운전"
 #: src/studio/sew.rs
 msgid "Show this when the machine needs you"
 msgstr "자수기에서 조작이 필요할 때 표시"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Send Again"
-msgstr "다시 보내기"
 
 #: src/studio/sew.rs
 msgid "Skitch How-To Videos"
@@ -7683,10 +8416,6 @@ msgstr "점검 이후"
 msgid "Change thread: {thread}"
 msgstr "실 교체: {thread}"
 
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Connecting…"
-msgstr "연결 중…"
-
 #: src/studio/sew.rs
 msgid "Skitch status"
 msgstr "Skitch 상태"
@@ -7707,130 +8436,9 @@ msgstr "Skitch 윈도우 보기"
 msgid "{description} (error {code})"
 msgstr "{description}(오류 {code})"
 
-#: src/studio/shapes.rs
-msgid "{size} across · {n} side"
-msgid_plural "{size} across · {n} sides"
-msgstr[0] "지름 {size} · 변 {n}개"
-
-#: src/studio/shapes.rs
-msgid "{size} across · {n} point"
-msgid_plural "{size} across · {n} points"
-msgstr[0] "지름 {size} · 꼭짓점 {n}개"
-
-#: src/studio/shapes.rs
-msgid "Drag to draw · Option: from the center · Shift: square, circle, upright or 45° · arrow keys while dragging: sides or points · click to type a size"
-msgstr "드래그하여 그리기 · Option: 중앙에서 · Shift: 정사각형, 원, 수직 또는 45° · 드래그 중 화살표 키: 변 또는 꼭짓점 수 · 클릭하여 크기 입력"
-
-#: src/studio/shapes.rs
-msgid "Drew a rectangle ({what})."
-msgstr "사각형을 그렸습니다({what})."
-
-#: src/studio/shapes.rs
-msgid "Drew an ellipse ({what})."
-msgstr "타원을 그렸습니다({what})."
-
-#: src/studio/shapes.rs
-msgid "Drew a polygon ({what})."
-msgstr "다각형을 그렸습니다({what})."
-
-#: src/studio/shapes.rs
-msgid "Drew a star ({what})."
-msgstr "별을 그렸습니다({what})."
-
-#: src/studio/shapes.rs
-msgid "Drew a line ({what})."
-msgstr "선을 그렸습니다({what})."
-
-#: src/studio/shapes.rs
-msgid "Couldn't add the shape: {error}"
-msgstr "모양을 추가할 수 없습니다: {error}"
-
-#: src/studio/shapes.rs
-msgid "Sides"
-msgstr "변"
-
-#: src/studio/shapes.rs
-msgctxt "star"
-msgid "Points"
-msgstr "꼭짓점"
-
-#: src/studio/shapes.rs
-msgid "Inner"
-msgstr "안쪽"
-
 #: src/studio/share.rs
-msgid "Couldn't reach zigzag.diy ({error})."
-msgstr "zigzag.diy에 연결할 수 없습니다({error})."
-
-#: src/studio/share.rs
-msgid "zigzag.diy answered {status}."
-msgstr "zigzag.diy 응답: {status}."
-
-#: src/studio/share.rs
-msgid "no answer"
-msgstr "응답 없음"
-
-#: src/studio/share.rs
-msgid "zigzag.diy didn't sign this computer in."
-msgstr "zigzag.diy에서 이 컴퓨터를 로그인시키지 않았습니다."
-
-#: src/studio/share.rs
-msgid "You've been signed out. Sign in again in Settings › Account to change your shares."
-msgstr "로그아웃되었습니다. 공유를 변경하려면 설정 › 계정에서 다시 로그인하십시오."
-
-#: src/studio/share.rs
-msgid "This computer's shares aren't known to zigzag.diy any more, so they can't be changed. Delete shares.json in ZigZag's settings folder to share as someone new."
-msgstr "zigzag.diy에서 이 컴퓨터의 공유를 더 이상 알지 못해 변경할 수 없습니다. 새 사용자로 공유하려면 ZigZag 설정 폴더의 shares.json을 삭제하십시오."
-
-#: src/studio/share.rs
-msgid "zigzag.diy didn't make a file for it."
-msgstr "zigzag.diy에서 파일을 만들지 않았습니다."
-
-#: src/studio/share.rs
-msgid "nothing to upload"
-msgstr "업로드할 것이 없음"
-
-#: src/studio/share.rs
-msgid "Never expires"
-msgstr "만료 없음"
-
-#: src/studio/share.rs
-msgid "Expired"
-msgstr "만료됨"
-
-#: src/studio/share.rs
-msgid "Expires in {n} day"
-msgid_plural "Expires in {n} days"
-msgstr[0] "{n}일 후 만료"
-
-#: src/studio/share.rs
-msgid "Expires in {n} hour"
-msgid_plural "Expires in {n} hours"
-msgstr[0] "{n}시간 후 만료"
-
-#: src/studio/share.rs
-msgid "Expires within the hour"
-msgstr "1시간 이내 만료"
-
-#: src/studio/share.rs
-msgid "today"
-msgstr "오늘"
-
-#: src/studio/share.rs
-msgid "Proof · Waiting for your customer"
-msgstr "시안 · 고객 답변 대기 중"
-
-#: src/studio/share.rs
-msgid "Proof · Changed since they answered: waiting again"
-msgstr "시안 · 답변 후 변경됨: 다시 대기 중"
-
-#: src/studio/share.rs
-msgid "Proof · Approved {when}"
-msgstr "시안 · {when} 승인됨"
-
-#: src/studio/share.rs
-msgid "Proof · Changes asked for {when}"
-msgstr "시안 · {when} 수정 요청됨"
+msgid "This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases."
+msgstr "이 ZigZag는 소스에서 빌드되어 zigzag.diy에 연결하지 않습니다. 공유, 로그인, 클라우드 디자인은 ZigZag 공식 릴리스에서 사용할 수 있습니다."
 
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
@@ -8067,6 +8675,86 @@ msgstr "고객에게 한 줄 추가"
 #: src/studio/share.rs
 msgid "Link copied."
 msgstr "링크를 복사했습니다."
+
+#: src/studio/shortcuts.rs
+msgid "All Commands"
+msgstr "모든 명령"
+
+#: src/studio/shortcuts.rs
+msgid "With a Shortcut"
+msgstr "단축키 있음"
+
+#: src/studio/shortcuts.rs
+msgid "Changed"
+msgstr "변경됨"
+
+#: src/studio/shortcuts.rs
+msgid "{key} is reserved."
+msgstr "{key}은(는) 예약되어 있습니다."
+
+#: src/studio/shortcuts.rs
+msgid "Keyboard Shortcuts"
+msgstr "키보드 단축키"
+
+#: src/studio/shortcuts.rs
+msgid "Restore Defaults"
+msgstr "기본값 복원"
+
+#: src/studio/shortcuts.rs
+msgid "Tools"
+msgstr "도구"
+
+#: src/studio/shortcuts.rs
+msgid "Menu Commands"
+msgstr "메뉴 명령"
+
+#: src/studio/shortcuts.rs
+msgid "Search"
+msgstr "검색"
+
+#: src/studio/shortcuts.rs
+msgid "A command's name, or its keys"
+msgstr "명령 이름 또는 키"
+
+#: src/studio/shortcuts.rs
+msgid "No commands match."
+msgstr "일치하는 명령이 없습니다."
+
+#: src/studio/shortcuts.rs
+msgid "Type keys…"
+msgstr "키 입력…"
+
+#: src/studio/shortcuts.rs
+msgid "Copy and Paste keys are the system's."
+msgstr "복사와 붙여넣기 키는 시스템이 사용합니다."
+
+#: src/studio/shortcuts.rs
+msgid "No Shortcut"
+msgstr "단축키 없음"
+
+#: src/studio/shortcuts.rs
+msgid "Restore Default ({key})"
+msgstr "기본값 복원 ({key})"
+
+#: src/studio/shortcuts.rs
+msgid "{key} is already used by {command}."
+msgstr "{key}은(는) 이미 {command}에서 사용 중입니다."
+
+#: src/studio/shortcuts.rs
+msgid "Take It"
+msgstr "가져오기"
+
+#: src/studio/shortcuts.rs
+msgid "Leave It"
+msgstr "그대로 두기"
+
+#: src/studio/shortcuts.rs
+msgid "Type the new keys. Escape stops."
+msgstr "새 키를 누르세요. Escape로 멈춥니다."
+
+#: src/studio/shortcuts.rs
+msgid "Click a command's keys to change them."
+msgstr "명령의 키를 클릭하여 변경하세요."
 
 #: src/studio/simplify.rs
 msgid "Simplify Design"
@@ -8308,6 +8996,10 @@ msgstr "에이전트가 사용 중입니다. 먼저 /stop으로 중지하거나 
 msgid "The design has no problems to fix."
 msgstr "디자인에 수정할 문제가 없습니다."
 
+#: src/studio/snap.rs
+msgid "Editing group \"{group}\". Press Esc or double-click empty canvas to leave it."
+msgstr "그룹 편집 중: \"{group}\". Esc를 누르거나 빈 캔버스를 이중 클릭하면 나갑니다."
+
 #: src/studio/stitch_bar.rs
 msgid "Stitch position"
 msgstr "스티치 위치"
@@ -8319,81 +9011,6 @@ msgstr "원단 올리기"
 #: src/studio/stitch_bar.rs
 msgid "Trim the fabric"
 msgstr "원단 자르기"
-
-#: src/studio/stitch_edit.rs
-msgid "Select one object to edit its stitches."
-msgstr "스티치를 편집하려면 오브젝트를 하나 선택하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
-msgstr "텍스트는 텍스트로 편집합니다. 문자 › 윤곽선 만들기로 도형으로 바꾸면 그 스티치를 편집할 수 있습니다."
-
-#: src/studio/stitch_edit.rs
-msgid "This object isn't sewn: it has no stitches to edit."
-msgstr "이 오브젝트는 수놓지 않습니다. 편집할 스티치가 없습니다."
-
-#: src/studio/stitch_edit.rs
-msgid "This object is sewn in several threads or steps: its stitches can't be edited one by one."
-msgstr "이 오브젝트는 여러 실 또는 단계로 수놓습니다. 스티치를 하나씩 편집할 수 없습니다."
-
-#: src/studio/stitch_edit.rs
-msgid "This object's stitches can't be edited one by one."
-msgstr "이 오브젝트의 스티치는 하나씩 편집할 수 없습니다."
-
-#: src/studio/stitch_edit.rs
-msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
-msgstr "‘{name}’의 스티치를 편집하는 중입니다: 가장자리 새틴. 위치 선과 고정 스티치는 언더레이를 체크하면 나옵니다. 마치면 Esc."
-
-#: src/studio/stitch_edit.rs
-msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
-msgstr "‘{name}’의 스티치를 편집하는 중입니다. 바늘 땀을 드래그해 옮기세요. +는 추가, -는 제거. 마치면 Esc."
-
-#: src/studio/stitch_edit.rs
-msgid "The stitches are still being worked out. Try again in a moment."
-msgstr "스티치를 아직 계산하는 중입니다. 잠시 후 다시 시도하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "That edit wasn't kept: needle points can be moved, added and taken out here."
-msgstr "이 편집은 반영되지 않았습니다. 여기서는 바늘 땀을 옮기고 추가하고 제거할 수 있습니다."
-
-#: src/studio/stitch_edit.rs
-msgid "An object keeps at least two needle points. To leave it out, set it to Don't Stitch."
-msgstr "오브젝트에는 바늘 땀이 두 개 이상 있어야 합니다. 빼려면 스티치 안 함으로 설정하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "{what} This object is now sewn as edited: changing its shape or a stitch setting makes its stitches again."
-msgstr "{what} 이제 이 오브젝트는 편집한 대로 수놓습니다. 모양이나 스티치 설정을 바꾸면 스티치를 다시 만듭니다."
-
-#: src/studio/stitch_edit.rs
-msgid "Couldn't edit: {error}"
-msgstr "편집할 수 없습니다: {error}"
-
-#: src/studio/stitch_edit.rs
-msgid "Discarded the stitch edits of {n} object: its stitches are made again."
-msgid_plural "Discarded the stitch edits of {n} objects: their stitches are made again."
-msgstr[0] "오브젝트 {n}개의 스티치 편집 내용을 버렸습니다. 스티치를 다시 만듭니다."
-
-#: src/studio/stitch_edit.rs
-msgid "The stitch edits of {n} object are gone: its stitches were made again. Undo brings them back."
-msgid_plural "The stitch edits of {n} objects are gone: their stitches were made again. Undo brings them back."
-msgstr[0] "오브젝트 {n}개의 스티치 편집 내용이 사라졌습니다. 스티치를 다시 만들었기 때문입니다. 실행 취소하면 되돌아옵니다."
-
-#: src/studio/stitch_edit.rs
-msgid "Pick a needle point first."
-msgstr "먼저 바늘 땀을 선택하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "That's the last needle point of its line: add one before it, then drag it."
-msgstr "그 줄의 마지막 바늘 땀입니다. 앞에 하나 추가한 다음 드래그하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "That's the first needle point of its line: add one after it, then drag it."
-msgstr "그 줄의 첫 바늘 땀입니다. 뒤에 하나 추가한 다음 드래그하세요."
-
-#: src/studio/stitch_edit.rs
-msgid "Added {n} needle point."
-msgid_plural "Added {n} needle points."
-msgstr[0] "바늘 땀 {n}개를 추가했습니다."
 
 #: src/studio/stitch_edit.rs
 msgid "Add Point Before"
@@ -8653,12 +9270,12 @@ msgid "Your changes will be lost if you don't save them."
 msgstr "저장하지 않으면 변경 사항이 손실됩니다."
 
 #: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "혼합"
-
-#: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "스티치 유형"
+
+#: src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "혼합"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -8695,22 +9312,6 @@ msgid "Unite into one shape (Pathfinder)"
 msgstr "하나의 모양으로 합치기(패스파인더)"
 
 #: src/studio/taskbar.rs
-msgid "Task bar options"
-msgstr "작업 표시줄 옵션"
-
-#: src/studio/taskbar.rs
-msgid "Hide Task Bar"
-msgstr "작업 표시줄 숨기기"
-
-#: src/studio/taskbar.rs
-msgid "Pin Bar Position"
-msgstr "표시줄 위치 고정"
-
-#: src/studio/taskbar.rs
-msgid "Reset Bar Position"
-msgstr "표시줄 위치 재설정"
-
-#: src/studio/taskbar.rs
 msgid "Outline thread"
 msgstr "윤곽선 실"
 
@@ -8739,6 +9340,10 @@ msgid "Remove the outline"
 msgstr "윤곽선 제거"
 
 #: src/studio/taskbar.rs
+msgid "Couldn't update the text: {error}"
+msgstr "텍스트를 업데이트할 수 없습니다: {error}"
+
+#: src/studio/taskbar.rs
 msgid "Outline on: a running stitch round the edge. Its stitch, thread and width are in the bar's second row."
 msgstr "윤곽선 켬: 가장자리를 두르는 런 스티치입니다. 스티치, 실, 폭은 표시줄 두 번째 줄에 있습니다."
 
@@ -8751,8 +9356,20 @@ msgid "These all have outlines. Select one to set its outline up, or Object › 
 msgstr "모두 윤곽선이 있습니다. 하나를 선택하여 윤곽선을 설정하거나, 오브젝트 › 패스 › 윤곽선 제거로 모두 제거하십시오."
 
 #: src/studio/taskbar.rs
-msgid "Couldn't update the text: {error}"
-msgstr "텍스트를 업데이트할 수 없습니다: {error}"
+msgid "Task bar options"
+msgstr "작업 표시줄 옵션"
+
+#: src/studio/taskbar.rs
+msgid "Hide Task Bar"
+msgstr "작업 표시줄 숨기기"
+
+#: src/studio/taskbar.rs
+msgid "Pin Bar Position"
+msgstr "표시줄 위치 고정"
+
+#: src/studio/taskbar.rs
+msgid "Reset Bar Position"
+msgstr "표시줄 위치 재설정"
 
 #: src/studio/taskbar.rs
 msgid "Task bar hidden. View › Contextual Task Bar shows it again."
@@ -9114,9 +9731,39 @@ msgstr "접기"
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."
 msgstr "변경되어 표시되는 고급 설정입니다. 기본값으로 재설정하면 되돌립니다."
 
-#: src/studio/threads.rs
-msgid "Outline Thread Color"
-msgstr "윤곽선 실 색상"
+#: src/studio/thread_match.rs
+msgid "No thread by that name or number."
+msgstr "그 이름이나 번호의 실이 없습니다."
+
+#: src/studio/thread_match.rs
+msgid "In Other Threads"
+msgstr "다른 실에서"
+
+#: src/studio/thread_match.rs
+msgid "Use this thread"
+msgstr "이 실 사용"
+
+#: src/studio/thread_match.rs
+msgid "Convert Threads"
+msgstr "실 변환"
+
+#: src/studio/thread_match.rs
+msgid "Convert to"
+msgstr "변환 대상"
+
+#: src/studio/thread_match.rs
+msgid "Convert {n} Thread"
+msgid_plural "Convert {n} Threads"
+msgstr[0] "실 {n}개 변환"
+
+#: src/studio/thread_match.rs
+msgid "The threads to get out, as text: to buy or check against your spools"
+msgstr "준비할 실 목록 텍스트: 구매하거나 가진 실과 비교할 때"
+
+#: src/studio/thread_match.rs
+msgid "Converted {n} thread to {chart}."
+msgid_plural "Converted {n} threads to {chart}."
+msgstr[0] "실 {n}개를 {chart}(으)로 변환했습니다."
 
 #: src/studio/threads.rs
 msgid "Close (Esc)"
@@ -9136,6 +9783,14 @@ msgid_plural "Pick one for all {n} selected layers"
 msgstr[0] "선택한 레이어 {n}개에 지정할 실 선택"
 
 #: src/studio/threads.rs
+msgid "Find outline color"
+msgstr "윤곽선 색 찾기"
+
+#: src/studio/threads.rs
+msgid "Find color"
+msgstr "색 찾기"
+
+#: src/studio/threads.rs
 msgid "Custom Color"
 msgstr "사용자 지정 색상"
 
@@ -9144,8 +9799,21 @@ msgid "Use the SVG's Color"
 msgstr "SVG의 색상 사용"
 
 #: src/studio/threads.rs
+msgid "Every object is already in its file's colors."
+msgstr "모든 오브젝트가 이미 파일의 원래 색상입니다."
+
+#: src/studio/threads.rs
+msgid "Put {n} object back in its file's color."
+msgid_plural "Put {n} objects back in their file's colors."
+msgstr[0] "오브젝트 {n}개를 파일의 원래 색상으로 되돌렸습니다."
+
+#: src/studio/threads.rs
 msgid "No threads yet."
 msgstr "아직 실이 없습니다."
+
+#: src/studio/threads.rs
+msgid "The file gave no thread colors: these stand in for them. The design's color chart has the real ones."
+msgstr "이 파일에는 실 색상 정보가 없습니다. 지금 색상은 임시 색상입니다. 실제 색상은 디자인의 색상표를 확인하세요."
 
 #: src/studio/threads.rs
 msgid "Change this thread everywhere it's used"
@@ -9177,50 +9845,13 @@ msgid "Matched {n} object to {name}."
 msgid_plural "Matched {n} objects to {name}."
 msgstr[0] "오브젝트 {n}개를 {name}에 맞췄습니다."
 
-#: src/studio/tools.rs
-msgid "Select a small drawing (a line) and the shapes to fill with it."
-msgstr "작은 그림(선)과 그것으로 채울 도형을 선택하세요."
-
-#: src/studio/tools.rs
-msgid "Couldn't use it as a motif: {error}"
-msgstr "모티프로 사용할 수 없습니다: {error}"
-
-#: src/studio/tools.rs
-msgid "The drawing is the motif now: set its size and layout in the Stitch panel."
-msgstr "그림이 이제 모티프입니다. 크기와 배치는 스티치 패널에서 설정하세요."
-
-#: src/studio/tools.rs
-msgid "Select the line to route along and the object the thread goes to."
-msgstr "따라갈 선과 실이 향할 오브젝트를 선택하세요."
-
-#: src/studio/tools.rs
-msgid "Couldn't route it: {error}"
-msgstr "실 경로를 지정할 수 없습니다: {error}"
-
-#: src/studio/tools.rs
-msgid "The thread is sewn to {name} along that line ({n} point)."
-msgid_plural "The thread is sewn to {name} along that line ({n} points)."
-msgstr[0] "실이 그 선을 따라 {name}까지 바느질됩니다(점 {n}개)."
-
-#: src/studio/tools.rs
-msgid "Select an object the thread is routed to."
-msgstr "실 경로가 지정된 오브젝트를 선택하세요."
-
-#: src/studio/tools.rs
-msgid "That route is straight: draw a line for it and use Route Thread Along Path."
-msgstr "그 경로는 직선입니다. 선을 그리고 '패스를 따라 실 경로 지정'을 사용하세요."
-
-#: src/studio/tools.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "초록 선의 모양을 바꾼 다음 오브젝트 › 패스를 따라 실 경로 지정을 선택하세요."
-
-#: src/studio/tools.rs
-msgid "Couldn't make its line: {error}"
-msgstr "선을 만들 수 없습니다: {error}"
-
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "실 하나로 사진을 가로지르는 줄을 놓습니다. 어두운 곳은 넓게, 밝은 곳은 한 줄로 놓입니다. 크기를 바꾸거나 스티치 패널에서 이 설정을 바꾸면 다시 수놓습니다."
+
+#: src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "읽는 중: {file}…"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"
@@ -9233,6 +9864,10 @@ msgstr "따라 그리는 중: {file}…"
 #: src/studio/trace_ui.rs
 msgid "couldn't draw the preview"
 msgstr "미리보기를 그릴 수 없습니다"
+
+#: src/studio/trace_ui.rs
+msgid "Picture's colors"
+msgstr "이미지 색상"
 
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
@@ -9255,6 +9890,11 @@ msgstr[0] "모양 {n}개"
 msgid "{n} line"
 msgid_plural "{n} lines"
 msgstr[0] "선 {n}개"
+
+#: src/studio/trace_ui.rs
+msgid "{n} thread change"
+msgid_plural "{n} thread changes"
+msgstr[0] "실 교체 {n}회"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing…"
@@ -9281,12 +9921,16 @@ msgid "Remove white background"
 msgstr "흰색 배경 제거"
 
 #: src/studio/trace_ui.rs
-msgid "Use {palette} thread colors"
-msgstr "{palette} 실 색상 사용"
-
-#: src/studio/trace_ui.rs
 msgid "Sew thin lines as lines"
 msgstr "가는 선은 선으로 수놓기"
+
+#: src/studio/trace_ui.rs
+msgid "Order for sewing"
+msgstr "수놓기 순서로 정렬"
+
+#: src/studio/trace_ui.rs
+msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
+msgstr "면을 먼저, 그다음 윤곽선, 마지막에 테두리. 실마다 한 번에 수놓고 조각을 하나의 개체로 합칩니다: 실 교체와 실 자르기가 줄어듭니다. 끄면: 트레이스한 조각마다 별도 개체로 트레이스 순서 그대로: 가장 세밀하지만 교체와 자르기가 늘어납니다."
 
 #: src/studio/trace_ui.rs
 msgid "Up to"
@@ -9463,6 +10107,10 @@ msgstr "업데이트를 제자리에 놓을 수 없었고({error}), 이전 ZigZa
 #: src/studio/update.rs
 msgid "The update is installed, but ZigZag couldn't reopen itself ({error}). Quit and open it again."
 msgstr "업데이트는 설치되었지만 ZigZag를 다시 열 수 없습니다({error}). 종료한 다음 다시 여십시오."
+
+#: src/studio/update.rs
+msgid "This copy of ZigZag was built from source, so it doesn't look for updates. Build it again from newer source, or download ZigZag's own release."
+msgstr "이 ZigZag는 소스에서 빌드되어 업데이트를 확인하지 않습니다. 최신 소스로 다시 빌드하거나 ZigZag 공식 릴리스를 다운로드하세요."
 
 #: src/studio/update.rs
 msgid "ZigZag isn't running as an app here, so it can't replace itself."
@@ -9675,26 +10323,6 @@ msgstr "ZigZag {version} 설치 안 됨"
 #: src/studio/update.rs
 msgid "Couldn't look for updates"
 msgstr "업데이트를 확인할 수 없음"
-
-#: src/studio/view_tools.rs
-msgid "Cancelled."
-msgstr "취소했습니다."
-
-#: src/studio/view_tools.rs
-msgid "Sewing starts there. Drag the marker to move it."
-msgstr "여기서 수놓기가 시작됩니다. 마커를 드래그하여 이동합니다."
-
-#: src/studio/view_tools.rs
-msgid "Sewing ends there. Drag the marker to move it."
-msgstr "여기서 수놓기가 끝납니다. 마커를 드래그하여 이동합니다."
-
-#: src/studio/view_tools.rs
-msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
-msgstr "D  {distance}\n각도  {angle}°\nW  {width}    H  {height}"
-
-#: src/studio/view_tools.rs
-msgid "Shape or Line"
-msgstr "모양 또는 선"
 
 #: src/studio/widgets.rs
 msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)"

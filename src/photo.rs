@@ -1129,8 +1129,14 @@ pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
     let cut = (0..runs.len()).map(|i| i > 0).collect();
     let file = StitchFile {
         name: String::new(),
-        blocks: vec![StitchBlock { color: o.thread, runs, trims: cut }],
-        notes: Vec::new(),
+        blocks: vec![StitchBlock {
+            color: o.thread,
+            runs,
+            trims: cut,
+            given: true,
+            thread: None,
+        }],
+        ..StitchFile::default()
     };
     photo.svg = crate::formats::read::to_svg(&file);
     Ok(photo)

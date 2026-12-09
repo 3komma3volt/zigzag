@@ -181,17 +181,17 @@ impl Studio {
     /// gesture first moves something; gone once the plan is the
     /// document's again.
     pub(crate) fn draw_backing(&mut self, painter: &egui::Painter, rect: Rect) {
-        let moving = self.drag.as_ref().is_some_and(|d| d.split);
-        if !moving && !self.dirty && !self.planner.pending {
+        let moving = self.ws.drag.as_ref().is_some_and(|d| d.split);
+        if !moving && !self.ed.dirty && !self.ed.planner.pending {
             self.backing = None;
             return;
         }
         if self.backing.is_none()
-            && let Some(d) = self.drag.as_ref().filter(|d| d.split)
+            && let Some(d) = self.ws.drag.as_ref().filter(|d| d.split)
         {
             let ctx = painter.ctx();
-            let scale = (self.view.scale / 10.0 * ctx.pixels_per_point()) as f64;
-            let picture = picture(&d.base, &d.carried, &self.design.sew_order, scale).map(
+            let scale = (self.ws.view.scale / 10.0 * ctx.pixels_per_point()) as f64;
+            let picture = picture(&d.base, &d.carried, &self.ed.design.sew_order, scale).map(
                 |(image, covered)| {
                     (
                         ctx.load_texture("drag-backing", image, egui::TextureOptions::LINEAR),
@@ -204,7 +204,7 @@ impl Studio {
         // (Not under stitch lines, which are drawn on bare fabric; nor
         // under a stitch-out part way through, where what's missing
         // hasn't been sewn.)
-        if self.view_tools.stitch_view != StitchView::Thread || self.player.is_some() {
+        if self.ws.view_tools.stitch_view != StitchView::Thread || self.player.is_some() {
             return;
         }
         if let Some(Backing {
@@ -214,8 +214,8 @@ impl Studio {
             painter.image(
                 texture.id(),
                 Rect::from_two_pos(
-                    self.view.to_screen(rect, b.min),
-                    self.view.to_screen(rect, b.max),
+                    self.ws.view.to_screen(rect, b.min),
+                    self.ws.view.to_screen(rect, b.max),
                 ),
                 Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                 Color32::WHITE,
@@ -333,22 +333,22 @@ mod tests {
             );
         h.state_mut().set_document(doc());
         h.run_steps(4);
-        let disc = h.state().names.iter().position(|n| n == "disc").unwrap();
+        let disc = h.state().ed.names.iter().position(|n| n == "disc").unwrap();
         h.state_mut().set_selection(&[disc]);
         h.run_steps(2);
         assert!(h.state().backing.is_none());
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         // (Off the middle of the disc, where the square over it is.)
-        let was = shape_bounds(&h.state().doc.shapes[disc]);
+        let was = shape_bounds(&h.state().ed.doc.shapes[disc]);
         let from = h
             .state()
-            .view
+            .ws.view
             .to_screen(rect, was.center() - P::new(60.0, 0.0));
         h.hover_at(from);
         h.run_steps(1);
         h.drag_at(from);
         h.run_steps(1);
-        let replans = h.state().replans;
+        let replans = h.state().ed.replans;
         for k in 1..=4 {
             h.hover_at(from + Vec2::new(k as f32 * 20.0, 0.0));
             h.run_steps(1);
@@ -356,19 +356,19 @@ mod tests {
         // Where the disc was, however far it has gone.
         let b = h.state().backing_bounds().expect("backed while it moves");
         assert!((b.min.x - was.min.x).abs() < 3.0 && (b.max.x - was.max.x).abs() < 3.0);
-        assert!(shape_bounds(&h.state().doc.shapes[disc]).min.x > was.min.x + 10.0);
+        assert!(shape_bounds(&h.state().ed.doc.shapes[disc]).min.x > was.min.x + 10.0);
         // Dropped, and planned in the same frame: the stitches are whole
         // again, and the backing is gone with the hole.
         h.drop_at(from + Vec2::new(80.0, 0.0));
         h.run_steps(2);
-        assert!(h.state().replans > replans);
+        assert!(h.state().ed.replans > replans);
         assert!(h.state().backing.is_none());
 
         // A plan that's the worker's: backed until it arrives.
-        h.state_mut().planner.slow = true;
-        let from = h.state().view.to_screen(
+        h.state_mut().ed.planner.slow = true;
+        let from = h.state().ws.view.to_screen(
             rect,
-            shape_bounds(&h.state().doc.shapes[disc]).center() - P::new(0.0, 60.0),
+            shape_bounds(&h.state().ed.doc.shapes[disc]).center() - P::new(0.0, 60.0),
         );
         h.hover_at(from);
         h.run_steps(1);
@@ -387,7 +387,7 @@ mod tests {
         );
         for _ in 0..400 {
             h.run_steps(1);
-            if !h.state().planner.pending && !h.state().dirty {
+            if !h.state().ed.planner.pending && !h.state().ed.dirty {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));

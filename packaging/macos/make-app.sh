@@ -238,3 +238,9 @@ if [[ $notarize == 1 && $dmg == 1 ]]; then
     echo "Ready to publish: $DMG (Apple Silicon and Intel, signed and notarized)."
     shasum -a 256 "$DMG"
 fi
+
+if [[ -z "${ZIGZAG_OFFICIAL_BUILD:-}" ]]; then
+    echo
+    echo "Built from source: this copy doesn't connect to zigzag.diy or look for updates."
+    echo "(ZigZag's own releases are built with ZIGZAG_OFFICIAL_BUILD=1.)"
+fi

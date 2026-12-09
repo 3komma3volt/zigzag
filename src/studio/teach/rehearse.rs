@@ -263,7 +263,7 @@ pub(super) fn rehearsable(mut lesson: Lesson) -> (Lesson, Option<&'static str>) 
 /// on as fast as its frames come would be a lesson played to a design
 /// that's seconds behind it; while this is so, it keeps the window's time.
 pub(super) fn working(s: &Studio) -> bool {
-    s.dirty || s.planner.pending || s.trace_busy() || s.images.import_busy()
+    s.ed.dirty || s.ed.planner.pending || s.trace_busy() || s.images.import_busy()
 }
 
 /// Carry `lesson` out on `s`, a ZigZag no one sees, with `screen` for its
@@ -296,7 +296,7 @@ pub(crate) fn play(
         }
     }
     if let Some(v) = view {
-        s.view = v;
+        s.ws.view = v;
         s.fit_pending = false;
         frames.next(s);
         frames.next(s);
@@ -359,7 +359,7 @@ pub(crate) fn play(
             while working(s) && at.elapsed() < due {
                 s.hurry_plan();
                 s.take_plan();
-                if !working(s) || s.dirty || s.planner.is_held() {
+                if !working(s) || s.ed.dirty || s.ed.planner.is_held() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -402,7 +402,7 @@ impl Studio {
     /// where they are in the design (a copy read from a file numbers them
     /// its own way).
     fn rehearsal_state(&self, lesson: &Value, screen: Vec2) -> Value {
-        self.copy_state(&self.doc, self.tool, &self.sel_indices(), lesson, screen)
+        self.copy_state(&self.ed.doc, self.ws.tool, &self.sel_indices(), lesson, screen)
     }
 
     /// [`rehearsal_state`], of the design `doc` with `tool` in hand and
@@ -431,8 +431,8 @@ impl Studio {
             "screen": [screen.x, screen.y],
             "tool": crate::glossary::tool(tool).name,
             "selection": selection,
-            "view": [self.view.center.x, self.view.center.y, self.view.scale],
-            "isolated": self.layout.isolated,
+            "view": [self.ws.view.center.x, self.ws.view.center.y, self.ws.view.scale],
+            "isolated": self.ed.isolated,
             "expanded": self.layout.expanded.iter().collect::<Vec<_>>(),
             "open_runs": open_runs,
             "closed_blocks": closed,
@@ -441,7 +441,7 @@ impl Studio {
 
     /// Put back what [`rehearsal_state`] took, on the copy of the design.
     fn rehearsal_restore(&mut self, state: &Value) {
-        let n = self.doc.shapes.len();
+        let n = self.ed.doc.shapes.len();
         let indices = |v: &Value| -> Vec<usize> {
             v.as_array()
                 .map(|a| a.iter().filter_map(|i| Some(i.as_u64()? as usize)).filter(|i| *i < n).collect())
@@ -451,18 +451,18 @@ impl Studio {
             v.as_array().map(|a| a.iter().filter_map(|s| Some(s.as_str()?.to_string())).collect()).unwrap_or_default()
         };
         if let Some(t) = state["tool"].as_str().and_then(tool_named) {
-            self.tool = t;
+            self.ws.tool = t;
         }
-        self.layout.isolated = texts(&state["isolated"]);
+        self.ed.isolated = texts(&state["isolated"]);
         self.layout.expanded.extend(texts(&state["expanded"]));
         if let Some(runs) = state["open_runs"].as_object() {
             for (g, of) in runs {
-                let uids = indices(of).into_iter().map(|i| self.doc.shapes[i].uid).collect();
+                let uids = indices(of).into_iter().map(|i| self.ed.doc.shapes[i].uid).collect();
                 self.layout.open_runs.insert(g.clone(), uids);
             }
         }
         let closed: Vec<String> =
-            indices(&state["closed_blocks"]).into_iter().map(|i| self.doc.shapes[i].uid.to_string()).collect();
+            indices(&state["closed_blocks"]).into_iter().map(|i| self.ed.doc.shapes[i].uid.to_string()).collect();
         self.dock_ui.closed_blocks.extend(closed);
         let selection = indices(&state["selection"]);
         if !selection.is_empty() {
@@ -489,7 +489,7 @@ impl Studio {
         {
             return false;
         }
-        if flag(args, "stop") || self.batching || self.person_choosing || (self.teach.ended && self.agent.running()) {
+        if flag(args, "stop") || self.ed.batching || self.ed.person_choosing || (self.teach.ended && self.agent.running()) {
             return false;
         }
         // Steps that join a lesson started with its first ones: rehearsed
@@ -540,7 +540,7 @@ impl Studio {
     /// What a rehearsal reads, in a folder of its own: the settings, the
     /// panels and the palettes as they are now, the design, the window.
     fn rehearsal_folder(&self, lesson: &Value, screen: Vec2) -> std::io::Result<PathBuf> {
-        self.copy_folder("rehearsal", &self.doc, self.rehearsal_state(lesson, screen))
+        self.copy_folder("rehearsal", &self.ed.doc, self.rehearsal_state(lesson, screen))
     }
 
     /// A folder of its own for a copy of ZigZag no one sees (`kind`: what
@@ -613,9 +613,22 @@ impl Studio {
         // (A lesson from the panel's work agent, which gives none: refused
         // before touching any Teacher draft or in-flight rehearsal.)
         if call.panel
-            && self.agent_tab().is_some_and(|i| crate::tools::role_refuses(self.agent_role(i), "teach").is_some())
+            && let Some(chat) = self.agent_tab()
         {
-            return Err(call);
+            if crate::tools::role_refuses(self.agent_role(chat), "teach").is_some() {
+                return Err(call);
+            }
+            // A lesson is shown on the document in front; if the person is
+            // looking at another tab, hand the call back to `answer_panel`
+            // so it refuses without discarding any existing draft.
+            let target = self
+                .agent
+                .follow
+                .and_then(|rec| self.tab_of(rec))
+                .unwrap_or(chat);
+            if target != self.tabs.active && !flag(&call.args, "stop") {
+                return Err(call);
+            }
         }
         // A draft looked at and found right is shown as it was drafted.
         // (Steps that change the open lesson from one of its steps are
@@ -696,7 +709,7 @@ impl Studio {
         // (Steps that join a lesson being shown are rehearsed behind it:
         // nothing waits on them that the person would see.)
         if join.is_none() {
-            self.status = preparing().to_string();
+            self.ws.status = preparing().to_string();
             // (A lesson of its own: what it draws is what's not there now.)
             self.teach.told = Some(self.drawn());
             self.teach.drew = None;
@@ -766,8 +779,8 @@ impl Studio {
         // the steps that join it.)
         let dir = if join.is_none() { r.dir.take() } else { None };
         drop(r);
-        if self.status == preparing() {
-            self.status.clear();
+        if self.ws.status == preparing() {
+            self.ws.status.clear();
         }
         let drop_dir = |dir: Option<PathBuf>| {
             if let Some(dir) = dir {
@@ -1002,13 +1015,13 @@ impl Studio {
 
     /// The design's objects, each with its place (see [`Drawn`]).
     pub(crate) fn drawn(&self) -> Vec<Drawn> {
-        (0..self.doc.shapes.len())
+        (0..self.ed.doc.shapes.len())
             .map(|i| {
-                let s = &self.doc.shapes[i];
+                let s = &self.ed.doc.shapes[i];
                 let b = shape_bounds(s);
                 let [r, g, bl] = s.color;
                 Drawn {
-                    name: self.names.get(i).cloned().unwrap_or_default(),
+                    name: self.ed.names.get(i).cloned().unwrap_or_default(),
                     kind: crate::widgets::kind_name(s.params.kind.unwrap_or(zigzag::params::Kind::Fill)).to_string(),
                     color: format!("#{r:02x}{g:02x}{bl:02x}"),
                     x: ((b.min.x / 10.0).round(), (b.max.x / 10.0).round()),
@@ -1058,6 +1071,22 @@ impl Rehearsal {
     }
 }
 
+impl Studio {
+    /// Cancel any in-flight joining rehearsal and notify its parked MCP caller
+    /// so the agent doesn't hang waiting on a dropped channel.
+    pub(super) fn cancel_joining_rehearsal(&mut self) {
+        if self.teach.rehearsal.as_ref().is_some_and(|r| r.is_joining())
+            && let Some(mut old) = self.teach.rehearsal.take()
+            && let Some(p) = old.parked.take()
+        {
+            self.rehearsal_said(
+                p,
+                crate::mcp::ToolResult::text("The lesson ended before those steps were shown."),
+            );
+        }
+    }
+}
+
 impl Drop for Rehearsal {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -1079,13 +1108,13 @@ impl Studio {
     /// what it left open (`step-k.json`).
     pub(super) fn rehearsal_keep_step(&self, k: usize) {
         let Some(dir) = DIR.get() else { return };
-        if crate::session::write_copy(&self.doc, &dir.join(format!("step-{k}.svg"))).is_err() {
+        if crate::session::write_copy(&self.ed.doc, &dir.join(format!("step-{k}.svg"))).is_err() {
             return;
         }
         let state = serde_json::json!({
-            "tool": crate::glossary::tool(self.tool).name,
+            "tool": crate::glossary::tool(self.ws.tool).name,
             "selection": self.sel_indices(),
-            "view": [self.view.center.x, self.view.center.y, self.view.scale],
+            "view": [self.ws.view.center.x, self.ws.view.center.y, self.ws.view.scale],
             "open": self.teach_left_open(),
         });
         let part = dir.join(format!("step-{k}.json.{}.part", std::process::id()));
@@ -1147,7 +1176,7 @@ impl Studio {
             .as_array()
             .map(|a| a.iter().filter_map(|i| Some(i.as_u64()? as usize)).filter(|&i| i < n).map(|i| doc.shapes[i].uid).collect())
             .unwrap_or_default();
-        let tool = end["tool"].as_str().and_then(tool_named).unwrap_or(self.tool);
+        let tool = end["tool"].as_str().and_then(tool_named).unwrap_or(self.ws.tool);
         let after = Before { key: crate::review::doc_key(&doc), doc, tool, selected };
         let view = end["view"].as_array().and_then(|v| {
             let (x, y, scale) = (v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?);
@@ -1175,7 +1204,7 @@ impl Studio {
         self.teach_side(true);
         self.teach_restore(after);
         if let Some(v) = view {
-            self.view = v;
+            self.ws.view = v;
             self.fit_pending = false;
         }
         let steps = r.lesson.steps.len();
@@ -1194,7 +1223,7 @@ impl Studio {
             if let Some(to) = r.own_view.take()
                 && self.teach.split.is_none()
             {
-                r.view_back = Some((self.view, to, now));
+                r.view_back = Some((self.ws.view, to, now));
             }
         } else {
             r.state = State::Gap(now);
@@ -1400,6 +1429,7 @@ pub(super) struct Copy {
     pub screen: Vec2,
     pub view: Option<crate::canvas::View>,
     /// All that the folder says of the window (see [`Studio::copy_state`]).
+    #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
     pub state: Value,
 }
 
@@ -1477,7 +1507,7 @@ mod tests {
     #[test]
     fn a_lesson_that_can_be_shown_passes_its_rehearsal() {
         let (mut s, ctx) = studio("badge.svg");
-        let name = s.doc.object_names()[0].clone();
+        let name = s.ed.doc.object_names()[0].clone();
         let r = rehearse(
             &mut s,
             &ctx,
@@ -1489,14 +1519,14 @@ mod tests {
         assert_eq!((r.failed.clone(), r.stopped.clone()), (None, None), "{r:?}");
         assert_eq!((r.steps, r.shown), (2, 2));
         // (Carried out for real, on the copy.)
-        assert_eq!(s.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
+        assert_eq!(s.ed.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
         assert!(s.teach.rehearsing);
     }
 
     #[test]
     fn a_step_that_cant_be_shown_fails_the_rehearsal_and_says_which() {
         let (mut s, ctx) = studio("badge.svg");
-        let name = s.doc.object_names()[0].clone();
+        let name = s.ed.doc.object_names()[0].clone();
         let r = rehearse(
             &mut s,
             &ctx,
@@ -1514,7 +1544,7 @@ mod tests {
     #[test]
     fn a_rehearsal_goes_as_far_as_the_persons_files_and_no_further() {
         let (mut s, ctx) = studio("badge.svg");
-        let name = s.doc.object_names()[0].clone();
+        let name = s.ed.doc.object_names()[0].clone();
         let r = rehearse(
             &mut s,
             &ctx,
@@ -1528,7 +1558,7 @@ mod tests {
         assert!(r.stopped.as_deref().is_some_and(|w| w.contains("files or documents")), "{r:?}");
         // (The step the command is in, up to the command.)
         assert_eq!((r.steps, r.shown), (3, 2));
-        assert_eq!(s.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
+        assert_eq!(s.ed.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
         assert!(!s.file_dialog_open());
         // The Agent panel, the app's own menu, a file to choose: the same.
         let cut = |acts: Value| rehearsable(Lesson::parse(&json!({ "steps": [{ "say": "x", "do": acts }] })).unwrap());
@@ -1547,29 +1577,29 @@ mod tests {
         // (Laid out and planned.)
         let _ = rehearse(&mut s, &ctx, json!({ "steps": [{ "say": "Look.", "do": [{ "tool": "Select" }] }] }));
         s.set_selection(&[1, 4]);
-        s.tool = Tool::Direct;
+        s.ws.tool = Tool::Direct;
         s.layout.expanded.insert("flower".into());
-        let uid = s.doc.shapes[5].uid;
+        let uid = s.ed.doc.shapes[5].uid;
         s.dock_ui.closed_blocks.insert(uid.to_string());
-        s.layout.open_runs.insert("petals".into(), [s.doc.shapes[2].uid].into_iter().collect());
+        s.layout.open_runs.insert("petals".into(), [s.ed.doc.shapes[2].uid].into_iter().collect());
         let lesson = json!({ "steps": [{ "say": "x" }] });
         let state = s.rehearsal_state(&lesson, Vec2::new(1200.0, 800.0));
         // Through the files a rehearsal is given.
         let dir = std::env::temp_dir().join(format!("zigzag-rehearsal-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        crate::session::write_copy(&s.doc, &dir.join(DESIGN)).unwrap();
+        crate::session::write_copy(&s.ed.doc, &dir.join(DESIGN)).unwrap();
         let state: Value = serde_json::from_str(&state.to_string()).unwrap();
         let mut copy = Studio::with_file(None, None);
         copy.set_document(crate::session::read_copy(&dir.join(DESIGN), "flower").unwrap());
         let _ = std::fs::remove_dir_all(&dir);
         copy.rehearsal_restore(&state);
-        assert_eq!(copy.doc.object_names(), s.doc.object_names());
+        assert_eq!(copy.ed.doc.object_names(), s.ed.doc.object_names());
         assert_eq!(copy.sel_indices(), vec![1, 4]);
-        assert_eq!(copy.tool, Tool::Direct);
+        assert_eq!(copy.ws.tool, Tool::Direct);
         assert!(copy.layout.expanded.contains("flower"));
-        assert!(copy.dock_ui.closed_blocks.contains(&copy.doc.shapes[5].uid.to_string()));
-        assert_eq!(copy.layout.open_runs["petals"], [copy.doc.shapes[2].uid].into_iter().collect());
+        assert!(copy.dock_ui.closed_blocks.contains(&copy.ed.doc.shapes[5].uid.to_string()));
+        assert_eq!(copy.layout.open_runs["petals"], [copy.ed.doc.shapes[2].uid].into_iter().collect());
         assert_eq!(state["screen"], json!([1200.0, 800.0]));
         assert_eq!(state["lesson"], lesson);
     }
@@ -1628,7 +1658,7 @@ mod tests {
             h.state_mut().teach.rehearse_with = Some(app.clone());
             let ask = |h: &mut Harness<'_, Studio>, lesson: Value| {
                 let (tx, _rx) = std::sync::mpsc::channel();
-                let call = crate::mcp::Call { name: "teach".into(), args: lesson, reply: tx, deadline: Instant::now() + Duration::from_secs(120), panel: false };
+                let call = crate::mcp::Call { name: "teach".into(), args: lesson, reply: tx, deadline: Instant::now() + Duration::from_secs(120), panel: false, remote: None };
                 match h.state_mut().rehearse_start(call, Instant::now()) {
                     Ok(()) => {
                         let began = Instant::now();
@@ -1658,24 +1688,24 @@ mod tests {
             for _ in 0..8000 {
                 h.step();
                 let s = h.state();
-                if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+                if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.ws.view_tools.curve.pts.len() >= 2 {
                     break;
                 }
             }
-            assert!(h.state().view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
+            assert!(h.state().ws.view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
             h.state_mut().teach_next();
             h.step();
             let s = h.state();
             assert_eq!(s.teach.failure(), None);
             assert_eq!(s.teach.open.as_ref().map(|r| r.at), Some(2), "on to the third step at once (drafted: {drafted})");
-            assert_eq!(s.doc.shapes.len(), 2, "the second shape there, whole");
-            let second = s.doc.edit_path(1).unwrap();
+            assert_eq!(s.ed.doc.shapes.len(), 2, "the second shape there, whole");
+            let second = s.ed.doc.edit_path(1).unwrap();
             assert!(second[0].closed && second[0].anchors.len() == 4, "{second:?}");
-            assert_eq!(s.doc.shapes[1].color, s.doc.shapes[0].color, "with its thread");
+            assert_eq!(s.ed.doc.shapes[1].color, s.ed.doc.shapes[0].color, "with its thread");
             play_on(&mut h);
             let s = h.state();
             assert_eq!(s.teach.failure(), None);
-            assert_eq!(s.doc.shapes.len(), 3);
+            assert_eq!(s.ed.doc.shapes.len(), 3);
             h.state_mut().teach_end();
         }
     }
@@ -1738,16 +1768,16 @@ mod tests {
         for _ in 0..8000 {
             h.step();
             let s = h.state();
-            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.ws.view_tools.curve.pts.len() >= 2 {
                 break;
             }
         }
-        assert!(h.state().view_tools.curve.pts.len() >= 2);
+        assert!(h.state().ws.view_tools.curve.pts.len() >= 2);
         h.state_mut().teach_next();
         h.step();
         let s = h.state();
         assert!(s.teach.finished(), "at its end at once");
-        assert_eq!(s.doc.shapes.len(), 2);
+        assert_eq!(s.ed.doc.shapes.len(), 2);
         h.state_mut().teach_end();
         let _ = std::fs::remove_dir_all(&kept);
     }
@@ -1816,18 +1846,18 @@ mod tests {
         for _ in 0..8000 {
             h.step();
             let s = h.state();
-            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.view_tools.curve.pts.len() >= 2 {
+            if s.teach.open.as_ref().is_some_and(|r| r.at == 1) && s.ws.view_tools.curve.pts.len() >= 2 {
                 break;
             }
         }
-        assert!(h.state().view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
+        assert!(h.state().ws.view_tools.curve.pts.len() >= 2, "the second shape was being drawn");
         assert!(h.state().teach.origin.is_none(), "the rehearsal is still going (else this tests nothing)");
         h.state_mut().teach_next();
         h.step();
         let s = h.state();
         assert_eq!(s.teach.failure(), None);
         assert_eq!(s.teach.open.as_ref().map(|r| r.at), Some(2), "on to the third step at once");
-        assert_eq!(s.doc.shapes.len(), 2, "the second shape there, whole");
+        assert_eq!(s.ed.doc.shapes.len(), 2, "the second shape there, whole");
         h.state_mut().teach_end();
         let _ = std::fs::remove_dir_all(&kept);
     }
@@ -1849,7 +1879,7 @@ mod tests {
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(Some(path), None));
         h.run_steps(6);
         h.state_mut().teach.rehearse_with = Some(app);
-        let name = h.state().names[0].clone();
+        let name = h.state().ed.names[0].clone();
         let ask = |h: &mut Harness<'_, Studio>, lesson: &Value| {
             let (tx, rx) = std::sync::mpsc::channel();
             let call = crate::mcp::Call {
@@ -1858,6 +1888,7 @@ mod tests {
                 reply: tx,
                 deadline: Instant::now() + Duration::from_secs(120),
                 panel: false,
+                remote: None,
             };
             assert!(h.state_mut().rehearse_start(call, Instant::now()).is_ok(), "it's rehearsed");
             let began = Instant::now();
@@ -1893,7 +1924,7 @@ mod tests {
         assert!(text.contains("rehearsing the lesson out of sight") && text.contains("none of it has been shown"), "{text}");
         assert!(!h.state().teach.is_open());
         assert_eq!(h.state().sel_indices(), Vec::<usize>::new(), "the window is as it was");
-        assert_ne!(h.state().status, preparing());
+        assert_ne!(h.state().ws.status, preparing());
         assert_eq!(folders(), 0);
         // The same lesson again, stopped at the same place: shown, for the
         // window to judge.
@@ -1952,7 +1983,7 @@ mod tests {
         }
         // Steps that draw: answered with a picture of the drawing as they
         // leave it, and what's new in it.
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let drawn = json!({ "more": true, "steps": [
             { "say": "A box.", "do": [{ "tool": "Rectangle" }, { "drag": { "from": { "mm": [-30, 24] }, "to": { "mm": [-18, 32] } } }] },
         ] });
@@ -1990,9 +2021,9 @@ mod tests {
         assert_eq!(s.teach.failure(), None);
         assert!(s.teach.finished());
         assert_eq!(s.teach.open.as_ref().unwrap().lesson.steps.len(), 4);
-        assert_eq!(s.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
-        assert_eq!(s.doc.shapes.len(), n + 1, "the box is drawn");
-        assert_eq!(s.tool, Tool::Hand);
+        assert_eq!(s.ed.doc.shapes[0].params.kind, Some(zigzag::params::Kind::Satin));
+        assert_eq!(s.ed.doc.shapes.len(), n + 1, "the box is drawn");
+        assert_eq!(s.ws.tool, Tool::Hand);
         let r = rx.try_recv().expect("answered at its end");
         assert!(said(&r).starts_with("Shown:"));
         assert_eq!(r.content.len(), 1, "its last step drew nothing: no picture to look at again");
@@ -2004,8 +2035,8 @@ mod tests {
         // A draft: carried out out of sight and answered with its picture,
         // nothing shown; then shown as it was drafted.
         h.state_mut().teach.asked_anew = true;
-        let kind = h.state().doc.shapes[1].params.kind;
-        let second = h.state().names[1].clone();
+        let kind = h.state().ed.doc.shapes[1].params.kind;
+        let second = h.state().ed.names[1].clone();
         let draft = json!({ "draft": true, "title": "A run", "steps": [
             { "say": "Click it.", "do": [{ "tool": "Select" }, { "click": { "object": second } }] },
             { "say": "Its stitches.", "do": [{ "panel": "Stitch" }, { "click": "Run" }] },
@@ -2017,7 +2048,7 @@ mod tests {
         assert!(text.contains("show_draft") && text.contains(&format!("{second} (Run")), "{text}");
         assert!(r.content.iter().any(|c| matches!(c, crate::mcp::Content::Image(_))));
         assert!(!h.state().teach.is_open() && h.state().teach.draft.is_some(), "nothing is shown");
-        assert_eq!(h.state().doc.shapes[1].params.kind, kind, "and the design is as it was");
+        assert_eq!(h.state().ed.doc.shapes[1].params.kind, kind, "and the design is as it was");
         assert_eq!(folders(), 1, "its folder kept, for Next to go to each step's end once it's shown");
         // (Rehearsed when it was drafted: it starts at once, not after
         // a second rehearsal.)
@@ -2028,6 +2059,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         let back = h.state_mut().rehearse_start(call, Instant::now()).err().expect("handed back to be started");
         assert!(h.state().teach.rehearsal.is_none());
@@ -2054,6 +2086,7 @@ mod tests {
             reply: tx,
             deadline: Instant::now() + Duration::from_secs(120),
             panel: false,
+            remote: None,
         };
         let back = h.state_mut().rehearse_start(call, Instant::now()).err().expect("handed back to be started");
         assert!(h.state().teach.rehearsal.is_none() && h.state().teach.draft.is_none());
@@ -2067,7 +2100,7 @@ mod tests {
         use crate::mcp::{Content, ToolResult};
         let (mut s, _) = studio("badge.svg");
         let was = s.drawn();
-        assert_eq!(was.len(), s.doc.shapes.len());
+        assert_eq!(was.len(), s.ed.doc.shapes.len());
         assert!(was.iter().all(|d| !d.name.is_empty() && d.x.0 < d.x.1 && d.y.0 < d.y.1 && d.color.starts_with('#')), "{was:?}");
         // One object moved, one added: those are said, the rest aren't.
         let mut now = was.clone();

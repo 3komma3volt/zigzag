@@ -347,12 +347,9 @@ fn headline(s: &Snapshot) -> String {
 
 impl Studio {
     pub(crate) fn thread(&self, c: [u8; 3]) -> Thread {
-        let brand = self.view_tools.brand;
-        let (by, name, number) = crate::threads::named(brand, c);
-        let b = by.label();
         Thread {
             color: c,
-            name: format!("{b} {}", crate::threads::label(name, number)),
+            name: self.thread_full_name(c),
         }
     }
 
@@ -397,7 +394,7 @@ impl Studio {
                 })
                 .collect(),
             None => self
-                .design
+                .ed.design
                 .blocks
                 .iter()
                 .map(|b| (b.color, b.runs.iter().map(|r| r.pts.len()).sum()))
@@ -599,11 +596,11 @@ impl Studio {
         let w = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.86), Sense::hover());
         ui.painter()
-            .rect_filled(rect, 8.0, canvas::color32(self.doc.settings.cloth));
+            .rect_filled(rect, 8.0, canvas::color32(self.ed.doc.settings.cloth));
         let sent = self.machine.ours(s).cloned();
         let (design, b): (&Design, _) = match &sent {
             Some(x) => (&x.design, x.bounds),
-            None => (&self.design, self.design_bounds()),
+            None => (&self.ed.design, self.design_bounds()),
         };
         let inner = rect.shrink(16.0);
         let mut view = View::default();
@@ -653,8 +650,8 @@ impl Studio {
             show_jumps: false,
             limit: usize::MAX,
             thread_mm: 0.4,
-            view: self.view_tools.stitch_view.of_stitches(),
-            background: self.doc.settings.cloth,
+            view: self.ws.view_tools.stitch_view.of_stitches(),
+            background: self.ed.doc.settings.cloth,
             moving: None,
             copy: false,
             hidden: None,
@@ -662,7 +659,7 @@ impl Studio {
         let generation = sent
             .as_ref()
             .map(|x| u64::from_le_bytes(x.uuid[..8].try_into().unwrap_or([0; 8])))
-            .unwrap_or(self.replans ^ 0x5eed);
+            .unwrap_or(self.ed.replans ^ 0x5eed);
         canvas::draw_design_cached(
             &painter,
             rect,
@@ -674,7 +671,7 @@ impl Studio {
         );
         if let (true, Some(sent)) = (sewing, &sent) {
             // What's still to sew, faded; what's sewn over it.
-            let c = self.doc.settings.cloth;
+            let c = self.ed.doc.settings.cloth;
             painter.rect_filled(
                 rect,
                 8.0,
@@ -727,7 +724,7 @@ impl Studio {
             (Some(sent), None) => self.timeline(ui, s, &sent),
             (None, None) => {
                 let b = self.design_bounds();
-                let total = self.design.stitch_count();
+                let total = self.ed.design.stitch_count();
                 let count = n(total);
                 stats(
                     ui,
@@ -965,7 +962,7 @@ impl Studio {
     fn send_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let ctx = ui.ctx().clone();
         let p = pal_ui(ui);
-        let total = self.design.stitch_count();
+        let total = self.ed.design.stitch_count();
         let b = self.design_bounds();
         let (w, h) = (b.width() / 10.0, b.height() / 10.0);
         let max = s
@@ -1069,8 +1066,8 @@ impl Studio {
     /// Encode the design and send it.
     pub fn send_design(&mut self, ctx: &egui::Context) {
         self.plan_now();
-        let pen = zigzag::formats::pen::encode(&self.design);
-        self.machine.send(&self.design, pen, ctx);
+        let pen = zigzag::formats::pen::encode(&self.ed.design);
+        self.machine.send(&self.ed.design, pen, ctx);
         self.keep_sent();
     }
 
@@ -2118,7 +2115,7 @@ mod tests {
         );
         assert!(h.query_by_label("Change the thread").is_some());
         assert!(h.query_by_label_contains("Hold the thread's end lightly").is_some());
-        assert!(h.query_by_label("Thread 2 of 4").is_some());
+        assert!(h.query_by_label("Thread 2 of 3").is_some(), "the badge: one block a thread");
         assert!(h.query_all_by_label("Brother Pumpkin (126)").count() > 0);
         // The canvas shows what's sewn: the first thread, all of it.
         let (sent, sewn) = h.state().sewing_view().expect("following the machine");
@@ -2289,7 +2286,7 @@ mod tests {
         assert_eq!(v["connection"], "connected");
         assert_eq!(v["has_our_design"], true);
         assert_eq!(v["step"], "Trial", "the trial run next");
-        assert_eq!(v["progress"]["threads"].as_array().unwrap().len(), 4);
+        assert_eq!(v["progress"]["threads"].as_array().unwrap().len(), 3);
     }
 
     #[test]
@@ -2344,14 +2341,14 @@ mod tests {
             s.link == Link::Connected && s.status.is_some()
         });
         // Off to the right of the hoop's middle.
-        for b in &mut h.state_mut().design.blocks {
+        for b in &mut h.state_mut().ed.design.blocks {
             for r in &mut b.runs {
                 for p in &mut r.pts {
                     p.x += 200.0;
                 }
             }
         }
-        let pen = zigzag::formats::pen::encode(&h.state().design);
+        let pen = zigzag::formats::pen::encode(&h.state().ed.design);
         let (l, t, r, b) = pen.bounds;
         let mid = (((l + r) / 2) as i16, ((t + b) / 2) as i16);
         // As placed: no move, its center where it is.

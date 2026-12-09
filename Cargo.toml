@@ -1,6 +1,6 @@
 [package]
 name = "zigzag"
-version = "0.1.19"
+version = "0.1.20"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
@@ -28,6 +28,12 @@ required-features = ["gui-gl"]
 
 [dependencies]
 anyhow = "1"
+# Shapes and text the editor's tools draw over the canvas (egui's drawing
+# layer alone: no windows or widgets).
+epaint = { version = "0.37", optional = true, default-features = false }
+# Drawing those onto any wgpu surface (egui's own wgpu renderer, without
+# egui: see `editor::render`).
+egui-wgpu = { version = "0.37", optional = true }
 clap = { version = "4", features = ["derive"] }
 usvg = "0.50"
 svgtypes = "0.15"
@@ -66,8 +72,12 @@ vectorcraft-trace = { path = "vendor/vectorcraft-trace" }
 kurbo = "0.13"
 
 tiny_http = { version = "0.12", optional = true }
+# A pseudo console for signing Antigravity in on Windows (where there is
+# no `script` to give it a terminal).
+portable-pty = { version = "0.9", optional = true }
 # A lesson saved as a GIF (studio). Already here by way of the image reader.
 gif = { version = "0.14", optional = true }
+bzip2 = "0.6"
 
 # The macOS menu bar (studio). Elsewhere the menus are drawn in the window.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -83,13 +93,19 @@ objc2-core-foundation = { version = "0.3", optional = true, default-features = f
 
 [features]
 default = []
+# The editor (zigzag::editor): a document being edited, its selection,
+# undo and planning, with no window. (Not for the web build: it plans on
+# a thread of its own.)
+editor = ["dep:epaint"]
+# The editor's overlay drawn on wgpu, for a native app (see `editor::render`).
+render = ["editor", "dep:egui-wgpu"]
 # The studio, with both renderers: wgpu (Metal, Direct3D, Vulkan) and
 # OpenGL, chosen in Settings › General › Performance (see `gpu`).
 gui = ["gui-gl", "wgpu"]
 # The studio on OpenGL alone (smaller; no Renderer choice).
-gui-gl = ["dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
+gui-gl = ["editor", "dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:portable-pty", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
 menu-check = ["gui", "dep:muda"]
-wgpu = ["gui-gl", "eframe/wgpu"]
+wgpu = ["gui-gl", "eframe/wgpu", "render"]
 ble = ["dep:btleplug", "dep:futures", "dep:tokio", "dep:uuid", "dep:libdbus-sys"]
 
 # Tracing is slow unoptimized; keep it fast in debug builds and tests.
@@ -128,6 +144,8 @@ winresource = "0.1"
 
 [dev-dependencies]
 egui_kittest = "0.37"
+# Waiting on wgpu's device in the overlay renderer's test.
+pollster = "1"
 # (The system's fonts in tests, as eframe's `system_fonts` gives the app:
 # Japanese, Chinese and Korean text is measured as it's drawn.)
 egui_system_font_provider = "0.37"

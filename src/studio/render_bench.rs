@@ -90,7 +90,7 @@ impl RenderBench {
                     } else {
                         "no GPU renderer"
                     },
-                    s.status
+                    s.ws.status
                 );
                 std::process::exit(0);
             }
@@ -105,9 +105,9 @@ impl RenderBench {
                 }
                 crate::gpu::bench::take();
                 crate::gpu::bench::take_gpu();
-                self.start = Some((now, s.view));
+                self.start = Some((now, s.ws.view));
                 self.last = Some(now);
-                (now, s.view)
+                (now, s.ws.view)
             }
         };
         let (bytes, upload, paint) = crate::gpu::bench::take();
@@ -132,12 +132,12 @@ impl RenderBench {
                 // to 1.6× and back in 3 s.
                 let w = ctx.content_rect().width() as f64 / view.scale as f64 * 10.0;
                 let a = t * std::f64::consts::TAU / 2.0;
-                s.view.center = zigzag::geom::P {
+                s.ws.view.center = zigzag::geom::P {
                     x: view.center.x + 0.12 * w * a.cos(),
                     y: view.center.y + 0.12 * w * a.sin(),
                 };
                 let z = 1.1 + 0.5 * (t * std::f64::consts::TAU / 3.0).sin();
-                s.view.scale = view.scale * z as f32;
+                s.ws.view.scale = view.scale * z as f32;
                 if self.mode == Mode::Upload
                     && let Some(g) = &s.gpu
                 {
@@ -146,7 +146,7 @@ impl RenderBench {
             }
             Mode::Player => {
                 // The whole design in 4 s, then again.
-                let total = s.design.stitch_count().max(1);
+                let total = s.ed.design.stitch_count().max(1);
                 let p = ((t / 4.0).fract() * total as f64) as usize;
                 s.player = Some(p.max(1));
             }
@@ -177,8 +177,8 @@ impl RenderBench {
         eprintln!(
             "bench: renderer={renderer} mode={mode} repeat={} stitches={} blocks={} gpu_mb={gpu_mb:.2} first_ms={:.0} frames={} mean_ms={:.3} median_ms={:.3} p95_ms={:.3} max_ms={:.3} fps={:.1} cpu_ms={:.3} paint_cpu_ms={:.3} upload_ms_per_frame={:.3} upload_mb_per_frame={:.2} gpu_ms={:.3} gpu_samples={}",
             crate::gpu::bench::repeat(),
-            s.design.stitch_count(),
-            s.design.blocks.len(),
+            s.ed.design.stitch_count(),
+            s.ed.design.blocks.len(),
             crate::gpu::bench::first_stitches()
                 .map(|d| d.as_secs_f64() * 1e3)
                 .unwrap_or(-1.0),

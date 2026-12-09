@@ -135,13 +135,13 @@ impl Studio {
     /// Open Object › Test Swatches… for the selection.
     pub fn open_swatch_dialog(&mut self) {
         let Some(i) = self.sel_index() else { return };
-        let s = &self.doc.shapes[i];
+        let s = &self.ed.doc.shapes[i];
         let kind = s.params.kind.unwrap_or(Kind::Fill);
         let setting = Setting::ALL
             .into_iter()
             .find(|st| st.applies(kind))
             .unwrap_or(Setting::Spacing);
-        let f = self.doc.settings.fabric();
+        let f = self.ed.doc.settings.fabric();
         let (from, to) = setting.default_range(&s.params, &f, crate::app::mean_satin_width(s));
         self.layout.swatch_dialog = Some(SwatchDialog {
             setting,
@@ -158,12 +158,12 @@ impl Studio {
             return;
         };
         let Some(i) = self.sel_index() else { return };
-        let kind = self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
+        let kind = self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
         let (mut ok, mut cancel) = (false, false);
         let mut open = true;
-        let f = self.doc.settings.fabric();
-        let width = crate::app::mean_satin_width(&self.doc.shapes[i]);
-        let base = self.doc.shapes[i].params.clone();
+        let f = self.ed.doc.settings.fabric();
+        let width = crate::app::mean_satin_width(&self.ed.doc.shapes[i]);
+        let base = self.ed.doc.shapes[i].params.clone();
         let window = egui::Window::new(tr("Test Swatches"))
             .id(egui::Id::unique("test-swatches"))
             .title_frame(crate::theme::title_frame(ctx))
@@ -245,7 +245,7 @@ impl Studio {
         if ok {
             match self.make_swatches(&d) {
                 Ok(n) => {
-                    self.status = trn!(
+                    self.ws.status = trn!(
                         "Made {n} swatch: {setting} from {from} to {to}.",
                         "Made {n} swatches: {setting} from {from} to {to}.",
                         n = n,
@@ -255,7 +255,7 @@ impl Studio {
                     )
                 }
                 Err(e) => {
-                    self.status = tr!("Couldn't make swatches: {error}", error = format!("{e:#}"))
+                    self.ws.status = tr!("Couldn't make swatches: {error}", error = format!("{e:#}"))
                 }
             }
         } else if !(cancel || !open) {
@@ -273,7 +273,7 @@ impl Studio {
         }
         let mut b = zigzag::geom::Bounds::empty();
         for &i in &idx {
-            let sb = shape_bounds(&self.doc.shapes[i]);
+            let sb = shape_bounds(&self.ed.doc.shapes[i]);
             b.add(sb.min);
             b.add(sb.max);
         }
@@ -292,7 +292,7 @@ impl Studio {
         };
         let (w, h) = (b.width().max(label_w) + gap, b.height() + gap + label_h);
         let cols = d.columns.max(1);
-        let color = self.doc.shapes[idx[0]].color;
+        let color = self.ed.doc.shapes[idx[0]].color;
         let setting = d.setting;
         let labels = d.labels;
         let mut made = Vec::new();
@@ -352,7 +352,7 @@ mod tests {
     }
 
     fn index_of(h: &Harness<'_, Studio>, name: &str) -> usize {
-        h.state().names.iter().position(|n| n == name).unwrap()
+        h.state().ed.names.iter().position(|n| n == name).unwrap()
     }
 
     #[test]
@@ -361,7 +361,7 @@ mod tests {
         let sun = index_of(&h, "sun");
         h.state_mut().set_selection(&[sun]);
         h.run_steps(1);
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut()
             .run_action(crate::commands::Action::TestSwatches);
         h.run_steps(2);
@@ -377,8 +377,8 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().layout.swatch_dialog.is_none());
         // Five copies, five labels, one undo step; the copies step the spacing.
-        assert_eq!(h.state().doc.shapes.len(), n + 10, "{}", h.state().status);
-        let spacings: Vec<f64> = h.state().doc.shapes[n..]
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 10, "{}", h.state().ws.status);
+        let spacings: Vec<f64> = h.state().ed.doc.shapes[n..]
             .iter()
             .filter(|s| s.params.kind == Some(Kind::Fill))
             .filter_map(|s| s.params.spacing)
@@ -386,15 +386,15 @@ mod tests {
         assert_eq!(spacings.len(), 5);
         assert!(spacings.windows(2).all(|w| w[1] > w[0]), "{spacings:?}");
         assert!(
-            h.state().status.starts_with("Made 5 swatches"),
+            h.state().ws.status.starts_with("Made 5 swatches"),
             "{}",
-            h.state().status
+            h.state().ws.status
         );
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.state_mut().run_action(crate::commands::Action::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), n);
-        assert_eq!(h.state().undo.len(), undo - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
+        assert_eq!(h.state().ed.undo.len(), undo - 1);
     }
 
     #[test]
@@ -405,8 +405,8 @@ mod tests {
             index_of(&h, "disc"),
             index_of(&h, "ring"),
         );
-        h.state_mut().doc.shapes[sun].params.spacing = Some(0.22);
-        h.state_mut().doc.shapes[sun].params.pull = Some(0.3);
+        h.state_mut().ed.doc.shapes[sun].params.spacing = Some(0.22);
+        h.state_mut().ed.doc.shapes[sun].params.pull = Some(0.3);
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
         h.state_mut()
@@ -416,12 +416,12 @@ mod tests {
         h.state_mut()
             .run_action(crate::commands::Action::PasteSettings);
         h.run_steps(2);
-        let p = &h.state().doc.shapes[disc].params;
+        let p = &h.state().ed.doc.shapes[disc].params;
         assert_eq!(p.kind, Some(Kind::Fill));
         assert!((p.spacing.unwrap() - 0.22).abs() < 1e-9 && (p.pull.unwrap() - 0.3).abs() < 1e-9);
         assert_ne!(
-            h.state().doc.shapes[disc].color,
-            h.state().doc.shapes[sun].color,
+            h.state().ed.doc.shapes[disc].color,
+            h.state().ed.doc.shapes[sun].color,
             "thread kept"
         );
         // Select Same: both fills.
@@ -448,7 +448,7 @@ mod tests {
             a0.dist(b_last) < 1e-6 && a_last.dist(b0) < 1e-6 || before[0].closed,
             "{a0:?} {b0:?}"
         );
-        assert!(h.state().status.starts_with("Reversed"));
+        assert!(h.state().ws.status.starts_with("Reversed"));
     }
 
     #[test]

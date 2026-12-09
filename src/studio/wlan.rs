@@ -911,10 +911,10 @@ impl Studio {
 
     /// The design's name, for its file.
     fn file_stem(&self) -> String {
-        if self.doc.name.trim().is_empty() {
+        if self.ed.doc.name.trim().is_empty() {
             "design".to_string()
         } else {
-            self.doc.name.trim().to_string()
+            self.ed.doc.name.trim().to_string()
         }
     }
 
@@ -923,17 +923,17 @@ impl Studio {
     pub(crate) fn wlan_file(&mut self, shown: bool) -> Result<(String, Vec<u8>), String> {
         self.plan_now();
         let profile_format = self
-            .doc
+            .ed.doc
             .settings
             .machine
             .as_deref()
-            .and_then(|id| self.machines.find(id))
+            .and_then(|id| self.ws.machines.find(id))
             .and_then(|p| p.format);
         let ext = format_for(profile_format);
         let bytes = zigzag::formats::write_format_with(
-            &self.design,
+            &self.ed.design,
             ext,
-            &self.doc.settings.export_options(),
+            &self.ed.doc.settings.export_options(),
         )
         .map_err(|e| couldnt_write(shown, &e))?;
         Ok((format!("{}.{ext}", self.file_stem()), bytes))
@@ -951,13 +951,13 @@ impl Studio {
             )
         })?;
         let bytes = zigzag::formats::write_format_with(
-            &self.design,
+            &self.ed.design,
             ext,
-            &self.doc.settings.export_options(),
+            &self.ed.doc.settings.export_options(),
         )
         .map_err(|e| couldnt_write(shown, &e))?;
         let mut v = vec![(ext, bytes)];
-        v.extend(zigzag::formats::companions(&self.design, ext));
+        v.extend(zigzag::formats::companions(&self.ed.design, ext));
         Ok(v)
     }
 
@@ -973,7 +973,7 @@ impl Studio {
     }
 
     fn wlan_problem_in(&self, found: Option<&Found>, shown: bool) -> Option<String> {
-        if self.design.blocks.is_empty() || self.design.stitch_count() == 0 {
+        if self.ed.design.blocks.is_empty() || self.ed.design.stitch_count() == 0 {
             return Some(said!(
                 shown,
                 tr("There's nothing to sew yet."),
@@ -1459,7 +1459,7 @@ impl Studio {
         // The threads, each color once (in the order first sewn) however
         // many times it's threaded: (color, stitches, times sewn).
         let mut colors: Vec<([u8; 3], usize, usize)> = Vec::new();
-        for blk in self.design.blocks.iter().filter(|k| !k.runs.is_empty()) {
+        for blk in self.ed.design.blocks.iter().filter(|k| !k.runs.is_empty()) {
             let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
             match colors.iter_mut().find(|c| c.0 == blk.color) {
                 Some(c) => {
@@ -1474,7 +1474,7 @@ impl Studio {
             // A picture of the stitches, on the cloth.
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW), egui::Sense::hover());
             let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 6.0, crate::canvas::color32(self.doc.settings.cloth));
+            painter.rect_filled(rect, 6.0, crate::canvas::color32(self.ed.doc.settings.cloth));
             painter.rect_stroke(
                 rect,
                 6.0,
@@ -1492,7 +1492,7 @@ impl Studio {
                 let inner = rect.shrink(4.0);
                 let ppp = ui.ctx().pixels_per_point();
                 let px = (inner.width() * ppp).round().max(16.0) as u32;
-                let key = (self.replans as u64, self.doc.settings.cloth, px);
+                let key = (self.ed.replans as u64, self.ed.doc.settings.cloth, px);
                 let mut thumb = self.wlan.thumb.borrow_mut();
                 // (Drawn on a thread, the last one showing meanwhile: every
                 // stitch of a big design, at each change to it, isn't the
@@ -1525,7 +1525,7 @@ impl Studio {
                     region.min = zigzag::geom::P::new(mid.x - side, mid.y - side);
                     region.max = zigzag::geom::P::new(mid.x + side, mid.y + side);
                     let opt = zigzag::formats::preview::PreviewOptions {
-                        background: self.doc.settings.cloth,
+                        background: self.ed.doc.settings.cloth,
                         region: Some(region),
                         // (A touch wider than a row of fill, so fills close.)
                         thread_mm: 0.45,
@@ -1537,7 +1537,7 @@ impl Studio {
                         .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
                         + 1;
                     self.wlan.thumb_drawing.set(Some(key));
-                    let design = Arc::new(self.design.clone());
+                    let design = Arc::new(self.ed.design.clone());
                     let job = ThumbJob {
                         generation,
                         key,
@@ -1625,7 +1625,7 @@ impl Studio {
             two_line_block(
                 ui,
                 |ui| {
-                    let name = self.doc.name.trim();
+                    let name = self.ed.doc.name.trim();
                     ui.label(
                         RichText::new(if name.is_empty() { tr("Untitled") } else { name })
                             .size(13.0)
@@ -1637,7 +1637,7 @@ impl Studio {
                 // as many as fit the line, then how many more.
                 |ui| {
                     ui.spacing_mut().item_spacing.x = space::XS;
-                    let total = self.design.stitch_count();
+                    let total = self.ed.design.stitch_count();
                     let count = n(total);
                     caption(
                         ui,
@@ -1691,10 +1691,10 @@ impl Studio {
         let mut again = false;
         // The machine the window's for (the one designs are set up for),
         // and another chosen in its place, or Settings asked for.
-        let here = self.doc.settings.machine.clone().or(self.machines.current.clone());
+        let here = self.ed.doc.settings.machine.clone().or(self.ws.machines.current.clone());
         let name = here
             .as_deref()
-            .and_then(|id| self.machines.find(id))
+            .and_then(|id| self.ws.machines.find(id))
             .map_or_else(|| tr("Machine").to_string(), |m| m.name.clone());
         let mut choose: Option<String> = None;
         let mut settings = false;
@@ -1931,7 +1931,7 @@ impl Studio {
             self.wlan.page = Page::Permission;
         }
         if send_clicked && let Err(e) = self.wlan_send_design_in(true) {
-            self.status = e;
+            self.ws.status = e;
         }
     }
 
@@ -1939,7 +1939,7 @@ impl Studio {
     /// use, sent to over Wi-Fi.
     pub(crate) fn open_connections(&mut self) {
         self.open_settings(crate::settings::Section::Machines);
-        if let Some(id) = self.doc.settings.machine.clone().or(self.machines.current.clone()) {
+        if let Some(id) = self.ed.doc.settings.machine.clone().or(self.ws.machines.current.clone()) {
             self.settings_ui.machine = Some(id);
         }
         self.settings_ui.to_connections = true;
@@ -3203,8 +3203,8 @@ mod tests {
             .iter()
             .find(|m| {
                 crate::machines::window_link(m.link)
-                    && Some(&m.id) != h.state().doc.settings.machine.as_ref()
-                    && h.state().machines.brand_of(m) == "Brother"
+                    && Some(&m.id) != h.state().ed.doc.settings.machine.as_ref()
+                    && h.state().ws.machines.brand_of(m) == "Brother"
             })
             .unwrap()
             .clone();
@@ -3214,7 +3214,7 @@ mod tests {
         }
         h.get_by_label(other.model()).click();
         h.run_steps(4);
-        assert_eq!(h.state().doc.settings.machine.as_deref(), Some(other.id.as_str()));
+        assert_eq!(h.state().ed.doc.settings.machine.as_deref(), Some(other.id.as_str()));
         assert!(h.state().wlan.open, "still the window: it sends to this one too");
         assert!(h.query_by_label(&other.name).is_some(), "named on the row");
         // One on Bluetooth is listed too: choosing it opens its window in
@@ -3226,14 +3226,14 @@ mod tests {
             .clone();
         h.get_by_label(&other.name).click();
         h.run_steps(3);
-        let brand = h.state().machines.brand_of(&skitch);
+        let brand = h.state().ws.machines.brand_of(&skitch);
         if h.query_by_label(skitch.model()).is_none() {
             h.get_by_label(crate::machines::brand_shown(&brand)).click();
             h.run_steps(3);
         }
         h.get_by_label(skitch.model()).click();
         h.run_steps(4);
-        assert_eq!(h.state().doc.settings.machine.as_deref(), Some(skitch.id.as_str()));
+        assert_eq!(h.state().ed.doc.settings.machine.as_deref(), Some(skitch.id.as_str()));
         assert!(!h.state().wlan.open);
         assert!(h.state().machine.open, "the Skitch's window");
         h.state_mut().machine.open = false;
@@ -3525,13 +3525,13 @@ mod tests {
         h.run_steps(3);
         let colors: std::collections::HashSet<[u8; 3]> = h
             .state()
-            .design
+            .ed.design
             .blocks
             .iter()
             .filter(|b| !b.runs.is_empty())
             .map(|b| b.color)
             .collect();
         let said = format!("{} color{}", colors.len(), if colors.len() == 1 { "" } else { "s" });
-        assert!(h.query_by_label_contains(&said).is_some(), "{said}");
+        assert!(h.query_all_by_label_contains(&said).next().is_some(), "{said}");
     }
 }

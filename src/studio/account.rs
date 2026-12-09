@@ -18,16 +18,8 @@ use eframe::egui;
 use serde_json::{Value, json};
 
 use crate::app::Studio;
-use crate::share::{Api, Cred};
+pub use zigzag::cloud::account::*;
 use zigzag::{i18n::tr, tr};
-
-/// Signed in on this computer.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Account {
-    pub email: String,
-    /// Renews the session (`POST /v1/session {device}`).
-    pub device: String,
-}
 
 /// `account.json`.
 #[derive(Debug, Default)]
@@ -94,42 +86,6 @@ pub enum Step {
     Code(String),
 }
 
-/// Who you are on zigzag.diy (`GET /v1/me`).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Me {
-    /// Unique, chosen by you (a random one to start: "dreamy-applique-575").
-    pub screen_name: String,
-    /// Shown on your shared designs, if you give one.
-    pub name: String,
-}
-
-/// Whether a screen name can be had (`GET /v1/screen-names/:name`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Check {
-    pub name: String,
-    pub available: bool,
-    /// Why not, when it can't be had.
-    pub reason: Option<String>,
-}
-
-/// What a job against the server says back.
-pub enum Msg {
-    CodeSent(String),
-    SignedIn {
-        account: Account,
-        claimed: u64,
-        created: bool,
-    },
-    Me(Me),
-    Checked(Check),
-    Saved(Me),
-    SignedOut,
-    /// This computer's guest was asked for again (`claim`): true when
-    /// that's settled (its shares are the account's, or it's gone).
-    Claimed(bool),
-    Failed(String),
-}
-
 /// The Account section: what's typed, and what's under way.
 #[derive(Default)]
 pub struct AccountUi {
@@ -154,6 +110,9 @@ pub struct AccountUi {
     pub focus_name: bool,
     /// Just made: say what the screen name is.
     pub welcome: bool,
+    /// When the last code was sent: another can be asked for a minute on
+    /// (the server's wait between codes to one address).
+    pub sent_at: Option<std::time::Instant>,
 }
 
 impl AccountUi {
@@ -167,148 +126,23 @@ impl AccountUi {
     }
 }
 
-/// Ask for a code for `email`.
-pub fn start(base: &str, email: &str) -> Msg {
-    let api = Api::new(base);
-    match api.json("POST", "/v1/email/start", &json!({ "email": email })) {
-        Ok(_) => Msg::CodeSent(email.trim().to_string()),
-        Err(e) => Msg::Failed(e.say()),
-    }
-}
-
-/// Trade a code for this computer's sign-in, bringing the guest's shares.
-pub fn verify(base: &str, email: &str, code: &str, guest: Option<&str>) -> Msg {
-    let api = Api::new(base);
-    let mut b = json!({ "email": email, "code": code });
-    if let Some(g) = guest {
-        b["guest"] = json!(g);
-    }
-    match api.json("POST", "/v1/email/verify", &b) {
-        Ok(v) => match (v["user"]["email"].as_str(), v["device"].as_str()) {
-            (Some(e), Some(d)) => Msg::SignedIn {
-                account: Account {
-                    email: e.to_string(),
-                    device: d.to_string(),
-                },
-                claimed: v["claimed"].as_u64().unwrap_or(0),
-                created: v["created"].as_bool().unwrap_or(false),
-            },
-            _ => Msg::Failed("zigzag.diy didn't sign this computer in.".into()),
-        },
-        Err(e) => Msg::Failed(e.say()),
-    }
-}
-
-/// Bring this computer's guest's shares into the account, when signing
-/// in didn't (the server couldn't just then).
-pub fn claim(base: &str, device: &str, guest: &str) -> Msg {
-    let Ok(api) = session(base, device) else {
-        return Msg::Claimed(false);
-    };
-    match api.json("POST", "/v1/claim", &json!({ "guest": guest })) {
-        Ok(_) => Msg::Claimed(true),
-        // (A guest the server doesn't know: nothing left to bring.)
-        Err(e) => Msg::Claimed(e.status == 404),
-    }
-}
-
-fn me_from(v: &Value) -> Me {
-    Me {
-        screen_name: v["user"]["screenName"].as_str().unwrap_or("").to_string(),
-        name: v["user"]["name"].as_str().unwrap_or("").to_string(),
-    }
-}
-
-/// A session for this computer's account.
-pub(crate) fn session(base: &str, device: &str) -> Result<Api, String> {
-    let mut api = Api::new(base);
-    api.sign_in(&Cred::Device(device.to_string()), &|_| {})
-        .map_err(|e| e.say())?;
-    Ok(api)
-}
-
-/// Who you are there.
-pub fn fetch_me(base: &str, device: &str) -> Msg {
-    match session(base, device)
-        .and_then(|api| api.call("GET", "/v1/me", None, &[]).map_err(|e| e.say()))
-    {
-        Ok(v) => Msg::Me(me_from(&v)),
-        Err(e) => Msg::Failed(e),
-    }
-}
-
-/// Can this screen name be had?
-pub fn check_name(base: &str, device: &str, name: &str) -> Msg {
-    let path = format!("/v1/screen-names/{}", encode(name));
-    match session(base, device)
-        .and_then(|api| api.call("GET", &path, None, &[]).map_err(|e| e.say()))
-    {
-        Ok(v) => Msg::Checked(Check {
-            name: name.to_string(),
-            available: v["valid"].as_bool().unwrap_or(false)
-                && v["available"].as_bool().unwrap_or(false),
-            reason: v["reason"].as_str().map(String::from),
-        }),
-        Err(e) => Msg::Failed(e),
-    }
-}
-
-/// Take a new screen name: checked first, so a taken or invalid one says
-/// why without trying.
-pub fn change_name(base: &str, device: &str, screen_name: &str) -> Msg {
-    if let Msg::Checked(c) = check_name(base, device, screen_name)
-        && !c.available
-    {
-        return Msg::Failed(
-            c.reason
-                .unwrap_or_else(|| "That screen name is taken.".into()),
-        );
-    }
-    let body = json!({ "screenName": screen_name });
-    match session(base, device)
-        .and_then(|api| api.json("PATCH", "/v1/me", &body).map_err(|e| e.say()))
-    {
-        Ok(v) => Msg::Saved(me_from(&v)),
-        Err(e) => Msg::Failed(e),
-    }
-}
-
-/// A path segment, percent-encoded.
-fn encode(s: &str) -> String {
-    s.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
-/// Sign this computer out on the server (its token stops working). Signed
-/// out here whatever the server says.
-pub fn sign_out(base: &str, device: &str) -> Msg {
-    let mut api = Api::new(base);
-    if api
-        .sign_in(&Cred::Device(device.to_string()), &|_| {})
-        .is_ok()
-    {
-        let _ = api.json("POST", "/v1/signout", &json!({}));
-    }
-    Msg::SignedOut
-}
-
 impl Studio {
     fn account_job(&mut self, job: impl FnOnce(&str) -> Msg + Send + 'static) {
         let base = self
             .account
             .base
             .clone()
-            .unwrap_or_else(crate::share::server);
+            .or_else(crate::share::server);
+        let no_server = crate::share::no_server();
         let (tx, rx) = mpsc::channel();
         let ctx = self.egui_ctx.clone();
         let _ = std::thread::Builder::new()
             .name("zigzag-account".into())
             .spawn(move || {
-                let _ = tx.send(job(&base));
+                let _ = tx.send(match base {
+                    Some(base) => job(&base),
+                    None => Msg::Failed(no_server),
+                });
                 if let Some(c) = &ctx {
                     c.request_repaint();
                 }
@@ -351,8 +185,12 @@ impl Studio {
         self.account.busy = None;
         match msg {
             Msg::CodeSent(email) => {
+                if self.account.step == Step::Code(email.clone()) {
+                    self.account.notice = Some(tr("We sent a new code. Use the newest one.").to_string());
+                }
                 self.account.step = Step::Code(email);
                 self.account.code.clear();
+                self.account.sent_at = Some(std::time::Instant::now());
             }
             Msg::SignedIn {
                 account,
@@ -391,15 +229,19 @@ impl Studio {
                         "Signed in. The {n} designs shared from this computer are in your account now."
                     ),
                 });
-                self.status = tr!("Signed in as {email}.", email = email);
+                self.ws.status = tr!("Signed in as {email}.", email = email);
                 // Bring this account's settings here (then send ours up).
                 self.sync.pulled = false;
                 self.sync.want_pull = true;
                 self.share.reset_answers();
                 self.library.clear_account_cache();
+                self.agents = crate::remote::AgentsUi::default();
             }
-            Msg::Me(me) | Msg::Saved(me) => {
-                let saved = self.account.me.is_some();
+            msg @ (Msg::Me(_) | Msg::Saved(_)) => {
+                let saved = matches!(msg, Msg::Saved(_));
+                let (Msg::Me(me) | Msg::Saved(me)) = msg else {
+                    unreachable!()
+                };
                 // (Not over a name being typed, unless it was just saved.)
                 if !self.account.editing || saved || self.account.screen_name.is_empty() {
                     self.account.screen_name = me.screen_name.clone();
@@ -431,8 +273,10 @@ impl Studio {
                 self.sync.pulled = false;
                 self.share.reset_answers();
                 self.library.clear_account_cache();
+                self.remote = None;
+                self.agents = crate::remote::AgentsUi::default();
                 self.account.notice = Some("Signed out.".into());
-                self.status = tr("Signed out of zigzag.diy.").into();
+                self.ws.status = tr("Signed out of zigzag.diy.").into();
             }
             Msg::Failed(why) => self.account.error = Some(why),
         }
@@ -537,7 +381,7 @@ impl Studio {
                     });
                     note(
                         ui,
-                        tr("Sign in to save designs to the cloud and open them on any computer or iPad, and to change the designs you've shared. We'll email you a code; no password."),
+                        tr("Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."),
                     );
                     if send {
                         let email = self.account.email.trim().to_string();
@@ -546,6 +390,15 @@ impl Studio {
                 }
                 Step::Code(email) => {
                     let mut go = false;
+                    let mut again = false;
+                    let wait = self
+                        .account
+                        .sent_at
+                        .map(|t| RESEND_WAIT.saturating_sub(t.elapsed()))
+                        .unwrap_or_default();
+                    if !wait.is_zero() {
+                        ui.ctx().request_repaint_after(wait);
+                    }
                     row(ui, tr("Code"), |ui, lid| {
                         let r = ui
                             .add_enabled(
@@ -572,12 +425,27 @@ impl Studio {
                         {
                             self.account.step = Step::Email;
                             self.account.error = None;
+                            self.account.notice = None;
                         }
+                    });
+                    row(ui, "", |ui, _| {
+                        again = ui
+                            .add_enabled(!busy && wait.is_zero(), egui::Button::new(tr("Send Again")))
+                            .on_disabled_hover_text(tr("Another code can be sent a minute after the last."))
+                            .clicked();
                     });
                     note(
                         ui,
                         &tr!("We sent a 6-digit code to {email}. It works for 10 minutes.", email = email),
                     );
+                    note(
+                        ui,
+                        tr("Nothing there? Check your spam folder and that the address is spelled right."),
+                    );
+                    if again {
+                        let to = email.clone();
+                        self.account_job(move |base| start(base, &to));
+                    }
                     if go {
                         let code: String = self
                             .account

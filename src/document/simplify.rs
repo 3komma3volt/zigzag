@@ -316,7 +316,8 @@ mod tests {
             ]
         );
         // It's what's sewn, and what's saved.
-        assert_eq!(d.plan().blocks.len(), 5, "same order: five blocks still");
+        // (Apart from one another, each thread is sewn in one go.)
+        assert_eq!(d.plan().blocks.len(), 3, "one block a thread");
         let back = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(back.threads().len(), 3);
         // Down to one: everything in the thread that sews most.

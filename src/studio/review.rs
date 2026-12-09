@@ -759,11 +759,11 @@ impl Studio {
         self.review.next_gen += 1;
         Version {
             label: label.into(),
-            doc: self.doc.clone(),
-            design: self.design.clone(),
-            bounds: self.design.bounds(),
+            doc: self.ed.doc.clone(),
+            design: self.ed.design.clone(),
+            bounds: self.ed.design.bounds(),
             generation: (1 << 48) + self.review.next_gen,
-            key: doc_key(&self.doc),
+            key: doc_key(&self.ed.doc),
         }
     }
 
@@ -778,9 +778,9 @@ impl Studio {
             d.name = name;
             Ok(())
         });
-        self.selected = self
-            .selected
-            .filter(|&u| self.doc.shapes.iter().any(|s| s.uid == u));
+        self.ed.selected = self
+            .ed.selected
+            .filter(|&u| self.ed.doc.shapes.iter().any(|s| s.uid == u));
         self.replan_soon();
     }
 
@@ -847,7 +847,7 @@ impl Studio {
             return;
         };
         self.review.turns[k].end = Some(lines.saturating_sub(1));
-        let changed = doc_key(&self.doc) != self.review.turns[k].before.key;
+        let changed = doc_key(&self.ed.doc) != self.review.turns[k].before.key;
         if self.review.turns[k].collecting {
             self.review.turns[k].collecting = false;
             // A last version it didn't save: kept anyway.
@@ -914,19 +914,19 @@ impl Studio {
 
     /// The names of the objects a note is on.
     fn note_objects(&self, n: &Note) -> Vec<String> {
-        let (a, b) = n.place(&self.doc);
+        let (a, b) = n.place(&self.ed.doc);
         let hit: Vec<usize> = match b {
             Some(b) => self.in_box(a, b),
             None => self.pick(a, 15.0).into_iter().collect(),
         };
         hit.into_iter()
-            .filter_map(|i| self.names.get(i).cloned())
+            .filter_map(|i| self.ed.names.get(i).cloned())
             .collect()
     }
 
     /// A note, as the agent is told it.
     fn describe_note(&self, n: &Note) -> String {
-        let (a, b) = n.place(&self.doc);
+        let (a, b) = n.place(&self.ed.doc);
         let mm = |p: P| format!("({:.1}, {:.1})", p.x / 10.0, p.y / 10.0);
         let place = match b {
             Some(b) => format!("The box from {} to {} mm", mm(a), mm(b)),
@@ -982,7 +982,7 @@ impl Studio {
         self.review
             .live(self.session.rec)
             .map(|n| {
-                let (at, to) = n.place(&self.doc);
+                let (at, to) = n.place(&self.ed.doc);
                 Mark {
                     number: n.number,
                     at,
@@ -997,7 +997,7 @@ impl Studio {
         self.review.annotating = on;
         self.review.press = None;
         self.review.selected = None;
-        self.review.watch = on.then(|| (self.tool, doc_key(&self.doc), self.doc.rev()));
+        self.review.watch = on.then(|| (self.ws.tool, doc_key(&self.ed.doc), self.ed.doc.rev()));
         if on {
             self.close_compare();
         } else {
@@ -1019,8 +1019,8 @@ impl Studio {
         let tab = self.session.rec;
         // (A pin goes with the object under it.)
         let on = if to.is_none() {
-            self.pick(at, 10.0 * 6.0 / self.view.scale as f64)
-                .and_then(|i| self.doc.shapes.get(i))
+            self.pick(at, 10.0 * 6.0 / self.ws.view.scale as f64)
+                .and_then(|i| self.ed.doc.shapes.get(i))
                 .map(|s| (s.uid, shape_bounds(s).center()))
         } else {
             None
@@ -1047,8 +1047,8 @@ impl Studio {
 
     /// Where a note's marker points, on screen: the pin, or a box's corner.
     fn note_tip(&self, rect: Rect, n: &Note) -> Pos2 {
-        let (a, b) = n.place(&self.doc);
-        self.view
+        let (a, b) = n.place(&self.ed.doc);
+        self.ws.view
             .to_screen(rect, b.map_or(a, |b| P::new(a.x.min(b.x), a.y.min(b.y))))
     }
 
@@ -1072,25 +1072,25 @@ impl Studio {
     pub(crate) fn annotate_canvas(
         &mut self,
         ctx: &egui::Context,
-        resp: &egui::Response,
+        input: &crate::canvas_input::CanvasInput,
         painter: &egui::Painter,
         rect: Rect,
     ) {
         // Moving the view, as with any tool: a middle or right drag, or
         // Space and a drag (which pins nothing).
-        let space = !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_down(Key::Space));
-        let pan = resp.dragged_by(egui::PointerButton::Middle)
-            || resp.dragged_by(egui::PointerButton::Secondary)
+        let space = !input.keyboard_taken && input.space_held;
+        let pan = input.dragged_by(crate::canvas_input::Button::Middle)
+            || input.dragged_by(crate::canvas_input::Button::Secondary)
             || (space
                 && self.review.press.is_none()
-                && resp.dragged_by(egui::PointerButton::Primary));
+                && input.dragged_by(crate::canvas_input::Button::Primary));
         if pan {
-            let d = resp.drag_delta();
-            self.view.center =
-                self.view.center - P::new(d.x as f64, d.y as f64) * (10.0 / self.view.scale as f64);
+            let d = input.drag_delta();
+            self.ws.view.center =
+                self.ws.view.center - P::new(d.x as f64, d.y as f64) * (10.0 / self.ws.view.scale as f64);
             if space {
                 // (Space was for moving: letting go of it plays nothing.)
-                self.space_pan = Some(true);
+                self.ws.space_pan = Some(true);
             }
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
             return;
@@ -1100,49 +1100,48 @@ impl Studio {
         } else {
             egui::CursorIcon::Crosshair
         });
-        let tol = 10.0 * 6.0 / self.view.scale as f64;
+        let tol = 10.0 * 6.0 / self.ws.view.scale as f64;
         // What a pin here would go on.
         if self.review.press.is_none()
-            && let Some(h) = resp.hover_pos()
+            && let Some(h) = input.hover_pos()
             && self.note_at(rect, h).is_none()
-            && let Some(i) = self.pick(self.view.to_design(rect, h), tol)
+            && let Some(i) = self.pick(self.ws.view.to_design(rect, h), tol)
         {
             canvas::draw_outline(
                 painter,
                 rect,
-                &self.view,
-                &self.doc.shapes[i],
+                &self.ws.view,
+                &self.ed.doc.shapes[i],
                 Stroke::new(1.2, note_color(ctx).gamma_multiply(0.8)),
             );
         }
-        if resp.drag_started_by(egui::PointerButton::Primary) && !space {
-            let start = ctx
-                .input(|i| i.pointer.press_origin())
-                .or(resp.interact_pointer_pos())
+        if input.drag_started_by(crate::canvas_input::Button::Primary) && !space {
+            let start = input.press_origin
+                .or(input.interact_pointer_pos())
                 .unwrap_or(rect.center());
-            self.review.press = Some(self.view.to_design(rect, start));
+            self.review.press = Some(self.ws.view.to_design(rect, start));
         }
-        if let (Some(a), Some(pos)) = (self.review.press, resp.interact_pointer_pos())
-            && resp.dragged()
+        if let (Some(a), Some(pos)) = (self.review.press, input.interact_pointer_pos())
+            && input.dragged()
         {
-            let r = Rect::from_two_pos(self.view.to_screen(rect, a), pos);
+            let r = Rect::from_two_pos(self.ws.view.to_screen(rect, a), pos);
             painter.rect_filled(r, 2.0, note_color(ctx).gamma_multiply(0.08));
             box_outline(painter, r, 1.0);
         }
-        if resp.drag_stopped()
+        if input.drag_stopped()
             && let Some(a) = self.review.press.take()
         {
-            let pos = resp.interact_pointer_pos().unwrap_or(rect.center());
-            let b = self.view.to_design(rect, pos);
-            if self.view.to_screen(rect, a).distance(pos) > 10.0 {
+            let pos = input.interact_pointer_pos().unwrap_or(rect.center());
+            let b = self.ws.view.to_design(rect, pos);
+            if self.ws.view.to_screen(rect, a).distance(pos) > 10.0 {
                 let lo = P::new(a.x.min(b.x), a.y.min(b.y));
                 let hi = P::new(a.x.max(b.x), a.y.max(b.y));
                 self.add_note(lo, Some(hi));
             } else {
                 self.add_note(a, None);
             }
-        } else if resp.clicked()
-            && let Some(pos) = resp.interact_pointer_pos()
+        } else if input.clicked()
+            && let Some(pos) = input.interact_pointer_pos()
         {
             match self.note_at(rect, pos) {
                 // A marker: selected; clicked again, its comment opens.
@@ -1156,7 +1155,7 @@ impl Studio {
                 }
                 None => {
                     self.review.selected = None;
-                    self.add_note(self.view.to_design(rect, pos), None);
+                    self.add_note(self.ws.view.to_design(rect, pos), None);
                 }
             }
         }
@@ -1174,7 +1173,7 @@ impl Studio {
         let color = note_color(painter.ctx());
         let mut drawn = Vec::new();
         for n in self.review.live(here) {
-            let (a, b) = n.place(&self.doc);
+            let (a, b) = n.place(&self.ed.doc);
             // Sent and being worked on: a gentle pulse.
             let alpha = match n.state {
                 NoteState::Sent if running => 0.7 + 0.3 * (time * 3.0).sin().abs() as f32,
@@ -1183,7 +1182,7 @@ impl Studio {
             };
             if let Some(b) = b {
                 let r =
-                    Rect::from_two_pos(self.view.to_screen(rect, a), self.view.to_screen(rect, b));
+                    Rect::from_two_pos(self.ws.view.to_screen(rect, a), self.ws.view.to_screen(rect, b));
                 painter.rect_filled(r, 2.0, color.gamma_multiply(0.07 * alpha));
                 box_outline(painter, r, alpha);
             }
@@ -1250,7 +1249,7 @@ impl Studio {
             return;
         }
         let here = self.session.rec;
-        let canvas = self.canvas_rect;
+        let canvas = self.ws.canvas_rect;
         let pending = self.review.pending(here);
         let live = self.review.live(here).count();
         let compare = self.latest_comparison();
@@ -1352,8 +1351,8 @@ impl Studio {
     /// The agent changed the design: that doesn't end pinning comments.
     pub(crate) fn agent_changed(&mut self) {
         if let Some((_, key, rev)) = &mut self.review.watch {
-            *key = doc_key(&self.doc);
-            *rev = self.doc.rev();
+            *key = doc_key(&self.ed.doc);
+            *rev = self.ed.doc.rev();
         }
     }
 
@@ -1368,13 +1367,13 @@ impl Studio {
         };
         if !self.review.annotating {
             self.review.watch = None;
-        } else if self.tool != tool {
+        } else if self.ws.tool != tool {
             self.set_annotating(false);
-        } else if edited || self.doc.rev() != rev {
-            if doc_key(&self.doc) != key {
+        } else if edited || self.ed.doc.rev() != rev {
+            if doc_key(&self.ed.doc) != key {
                 self.set_annotating(false);
             } else if let Some(w) = &mut self.review.watch {
-                w.2 = self.doc.rev();
+                w.2 = self.ed.doc.rev();
             }
         }
     }
@@ -1383,15 +1382,15 @@ impl Studio {
     fn frame_notes(&mut self) {
         let mut b = zigzag::geom::Bounds::empty();
         for n in self.review.live(self.session.rec) {
-            let (a, to) = n.place(&self.doc);
+            let (a, to) = n.place(&self.ed.doc);
             b.add(a);
             if let Some(t) = to {
                 b.add(t);
             }
         }
         if !b.is_empty() {
-            let canvas = self.canvas_rect;
-            self.view.fit(
+            let canvas = self.ws.canvas_rect;
+            self.ws.view.fit(
                 canvas,
                 b.center(),
                 (b.width() / 10.0).max(20.0),
@@ -1433,7 +1432,7 @@ impl Studio {
         if self.review.showing.is_some() {
             return;
         }
-        let rect = self.canvas_rect;
+        let rect = self.ws.canvas_rect;
         let Some(k) = self.review.notes.iter().position(|n| n.id == id) else {
             self.review.editing = None;
             return;
@@ -1703,7 +1702,7 @@ impl Studio {
                 let (doc, prompt) = (t.before.doc.clone(), t.prompt.clone());
                 self.restore(doc);
                 self.review.showing = None;
-                self.status = if prompt.is_empty() {
+                self.ws.status = if prompt.is_empty() {
                     tr("Put back as it was. Undo brings the changes back.").into()
                 } else {
                     tr!(
@@ -1724,11 +1723,11 @@ impl Studio {
                 };
                 if let Some(v) = v {
                     let label = v.label.clone();
-                    if v.key != doc_key(&self.doc) {
+                    if v.key != doc_key(&self.ed.doc) {
                         let doc = v.doc.clone();
                         self.restore(doc);
                     }
-                    self.status = match pane {
+                    self.ws.status = match pane {
                         Pane::Variant(k) => tr!(
                             "Using version {letter} ({label}).",
                             letter = letter(k),
@@ -1828,7 +1827,7 @@ impl Studio {
         }
         let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
         let rect = resp.rect;
-        self.canvas_rect = rect;
+        self.ws.canvas_rect = rect;
         let ctx = ui.ctx().clone();
         let pal = crate::theme::pal(&ctx);
         painter.rect_filled(rect, 0.0, pal.desk);
@@ -1843,7 +1842,7 @@ impl Studio {
                 self.draw_pane(
                     &painter,
                     rect,
-                    &self.view,
+                    &self.ws.view,
                     &t.before.design,
                     2,
                     t.before.generation,
@@ -1885,7 +1884,7 @@ impl Studio {
             let view = if shared {
                 &mut self.review.view
             } else {
-                &mut self.view
+                &mut self.ws.view
             };
             if let Some(r) = at
                 && (factor - 1.0).abs() > 1e-4
@@ -1902,7 +1901,7 @@ impl Studio {
             let view = if shared {
                 &mut self.review.view
             } else {
-                &mut self.view
+                &mut self.ws.view
             };
             view.center = view.center - P::new(d.x as f64, d.y as f64) * (10.0 / view.scale as f64);
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -1921,13 +1920,13 @@ impl Studio {
     ) {
         let p = painter.with_clip_rect(body.intersect(painter.clip_rect()));
         let (hw, hh) = self.hoop_dims();
-        let cloth = self.doc.settings.cloth;
-        canvas::draw_hoop(&p, body, view, hw, hh, "", false, crate::cloth_view::Ground::of(&self.doc.settings));
+        let cloth = self.ed.doc.settings.cloth;
+        canvas::draw_hoop(&p, body, view, hw, hh, "", false, crate::cloth_view::Ground::of(&self.ed.doc.settings));
         let opts = DrawOptions {
             show_jumps: self.prefs.show_jumps,
             limit: usize::MAX,
             thread_mm: 0.4,
-            view: self.view_tools.stitch_view.of_stitches(),
+            view: self.ws.view_tools.stitch_view.of_stitches(),
             background: cloth,
             hidden: None,
             moving: None,
@@ -1978,7 +1977,7 @@ impl Studio {
             add(a.bounds);
         }
         if live {
-            add(self.design.bounds());
+            add(self.ed.design.bounds());
         }
         let aspect = if b.is_empty() {
             1.0
@@ -2041,8 +2040,8 @@ impl Studio {
                     } else {
                         tr("Being made…").into()
                     },
-                    &self.design,
-                    self.replans,
+                    &self.ed.design,
+                    self.ed.replans,
                     0,
                 ),
             };
@@ -2140,12 +2139,12 @@ impl Studio {
         };
         if let Some((tid, plan, c)) = self.review.changed.get()
             && tid == id
-            && plan == self.replans
+            && plan == self.ed.replans
         {
             return c;
         }
-        let c = doc_key(&self.doc) != t.before.key;
-        self.review.changed.set(Some((id, self.replans, c)));
+        let c = doc_key(&self.ed.doc) != t.before.key;
+        self.review.changed.set(Some((id, self.ed.replans, c)));
         c
     }
 
@@ -2156,7 +2155,7 @@ impl Studio {
         let list: Vec<Value> = notes
             .iter()
             .map(|n| {
-                let (a, b) = n.place(&self.doc);
+                let (a, b) = n.place(&self.ed.doc);
                 json!({
                     "number": n.number,
                     "note": n.text.trim(),
@@ -2300,7 +2299,7 @@ impl Studio {
         else {
             return Err("No versions are being made: call start_variants first (it keeps the design as it is now as the original).".into());
         };
-        if doc_key(&self.doc) == self.review.turns[k].before.key {
+        if doc_key(&self.ed.doc) == self.review.turns[k].before.key {
             return Err("This is the same as the original: change the design for this version first, then save it.".into());
         }
         let v = self.version(label.clone());
@@ -2389,8 +2388,8 @@ mod tests {
     }
 
     fn uid_of(h: &egui_kittest::Harness<'_, Studio>, name: &str) -> usize {
-        let i = h.state().names.iter().position(|n| n == name).unwrap();
-        h.state().doc.shapes[i].uid
+        let i = h.state().ed.names.iter().position(|n| n == name).unwrap();
+        h.state().ed.doc.shapes[i].uid
     }
 
     #[test]
@@ -2406,13 +2405,13 @@ mod tests {
         let sun = uid_of(&h, "sun");
         let s = h.state();
         let at = s
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .find(|x| x.uid == sun)
             .map(|x| shape_bounds(x).center())
             .unwrap();
-        let spot = s.view.to_screen(s.canvas_rect, at);
+        let spot = s.ws.view.to_screen(s.ws.canvas_rect, at);
         h.hover_at(spot);
         h.run_steps(1);
         h.drag_at(spot);
@@ -2445,11 +2444,11 @@ mod tests {
         );
         assert!(h.state().review.annotating, "still pinning");
         assert!(
-            h.state().selected.is_none(),
+            h.state().ed.selected.is_none(),
             "the click didn't select anything"
         );
         // A drag: a box.
-        let r = h.state().canvas_rect;
+        let r = h.state().ws.canvas_rect;
         let a = r.center() + Vec2::new(-200.0, -150.0);
         h.drag_at(a);
         h.run_steps(1);
@@ -2467,12 +2466,12 @@ mod tests {
         h.run_steps(2);
         assert!(!h.state().review.annotating);
         // The pin went with the sun when it moved.
-        let before = h.state().review.notes[0].place(&h.state().doc).0;
+        let before = h.state().review.notes[0].place(&h.state().ed.doc).0;
         h.state_mut().run_mcp_call(
             "transform_objects",
             &json!({ "objects": ["sun"], "move_by_mm": [5, 0] }),
         );
-        let after = h.state().review.notes[0].place(&h.state().doc).0;
+        let after = h.state().review.notes[0].place(&h.state().ed.doc).0;
         assert!(
             (after.x - before.x - 50.0).abs() < 1.0,
             "{before:?} → {after:?}"
@@ -2493,7 +2492,7 @@ mod tests {
         h.run_steps(3);
         h.get_by_label("Annotating · 3");
         // Click a marker: selected (no comment box), and Delete takes it.
-        let (rect, id) = (h.state().canvas_rect, h.state().review.notes[1].id);
+        let (rect, id) = (h.state().ws.canvas_rect, h.state().review.notes[1].id);
         let at = bubble(h.state().note_tip(rect, &h.state().review.notes[1]), BUBBLE).center();
         h.hover_at(at);
         h.run_steps(1);
@@ -2513,7 +2512,7 @@ mod tests {
         assert_eq!(h.state().review.notes.len(), 2);
         assert!(h.state().review.notes.iter().all(|n| n.id != id));
         assert!(
-            h.state().selected.is_none(),
+            h.state().ed.selected.is_none(),
             "no object was deleted instead"
         );
         h.get_by_label("Annotating · 2");
@@ -2549,14 +2548,14 @@ mod tests {
             "the agent's edit doesn't end it"
         );
         // An edit of the person's own (as the panels make them): over.
-        h.state_mut().doc.shapes[0].color = [1, 2, 3];
+        h.state_mut().ed.doc.shapes[0].color = [1, 2, 3];
         h.run_steps(2);
         assert!(!h.state().review.annotating);
         // Another tool: over too.
         h.state_mut().set_annotating(true);
         h.run_steps(2);
         assert!(h.state().review.annotating);
-        h.state_mut().tool = crate::app::Tool::Pen;
+        h.state_mut().ws.tool = crate::app::Tool::Pen;
         h.run_steps(2);
         assert!(!h.state().review.annotating);
     }
@@ -2621,7 +2620,7 @@ mod tests {
         let sun = uid_of(&h, "sun");
         let at = {
             let s = h.state();
-            let x = s.doc.shapes.iter().find(|x| x.uid == sun).unwrap();
+            let x = s.ed.doc.shapes.iter().find(|x| x.uid == sun).unwrap();
             shape_bounds(x).center()
         };
         h.state_mut().add_note(at, None);
@@ -2638,7 +2637,7 @@ mod tests {
         let marks = h.state().preview_marks();
         assert_eq!(marks.len(), 1);
         let svg = zigzag::formats::preview::write_svg(
-            &h.state().design,
+            &h.state().ed.design,
             &zigzag::formats::preview::PreviewOptions {
                 marks,
                 ..Default::default()
@@ -2693,7 +2692,7 @@ mod tests {
             .log
             .push(crate::agent::Entry::You("satin sun".into()));
         h.state_mut().begin_turn("satin sun".into(), 0);
-        let was = doc_key(&h.state().doc);
+        let was = doc_key(&h.state().ed.doc);
         h.state_mut()
             .run_mcp_call("set_object", &json!({ "object": "sun", "kind": "satin" }));
         h.state_mut()
@@ -2742,16 +2741,16 @@ mod tests {
         h.get_by_label("Revert to This").click();
         h.run_steps(3);
         assert!(h.state().review.showing.is_none());
-        assert_eq!(doc_key(&h.state().doc), was);
+        assert_eq!(doc_key(&h.state().ed.doc), was);
         h.state_mut().apply_history(crate::app::History::Undo);
-        assert_ne!(doc_key(&h.state().doc), was, "undo brings the change back");
+        assert_ne!(doc_key(&h.state().ed.doc), was, "undo brings the change back");
     }
 
     #[test]
     fn versions_are_kept_beside_the_original_and_one_can_be_used() {
         use egui_kittest::kittest::Queryable;
         let mut h = studio();
-        let original = doc_key(&h.state().doc);
+        let original = doc_key(&h.state().ed.doc);
         // Nothing to save into yet.
         let r = h
             .state_mut()
@@ -2777,8 +2776,8 @@ mod tests {
                 .run_mcp_call("set_object", &json!({ "object": "sun", "kind": kind }));
             // (As if the plan had gone to the worker: the version still
             // gets the stitches of the design it keeps.)
-            h.state_mut().dirty = false;
-            h.state_mut().planner.pending = true;
+            h.state_mut().ed.dirty = false;
+            h.state_mut().ed.planner.pending = true;
             let r = h
                 .state_mut()
                 .run_mcp_call("save_variant", &json!({ "label": label }));
@@ -2787,7 +2786,7 @@ mod tests {
             let fresh = v.doc.plan();
             assert_eq!(v.design.stitch_count(), fresh.stitch_count(), "{label}");
             h.run_steps(2);
-            assert_eq!(doc_key(&h.state().doc), original, "back to the original");
+            assert_eq!(doc_key(&h.state().ed.doc), original, "back to the original");
         }
         h.run_steps(3);
         let panes = h.state().review.panes.clone();
@@ -2819,9 +2818,9 @@ mod tests {
         h.get_by_label("Use This").click();
         h.run_steps(3);
         assert!(h.state().review.showing.is_none());
-        let i = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let i = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(
-            h.state().doc.shapes[i].params.kind,
+            h.state().ed.doc.shapes[i].params.kind,
             Some(zigzag::params::Kind::Run)
         );
         assert!(!h.state().review.turns[0].collecting, "that round is over");
@@ -2830,7 +2829,7 @@ mod tests {
     #[test]
     fn an_unsaved_last_version_is_kept_when_the_agent_finishes() {
         let mut h = studio();
-        let original = doc_key(&h.state().doc);
+        let original = doc_key(&h.state().ed.doc);
         h.state_mut()
             .agent
             .log
@@ -2860,7 +2859,7 @@ mod tests {
         assert_eq!(t.variants.len(), 2);
         assert_eq!(t.variants[1].label, "Version B");
         assert!(t.after.is_none());
-        assert_eq!(doc_key(&h.state().doc), original);
+        assert_eq!(doc_key(&h.state().ed.doc), original);
     }
 
     #[test]
@@ -2883,7 +2882,7 @@ mod tests {
             turn,
             pane: Pane::Variant(0),
         });
-        assert_eq!(doc_key(&h.state().doc), chosen);
+        assert_eq!(doc_key(&h.state().ed.doc), chosen);
         h.state_mut()
             .agent
             .log
@@ -2891,7 +2890,7 @@ mod tests {
         h.run_steps(3);
         let t = &h.state().review.turns[0];
         assert_eq!(t.variants.len(), 1, "no copy of the choice kept");
-        assert_eq!(doc_key(&h.state().doc), chosen, "the choice stays");
+        assert_eq!(doc_key(&h.state().ed.doc), chosen, "the choice stays");
     }
 
     #[test]
@@ -2909,14 +2908,14 @@ mod tests {
         );
         let s = h.state();
         assert!(
-            s.issues
+            s.ed.issues
                 .iter()
                 .any(|i| i.level == zigzag::checks::Level::Info),
             "{:?}",
-            s.issues
+            s.ed.issues
         );
         let only_notes = s
-            .issues
+            .ed.issues
             .iter()
             .all(|i| i.level == zigzag::checks::Level::Info);
         h.state_mut()
@@ -2927,7 +2926,7 @@ mod tests {
         let said = h.state().agent.log.iter().any(
             |e| matches!(e, crate::agent::Entry::Error(m) if m.contains("didn't have before")),
         );
-        assert_eq!(said, !only_notes, "{:?}", h.state().issues);
+        assert_eq!(said, !only_notes, "{:?}", h.state().ed.issues);
     }
 
     #[test]
@@ -2966,7 +2965,7 @@ mod tests {
         h.state_mut().set_annotating(true);
         h.state_mut().add_note(P::new(0.0, 0.0), None);
         h.run_steps(2);
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let s = h.state();
         let tip = s.note_tip(rect, &s.review.notes[0]) + Vec2::new(4.0, -4.0);
         assert!(s.note_at(rect, tip).is_some());

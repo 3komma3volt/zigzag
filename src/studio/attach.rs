@@ -210,7 +210,7 @@ impl Studio {
                         let _ = std::fs::remove_file(path);
                     }
                 }
-                Ok(Err(why)) => self.status = why,
+                Ok(Err(why)) => self.ws.status = why,
                 Err(std::sync::mpsc::TryRecvError::Empty) => waiting.push((rec, rx)),
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
             }

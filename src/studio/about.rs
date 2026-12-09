@@ -8,6 +8,15 @@ use zigzag::{i18n::tr, tr};
 
 /// ZigZag's home: the source, the releases and the issues.
 pub const GITHUB_URL: &str = "https://github.com/simpsoka/zigzag";
+/// One of ZigZag's own releases: built with `ZIGZAG_OFFICIAL_BUILD` set, as
+/// publish-release.sh and the release workflows do. Only these talk to
+/// zigzag.diy and look for updates among ZigZag's releases. A copy built
+/// from source, a fork's included, leaves both alone (see the README's
+/// "Forks and the ZigZag name").
+pub const OFFICIAL: bool = match option_env!("ZIGZAG_OFFICIAL_BUILD") {
+    Some(v) => !v.is_empty(),
+    None => false,
+};
 /// Help › Getting Started: the beginner's guide.
 pub const GETTING_STARTED_URL: &str = "https://zigzag.diy/guides/getting-started/";
 /// Help › Tools Glossary: every tool and stitch type, and how to use them.

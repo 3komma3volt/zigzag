@@ -516,34 +516,34 @@ mod tests {
         );
         h.run_steps(3);
         assert!(textured(&h).is_empty(), "plain color until one is picked");
-        let files = |s: &Studio| zigzag::formats::dst::write_dst(&s.design);
+        let files = |s: &Studio| zigzag::formats::dst::write_dst(&s.ed.design);
         let before = files(h.state());
 
-        h.state_mut().doc.settings.cloth = [20, 60, 220];
-        h.state_mut().doc.settings.cloth_look = Some(Cloth::Jersey);
+        h.state_mut().ed.doc.settings.cloth = [20, 60, 220];
+        h.state_mut().ed.doc.settings.cloth_look = Some(Cloth::Jersey);
         settle(&mut h);
         let made = textured(&h);
         h.run_steps(3);
         assert!(files(h.state()) == before, "the preview changed the stitches");
 
-        h.state_mut().doc.settings.cloth = [250, 210, 0];
+        h.state_mut().ed.doc.settings.cloth = [250, 210, 0];
         h.run_steps(1);
         assert_eq!(textured(&h)[0], made[0], "another color is only another tint");
 
         // Its size is the hoop's, in mm, however close the view is; and a
         // wider view has a wider piece, so it isn't seen to repeat.
-        let hoop = h.state().doc.settings.hoop.0 as f32;
+        let hoop = h.state().ed.doc.settings.hoop.0 as f32;
         let span = |h: &Harness<'_, Studio>| hoop / textured(h)[0].1.width();
         let whole = |span: f32| (0..=LAST).any(|k| (TILE * (PIECE_TILES << k) as f32 - span).abs() < 0.5);
-        h.state_mut().view.scale = 40.0;
+        h.state_mut().ws.view.scale = 40.0;
         settle(&mut h);
         let close = span(&h);
-        h.state_mut().view.scale = 5.0;
+        h.state_mut().ws.view.scale = 5.0;
         settle(&mut h);
         let wide = span(&h);
         assert!(whole(close) && whole(wide) && wide > 4.0 * close, "{close} {wide}");
 
-        h.state_mut().doc.settings.cloth_look = None;
+        h.state_mut().ed.doc.settings.cloth_look = None;
         h.run_steps(2);
         assert!(textured(&h).is_empty());
     }

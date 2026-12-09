@@ -228,6 +228,7 @@ fn menu_paths() -> Vec<MenuPath> {
                 Entry::Item(_, label, sc) => (*label, *sc, None),
                 Entry::Sub(title, v) => (*title, None, Some(v)),
                 Entry::Recent => (commands::RECENT_TITLE, None, None),
+                Entry::Machine => (commands::MACHINE_LABEL, commands::MACHINE_ITEM.1, None),
                 Entry::Sep => continue,
             };
             let path = format!("{at} › {label}");

@@ -1,0 +1,457 @@
+# DMC Thread Color Chart: patchempire.com/thread-color-charts/dmc/
+0001	White	FFFFFF
+0150	Dusty Rose Ultra Very Dark	9F3845
+0151	Dusty Rose Very Light	F2BCC5
+0152	Shell Pink Medium Light	CFA296
+0153	Violet Very Light	DEBCD9
+0154	Grape Very Dark	4D2E3D
+0155	Blue Violet Medium Dark	908BC3
+0156	Blue Violet Medium Light	8B9AC5
+0157	Cornflower Blue Very Light	ABC2DE
+0158	Cornflower Blue Medium V	465082
+0159	Gray Blue Light	A7B4CD
+0160	Gray Blue Medium	8290AE
+0161	Gray Blue	667594
+0162	Blue Ultra Very Light	BDDBE6
+0163	Celadon Green Medium	569571
+0164	Forestgreen Light	9FCC8D
+0165	Moss Green Very Light	DAD878
+0166	Moss Green Medium Light	BFBB20
+0167	Yellowbeige Very Dark	9F8447
+0168	Pewter Very Light	B4C3C1
+0169	Pewter Light	8B9A94
+0208	Lavender Very Dark	945B80
+0209	Lavender Dark	CE94BA
+0210	Lavender Medium	ECCFE1
+0211	Lavender Light	F3DAE4
+0221	Shell Pink Very Dark	9C294A
+0223	Shell Pink Light	DB8073
+0224	Shell Pink Very Light	FFC7B0
+0225	Shell Pink Ultra Very L	FFF0E4
+0300	Mahogany Very Dark	8F3926
+0301	Mahogany Medium	D16654
+0304	Christmas Red Medium	BC0061
+0307	Lemon	FFE76D
+0309	Rose Dark	D62B5B
+0310	Black	000000
+0311	Navy Blue Medium	004F61
+0312	Navy Blue Light	3A5467
+0315	Antique Mauve Very Dark	A35A5B
+0316	Antique Mauve Medium	DC8D8D
+0317	Pewter Grey	A78B88
+0318	Steel Grey Light	C5C6BE
+0319	Pistachio Green Very Dark	555F52
+0320	Pistachio Green Medium	8A9978
+0321	Christmas Red	E71261
+0322	Navy Blue Very Light	516D87
+0326	Rose Very Dark	BC1641
+0327	Violet Dark	3D0067
+0333	Blue Violet Very Dark	7F5482
+0334	Baby Blue Medium	738CAA
+0335	Rose	DB244F
+0336	Navy Blue	244967
+0340	Blue Violet Medium	A279A4
+0341	Blue Violet Light	91B4C5
+0347	Salmon Very Dark	C22443
+0349	Coral Dark	DC3D5B
+0350	Coral Medium	ED455A
+0351	Coral	FF8087
+0352	Coral Light	FF9D90
+0353	Peach Flesh	FFC4B8
+0355	Terra Cotta Dark	BD492F
+0356	Terra Cotta Medium	E2725B
+0367	Pistachio Green Dark	5F705B
+0368	Pistachio Green Light	B5CEA2
+0369	Pistachio Green Very Light	F3FAD1
+0370	Mustard Medium	B88A57
+0371	Mustard	C49B64
+0372	Mustard Light	CBA26B
+0400	Mahogany Dark	9D3C27
+0402	Mahogany Very Light	FFBEA4
+0407	Sportsman Flsh Very D	C2654C
+0413	Pewter Grey Dark	6D5F5F
+0414	Steel Grey Dark	A78B88
+0415	Pearl Grey	DDDDDA
+0420	Hazel Nut Brown Dark	8C5B2B
+0422	Hazel Nut Brown Light	EDAC7B
+0433	Brown Medium	975414
+0434	Brown Light	B26746
+0435	Brown Very Light	BB6B39
+0436	Tan	E79873
+0437	Tan Light	EEAB79
+0444	Lemon Dark	FFB000
+0445	Lemon Light	FFFFBE
+0451	Shell Grey Dark	B3978F
+0452	Shell Grey Medium	D2B9AF
+0453	Shell Grey Light	EBCFB9
+0469	Avocado Green	74725C
+0470	Avocado Green Light	858F6C
+0471	Avocado Green Very Light	B0BB8C
+0472	Avocado Green Ultra Light	EEFFB6
+0498	Christmas Red Light	BB0061
+0500	Blue Green Very Dark	2B3929
+0501	Blue Green Dark	435549
+0502	Blue Green	869E86
+0503	Blue Green Medium	C3CEB7
+0504	Blue Green Light	CEDDC1
+0505	Jade	418253
+0517	Wedgewood Medium	107F87
+0518	Wedgewood Light	66949A
+0519	Sky Blue	C2D1CF
+0520	Fern Green Dark	374912
+0522	Fern Green	9FA98E
+0523	Fern Green Light	ACB78E
+0524	Fern Green Very Light	CDB69E
+0535	Ash Grey Very Light	555559
+0543	Beige Brown Ultra Very Light	EFD6BC
+0550	Violet Very Light	6D1261
+0552	Violet Medium	925582
+0553	Violet	A06492
+0554	Violet Light	F3CEE1
+0561	Jade Very Dark	3B604C
+0562	Jade Medium	618661
+0563	Jade Light	B6D4B4
+0564	Jade Very Light	D6E6CC
+0580	Moss Green Dark	006700
+0581	Moss Green	979831
+0597	Turquoise	809784
+0598	Turquoise Light	D0DFCD
+0600	Cranberry Very Dark	D0396A
+0601	Cranberry Dark	DE3969
+0602	Cranberry Medium	E7547A
+0603	Cranberry	FF738C
+0604	Cranberry Light	FFBDCA
+0605	Cranberry Very Light	FFCFD6
+0606	Bright Orange Red	FF0000
+0608	Bright Orange	FF5B00
+0610	Drab Brown Very Dark	976854
+0611	Drab Brown Dark	9E6D5B
+0612	Drab Brown Medium	CB9867
+0613	Drab Brown Light	DBB07A
+0632	Negro Flesh Medium	A24D34
+0640	Beige Grey Very Dark	A3A39D
+0642	Beige Grey Dark	AEB0AA
+0644	Beige Grey Medium	E0E0D7
+0645	Beaver Grey Very Dark	717171
+0646	Beaver Grey Dark	797979
+0647	Beaver Grey Medium	BEBEB9
+0648	Beaver Grey Light	CACACA
+0666	Christmas Red Light	D52756
+0676	Old Gold Light	FFCE9E
+0677	Old Gold Very Light	FFE7B6
+0680	Old Gold Dark	D18C67
+0699	Chirstmas Green	005B06
+0700	Christmas Green Bright	00602F
+0701	Christmas Green Light	4F6C45
+0702	Kelly Green	4F7942
+0703	Chartreuse	79904C
+0704	Chartreuse Bright	A5A467
+0712	Cream	F5F0DB
+0718	Plum	DB3779
+0720	Orange Spice Dark	C8242B
+0721	Orange Spice Medium	FF7361
+0722	Orange Spice Light	FF926D
+0725	Topaz	FFC87C
+0726	Topaz Light	FFE080
+0727	Topaz Very Light	FFEBA8
+0728	Topaz	ECBF3C
+0729	Old Gold Medium	F3B080
+0730	Olive Green Very Dark	847711
+0731	Olive Green Dark	7B770A
+0732	Olive Green	807D15
+0733	Olive Green Medium	9E9E07
+0734	Olive Green Light	BAC405
+0738	Tan Very Light	F4C38B
+0739	Tan Ultra Very Light	F4E9CA
+0740	Tangerine	FF8313
+0741	Tangerine Medium	FF8E04
+0742	Tangerine Light	FFB755
+0743	Yellow Medium	FFE692
+0744	Yellow Pale	FFEFAA
+0745	Yellow Light Pale	FFF0C5
+0746	Off White	F6EADB
+0747	Sky Blue Very Light	F0F7EF
+0754	Peach Flesh Light	FBE3D1
+0758	Terra Cotta Very Light	FFB193
+0760	Salmon	F9A092
+0761	Salmon Light	FFC9BC
+0762	Pearl Grey Very Light	E8E8E5
+0772	Pine Green Light	E7F9CB
+0775	Baby Blue Very Light	F7F6F8
+0776	Pink Medium	FFB1AE
+0777	Raspberry Very Dark	8A373B
+0778	Antique Mauve Very Light	FFC7B8
+0779	Cocoa Dark	6D5748
+0780	Topaz Ultra Very Dark	B5622E
+0781	Topaz Very Dark	B56B38
+0782	Topaz Dark	CC7742
+0783	Topaz Medium	E19255
+0791	Cornflower Blue VeryD	47375D
+0792	Cornflower Blue Dark	616180
+0793	Cornflower Blue Medium	938BA4
+0794	Cornflower Blue Light	BBD0DA
+0796	Royal Blue Dark	1E3A5F
+0797	Royal Blue	1E4263
+0798	Delft Dark	67738D
+0799	Delft Medium	849CB6
+0800	Delft Pale	E9EEE9
+0801	Coffee Brown Dark	7B4714
+0803	Baby Blue Ultra Very Dark	2C496F
+0806	Peacock Blue Dark	1E8285
+0807	Peacock Blue	80A7A0
+0809	Delft	BEC1CD
+0813	Blue Light	AFC3CD
+0814	Garnet Dark	A20058
+0815	Garnet Medium	A6005B
+0816	Garnet	B3005B
+0817	Coral Red Very Dark	DB1855
+0818	Baby Pink	FFEAEB
+0819	Baby Pink Light	F8F7DD
+0820	Royal Blue Very Dark	1E3655
+0822	Beige Grey Light	F2EADB
+0823	Navy Blue Dark	000049
+0824	Blue Very Dark	476174
+0825	Blue Dark	556C80
+0826	Blue Medium	738A99
+0827	Blue Very Light	D5E7E8
+0828	Blue Ultra Very Light	EDF7EE
+0829	Golden Olive Very Dark	825A08
+0830	Golden Olive Dark	885F12
+0831	Golden Olive Medium	906712
+0832	Golden Olive	B27737
+0833	Golden Olive Light	DBB680
+0834	Golden Olive Very Light	F2D18E
+0838	Beige Brown Very Dark	5E381B
+0839	Beige Brown Dark	6D4227
+0840	Beige Brown Medium	80551E
+0841	Beige Brown Light	BC866B
+0842	Beige Brown Very Light	DBC2A4
+0844	Beaver Brown Ultra Dark	6B6766
+0868	Hazel Nut Brown Very Dark	995C30
+0869	Hazel Nut Brown Very Dark	995C30
+0890	Pistachio Green Ultra Dark	4F564C
+0891	Carnation Dark	F13154
+0892	Carnation Medium	F95A61
+0893	Carnation Light	F3959D
+0894	Carnation Very Light	FFC2BF
+0895	Hunter Green Very Dark	595C4E
+0898	Coffee Brown Very Dark	763713
+0899	Rose Medium	E96D73
+0900	Burnt Orange Dark	CE2B00
+0902	Granet Very Dark	8A184D
+0904	Parrot Green Very Dark	4E5F39
+0905	Parrot Green Dark	627739
+0906	Parrot Green Medium	8FA359
+0907	Parrot Green Light	B9C866
+0909	Emerald Green Very Dark	316955
+0910	Emerald Green Dark	30745B
+0911	Emerald Green Medium	318061
+0912	Emerald Green Light	739E73
+0913	Nile Green Medium	99BC95
+0915	Plum Dark	AA185B
+0917	Plum Medium	AB165F
+0918	Red Copper Dark	A8444C
+0919	Red Copper	B44B52
+0920	Copper Medium	C55E58
+0921	Copper	CE675B
+0922	Copper Light	ED8673
+0924	Grey Green Very Dark	566364
+0926	Grey Green Light	607473
+0927	Grey Green Light	C8C6C2
+0928	Grey Green Very Light	E1E0D8
+0930	Antique Blue Dark	667A8C
+0931	Antique Blue Medium	7C8791
+0932	Antique Blue Light	B6BAC2
+0934	Black Avocado Green	3E3B28
+0935	Avocado Green Dark	433F2F
+0936	Avocado Green Very D	454531
+0937	Avocado Green Medium	495637
+0938	Coffee Brown Ultra Dark	632710
+0939	Navy Blue Very Dark	000031
+0943	Aquamarine Medium	00A275
+0945	Flesh Medium	FFCEA4
+0946	Burnt Orange Medium	F44900
+0947	Burnt Orange	FF5B00
+0948	Peach Flesh Very Light	FFF3E7
+0950	Sportsman Flesh	EFA27F
+0951	Flesh	FFE5BC
+0954	Nile Green	AAD5A4
+0955	Nile Green Light	D6E6CC
+0956	Geranium	FF6D73
+0957	Gernanium Pale	FFCCD0
+0958	Sea Green Dark	00A082
+0959	Sea Green Medium	ABCEB1
+0961	Dusty Rose Dark	F36C7B
+0962	Dusty Rose Medium	FD868D
+0963	Dusty Rose Ultra Very L	FFE9E9
+0964	Sea Green Light	D0E0D2
+0966	Baby Green Medium	CED5B0
+0967	Apricot Very Light	F3C8B6
+0970	Pumpkin Light	FF7518
+0971	Pumpkin	FF6A00
+0972	Canary Dark	FF9200
+0973	Canary BRT	FFC243
+0975	Golden Brown Dark	9E4312
+0976	Golden Brown Medium	F68D39
+0977	Golden Brown Light	FFA449
+0986	Forest Green Very Dark	3A5241
+0987	Forest Green Dark	536149
+0988	Forest Green Medium	86916E
+0989	Forest Green	86996E
+0991	Aquamarine Dark	2F5B49
+0992	Aquamarine	92B7A5
+0993	Aquamarine Light	C0E0C8
+0995	Electric Blue Dark	007B86
+0996	Electric Blue Medium	AADEE1
+3011	Khaki Green Dark	7B7711
+3012	Khaki Green Medium	B5AA59
+3013	Khaki Green Light	CCC481
+3021	Brown Grey Very Dark	735B5D
+3022	Brown Grey Medium	ACACAA
+3023	Brown Grey Light	C6BEAD
+3024	Brown Grey Very Light	D2D0CD
+3031	Mocha Brown Very Dark	543817
+3032	Mocha Brown Medium	BC9C78
+3033	Mocha Brown Very Light	EFDBBE
+3041	Antique Violet Medium	BE9BA7
+3042	Antique Violet Light	E1CDC8
+3045	Yellow Beige Dark	D89769
+3046	Yellow Beige Medium	E5C18B
+3047	Yellow Beige Light	FFECD3
+3051	Green Grey Dark	554900
+3052	Green Grey Medium	898D72
+3053	Green Grey	BBB394
+3064	Dessert Sand	C2654C
+3072	Beaver Grey Very Light	E9E9DF
+3078	Golden Yellow Very Light	FFFFDC
+3325	Baby Blue Light	CAE2E5
+3326	Rose Light	FF9D96
+3328	Salmon Dark	BC4055
+3340	Apricot Medium	FF7B67
+3341	Apricot	FFACA2
+3345	Hunter Green Dark	616452
+3346	Hunter Green	78866B
+3347	Yellow Green Medium	809873
+3348	Yellow Green Light	E1F9BE
+3350	Dusty Rose Ultra Dark	C94F5B
+3354	Dusty Rose Light	FFD6D1
+3362	Pine Green Dark	605F54
+3363	Pine Green Medium	747F60
+3364	Pine Green	A1A787
+3371	Black Brown	532510
+3607	Plum Light	E74F86
+3608	Plum Very Light	F798B6
+3609	Plum Ultra Light	FFD6E5
+3685	Mauve Dark	A1354F
+3687	Mauve	CB4E61
+3688	Mauve Medium	FA9790
+3689	Mauve Light	FFD5D8
+3705	Melon Dark	FF555B
+3706	Melon Medium	FF806D
+3708	Melon Light	FED4DB
+3712	Salmon Medium	E6656B
+3713	Salmon Very Light	FDE5D9
+3716	Dusty Rose Very Light	FFD3D4
+3721	Shell Pink Dark	B84B4D
+3722	Shell Pink Medium	B85958
+3726	Antique Mauve Dark	C3767B
+3727	Antique Mauve Light	FFC7C4
+3731	Dusty Rose Very Dark	D15D67
+3733	Dusty Rose	FF9A94
+3740	Antique Violet Dark	9C7D85
+3743	Antique Violet Very L	EBEBE7
+3746	Blue Violet Dark	9566A2
+3747	Blue Violet Very Light	E6ECE8
+3750	Antique Blue Very Dark	0C5B6C
+3752	Antique Blue Very Light	C2D1CE
+3753	Ant. Blue Ultra Very Light	EDF7F7
+3755	Baby Blue	9EB0CE
+3756	Baby Blue Ultra Very Light	F8F8FC
+3760	Wedgewood	668E98
+3761	Sky Blue Light	E3EAE6
+3765	Peacock Blue Very Dark	188086
+3766	Peacock Blue Light	18656F
+3768	Grey Green Dark	5C6E6C
+3770	Flesh Very Light	FFFAE0
+3771	Terra Cotta Ultra Very Light	E8B58F
+3772	Negro Flesh	AD533E
+3773	Sportsman Flesh Medium	E78667
+3774	Sportsman Flesh Very L	FFDCC1
+3776	Mahogony Light	DD6D5B
+3777	Terra Cotta Very Dark	BF4024
+3778	Terra Cotta Light	ED7A64
+3779	Ter. Cotta Ultra Very L	FFB198
+3781	Mocha Brown Dark	71472A
+3782	Mocho Brown Light	CEAF90
+3787	Brown Grey Dark	8B6D73
+3790	Beige Grey Ultra Dark	8C756D
+3799	Pewter Grey Very Dark	514C53
+3801	Dark Melon Very	FF2C00
+3802	Antique Mauve Very Dark	0991A0
+3803	Mauve Dark	A10048
+3804	Cyclamen Pink Dark	F21879
+3805	Cyclamen Pink	FF2687
+3806	Cyclamen Pink Light	F279AF
+3807	Cornflower Bleu	7759B3
+3808	Turquoise Ultra Very Dark	006B6B
+3809	Turquoise Very Dark	009999
+3810	Turquoise Dark	00BFBF
+3811	Turquoise Very Light	CCFFFF
+3812	Seagreen Very Dark	53A682
+3813	Bleu Green Light	C3D9CF
+3814	Aquamarine	468C6E
+3815	Celadon Green Dark	628C7A
+3816	Celadon Green	8FBFAB
+3817	Celadon Green Light	B6F2D8
+3818	Emarald Green Ultra Very Dark	006B3D
+3819	Moss Green Light	CEF407
+3820	Straw Dark	FFF280
+3821	Straw	FFEA33
+3822	Straw Light	FFF280
+3823	Pale Yellow Ultra	FFFACC
+3824	Apricot Light	FFC68C
+3825	Pale Pumpkin	FFD3A6
+3826	Golden Brown	BF7830
+3827	Pale Golden Brown	FFCC80
+3828	Hazelnut Brown	BF9D69
+3829	Old Gold Very Dark	CCA366
+3830	Terra Cotta	B35212
+3831	Raspberry Dark	E60066
+3832	Raspberry Medium	CC3377
+3833	Raspberry Light	FF8CBF
+3834	Grape Dark	8A458A
+3835	Grape Medium	A653A6
+3836	Grape Light	CCA3CC
+3837	Lavender Ultra Dark	990099
+3838	Lavender Bleu Dark	8060BF
+3839	Lavender Bleu Medium	697FBF
+3840	Lavender Bleu Light	CFD4E6
+3841	Pale Baby Bleu	DCE5FA
+3842	Wedgwood Dark	0066B3
+3843	Electric Bleu	4D79FF
+3844	Turquoise Dark Bright	17ADE6
+3845	Turquoise Medium Bright	2EB3E6
+3846	Turquoise Light Bright	80DCFF
+3847	Teal Green Dark	0B7373
+3848	Teal Green Medium	009999
+3849	Teal Green Light	6EADAC
+3850	Green Dark Bright	0E8C56
+3851	Green Light Bright	68C7A0
+3852	Straw Very Dark	FFD600
+3853	Autumn Gold Dark	FFA50D
+3854	Autumn Gold Medium	FFB569
+3855	Autumn Gold Light	FFECBF
+3856	Mahogany Ultra Very Light	FFE2BF
+3857	Rosewood Dark	994D00
+3858	Rosewood Medium	A66019
+3859	Rosewood Light	D98D41
+3860	Cocoa	A67A3A
+3861	Cocao Light	A6815B
+3862	Mocha Beige Dark	A66829
+3863	Mocha Beige Medium	BF864D
+3864	Mocha Beige Light	D9AE82
+3865	Winter White	FFFFF2
+3866	Mocha Brown Ultra Very Light	F5F0DB
+5200	Snow White(B5200	FFFFFF
+Ecru	Ecru	E9E9D4
+White	White	FFFFFF

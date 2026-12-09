@@ -19,7 +19,7 @@ use crate::stitch::patterns::clip_inside;
 use crate::stitch::stroke::running;
 
 /// How the tiles are laid out: VectorCraft's (and Illustrator's) tile types.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Layout {
     /// Rows and columns.
     Grid,

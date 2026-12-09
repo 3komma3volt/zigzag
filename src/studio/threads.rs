@@ -2,220 +2,12 @@
 //! object in that thread follows), and real thread charts to pick from.
 //! (The threads in the order sewn are the Sequence panel's.)
 
-pub use zigzag::formats::charts::brother_number;
-use zigzag::formats::charts::BROTHER_NUMBERS;
+pub use zigzag::editor::threads::*;
 use crate::app::Studio;
 use crate::theme::{caption, pal_ui};
 use crate::widgets::fmt_int;
 use eframe::egui::{self, Color32, Sense, Stroke, Vec2};
-use zigzag::formats::jef_data::JEF_PALETTE;
-use zigzag::formats::pec_data::PEC_PALETTE;
-use zigzag::params::Kind;
 use zigzag::{i18n::tr, tr, trn};
-
-/// Thread charts we have real data for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
-pub enum Brand {
-    #[default]
-    Brother,
-    Janome,
-    /// Madeira Polyneon 40 (see `zigzag::formats::madeira_data`).
-    Madeira,
-}
-
-impl Brand {
-    pub const ALL: [Brand; 3] = [Brand::Brother, Brand::Janome, Brand::Madeira];
-
-    /// The maker, as threads are named ("Brother 900").
-    pub fn label(self) -> &'static str {
-        match self {
-            Brand::Brother => "Brother",
-            Brand::Janome => "Janome",
-            Brand::Madeira => "Madeira",
-        }
-    }
-
-    /// The chart, as its whole range is named ("All Madeira Polyneon Colors").
-    pub fn chart_name(self) -> &'static str {
-        match self {
-            Brand::Madeira => "Madeira Polyneon",
-            b => b.label(),
-        }
-    }
-
-    /// As settings and agents name it.
-    pub fn id(self) -> &'static str {
-        match self {
-            Brand::Brother => "brother",
-            Brand::Janome => "janome",
-            Brand::Madeira => "madeira",
-        }
-    }
-
-    pub fn from_id(s: &str) -> Option<Brand> {
-        Brand::ALL.into_iter().find(|b| b.id() == s)
-    }
-}
-
-/// A chart's threads: (color, name, catalog number if known).
-pub fn chart(b: Brand) -> Vec<([u8; 3], &'static str, Option<&'static str>)> {
-    match b {
-        Brand::Brother => PEC_PALETTE
-            .iter()
-            .skip(1)
-            .map(|&(r, g, bl, n)| ([r, g, bl], n, brother_number([r, g, bl])))
-            .collect(),
-        Brand::Janome => JEF_PALETTE
-            .iter()
-            .skip(1)
-            .map(|&(r, g, bl, n, k)| ([r, g, bl], n, Some(k)))
-            .collect(),
-        // (Madeira's card names no colors: the line, and its number.)
-        Brand::Madeira => zigzag::formats::madeira_data::MADEIRA_POLYNEON
-            .iter()
-            .map(|&(r, g, bl, k)| ([r, g, bl], "Polyneon", Some(k)))
-            .collect(),
-    }
-}
-
-
-/// Brother Embroidery thread names by number, as Brother prints them
-/// (Brother's "Thread Color List (BROTHER EMBROIDERY)" for Artspira).
-const BROTHER_NAMES: [(&str, &str); 61] = [
-    ("001", "White"),
-    ("005", "Silver"),
-    ("007", "Prussian Blue"),
-    ("010", "Cream Brown"),
-    ("017", "Light Blue"),
-    ("019", "Sky Blue"),
-    ("027", "Fresh Green"),
-    ("030", "Vermilion"),
-    ("058", "Dark Brown"),
-    ("070", "Cornflower Blue"),
-    ("079", "Salmon Pink"),
-    ("085", "Pink"),
-    ("086", "Deep Rose"),
-    ("107", "Dark Fuchsia"),
-    ("124", "Flesh Pink"),
-    ("126", "Pumpkin"),
-    ("202", "Lemon Yellow"),
-    ("205", "Yellow"),
-    ("206", "Harvest Gold"),
-    ("208", "Orange"),
-    ("209", "Tangerine"),
-    ("214", "Deep Gold"),
-    ("307", "Linen"),
-    ("323", "Light Brown"),
-    ("328", "Brass"),
-    ("330", "Russet Brown"),
-    ("333", "Amber Red"),
-    ("337", "Reddish Brown"),
-    ("339", "Clay Brown"),
-    ("348", "Khaki"),
-    ("399", "Warm Gray"),
-    ("405", "Blue"),
-    ("406", "Ultra Marine"),
-    ("415", "Peacock Blue"),
-    ("420", "Electric Blue"),
-    ("502", "Mint Green"),
-    ("507", "Emerald Green"),
-    ("509", "Leaf Green"),
-    ("513", "Lime Green"),
-    ("515", "Moss Green"),
-    ("517", "Dark Olive"),
-    ("519", "Olive Green"),
-    ("534", "Teal Green"),
-    ("542", "Seacrest"),
-    ("607", "Wisteria Violet"),
-    ("612", "Lilac"),
-    ("613", "Violet"),
-    ("614", "Purple"),
-    ("620", "Magenta"),
-    ("704", "Pewter"),
-    ("707", "Dark Gray"),
-    ("800", "Red"),
-    ("804", "Lavender"),
-    ("807", "Carmine"),
-    ("808", "Deep Green"),
-    ("810", "Light Lilac"),
-    ("812", "Cream Yellow"),
-    ("817", "Gray"),
-    ("843", "Beige"),
-    ("869", "Royal Purple"),
-    ("900", "Black"),
-];
-
-/// A Brother Embroidery thread by number: its color and name.
-pub fn brother_thread(number: &str) -> Option<([u8; 3], &'static str)> {
-    let c = BROTHER_NUMBERS.iter().find(|(_, n)| *n == number)?.0;
-    let name = BROTHER_NAMES.iter().find(|(n, _)| *n == number)?.1;
-    Some((c, name))
-}
-
-/// The Brother Embroidery thread that is exactly this color, if any:
-/// (name, number).
-pub fn brother_exact(c: [u8; 3]) -> Option<(&'static str, &'static str)> {
-    let n = BROTHER_NUMBERS.iter().find(|(k, _)| *k == c)?.1;
-    Some((brother_thread(n)?.1, n))
-}
-
-/// The thread a color is, to name it: the one it is exactly, in the chart
-/// in use (`b`) or another (a Brother color stays Brother's when Madeira's
-/// chart is shown); else the nearest in the chart in use. Its chart, name
-/// and number.
-pub fn named(b: Brand, c: [u8; 3]) -> (Brand, &'static str, Option<&'static str>) {
-    for chart_b in std::iter::once(b).chain(Brand::ALL.into_iter().filter(|x| *x != b)) {
-        if let Some(t) = exact(chart_b, c) {
-            return (chart_b, t.1, t.2);
-        }
-    }
-    let (_, n, k) = nearest(b, c);
-    (b, n, k)
-}
-
-/// The thread in chart `b` that is color `c` exactly, if one is.
-fn exact(b: Brand, c: [u8; 3]) -> Option<([u8; 3], &'static str, Option<&'static str>)> {
-    type Found = Option<([u8; 3], &'static str, Option<&'static str>)>;
-    thread_local! {
-        static MEMO: std::cell::RefCell<std::collections::HashMap<(Brand, [u8; 3]), Found>> =
-            Default::default();
-    }
-    if let Some(f) = MEMO.with(|m| m.borrow().get(&(b, c)).copied()) {
-        return f;
-    }
-    let found = chart(b).into_iter().find(|t| t.0 == c);
-    MEMO.with(|m| m.borrow_mut().insert((b, c), found));
-    found
-}
-
-/// Nearest thread in a chart.
-pub fn nearest(b: Brand, c: [u8; 3]) -> ([u8; 3], &'static str, Option<&'static str>) {
-    type Found = ([u8; 3], &'static str, Option<&'static str>);
-    thread_local! {
-        // Asked for every block every frame (the lists): remembered.
-        static MEMO: std::cell::RefCell<std::collections::HashMap<(Brand, [u8; 3]), Found>> =
-            Default::default();
-    }
-    if let Some(f) = MEMO.with(|m| m.borrow().get(&(b, c)).copied()) {
-        return f;
-    }
-    let found = chart(b)
-        .into_iter()
-        .min_by(|(a, _, _), (b, _, _)| {
-            zigzag::formats::perceptual_distance(c, *a)
-                .total_cmp(&zigzag::formats::perceptual_distance(c, *b))
-        })
-        .expect("charts aren't empty");
-    MEMO.with(|m| m.borrow_mut().insert((b, c), found));
-    found
-}
-
-pub(crate) fn label(name: &str, number: Option<&str>) -> String {
-    match number {
-        Some(k) => format!("{name} ({k})"),
-        None => name.to_string(),
-    }
-}
 
 /// The thread of what's selected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,7 +26,7 @@ impl Studio {
     pub fn picker_outline(&self) -> Option<usize> {
         self.picker?;
         let uid = self.picker_for?;
-        let o = self.doc.shapes.iter().position(|s| s.uid == uid)?;
+        let o = self.ed.doc.shapes.iter().position(|s| s.uid == uid)?;
         // (Still the outline of the one shape selected: not after the
         // selection moved on, or in another document.)
         match self.subjects()[..] {
@@ -272,7 +64,7 @@ impl Studio {
         let mut colors = self
             .subjects()
             .into_iter()
-            .filter_map(|i| self.doc.shapes.get(i).map(|s| s.color));
+            .filter_map(|i| self.ed.doc.shapes.get(i).map(|s| s.color));
         match colors.next() {
             None => SelThread::None,
             Some(c) if colors.all(|d| d == c) => SelThread::One(c),
@@ -334,8 +126,40 @@ pub fn swatch(ui: &mut egui::Ui, c: [u8; 3], size: f32, selected: bool) -> egui:
     resp
 }
 
+/// A section header that folds what's under it away: a chevron and its
+/// title, the whole row clickable. Flips `open` when clicked.
+pub fn disclosure(ui: &mut egui::Ui, title: &str, open: &mut bool) -> egui::Response {
+    let p = pal_ui(ui);
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, title));
+    let chev = egui::Rect::from_center_size(egui::pos2(r.left() + 5.0, r.center().y), Vec2::splat(9.0));
+    crate::icons::paint(
+        ui.painter(),
+        chev,
+        if *open {
+            crate::icons::Icon::ChevronDown
+        } else {
+            crate::icons::Icon::ChevronRight
+        },
+        p.secondary,
+    );
+    ui.painter().text(
+        egui::pos2(r.left() + 16.0, r.center().y),
+        egui::Align2::LEFT_CENTER,
+        title,
+        egui::FontId::proportional(12.0),
+        if resp.hovered() { p.text } else { p.secondary },
+    );
+    if resp.clicked() {
+        *open = !*open;
+    }
+    resp
+}
+
 /// Content width of the thread color picker.
-pub(crate) const PICKER_W: f32 = 252.0;
+/// (Room for a maker's chart by name beside the palette's four icons:
+/// "Marathon Polyester Colors".)
+pub(crate) const PICKER_W: f32 = 300.0;
 
 impl Studio {
     /// Illustrator-style color picker for the selection's thread: the
@@ -351,37 +175,31 @@ impl Studio {
         // Space between sections, on top of the usual item spacing.
         let section = |ui: &mut egui::Ui| ui.add_space(space::M - space::S);
 
-        ui.horizontal(|ui| {
-            ui.label(
-                egui::RichText::new(if for_outline {
-                    tr("Outline Thread Color")
-                } else {
-                    tr("Thread Color")
-                })
-                .size(13.0)
-                .strong()
-                .color(p.text),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let close = |s: &mut Self, ui: &mut egui::Ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
                 if crate::theme::icon_button(ui, crate::icons::Icon::Close, tr("Close"), false, 20.0)
                     .on_hover_text(tr("Close (Esc)"))
                     .clicked()
                 {
-                    self.close_picker();
+                    s.close_picker();
                 }
             });
-        });
+        };
         let Some(&first) = sel.first() else {
-            crate::theme::caption(ui, tr("Select objects to choose their thread."));
+            ui.horizontal(|ui| {
+                crate::theme::caption(ui, tr("Select objects to choose their thread."));
+                close(self, ui);
+            });
             return;
         };
-        let mut c = self.doc.shapes[first].color;
+        let mut c = self.ed.doc.shapes[first].color;
         let before = c;
         // Several threads selected: there's no one color to show, and
         // whatever is picked goes to them all.
         let mixed = !for_outline && self.selection_thread() == SelThread::Mixed;
-        let brand = self.view_tools.brand;
-        section(ui);
+        let brand = self.brand;
+        let mut picked = false;
+        // At the top: the thread, and close.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::S;
             if mixed {
@@ -390,89 +208,83 @@ impl Studio {
             } else {
                 swatch(ui, c, 36.0, false);
             }
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = space::XS / 2.0;
-                ui.add_space(space::XS / 2.0);
-                if mixed {
-                    ui.label(
-                        egui::RichText::new(tr("Several threads"))
-                            .size(13.0)
-                            .color(p.text),
+            // (Its name's room, less the close button's.)
+            let w = ui.available_width() - 20.0 - space::S;
+            ui.allocate_ui(Vec2::new(w, 36.0), |ui| {
+                ui.set_width(w);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = space::XS / 2.0;
+                    ui.add_space(space::XS / 2.0);
+                    if mixed {
+                        ui.label(
+                            egui::RichText::new(tr("Several threads"))
+                                .size(13.0)
+                                .color(p.text),
+                        );
+                        caption(
+                            ui,
+                            trn!(
+                                "Pick one for the {n} selected layer",
+                                "Pick one for all {n} selected layers",
+                                n = sel.len()
+                            ),
+                        );
+                        return;
+                    }
+                    let (by, name, number) = named(brand, c);
+                    let b = by.label();
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(format!("{b} {}", label(name, number)))
+                                .size(13.0)
+                                .color(p.text),
+                        )
+                        .truncate(),
                     );
-                    caption(
-                        ui,
-                        trn!(
-                            "Pick one for the {n} selected layer",
-                            "Pick one for all {n} selected layers",
-                            n = sel.len()
-                        ),
-                    );
-                    return;
-                }
-                let (by, name, number) = named(brand, c);
-                let b = by.label();
-                ui.label(
-                    egui::RichText::new(format!("{b} {}", label(name, number)))
-                        .size(13.0)
-                        .color(p.text),
-                );
-                caption(ui, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
+                    caption(ui, format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
+                });
             });
+            close(self, ui);
         });
-        section(ui);
-        let mut picked = false;
-        if let Some(t) = self.palette_section(ui, (!mixed).then_some(c), "picker") {
+        crate::theme::section_break(ui);
+        // (Search finds threads by name or number, in the chooser's place.)
+        let hint = if for_outline { tr("Find outline color") } else { tr("Find color") };
+        if let Some(t) = self.palette_section(ui, (!mixed).then_some(c), "picker", Some(hint)) {
             c = t;
             picked = true;
         }
-        section(ui);
-        // Custom color: a disclosure row, flush with everything else.
-        let open = self.palettes.custom_open;
-        let (r, resp) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Custom Color")));
-        let chev = egui::Rect::from_center_size(
-            egui::pos2(r.left() + 5.0, r.center().y),
-            Vec2::splat(9.0),
-        );
-        crate::icons::paint(
-            ui.painter(),
-            chev,
-            if open {
-                crate::icons::Icon::ChevronDown
-            } else {
-                crate::icons::Icon::ChevronRight
-            },
-            p.secondary,
-        );
-        ui.painter().text(
-            egui::pos2(r.left() + 16.0, r.center().y),
-            egui::Align2::LEFT_CENTER,
-            tr("Custom Color"),
-            egui::FontId::proportional(12.0),
-            if resp.hovered() { p.text } else { p.secondary },
-        );
-        if resp.clicked() {
-            self.palettes.custom_open = !open;
+        // The same thread in other makers' charts (of My Charts: with one,
+        // none).
+        if !mixed && !picked && Brand::shown().len() > 1 {
+            crate::theme::section_break(ui);
+            if let Some(t) = self.thread_matches(ui, c) {
+                c = t;
+                picked = true;
+            }
         }
+        crate::theme::section_break(ui);
+        // Custom color: a disclosure row, flush with everything else.
+        let mut open = self.palettes.custom_open;
+        disclosure(ui, tr("Custom Color"), &mut open);
+        self.palettes.custom_open = open;
         if open {
             crate::widgets::compact_color_picker(ui, &mut c);
         }
         // (Picking the first layer's own thread still changes the others.)
         if c != before || (mixed && picked) {
             for &i in &sel {
-                self.doc.shapes[i].color = c;
+                self.ed.doc.shapes[i].color = c;
             }
         }
         // Each object back to its own color in the SVG.
         if sel
             .iter()
-            .any(|&i| self.doc.shapes[i].color != self.doc.shapes[i].paint)
+            .any(|&i| self.ed.doc.shapes[i].color != self.ed.doc.shapes[i].paint)
         {
             section(ui);
             if ui.button(tr("Use the SVG's Color")).clicked() {
                 for &i in &sel {
-                    self.doc.shapes[i].color = self.doc.shapes[i].paint;
+                    self.ed.doc.shapes[i].color = self.ed.doc.shapes[i].paint;
                 }
             }
         }
@@ -480,34 +292,75 @@ impl Studio {
 
     /// Distinct thread colors in sewing order: (color, objects using it, stitches).
     pub fn design_threads(&self) -> Vec<([u8; 3], Vec<usize>, usize)> {
-        let mut out: Vec<([u8; 3], Vec<usize>, usize)> = Vec::new();
-        for (i, s) in self.doc.shapes.iter().enumerate() {
-            // (Off, or hidden: not sewn, so not a thread to load.)
-            if s.params.kind == Some(Kind::Skip) || s.params.hidden() {
-                continue;
-            }
-            let n = self.design.per_shape.get(i).copied().unwrap_or(0);
-            match out.iter_mut().find(|(c, _, _)| *c == s.color) {
-                Some(e) => {
-                    e.1.push(i);
-                    e.2 += n;
-                }
-                None => out.push((s.color, vec![i], n)),
-            }
+        zigzag::editor::threads::in_design(&self.ed)
+    }
+
+    /// A thread's name and number: the file's own where objects in it are
+    /// still in the color a machine file gave them, else the chart's.
+    pub(crate) fn thread_title(&self, c: [u8; 3]) -> String {
+        if let Some(t) = self.ed.doc.file_thread(c) {
+            return file_thread_label(t);
         }
-        out
+        let (_, name, number) = named(self.brand, c);
+        label(name, number)
+    }
+
+    /// A thread with its maker, as on a thread list: "Madeira Rayon Light
+    /// Blue (1147)".
+    pub(crate) fn thread_full_name(&self, c: [u8; 3]) -> String {
+        if let Some(t) = self.ed.doc.file_thread(c) {
+            let number = (!t.number.is_empty()).then_some(t.number.as_str());
+            let detail = label(&t.name, number);
+            return [t.brand.as_str(), detail.as_str()]
+                .iter()
+                .filter(|s| !s.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+        }
+        let (by, name, number) = named(self.brand, c);
+        format!("{} {}", by.label(), label(name, number))
+    }
+
+    /// Every object opened from a machine file back in the thread the file
+    /// gave it: one undo step.
+    pub fn restore_original_colors(&mut self) {
+        let mut n = 0;
+        let _ = self.structural(|doc| {
+            n = doc.restore_original_colors();
+            Ok(())
+        });
+        if n > 0 {
+            self.ed.dirty = true;
+        }
+        self.ws.status = if n == 0 {
+            tr("Every object is already in its file's colors.").into()
+        } else {
+            trn!(
+                "Put {n} object back in its file's color.",
+                "Put {n} objects back in their file's colors.",
+                n = n
+            )
+        };
     }
 
     /// Snap every thread in the design to the nearest color in `palette`.
     pub fn match_to_palette(&mut self, palette: &[[u8; 3]]) -> usize {
+        if palette.is_empty() {
+            return 0;
+        }
+        let mut cache: std::collections::HashMap<[u8; 3], [u8; 3]> = Default::default();
         let mut changed = 0;
-        for s in &mut self.doc.shapes {
-            let Some(&c) = palette.iter().min_by(|a, b| {
-                zigzag::formats::perceptual_distance(s.color, **a)
-                    .total_cmp(&zigzag::formats::perceptual_distance(s.color, **b))
-            }) else {
-                continue;
-            };
+        for s in &mut self.ed.doc.shapes {
+            let c = *cache.entry(s.color).or_insert_with(|| {
+                *palette
+                    .iter()
+                    .min_by(|a, b| {
+                        zigzag::formats::perceptual_distance(s.color, **a)
+                            .total_cmp(&zigzag::formats::perceptual_distance(s.color, **b))
+                    })
+                    .unwrap()
+            });
             if c != s.color {
                 s.color = c;
                 changed += 1;
@@ -523,10 +376,18 @@ impl Studio {
     /// and named when they're pointed at.
     fn color_list(&mut self, ui: &mut egui::Ui) {
         let p = pal_ui(ui);
-        let brand = self.view_tools.brand;
         let threads = self.design_threads();
         if threads.is_empty() {
             caption(ui, tr("No threads yet."));
+        }
+        // (A DST or EXP says nothing of its threads: say so, or they'd be
+        // taken for the designer's.)
+        if self.ed.doc.colors_missing_from_file() {
+            caption(
+                ui,
+                tr("The file gave no thread colors: these stand in for them. The design's color chart has the real ones."),
+            );
+            ui.add_space(crate::theme::space::S);
         }
         let selected: Vec<usize> = self.sel_indices();
         let mut select = None;
@@ -612,7 +473,7 @@ impl Studio {
                 ),
                 egui::StrokeKind::Inside,
             );
-            let (_, name, number) = named(brand, *c);
+            let title = self.thread_title(*c);
             if inline {
                 painter.text(
                     egui::pos2(rect.right() - space::XS - 1.0, rect.center().y),
@@ -625,7 +486,7 @@ impl Studio {
                 painter.text(
                     egui::pos2(sw.right() + space::S, rect.center().y),
                     egui::Align2::LEFT_CENTER,
-                    label(name, number),
+                    title.as_str(),
                     egui::FontId::proportional(12.0),
                     if on { p.accent } else { p.text },
                 );
@@ -639,10 +500,10 @@ impl Studio {
             }
             // (Its name first, where it isn't written.)
             let tip = |what: &str| {
-                if inline { [&label(name, number), what].join("\n") } else { what.to_string() }
+                if inline { [title.as_str(), what].join("\n") } else { what.to_string() }
             };
             resp.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, label(name, number))
+                egui::WidgetInfo::labeled(egui::Role::Button, true, title.as_str())
             });
             if swr
                 .on_hover_text(tip(tr("Change this thread everywhere it's used")))
@@ -693,14 +554,14 @@ impl Studio {
         ui.spacing_mut().item_spacing.y = crate::theme::space::S;
         crate::theme::section_break(ui);
         let has_sel = !selected.is_empty();
-        let current = selected.first().map(|&i| self.doc.shapes[i].color);
-        if let Some(c) = self.palette_section(ui, current, "threads") {
+        let current = selected.first().map(|&i| self.ed.doc.shapes[i].color);
+        if let Some(c) = self.palette_section(ui, current, "threads", None) {
             if has_sel {
                 for &i in &selected {
-                    self.doc.shapes[i].color = c;
+                    self.ed.doc.shapes[i].color = c;
                 }
             } else {
-                self.status = tr("Select objects first, then click a thread to use it.").into();
+                self.ws.status = tr("Select objects first, then click a thread to use it.").into();
             }
         }
         if ui
@@ -717,13 +578,13 @@ impl Studio {
         let src = self.palettes.source;
         let colors: Vec<[u8; 3]> = self
             .palettes
-            .colors(src, self.view_tools.brand)
-            .into_iter()
-            .map(|(c, _)| c)
+            .colors(src, self.brand)
+            .iter()
+            .map(|&(c, _)| c)
             .collect();
         let n = self.match_to_palette(&colors);
         let name = self.palettes.name(src);
-        self.status = if colors.is_empty() {
+        self.ws.status = if colors.is_empty() {
             tr!("{name} has no colors yet.", name = name)
         } else if n == 0 {
             tr!("Every color is already in {name}.", name = name)
@@ -741,7 +602,7 @@ mod tests {
     /// two threads in a chart share one: picked, each keeps its own number.
     #[test]
     fn each_thread_in_a_chart_has_a_color_of_its_own() {
-        for b in [Brand::Brother, Brand::Janome, Brand::Madeira] {
+        for b in Brand::all() {
             let c = chart(b);
             for (i, t) in c.iter().enumerate() {
                 let first = c.iter().position(|u| u.0 == t.0).unwrap();
@@ -780,7 +641,7 @@ mod tests {
         assert_eq!(h.query_all_by_label("Ultramarine (406)").count(), 1);
         h.get_by_label("Pumpkin (126)").click();
         h.run_steps(2);
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(h.state().sel_indices(), vec![sun]);
         // Group Colors is in the panel's menu, not under the list (the
         // colors are most often grouped already); Simplify Design… is the
@@ -792,6 +653,62 @@ mod tests {
         h.get_by_label("Threads menu").click();
         h.run_steps(4);
         assert!(h.query_by_label("Group Colors").is_some());
+    }
+
+    /// A design opened from a machine file names its threads as the file
+    /// did, can be put back in them after recoloring, and says when the
+    /// file gave no colors.
+    #[test]
+    fn a_files_own_threads_are_named_and_put_back() {
+        let mut h = studio();
+        let svg = |a: &str, b: &str| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="-20 -10 40 20">
+  <g id="color_1"><path id="stitches_1_1_manual" d="M-15,0 L-5,0 L-5,5" fill="none" stroke="#9ab8d8" stroke-width="0.4" data-zigzag-thread="{a}"/></g>
+  <g id="color_2"><path id="stitches_2_1_manual" d="M5,0 L15,0 L15,5" fill="none" stroke="#202020" stroke-width="0.4" data-zigzag-thread="{b}"/></g>
+</svg>"##
+            )
+        };
+        let doc = zigzag::document::Document::from_svg(
+            &svg("#9ab8d8;Madeira Rayon;1147;Light Blue", "#202020;Gunold Poly40;61425;"),
+            "t",
+            None,
+        )
+        .unwrap();
+        h.state_mut().set_document(doc);
+        h.run_steps(4);
+        assert!(h.query_by_label("Light Blue (1147)").is_some());
+        assert!(h.query_by_label("61425").is_some());
+        assert_eq!(h.state().thread([0x9a, 0xb8, 0xd8]).name, "Madeira Rayon Light Blue (1147)");
+        assert!(h.query_by_label_contains("The file gave no thread colors").is_none());
+        // Nothing to put back yet: the menu doesn't offer it.
+        h.get_by_label("Threads menu").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("Restore Original Colors").is_none());
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        // Recolored, it's the chart's thread; put back, the file's again,
+        // as one undo step.
+        let _ = h.state_mut().structural(|d| {
+            d.shapes[0].color = [237, 23, 31];
+            Ok(())
+        });
+        h.run_steps(4);
+        assert!(h.query_by_label("Light Blue (1147)").is_none());
+        h.get_by_label("Threads menu").click();
+        h.run_steps(4);
+        h.get_by_label("Restore Original Colors").click();
+        h.run_steps(4);
+        assert_eq!(h.state().ed.doc.shapes[0].color, [0x9a, 0xb8, 0xd8]);
+        assert!(h.query_by_label("Light Blue (1147)").is_some());
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.run_steps(4);
+        assert_eq!(h.state().ed.doc.shapes[0].color, [237, 23, 31]);
+        // A DST's stand-ins are said to be.
+        let doc = zigzag::document::Document::from_svg(&svg("none", "none"), "t", None).unwrap();
+        h.state_mut().set_document(doc);
+        h.run_steps(4);
+        assert!(h.query_by_label_contains("The file gave no thread colors").is_some());
     }
 
     /// In the Compact layout the threads are side by side, lined up, and
@@ -813,7 +730,7 @@ mod tests {
         // Clicked: what's sewn in it.
         h.get_by_label("Pumpkin (126)").click();
         h.run_steps(4);
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         assert_eq!(h.state().sel_indices(), vec![sun]);
         // Its swatch: the picker, for it all.
         let red = at(&h)[2];
@@ -824,7 +741,7 @@ mod tests {
         h.run_steps(1);
         h.drop_at(swatch);
         h.run_steps(5);
-        let swoosh = h.state().names.iter().position(|n| n == "swoosh").unwrap();
+        let swoosh = h.state().ed.names.iter().position(|n| n == "swoosh").unwrap();
         assert_eq!(h.state().sel_indices(), vec![swoosh]);
         assert!(h.query_by_label("Close").is_some(), "the picker's open");
     }
@@ -847,17 +764,19 @@ mod tests {
         h.run_steps(2);
         let (c, name, number) = chart(Brand::Brother)[10];
         h.get_by_label(&label(name, number)).click();
-        h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].color, c);
+        // (Picked, the thread's matches in other charts show: the picker
+        // settles over a few frames.)
+        h.run_steps(6);
+        assert_eq!(h.state().ed.doc.shapes[0].color, c);
         assert_eq!(
-            h.state().doc.shapes[1].color,
+            h.state().ed.doc.shapes[1].color,
             c,
             "applies to the whole selection"
         );
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         h.get_by_label("Use the SVG's Color").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[0].color, h.state().doc.shapes[0].paint);
+        assert_eq!(h.state().ed.doc.shapes[0].color, h.state().ed.doc.shapes[0].paint);
 
         // Make a palette from the design, add the current thread with +.
         h.get_by_label("Palette menu").click();
@@ -869,7 +788,7 @@ mod tests {
         assert_eq!(n, 3, "the design's three threads");
         // (One layer, so there is a current thread to add.)
         h.state_mut().set_selection(&[0]);
-        h.state_mut().doc.shapes[0].color = [1, 2, 3];
+        h.state_mut().ed.doc.shapes[0].color = [1, 2, 3];
         h.run_steps(2);
         h.get_by_label("Add Color").click();
         h.run_steps(2);
@@ -885,21 +804,21 @@ mod tests {
         let mut h = studio();
         h.state_mut().dock.toggle(crate::dock::PanelId::Threads);
         let at = |h: &Harness<'_, Studio>, name: &str| {
-            h.state().names.iter().position(|n| n == name).unwrap()
+            h.state().ed.names.iter().position(|n| n == name).unwrap()
         };
         let (disc, sun, ring) = (at(&h, "disc"), at(&h, "sun"), at(&h, "ring"));
         assert_eq!(h.state().selection_thread(), SelThread::None);
         // The disc and the ring are one thread: that's the color shown.
         h.state_mut().set_selection(&[disc, ring]);
         h.run_steps(2);
-        let navy = h.state().doc.shapes[disc].color;
+        let navy = h.state().ed.doc.shapes[disc].color;
         assert_eq!(h.state().selection_thread(), SelThread::One(navy));
         assert!(h.query_by_label("Thread Color").is_some());
         assert!(h.query_by_label("Thread Color: several").is_none());
         // The disc and the sun aren't: a question mark, not the disc's
         // color, in the tool strip and in the bar under the design.
         let (c, name, number) = chart(Brand::Brother)[10];
-        h.state_mut().doc.shapes[disc].color = c;
+        h.state_mut().ed.doc.shapes[disc].color = c;
         h.state_mut().set_selection(&[disc, sun]);
         h.run_steps(2);
         assert_eq!(h.state().selection_thread(), SelThread::Mixed);
@@ -917,7 +836,7 @@ mod tests {
         // to the other.
         h.get_by_label(&label(name, number)).click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes[sun].color, c);
+        assert_eq!(h.state().ed.doc.shapes[sun].color, c);
         assert_eq!(h.state().selection_thread(), SelThread::One(c));
         assert!(h.query_by_label("Several threads").is_none());
     }
@@ -961,7 +880,7 @@ mod tests {
         h.run_steps(2);
         let kit = h.state().palettes.mine[0].colors.clone();
         assert!(
-            h.state().doc.shapes.iter().all(|s| kit.contains(&s.color)),
+            h.state().ed.doc.shapes.iter().all(|s| kit.contains(&s.color)),
             "every thread is one you have"
         );
     }
@@ -998,18 +917,18 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("Match All to Palette").click();
         h.run_steps(3);
-        assert!(h.state().status.contains("Matched"), "{}", h.state().status);
-        for s in &h.state().doc.shapes {
+        assert!(h.state().ws.status.contains("Matched"), "{}", h.state().ws.status);
+        for s in &h.state().ed.doc.shapes {
             assert!(
                 chart(Brand::Janome).iter().any(|(c, _, _)| *c == s.color),
                 "{:?} is a Janome thread",
                 s.color
             );
         }
-        assert_eq!(h.state().undo.len(), 1, "one undo step");
+        assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
         h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
         h.run_steps(3);
         assert_eq!(h.state().design_threads().len(), 3);
-        assert_eq!(h.state().doc.shapes[0].color, [0x2f, 0x48, 0x58]);
+        assert_eq!(h.state().ed.doc.shapes[0].color, [0x2f, 0x48, 0x58]);
     }
 }

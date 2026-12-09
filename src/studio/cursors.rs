@@ -13,33 +13,10 @@
 //!   facing out from the corner (or from the point it turns about).
 
 use crate::app::Studio;
-use crate::icons::Icon;
 use eframe::egui::{self, Color32, Pos2, Shape, Stroke, Vec2};
-use std::cell::RefCell;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Glyph {
-    Pen(&'static str),
-    Cross(Option<Icon>),
-    /// Direct Selection's arrow; `true` over a point or handle.
-    Hollow(bool),
-    /// Rotate, the arrow facing `angle` (radians, screen y down).
-    Rotate(f32),
-    /// The Brush: a circle as wide as the line it paints (radius, points).
-    Brush(f32),
-    /// The Anchor Point tool: a caret, its tip on the hotspot.
-    Convert,
-    /// Reshaping a segment: the caret with a small curve beside it.
-    Reshape,
-    /// Illustrator's cursor for dragging a copy (Option with the Selection
-    /// tool): the black arrow, and a white one behind it.
-    Copy,
-}
+pub use zigzag::editor::cursor::Glyph;
 
-#[derive(Default)]
-pub struct CursorState {
-    want: RefCell<Option<Glyph>>,
-}
 
 const INK: Color32 = Color32::BLACK;
 const HALO: Color32 = Color32::WHITE;
@@ -238,15 +215,11 @@ pub fn paint(p: &egui::Painter, at: Pos2, g: Glyph) {
 }
 
 impl Studio {
-    /// Ask for a canvas cursor this frame (the last asked wins).
-    pub fn want_cursor(&self, g: Glyph) {
-        *self.cursor.want.borrow_mut() = Some(g);
-    }
 
     /// Paint this frame's canvas cursor at the pointer, hiding the system
     /// one. Only over the canvas itself (not its floating bars).
-    pub fn paint_cursor(&self, ctx: &egui::Context, canvas: &egui::Response) {
-        let Some(g) = self.cursor.want.borrow_mut().take() else {
+    pub fn paint_cursor(&self, ctx: &egui::Context, canvas: &crate::canvas_input::CanvasInput) {
+        let Some(g) = self.ws.take_cursor() else {
             return;
         };
         let Some(at) = ctx.pointer_hover_pos() else {

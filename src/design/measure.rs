@@ -89,6 +89,11 @@ pub fn crowded(d: &Design) -> usize {
         .flat_map(|b| &b.runs)
         .flat_map(|r| r.pts.iter().copied())
         .collect();
+    crowded_among(&pts)
+}
+
+/// How many of `pts` have [`CROWD`] others or more within [`CROWDED`].
+pub(crate) fn crowded_among(pts: &[P]) -> usize {
     let cell = |p: P| {
         (
             (p.x / CROWDED).floor() as i64,
@@ -99,15 +104,23 @@ pub fn crowded(d: &Design) -> usize {
     for (i, &p) in pts.iter().enumerate() {
         grid.entry(cell(p)).or_default().push(i);
     }
+    let r2 = CROWDED * CROWDED;
     pts.iter()
         .enumerate()
         .filter(|&(i, &p)| {
             let (x, y) = cell(p);
             let near = (-1..=1)
-                .flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy)))
+                .flat_map(|dx| (-1..=1).map(move |dy| (x.saturating_add(dx), y.saturating_add(dy))))
                 .filter_map(|c| grid.get(&c))
                 .flatten()
-                .filter(|&&j| j != i && pts[j].dist(p) <= CROWDED)
+                .filter(|&&j| {
+                    if j == i {
+                        return false;
+                    }
+                    let d = pts[j] - p;
+                    d.x * d.x + d.y * d.y <= r2
+                })
+                .take(CROWD)
                 .count();
             near >= CROWD
         })
@@ -144,8 +157,52 @@ fn notches(rings: &[Polyline], rule: FillRule) -> Vec<P> {
     out
 }
 
+/// How many of a column's stitches are more than 30 degrees from square
+/// across it (see [`Lettered::skewed`]); `ps` its rows, `rings` the
+/// outline it's on, if it has one.
+pub(crate) fn skewed(rings: &[Polyline], r: &Rails, ps: &[(P, P)]) -> usize {
+    let mid = |k: usize| ps[k].0.lerp(ps[k].1, 0.5);
+    // (Not where the stitches turn to lie along an end of the
+    // letter's own, cut at a slant, as `satin::flat_ends` turns
+    // them: over FACE_TURNING times its length.)
+    let gone: Vec<f64> = std::iter::once(0.0)
+        .chain((1..ps.len()).scan(0.0, |d, k| {
+            *d += mid(k).dist(mid(k - 1));
+            Some(*d)
+        }))
+        .collect();
+    let total = gone.last().copied().unwrap_or(0.0);
+    let turning = |(a, b): (P, P)| {
+        let on_outline = rings
+            .iter()
+            .any(|ring| dist_to_ring(ring, a.lerp(b, 0.5)) <= 1.0);
+        if on_outline && a.dist(b) > 1.0 {
+            satin::FACE_TURNING * a.dist(b)
+        } else {
+            0.0
+        }
+    };
+    let (near_start, near_end) = match (ps.first(), ps.last()) {
+        (Some(&f), Some(&l)) if !r.closed => (turning(f), turning(l)),
+        _ => (0.0, 0.0),
+    };
+    (1..ps.len().saturating_sub(1))
+        .filter(|&k| {
+            let (along, across) = (mid(k + 1) - mid(k - 1), ps[k].1 - ps[k].0);
+            gone[k] >= near_start
+                && total - gone[k] >= near_end
+                && along.len() > 1e-6
+                && across.len() > 1.0
+                && along.norm().dot(across.norm()).abs() > 0.5
+        })
+        .count()
+}
+
 /// [`Lettered::seams`] of one shape's columns.
 pub fn seams(rings: &[Polyline], rule: FillRule, cols: &[Rails]) -> usize {
+    if cols.len() < 2 {
+        return 0;
+    }
     let notch = notches(rings, rule);
     let outlines: Vec<Vec<Polyline>> = cols.iter().map(column_rings).collect();
     let pairs: Vec<Vec<(P, P)>> = cols.iter().map(|r| satin::pairs(r, 3.0)).collect();
@@ -352,41 +409,7 @@ pub fn measured(shapes: &[Shape], within: &[Shape], opt: &PlanOptions) -> Letter
                 .lean
                 .max(satin::lean(std::slice::from_ref(&r)).round() as usize);
             let ps = satin::pairs(&r, 3.0);
-            let mid = |k: usize| ps[k].0.lerp(ps[k].1, 0.5);
-            // (Not where the stitches turn to lie along an end of the
-            // letter's own, cut at a slant, as `satin::flat_ends` turns
-            // them: over FACE_TURNING times its length.)
-            let gone: Vec<f64> = std::iter::once(0.0)
-                .chain((1..ps.len()).scan(0.0, |d, k| {
-                    *d += mid(k).dist(mid(k - 1));
-                    Some(*d)
-                }))
-                .collect();
-            let total = gone.last().copied().unwrap_or(0.0);
-            let turning = |(a, b): (P, P)| {
-                let on_outline = rings
-                    .iter()
-                    .any(|ring| dist_to_ring(ring, a.lerp(b, 0.5)) <= 1.0);
-                if on_outline && a.dist(b) > 1.0 {
-                    satin::FACE_TURNING * a.dist(b)
-                } else {
-                    0.0
-                }
-            };
-            let (near_start, near_end) = match (ps.first(), ps.last()) {
-                (Some(&f), Some(&l)) if !r.closed => (turning(f), turning(l)),
-                _ => (0.0, 0.0),
-            };
-            l.skewed += (1..ps.len().saturating_sub(1))
-                .filter(|&k| {
-                    let (along, across) = (mid(k + 1) - mid(k - 1), ps[k].1 - ps[k].0);
-                    gone[k] >= near_start
-                        && total - gone[k] >= near_end
-                        && along.len() > 1e-6
-                        && across.len() > 1.0
-                        && along.norm().dot(across.norm()).abs() > 0.5
-                })
-                .count();
+            l.skewed += skewed(rings, &r, &ps);
             if !rings.is_empty() {
                 l.off_edge += crate::stitch::columns::off_square(rings, &r);
             }

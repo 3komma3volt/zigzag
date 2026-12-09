@@ -1050,6 +1050,30 @@ mod tests {
         }
     }
 
+    /// An outline whose straight edge runs out to a point and comes back
+    /// across itself (a drawing from a real design) has a loop there: one
+    /// long straight edge, and a curve. A cut across the rest keeps the
+    /// loop the size it was, and the pieces add up to the shape. (The
+    /// loop's straight edge was fitted as a curve bulging far out of it:
+    /// five times its size.)
+    #[test]
+    fn the_knife_keeps_a_loop_made_by_a_long_straight_edge_its_size() {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100"><path id="a_fill" d="{DRAWN}" fill="#282828"/></svg>"##,
+            DRAWN = "M-9.4 0.6 C-8.444 0.174 -7.344 0.049 -6.5 -0.6 C-6.087 -0.918 -5.811 -1.38 -5.4 -1.7 C-4.448 -2.441 -3.275 -2.788 -2.1 -3 C0.032 -3.385 2.282 -3.127 4.1 -1.9 C4.533 -1.608 4.88 -1.208 5.3 -0.9 C6.279 -0.182 7.434 0.233 8.5 0.8 C11.37 2.327 17.1 5.4 17.1 5.4 C17.1 5.4 18.117 5.072 18.5 4.7 C19.583 3.647 18.615 2.155 18.4 0.9 C18.031 -1.25 16.625 -3.015 15.8 -5 C14.165 -8.936 12.815 -12.981 11.4 -17 C10.756 -18.83 9.789 -20.565 9.5 -22.5 C8.987 -25.941 9.218 -29.61 11.3 -32.5 C12.349 -33.956 14.28 -34.518 15.3 -36 C15.69 -36.567 16.3 -37.8 16.3 -37.8 L-19.15 -46 C-19.15 -46 15.141 -42.197 14.8 -38.9 C14.772 -38.634 12.932 -38.96 12 -38.9 C4.183 -38.397 -1.35 -32.339 -6.2 -26.7 C-10.277 -21.959 -12.649 -16.113 -14.8 -10.3 C-15.517 -8.361 -15.897 -6.308 -16.7 -4.4 C-17.383 -2.776 -18.573 -1.392 -19.1 0.3 C-19.524 1.661 -20.956 3.196 -19.8 4.5 C-19.361 4.996 -18.1 5.4 -18.1 5.4 C-18.1 5.4 -12.431 1.95 -9.4 0.6 Z"
+        );
+        let mut d = Document::from_svg(&svg, "t", None).unwrap();
+        let (rings, rule) = d.area(0);
+        assert_eq!(boolean::parts(&rings, rule).len(), 2, "the body and the loop");
+        let whole = mm2(&d, 0);
+        let pieces = d
+            .knife(&[0], &[pt(&d, 20.0, 38.2), pt(&d, 80.0, 38.2)])
+            .unwrap();
+        assert_eq!(pieces.len(), 3, "two of the body, and the loop");
+        let sum: f64 = pieces.iter().map(|&k| mm2(&d, k)).sum();
+        assert!((sum - whole).abs() < whole * 0.01, "{sum} of {whole}");
+    }
+
     #[test]
     fn the_knife_parts_a_shape_and_each_piece_sews_as_it_did() {
         let mut d = doc(&[

@@ -24,6 +24,22 @@ pub enum Chart {
     Brother,
     Janome,
     Madeira,
+    /// A line in [`crate::formats::thread_library`], by its place there.
+    Line(u8),
+}
+
+impl Chart {
+    /// Whose threads, as the page names them.
+    pub fn brand(self) -> &'static str {
+        match self {
+            Chart::Brother => "Brother",
+            Chart::Janome => "Janome",
+            Chart::Madeira => "Madeira",
+            Chart::Line(i) => crate::formats::thread_library::lines()
+                .get(i as usize)
+                .map_or("", |l| l.title),
+        }
+    }
 }
 
 /// Details the design itself doesn't carry.
@@ -42,6 +58,9 @@ pub struct WorksheetInfo {
     pub spm: f64,
     /// The chart thread names come from.
     pub chart: Chart,
+    /// Threads named by the machine file the design was opened from, by
+    /// color: these keep the file's maker, name and number.
+    pub file_threads: Vec<([u8; 3], crate::formats::read::FileThread)>,
 }
 
 /// Seconds a thread change (or a stop) takes, and a trim, until the page
@@ -73,12 +92,34 @@ pub fn thread(chart: Chart, c: [u8; 3]) -> (&'static str, &'static str, Option<&
         crate::formats::madeira_data::MADEIRA_POLYNEON
             .iter()
             .find(|t| [t.0, t.1, t.2] == c)
-            .map(|t| ("Madeira", "Polyneon", Some(t.3)))
+            .map(|t| {
+                let name = crate::formats::thread_library::madeira_polyneon_name(t.3)
+                    .unwrap_or("Polyneon");
+                ("Madeira", name, Some(t.3))
+            })
+    };
+    let line = |i: u8| {
+        let l = crate::formats::thread_library::lines().get(i as usize)?;
+        l.threads
+            .iter()
+            .find(|t| t.rgb == c)
+            .map(|t| (l.title, t.name, Some(t.number)))
+    };
+    let any_line = || {
+        crate::formats::thread_library::lines()
+            .iter()
+            .find_map(|l| {
+                l.threads
+                    .iter()
+                    .find(|t| t.rgb == c)
+                    .map(|t| (l.title, t.name, Some(t.number)))
+            })
     };
     let exact = match chart {
-        Chart::Brother => brother().or_else(janome).or_else(madeira),
-        Chart::Janome => janome().or_else(brother).or_else(madeira),
-        Chart::Madeira => madeira().or_else(brother).or_else(janome),
+        Chart::Brother => brother().or_else(janome).or_else(madeira).or_else(any_line),
+        Chart::Janome => janome().or_else(brother).or_else(madeira).or_else(any_line),
+        Chart::Madeira => madeira().or_else(brother).or_else(janome).or_else(any_line),
+        Chart::Line(i) => line(i).or_else(brother).or_else(janome).or_else(madeira).or_else(any_line),
     };
     if let Some(t) = exact {
         return t;
@@ -92,7 +133,22 @@ pub fn thread(chart: Chart, c: [u8; 3]) -> (&'static str, &'static str, Option<&
             let (jn, jk) = nearest_janome(c);
             ("Janome", jn, Some(jk))
         }
-        Chart::Madeira => ("Madeira", "Polyneon", Some(nearest_madeira(c))),
+        Chart::Madeira => {
+            let k = nearest_madeira(c);
+            let name = crate::formats::thread_library::madeira_polyneon_name(k)
+                .unwrap_or("Polyneon");
+            ("Madeira", name, Some(k))
+        }
+        Chart::Line(i) => match crate::formats::thread_library::lines().get(i as usize) {
+            Some(l) => {
+                let (t, _) = l.nearest(c);
+                (l.title, t.name, Some(t.number))
+            }
+            None => {
+                let (bn, bk) = nearest_brother(c);
+                ("Brother", bn, bk)
+            }
+        },
     }
 }
 
@@ -101,6 +157,7 @@ fn esc(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }
 
 fn hex(c: [u8; 3]) -> String {
@@ -226,12 +283,27 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
     let changes = steps.iter().filter(|s| s.change == 1).count();
     let stops = steps.iter().filter(|s| s.change == 2).count();
 
-    let mut thread_memo: std::collections::HashMap<
-        [u8; 3],
-        (&'static str, &'static str, Option<&'static str>),
-    > = std::collections::HashMap::new();
-    let mut thread_for = |c: [u8; 3]| -> (&'static str, &'static str, Option<&'static str>) {
-        *thread_memo.entry(c).or_insert_with(|| thread(info.chart, c))
+    // (A thread the file named keeps its name; the rest are the chart's.)
+    type Named = (String, String, Option<String>);
+    let mut thread_memo: std::collections::HashMap<[u8; 3], Named> =
+        std::collections::HashMap::new();
+    let mut thread_for = |c: [u8; 3]| -> Named {
+        thread_memo
+            .entry(c)
+            .or_insert_with(|| match info.file_threads.iter().find(|(k, _)| *k == c) {
+                // (A number with no name goes where the name would.)
+                Some((_, t)) if t.name.is_empty() => (t.brand.clone(), t.number.clone(), None),
+                Some((_, t)) => (
+                    t.brand.clone(),
+                    t.name.clone(),
+                    Some(t.number.clone()).filter(|n| !n.is_empty()),
+                ),
+                None => {
+                    let (b, n, k) = thread(info.chart, c);
+                    (b.into(), n.into(), k.map(str::to_string))
+                }
+            })
+            .clone()
     };
 
     let mut rows = String::new();
@@ -257,7 +329,7 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
             "<tr data-stitches={} data-trims={} data-change={}>\
 <td class=n>{}</td>\
 <td class=pic><img alt=\"Step {}\" src=\"data:image/png;base64,{pic}\"></td>\
-<td><span class=sw style=\"background:{h}\"></span><b>{}</b><div class=dim>{brand} {}<br>{h}</div></td>\
+<td><span class=sw style=\"background:{h}\"></span><b>{}</b><div class=dim>{} {}<br>{h}</div></td>\
 <td class=r>{}</td><td class=r>{}</td><td class=\"r t\">{}</td>\
 <td>{before}{}<div class=note contenteditable data-ph=\"Notes…\"></div></td></tr>",
             st.stitches,
@@ -265,8 +337,9 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
             st.change,
             k + 1,
             k + 1,
-            esc(name),
-            esc(number.unwrap_or("")),
+            esc(&name),
+            esc(&brand),
+            esc(number.as_deref().unwrap_or("")),
             st.stitches,
             st.trims,
             fmt_time(seconds(st, spm)),
@@ -286,10 +359,11 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
         let (brand, name, number) = thread_for(blk.color);
         let _ = write!(
             swatches,
-            "<li><span class=sw style=\"background:{}\"></span>{} <span class=dim>{brand} {}</span></li>",
+            "<li><span class=sw style=\"background:{}\"></span>{} <span class=dim>{} {}</span></li>",
             hex(blk.color),
-            esc(name),
-            esc(number.unwrap_or("")),
+            esc(&name),
+            esc(&brand),
+            esc(number.as_deref().unwrap_or("")),
         );
     }
 
@@ -467,11 +541,7 @@ body:not(.proof) .client {{ display: none; }}
         fabric = esc(&info.fabric),
         change_s = CHANGE_S,
         trim_s = TRIM_S,
-        brand = match info.chart {
-            Chart::Brother => "Brother",
-            Chart::Janome => "Janome",
-            Chart::Madeira => "Madeira",
-        },
+        brand = info.chart.brand(),
     ))
 }
 
@@ -571,5 +641,21 @@ mod tests {
             assert!(h.contains("value=\"400\""), "spm={bad:?}");
             assert!(h.contains("at 400 stitches/min"), "spm={bad:?}");
         }
+    }
+
+    #[test]
+    fn brand_is_html_escaped_in_worksheet() {
+        let mut info = WorksheetInfo::default();
+        info.file_threads.push((
+            [0, 0, 0],
+            crate::formats::read::FileThread {
+                brand: "<script>alert(1)</script>".into(),
+                name: "Dark & Bold".into(),
+                number: "001".into(),
+            },
+        ));
+        let h = html(&design(), &info).unwrap();
+        assert!(!h.contains("<script>alert(1)</script>"));
+        assert!(h.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     }
 }

@@ -1,107 +1,20 @@
+//! The tool's code is the editor's (`zigzag::editor::tools::path_tools`);
+//! what's here is the Simplify and Clean Up windows (egui's), the studio's calls into the tools, and their tests through the window.
+//!
 //! The Brush group's clean-up tools, after VectorCraft's: Smooth (drag along
 //! a selected path to take the wobble out of it), Path Eraser (drag across
 //! one to cut that part away) and Join (scrub between two open ends to join
 //! them). Plus Object › Path › Simplify… and Clean Up….
 
-use crate::app::{Studio, Tool};
+use crate::app::Studio;
 use crate::theme::space;
-use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
-use zigzag::bezier::{self, BezPath};
-use zigzag::document::{CleanUp, CleanUpReport, Document};
-use zigzag::geom::P;
-use zigzag::pathtools::{self, End};
+use eframe::egui::{self, Color32, Key, Vec2};
+use zigzag::bezier::{self};
+use zigzag::document::{CleanUp, CleanUpReport};
+use zigzag::pathtools::{self};
 use zigzag::{i18n::tr, tr, trn};
-
-/// Smooth's reach either side of the drag (screen points), as VectorCraft's.
-const SMOOTH_REACH: f64 = 12.0;
-
-/// How far (screen points) the Smooth tool's curves may stray from the path
-/// at Smoothness `s` (0–100): 1 pt … 16 pt, 4 pt in the middle
-/// (VectorCraft's fixed 2.5 pt is about 33).
-fn smooth_fidelity(s: f64) -> f64 {
-    16f64.powf(s.clamp(0.0, 100.0) / 100.0)
-}
-/// Half the Path Eraser's width (screen points).
-const ERASE_REACH: f64 = 5.0;
-/// How near the scrub an end must be for Join, and how near two ends must
-/// be to merge into one point (screen points).
-const JOIN_REACH: f64 = 16.0;
-const JOIN_MERGE: f64 = 4.0;
-
-/// A drag with one of the tools.
-#[derive(Default)]
-pub struct Gesture {
-    /// Where the pointer went (design units).
-    trail: Vec<P>,
-    /// Join: the open ends it could join (object uid, end, where).
-    ends: Vec<(usize, End, P)>,
-}
-
-/// Distance from `q` to the polyline `trail`.
-fn trail_dist(trail: &[P], q: P) -> f64 {
-    match trail {
-        [] => f64::INFINITY,
-        [a] => a.dist(q),
-        _ => trail
-            .windows(2)
-            .map(|w| {
-                let d = w[1] - w[0];
-                let l2 = d.dot(d);
-                let t = if l2 > 1e-12 {
-                    ((q - w[0]).dot(d) / l2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (w[0] + d * t).dist(q)
-            })
-            .fold(f64::INFINITY, f64::min),
-    }
-}
-
-/// A test for "within `r` of the trail", quick to say no far from it.
-fn near_trail(trail: &[P], r: f64) -> impl Fn(P) -> bool + '_ {
-    let mut b = zigzag::geom::Bounds::empty();
-    trail.iter().for_each(|&p| b.add(p));
-    move |q: P| {
-        q.x >= b.min.x - r
-            && q.x <= b.max.x + r
-            && q.y >= b.min.y - r
-            && q.y <= b.max.y + r
-            && trail_dist(trail, q) <= r
-    }
-}
-
-/// The Simplify window: VectorCraft's slider strip (0: fewest points … 100:
-/// closest to the original), previewing on the canvas.
-#[derive(Clone)]
-pub struct SimplifyDialog {
-    pub level: f64,
-    pub auto: bool,
-    /// Auto-Simplify's level for the selection's size.
-    auto_level: f64,
-    base: Document,
-    indices: Vec<usize>,
-    shown: Option<f64>,
-    before: usize,
-    after: usize,
-}
-
-/// The Clean Up window: what to take out, and how much of each there is.
-#[derive(Clone)]
-pub struct CleanUpDialog {
-    pub opt: CleanUp,
-    found: Option<(CleanUp, CleanUpReport)>,
-}
-
-fn points(doc: &Document, indices: &[usize]) -> usize {
-    let mut seen = std::collections::HashSet::new();
-    indices
-        .iter()
-        .filter(|&&i| doc.shapes.get(i).is_some_and(|s| seen.insert(s.id.clone())))
-        .filter_map(|&i| doc.edit_path(i).ok())
-        .map(|p| p.iter().map(|sp| sp.anchors.len()).sum::<usize>())
-        .sum()
-}
+#[allow(unused_imports)]
+pub use zigzag::editor::tools::path_tools::*;
 
 impl Studio {
     /// A dialog is previewing into the document: nothing else may edit it.
@@ -110,294 +23,7 @@ impl Studio {
             || self.layout.simplify_dialog.is_some()
             || self.layout.distort_dialog.is_some()
             || self.layout.design_dialog.is_some()
-            || self.view_tools.rotate.dialog.is_some()
-    }
-
-    /// Canvas input and drawing for Smooth, Path Eraser and Join.
-    pub fn cleanup_canvas(
-        &mut self,
-        ui: &egui::Ui,
-        resp: &egui::Response,
-        painter: &egui::Painter,
-        rect: Rect,
-    ) {
-        let px = self.view.scale as f64 / 10.0; // screen points per design unit
-        let tool = self.tool;
-        let reach = match tool {
-            Tool::Smooth => SMOOTH_REACH,
-            Tool::PathEraser => ERASE_REACH,
-            _ => JOIN_REACH,
-        };
-        match tool {
-            Tool::Join => {
-                self.want_cursor(crate::cursors::Glyph::Cross(Some(crate::icons::Icon::Join)))
-            }
-            _ => self.want_cursor(crate::cursors::Glyph::Brush(reach as f32)),
-        }
-        let accent = Color32::from_rgb(40, 140, 255);
-        // The selected paths' outlines, to see what the tool works on.
-        let sel = self.sel_indices();
-        for &i in sel.iter().take(64) {
-            if let Some(path) = self.outline_of(i) {
-                draw_path(painter, &path, |q| self.view.to_screen(rect, q), accent);
-            }
-        }
-        if resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(at) = ui.input(|i| i.pointer.press_origin())
-        {
-            let q = self.view.to_design(rect, at);
-            // Nothing selected: Smooth and the Eraser take the path pressed on.
-            if sel.is_empty()
-                && tool != Tool::Join
-                && let Some(i) = self.pick(q, reach / px)
-            {
-                self.set_selection(&[i]);
-            }
-            self.gesture = Gesture {
-                trail: vec![q],
-                ends: if tool == Tool::Join {
-                    self.joinable_ends()
-                } else {
-                    Vec::new()
-                },
-            };
-        }
-        if !self.gesture.trail.is_empty()
-            && let Some(pos) = resp.interact_pointer_pos()
-        {
-            let q = self.view.to_design(rect, pos);
-            if self
-                .gesture
-                .trail
-                .last()
-                .is_none_or(|l| l.dist(q) * px >= 1.5)
-            {
-                self.gesture.trail.push(q);
-            }
-            ui.ctx().request_repaint();
-        }
-        // The drag so far: the brush's swath, or Join's scrub and the ends it reaches.
-        if self.gesture.trail.len() > 1 {
-            let pts: Vec<Pos2> = self
-                .gesture
-                .trail
-                .iter()
-                .map(|&p| self.view.to_screen(rect, p))
-                .collect();
-            if tool == Tool::Join {
-                painter.add(egui::Shape::line(pts, Stroke::new(1.5, accent)));
-                for (_, _, at) in self.join_pick(reach / px) {
-                    painter.circle(
-                        self.view.to_screen(rect, at),
-                        6.0,
-                        accent.gamma_multiply(0.35),
-                        Stroke::new(1.5, accent),
-                    );
-                }
-            } else {
-                let tint = if tool == Tool::PathEraser {
-                    Color32::from_rgb(230, 80, 70)
-                } else {
-                    accent
-                };
-                painter.add(egui::Shape::line(
-                    pts,
-                    Stroke::new(reach as f32 * 2.0, tint.gamma_multiply(0.22)),
-                ));
-            }
-        }
-        if resp.drag_stopped() {
-            let g = std::mem::take(&mut self.gesture);
-            match tool {
-                Tool::Join => self.finish_scrub_join(&g, px),
-                _ => self.finish_brushing(tool, &g.trail, px),
-            }
-        }
-        let msg = match tool {
-            Tool::Smooth => {
-                tr("Drag along a selected path to smooth it: fewer points, smoother curves · drag again for more")
-            }
-            Tool::PathEraser => tr("Drag across a selected path to erase that part of it"),
-            _ => {
-                tr("Scrub between two open ends to join them (selected paths, or any) · an open path's own ends close it")
-            }
-        };
-        self.hud(painter, rect, msg);
-        if tool == Tool::Smooth {
-            self.smooth_options(ui.ctx(), ui.make_persistent_id("smooth-options"), rect);
-        }
-    }
-
-    /// The bar at the top of the canvas for Smooth: how smooth.
-    fn smooth_options(&mut self, ctx: &egui::Context, id: egui::Id, rect: Rect) {
-        egui::Area::new(id)
-            .pivot(egui::Align2::CENTER_TOP)
-            .fixed_pos(rect.center_top() + Vec2::new(0.0, space::M))
-            // (On the canvas, never over the docks beside it.)
-            .constrain_to(rect)
-            .show(ctx, |ui| {
-                ui.set_max_width(crate::theme::canvas_bar_width(rect));
-                egui::Frame::popup(ui.style())
-                    .corner_radius(9)
-                    .inner_margin(egui::Margin::symmetric(space::S as i8, space::XS as i8))
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = space::S;
-                            let p = crate::theme::pal_ui(ui);
-                            crate::theme::keep_together(ui, "smoothness", |ui| {
-                                ui.label(
-                                    egui::RichText::new(tr("Smoothness"))
-                                        .size(12.0)
-                                        .color(p.secondary),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut self.brush.smooth_tool, 0.0..=100.0)
-                                        .show_value(false),
-                                )
-                                .on_hover_text(tr(
-                                    "How far a stroke may move the path to smooth it: right for smoother, left to stay closer",
-                                ));
-                            });
-                        });
-                    });
-            });
-    }
-
-    /// Smooth or erase the selected paths along `trail`.
-    fn finish_brushing(&mut self, tool: Tool, trail: &[P], px: f64) {
-        let idx = self.sel_indices();
-        if idx.is_empty() {
-            self.status = tr("Select a path first (or start the drag on one).").into();
-            return;
-        }
-        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
-        let mut result = (0, 0);
-        let r = match tool {
-            Tool::Smooth => {
-                let near = near_trail(trail, SMOOTH_REACH / px);
-                let tol = smooth_fidelity(self.brush.smooth_tool) / px;
-                self.structural(|d| {
-                    result = d.edit_paths_with(&idx, |p| pathtools::smooth_near(p, &near, tol))?;
-                    Ok(())
-                })
-            }
-            _ => {
-                let near = near_trail(trail, ERASE_REACH / px);
-                let min_len = 2.0 / px;
-                self.structural(|d| {
-                    result =
-                        d.edit_paths_with(&idx, |p| pathtools::erase_near(p, &near, min_len))?;
-                    Ok(())
-                })
-            }
-        };
-        match r {
-            Ok(()) if result == (0, 0) => {
-                self.undo.pop();
-                self.status = if tool == Tool::Smooth {
-                    tr("Already smooth there.").into()
-                } else {
-                    tr("Nothing of the selected paths under the eraser.").into()
-                };
-            }
-            Ok(()) => {
-                self.restore_selection(&uids);
-                let (changed, gone) = result;
-                self.status = match (tool, gone) {
-                    (Tool::Smooth, _) => trn!("Smoothed {n} path.", "Smoothed {n} paths.", n = changed),
-                    (_, 0) => trn!("Erased part of {n} path.", "Erased part of {n} paths.", n = changed),
-                    _ => trn!("Erased {n} path entirely.", "Erased {n} paths entirely.", n = gone),
-                };
-            }
-            Err(e) => {
-                self.status = tr!("Couldn't change the path: {error}", error = format!("{e:#}"));
-            }
-        }
-    }
-
-    /// Open ends Join could take: of the selected paths, or (none selected) any.
-    fn joinable_ends(&mut self) -> Vec<(usize, End, P)> {
-        let mut idx = self.sel_indices();
-        if idx.is_empty() {
-            idx = (0..self.doc.shapes.len()).collect();
-        }
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for i in idx {
-            let s = &self.doc.shapes[i];
-            let (uid, id) = (s.uid, s.id.clone());
-            if !seen.insert(id) {
-                continue;
-            }
-            if let Some(path) = self.outline_of(i) {
-                out.extend(
-                    pathtools::open_ends(&path)
-                        .into_iter()
-                        .map(|(e, at)| (uid, e, at)),
-                );
-            }
-        }
-        out
-    }
-
-    /// The two ends the scrub joins: the one nearest where it began and the
-    /// one nearest where it is now, each within `reach` of the scrub.
-    fn join_pick(&self, reach: f64) -> Vec<(usize, End, P)> {
-        let t = &self.gesture.trail;
-        let (Some(&first), Some(&last)) = (t.first(), t.last()) else {
-            return Vec::new();
-        };
-        let near: Vec<&(usize, End, P)> = self
-            .gesture
-            .ends
-            .iter()
-            .filter(|e| trail_dist(t, e.2) <= reach)
-            .collect();
-        let best = |to: P, not: Option<&(usize, End, P)>| {
-            near.iter()
-                .filter(|e| not.is_none_or(|n| (n.0, n.1) != (e.0, e.1)))
-                .min_by(|a, b| a.2.dist(to).total_cmp(&b.2.dist(to)))
-                .copied()
-        };
-        let Some(a) = best(first, None) else {
-            return Vec::new();
-        };
-        match best(last, Some(a)) {
-            Some(b) => vec![*a, *b],
-            None => vec![*a],
-        }
-    }
-
-    fn finish_scrub_join(&mut self, g: &Gesture, px: f64) {
-        self.gesture.ends = g.ends.clone();
-        self.gesture.trail = g.trail.clone();
-        let pick = self.join_pick(JOIN_REACH / px);
-        self.gesture = Gesture::default();
-        let [(ua, ea, _), (ub, eb, _)] = pick[..] else {
-            self.status = tr("Scrub from one open end to another to join them.").into();
-            return;
-        };
-        let find = |s: &Studio, uid| s.doc.shapes.iter().position(|x| x.uid == uid);
-        let (Some(a), Some(b)) = (find(self, ua), find(self, ub)) else {
-            return;
-        };
-        let mut joined = 0;
-        match self.structural(|d| {
-            joined = d.join_ends(a, ea, b, eb, JOIN_MERGE / px)?;
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.set_selection(&[joined]);
-                self.status = if ua == ub && ea.0 == eb.0 {
-                    tr("Closed the path.").into()
-                } else {
-                    tr("Joined.").into()
-                };
-            }
-            Err(e) => {
-                self.status = tr!("Couldn't join: {error}", error = format!("{e:#}"));
-            }
-        }
+            || self.ws.view_tools.rotate.dialog.is_some()
     }
 
     /// Open Object › Path › Simplify… for the selection.
@@ -408,7 +34,7 @@ impl Studio {
         }
         let mut b = zigzag::geom::Bounds::empty();
         for &i in &indices {
-            if let Ok(p) = self.doc.edit_path(i) {
+            if let Ok(p) = self.ed.doc.edit_path(i) {
                 let pb = bezier::bounds(&p);
                 if !pb.is_empty() {
                     b.add(pb.min);
@@ -422,12 +48,12 @@ impl Studio {
             b.width().max(b.height()) / pathtools::PT
         };
         let auto_level = pathtools::auto_simplify_level(size);
-        let before = points(&self.doc, &indices);
+        let before = points(&self.ed.doc, &indices);
         self.layout.simplify_dialog = Some(SimplifyDialog {
             level: auto_level,
             auto: true,
             auto_level,
-            base: self.doc.clone(),
+            base: self.ed.doc.clone(),
             indices,
             shown: None,
             before,
@@ -505,8 +131,8 @@ impl Studio {
             let tol = pathtools::simplify_level_tolerance(d.level) * pathtools::PT;
             let removed = doc.simplify_paths(&d.indices, tol).unwrap_or(0);
             d.after = d.before.saturating_sub(removed);
-            self.doc = doc;
-            self.dirty = true;
+            self.ed.doc = doc;
+            self.ed.dirty = true;
             d.shown = Some(d.level);
         }
         let uids: Vec<usize> = d
@@ -516,13 +142,13 @@ impl Studio {
             .map(|s| s.uid)
             .collect();
         if ok {
-            let after = std::mem::replace(&mut self.doc, d.base.clone());
+            let after = std::mem::replace(&mut self.ed.doc, d.base.clone());
             if d.after < d.before {
                 let _ = self.structural(|doc| {
                     *doc = after;
                     Ok(())
                 });
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Simplified: {n} point, {before} before.",
                     "Simplified: {n} points, {before} before.",
                     n = d.after,
@@ -530,11 +156,11 @@ impl Studio {
                 );
             }
             self.restore_selection(&uids);
-            self.dirty = true;
+            self.ed.dirty = true;
         } else if cancel {
-            self.doc = d.base;
+            self.ed.doc = d.base;
             self.restore_selection(&uids);
-            self.dirty = true;
+            self.ed.dirty = true;
         } else {
             self.layout.simplify_dialog = Some(d);
         }
@@ -543,16 +169,16 @@ impl Studio {
     /// Cancel a previewing dialog (Escape), putting the document back.
     pub fn cancel_previews(&mut self) {
         if let Some(d) = self.layout.corner_dialog.take() {
-            self.doc = d.base;
-            self.dirty = true;
+            self.ed.doc = d.base;
+            self.ed.dirty = true;
         }
         if let Some(d) = self.layout.simplify_dialog.take() {
-            self.doc = d.base;
-            self.dirty = true;
+            self.ed.doc = d.base;
+            self.ed.dirty = true;
         }
         if let Some(d) = self.layout.design_dialog.take() {
-            self.doc = d.base;
-            self.dirty = true;
+            self.ed.doc = d.base;
+            self.ed.dirty = true;
         }
         self.cancel_distort_dialog();
         self.close_rotate_dialog();
@@ -572,7 +198,7 @@ impl Studio {
             return;
         };
         if d.found.is_none_or(|(o, _)| o != d.opt) {
-            let mut doc = self.doc.clone();
+            let mut doc = self.ed.doc.clone();
             let r = doc.clean_up(&d.opt, true).unwrap_or_default();
             d.found = Some((d.opt, r));
         }
@@ -649,10 +275,10 @@ impl Studio {
             }) {
                 Ok(()) => {
                     self.set_selection(&[]);
-                    self.status = cleanup_status(&done);
+                    self.ws.status = cleanup_status(&done);
                 }
                 Err(e) => {
-                    self.status = tr!("Couldn't clean up: {error}", error = format!("{e:#}"));
+                    self.ws.status = tr!("Couldn't clean up: {error}", error = format!("{e:#}"));
                 }
             }
         } else if !(cancel || !open) {
@@ -661,64 +287,24 @@ impl Studio {
     }
 }
 
-/// What Clean Up took out, in the status bar (in the interface's language:
-/// [`cleanup_summary`] is what agents are told).
-fn cleanup_status(r: &CleanUpReport) -> String {
-    let mut parts = Vec::new();
-    if r.stray > 0 {
-        parts.push(trn!("{n} stray point", "{n} stray points", n = r.stray));
-    }
-    if r.specks > 0 {
-        parts.push(trn!("{n} tiny object", "{n} tiny objects", n = r.specks));
-    }
-    if r.points > 0 {
-        parts.push(trn!("{n} extra point", "{n} extra points", n = r.points));
-    }
-    if parts.is_empty() {
-        tr("Nothing to clean up.").into()
-    } else {
-        tr!("Removed {list}.", list = parts.join(", "))
-    }
-}
-
-/// "Removed 2 stray point(s), 14 extra point(s)." (In English: agents
-/// are told it.)
-pub fn cleanup_summary(r: &CleanUpReport) -> String {
-    let mut parts = Vec::new();
-    if r.stray > 0 {
-        parts.push(format!("{} stray point(s)", r.stray));
-    }
-    if r.specks > 0 {
-        parts.push(format!("{} tiny object(s)", r.specks));
-    }
-    if r.points > 0 {
-        parts.push(format!("{} extra point(s)", r.points));
-    }
-    if parts.is_empty() {
-        "Nothing to clean up.".into()
-    } else {
-        format!("Removed {}.", parts.join(", "))
-    }
-}
-
-/// A path's outline on screen.
-fn draw_path(painter: &egui::Painter, path: &BezPath, to: impl Fn(P) -> Pos2, c: Color32) {
-    for sp in path {
-        let mut pts = Vec::new();
-        for (a, b) in sp.segments() {
-            let s = bezier::sample(&sp.cubic(a, b), 12);
-            let skip = usize::from(!pts.is_empty());
-            pts.extend(s.into_iter().skip(skip).map(&to));
-        }
-        if pts.len() > 1 {
-            painter.add(egui::Shape::line(pts, Stroke::new(1.0, c)));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[allow(unused_imports)]
+    use crate::app::{Studio, Tool};
+    #[allow(unused_imports)]
+    use crate::theme::space;
+    #[allow(unused_imports)]
+    use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
+    #[allow(unused_imports)]
+    use zigzag::bezier::{self, BezPath};
+    #[allow(unused_imports)]
+    use zigzag::document::{CleanUp, CleanUpReport, Document};
+    #[allow(unused_imports)]
+    use zigzag::geom::P;
+    #[allow(unused_imports)]
+    use zigzag::pathtools::{self, End};
+    #[allow(unused_imports)]
+    use zigzag::{i18n::tr, tr, trn};
     use crate::commands::Action;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
@@ -764,18 +350,18 @@ mod tests {
     fn find(h: &Harness<'_, Studio>, id: &str) -> Option<usize> {
         let tagged = format!("{id}_");
         h.state()
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .position(|s| s.id == id || s.id.starts_with(&tagged))
     }
 
     fn path(h: &Harness<'_, Studio>, id: &str) -> BezPath {
-        h.state().doc.edit_path(find(h, id).unwrap()).unwrap()
+        h.state().ed.doc.edit_path(find(h, id).unwrap()).unwrap()
     }
 
     fn screen(h: &Harness<'_, Studio>, p: P) -> Pos2 {
-        h.state().view.to_screen(h.state().canvas_rect, p)
+        h.state().ws.view.to_screen(h.state().ws.canvas_rect, p)
     }
 
     /// Drag through `pts` (screen), a few steps between each.
@@ -815,8 +401,8 @@ mod tests {
         h.run_steps(1);
         h.drop_at(item);
         h.run_steps(3);
-        assert_eq!(h.state().tool, Tool::PathEraser);
-        assert_eq!(h.state().view_tools.brush_slot, Tool::PathEraser);
+        assert_eq!(h.state().ws.tool, Tool::PathEraser);
+        assert_eq!(h.state().ws.view_tools.brush_slot, Tool::PathEraser);
     }
 
     #[test]
@@ -861,13 +447,13 @@ mod tests {
     #[test]
     fn join_scrubs_two_ends_together() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut().set_tool(Tool::Join);
         h.run_steps(1);
         let (ea, sb) = (path(&h, "a")[0].anchors[1].p, path(&h, "b")[0].anchors[0].p);
         let pts = [screen(&h, ea), screen(&h, sb)];
         drag(&mut h, &pts);
-        assert_eq!(h.state().doc.shapes.len(), n - 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1, "{}", h.state().ws.status);
         let joined = path(&h, "a");
         assert_eq!(joined.len(), 1);
         assert_eq!(joined[0].anchors.len(), 4);
@@ -885,12 +471,12 @@ mod tests {
         let shown = count(&path(&h, "wob"));
         assert!(shown < 41, "the preview is on the canvas ({shown})");
         // Escape: as it was, no undo step.
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.key_press(Key::Escape);
         h.run_steps(3);
         assert!(h.state().layout.simplify_dialog.is_none());
         assert_eq!(count(&path(&h, "wob")), 41);
-        assert_eq!(h.state().undo.len(), undo);
+        assert_eq!(h.state().ed.undo.len(), undo);
         // Again, all the way to the fewest points, and OK.
         h.state_mut().run_action(Action::SimplifyPath);
         h.run_steps(2);
@@ -904,7 +490,7 @@ mod tests {
         assert!(h.state().layout.simplify_dialog.is_none());
         let kept = count(&path(&h, "wob"));
         assert!(kept <= shown, "{kept} vs {shown}");
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
     }
 
     #[test]
@@ -916,12 +502,12 @@ mod tests {
         h.get_by_label("(1)");
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert!(find(&h, "speck").is_none(), "{}", h.state().status);
+        assert!(find(&h, "speck").is_none(), "{}", h.state().ws.status);
         assert!(h.state().layout.cleanup_dialog.is_none());
         assert!(
-            h.state().status.contains("1 tiny object"),
+            h.state().ws.status.contains("1 tiny object"),
             "{}",
-            h.state().status
+            h.state().ws.status
         );
     }
 
@@ -931,12 +517,12 @@ mod tests {
         let s = h.state_mut();
         let r = s.run_tool("clean_up", &serde_json::json!({ "dry_run": true }));
         assert!(!r.is_error);
-        let n = s.doc.shapes.len();
+        let n = s.ed.doc.shapes.len();
         let r = s.run_tool("clean_up", &serde_json::json!({}));
         assert!(!r.is_error);
-        assert_eq!(s.doc.shapes.len(), n - 1);
-        let name = s.names[s
-            .doc
+        assert_eq!(s.ed.doc.shapes.len(), n - 1);
+        let name = s.ed.names[s
+            .ed.doc
             .shapes
             .iter()
             .position(|x| x.id.starts_with("wob"))
@@ -945,11 +531,11 @@ mod tests {
         let r = s.run_tool("simplify", &serde_json::json!({ "objects": [name] }));
         assert!(!r.is_error);
         let i = s
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .position(|x| x.id.starts_with("wob"))
             .unwrap();
-        assert!(count(&s.doc.edit_path(i).unwrap()) < 41);
+        assert!(count(&s.ed.doc.edit_path(i).unwrap()) < 41);
     }
 }

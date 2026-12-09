@@ -18,51 +18,24 @@ use std::time::{Duration, Instant};
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const DEFAULT_PORT: u16 = 7878;
 
-#[derive(Clone, Debug)]
-pub enum Content {
-    Text(String),
-    Image(Vec<u8>),
-}
+pub use zigzag::editor::tools::agent::{Content, ToolResult};
 
-#[derive(Clone, Debug)]
-pub struct ToolResult {
-    pub content: Vec<Content>,
-    pub is_error: bool,
-}
-
-impl ToolResult {
-    pub fn text(s: impl Into<String>) -> Self {
-        ToolResult {
-            content: vec![Content::Text(s.into())],
-            is_error: false,
-        }
-    }
-    pub fn json(v: &Value) -> Self {
-        // (Compact: an agent reads every byte of it.)
-        Self::text(v.to_string())
-    }
-    pub fn error(s: impl Into<String>) -> Self {
-        ToolResult {
-            content: vec![Content::Text(s.into())],
-            is_error: true,
-        }
-    }
-    fn to_json(&self) -> Value {
-        use base64::Engine;
-        let content: Vec<Value> = self
-            .content
-            .iter()
-            .map(|c| match c {
-                Content::Text(t) => json!({ "type": "text", "text": t }),
-                Content::Image(png) => json!({
-                    "type": "image",
-                    "mimeType": "image/png",
-                    "data": base64::engine::general_purpose::STANDARD.encode(png),
-                }),
-            })
-            .collect();
-        json!({ "content": content, "isError": self.is_error })
-    }
+/// A tool's result as MCP's `tools/call` answers it.
+pub(crate) fn result_json(r: &ToolResult) -> Value {
+    use base64::Engine;
+    let content: Vec<Value> = r
+        .content
+        .iter()
+        .map(|c| match c {
+            Content::Text(t) => json!({ "type": "text", "text": t }),
+            Content::Image(png) => json!({
+                "type": "image",
+                "mimeType": "image/png",
+                "data": base64::engine::general_purpose::STANDARD.encode(png),
+            }),
+        })
+        .collect();
+    json!({ "content": content, "isError": r.is_error })
 }
 
 /// A tool call waiting for the UI thread.
@@ -76,15 +49,30 @@ pub struct Call {
     /// connected from outside: its calls go to the document it's working
     /// on, wherever that is.
     pub panel: bool,
+    /// From an agent elsewhere, relayed through zigzag.diy (see `remote`):
+    /// what the person allowed it.
+    pub remote: Option<crate::tools::Scope>,
 }
 
 /// How long a tool call waits for the UI thread.
 const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// Cap on concurrent HTTP request threads so a burst of slow requests can't
+/// exhaust OS thread limits.
+const MAX_IN_FLIGHT: usize = 64;
+/// Maximum HTTP request body size (bytes).
+const MAX_BODY: u64 = 32 << 20;
+/// Maximum messages in a single JSON-RPC batch array.
+const MAX_RPC_BATCH: usize = 64;
 
 impl Call {
     /// When it was sent.
     pub fn sent(&self) -> Instant {
-        self.deadline.checked_sub(CALL_TIMEOUT).unwrap_or(self.deadline)
+        let timeout = if self.remote.is_some() {
+            crate::remote::CALL_TIMEOUT
+        } else {
+            CALL_TIMEOUT
+        };
+        self.deadline.checked_sub(timeout).unwrap_or(self.deadline)
     }
 }
 
@@ -215,19 +203,41 @@ pub fn start(
     let pending = Arc::new(AtomicUsize::new(0));
     let seen = activity.clone();
     let pending_tx = pending.clone();
+    let in_flight = Arc::new(AtomicUsize::new(0));
     std::thread::Builder::new()
         .name("mcp-http".into())
         .spawn(move || {
+            struct InFlightGuard(Arc<AtomicUsize>);
+            impl Drop for InFlightGuard {
+                fn drop(&mut self) {
+                    self.0.fetch_sub(1, Ordering::AcqRel);
+                }
+            }
             for req in server.incoming_requests() {
+                if in_flight.fetch_add(1, Ordering::AcqRel) >= MAX_IN_FLIGHT {
+                    in_flight.fetch_sub(1, Ordering::AcqRel);
+                    respond(
+                        req,
+                        503,
+                        Some(json!({ "error": "too many concurrent requests" })),
+                    );
+                    continue;
+                }
+                let guard = InFlightGuard(Arc::clone(&in_flight));
                 let tx = tx.clone();
                 let roles = Arc::clone(&roles);
                 let wake = wake.clone();
                 let seen = seen.clone();
                 let pending = Arc::clone(&pending_tx);
                 // One thread per request: a slow tool call mustn't block pings.
-                std::thread::spawn(move || {
-                    handle_http(req, &roles, &tx, &*wake, &seen, &pending)
-                });
+                // (One that can't start drops the request: the client sees
+                // the connection close, and the server keeps listening.)
+                let _ = std::thread::Builder::new()
+                    .name("mcp-http-req".into())
+                    .spawn(move || {
+                        let _guard = guard;
+                        handle_http(req, &roles, &tx, &*wake, &seen, &pending)
+                    });
             }
         })?;
     Ok(Server {
@@ -274,6 +284,20 @@ fn local_host(host: &str) -> bool {
     name.eq_ignore_ascii_case("localhost") || name == "127.0.0.1" || name == "::1"
 }
 
+/// Whether a browser `Origin` header strictly names an HTTP/HTTPS origin on
+/// this machine (no userinfo, path, or trailing host).
+fn local_origin(origin: &str) -> bool {
+    let origin = origin.trim();
+    let rest = if origin.len() >= 7 && origin[..7].eq_ignore_ascii_case("http://") {
+        &origin[7..]
+    } else if origin.len() >= 8 && origin[..8].eq_ignore_ascii_case("https://") {
+        &origin[8..]
+    } else {
+        return false;
+    };
+    local_host(rest)
+}
+
 fn respond(req: tiny_http::Request, status: u16, body: Option<Value>) {
     let mut resp = match body {
         Some(v) => tiny_http::Response::from_string(v.to_string())
@@ -299,18 +323,13 @@ fn handle_http(
     // say where a request comes from: only pages on this machine pass.
     // ("null" is a sandboxed iframe or a local file, which any website can
     // make: refused too. MCP clients send no Origin at all.)
-    if let Some(origin) = header(&req, "Origin") {
-        let local = [
-            "http://localhost",
-            "http://127.0.0.1",
-            "https://localhost",
-            "https://127.0.0.1",
-        ]
+    if !req
+        .headers()
         .iter()
-        .any(|o| origin == *o || origin.starts_with(&format!("{o}:")));
-        if !local {
-            return respond(req, 403, Some(json!({ "error": "origin not allowed" })));
-        }
+        .filter(|h| h.field.equiv("Origin"))
+        .all(|h| local_origin(h.value.as_str()))
+    {
+        return respond(req, 403, Some(json!({ "error": "origin not allowed" })));
     }
     // And asked for by this machine's own name: a page whose domain is made
     // to point here (DNS rebinding) asks for it by that domain.
@@ -371,7 +390,7 @@ fn handle_http(
     let mut body = String::new();
     if req
         .as_reader()
-        .take(32 << 20)
+        .take(MAX_BODY + 1)
         .read_to_string(&mut body)
         .is_err()
     {
@@ -379,6 +398,13 @@ fn handle_http(
             req,
             400,
             Some(rpc_error(Value::Null, -32700, "unreadable body")),
+        );
+    }
+    if body.len() as u64 > MAX_BODY {
+        return respond(
+            req,
+            413,
+            Some(rpc_error(Value::Null, -32600, "request body too large")),
         );
     }
     let msg: Value = match serde_json::from_str(&body) {
@@ -391,6 +417,19 @@ fn handle_http(
             );
         }
     };
+    if let Value::Array(batch) = &msg
+        && batch.len() > MAX_RPC_BATCH
+    {
+        return respond(
+            req,
+            400,
+            Some(rpc_error(
+                Value::Null,
+                -32600,
+                &format!("batch too large (max {MAX_RPC_BATCH})"),
+            )),
+        );
+    }
     if let Ok(mut a) = seen.lock() {
         match &msg {
             Value::Array(batch) => batch.iter().for_each(|m| a.note(m)),
@@ -410,6 +449,7 @@ fn handle_http(
                 reply: rtx,
                 deadline: Instant::now() + CALL_TIMEOUT,
                 panel,
+                remote: None,
             })
             .is_err()
         {
@@ -486,7 +526,7 @@ pub fn handle_rpc(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            call(name, args).to_json()
+            result_json(&call(name, args))
         }
         _ => {
             return Some(rpc_error(
@@ -516,6 +556,11 @@ pub fn serve_stdio(
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
+            Ok(Value::Array(batch)) if batch.len() > MAX_RPC_BATCH => Some(rpc_error(
+                Value::Null,
+                -32600,
+                &format!("batch too large (max {MAX_RPC_BATCH})"),
+            )),
             Ok(Value::Array(batch)) => {
                 let rs: Vec<Value> = batch
                     .iter()
@@ -553,5 +598,58 @@ mod tests {
         ] {
             assert!(!local_host(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn local_origin_rejects_userinfo_paths_and_non_local_hosts() {
+        use super::local_origin;
+        for ok in [
+            "http://localhost",
+            "http://localhost:7878",
+            "https://LOCALHOST:8443",
+            "http://127.0.0.1:7878",
+            "http://[::1]:7878",
+        ] {
+            assert!(local_origin(ok), "{ok}");
+        }
+        for bad in [
+            "null",
+            "http://localhost:@evil.example",
+            "http://localhost:80@evil.example",
+            "http://localhost:7878/path",
+            "http://localhost.evil.example",
+            "https://127.0.0.1.evil.example:7878",
+            "file://localhost",
+            "ws://localhost:7878",
+        ] {
+            assert!(!local_origin(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn call_sent_uses_remote_timeout_for_remote_calls() {
+        use super::{CALL_TIMEOUT, Call};
+        use std::sync::mpsc;
+        use std::time::Instant;
+        let now = Instant::now();
+        let (tx, _rx) = mpsc::channel();
+        let local = Call {
+            name: "get_design".into(),
+            args: serde_json::json!({}),
+            reply: tx.clone(),
+            deadline: now + CALL_TIMEOUT,
+            panel: false,
+            remote: None,
+        };
+        let remote = Call {
+            name: "get_design".into(),
+            args: serde_json::json!({}),
+            reply: tx,
+            deadline: now + crate::remote::CALL_TIMEOUT,
+            panel: false,
+            remote: Some(crate::tools::Scope::Read),
+        };
+        assert_eq!(local.sent(), now);
+        assert_eq!(remote.sent(), now);
     }
 }

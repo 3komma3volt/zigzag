@@ -1,7 +1,44 @@
 # Changelog
 
-## Unreleased
+## 0.1.20 — 2026-12-08
 
+- Trace Image keeps a picture's shading and leaves no gaps. Shaded art
+  (a cartoon face, say) is posterized instead of traced as a flat logo,
+  which took its shadows for the blur along an edge and split them
+  raggedly between the colors either side. Flat logos' shapes are cut
+  apart exactly where they meet, so no cloth shows in a line along an
+  outline. Thin slivers along an edge join the neighbor they belong to
+  instead of leaving a hole, and any spot no shape covers takes the color
+  around it. Remove White Background takes the background only: on a
+  picture with a background of another color, eyes and highlights are
+  sewn in white, and a light gray is no longer taken for white.
+- Trace Image: choose the threads in a Threads menu (the picture's own
+  colors, any of your charts or your palettes) in place of the one-chart
+  checkbox. It starts on the chart chosen in Settings › General › Charts,
+  when there is one.
+- Opening a picture no longer freezes ZigZag while the file is read: a
+  file in iCloud that isn't downloaded yet can take minutes to arrive.
+
+- Change any keyboard shortcut in Edit › Keyboard Shortcuts… (also a
+  button in Settings › General). Tools and Menu Commands each list every
+  command, with a key or without one, folded by menu; search by name or
+  by key, or show only the ones with a key or the ones you changed. Click
+  a command's key and type the new one. A key another command has asks
+  first: Take It moves it over. Undo steps back, Restore Defaults puts
+  them all back, and Cancel undoes what the dialog changed. Menus and
+  tool tips show your keys. Thanks to wesleydanieell for the shortcut
+  list and key handling this is built on
+  ([#86](https://github.com/simpsoka/zigzag/pull/86)).
+- Choose the thread charts you use in Settings › General › Charts, and
+  ZigZag shows only those: the thread picker's palettes and thread kits,
+  search, In Other Threads (gone with one chart), Convert Threads (no
+  menu with one chart), and the names in the Threads panel, the Sew
+  screen and the worksheet. A color that is exactly another maker's
+  thread is named from your chart instead. Typing another maker in
+  search ("madeira 1147") still finds it, to look up a bought design's
+  thread sheet. A file opened in its own threads keeps their names until
+  you convert it. All Thread Charts, the default, shows every chart as
+  before. Your charts follow you to your other computers when signed in.
 - New Position setting for a satin stroke or a satin border (the Stitch
   panel's Position row under Width; `satin_position_pct` in the agent
   tools): where the column sits on its line, 0 to 100%. At 0 it is all
@@ -9,8 +46,153 @@
   inside. On a closed shape, 100 is inside whichever way it was drawn,
   and a hole's satin stays in the shape too. On an open line, 100 is left
   of the way the line runs, so a line drawn left to right goes up.
-  Mirroring an open line keeps its satin on the mirrored side. Unset sews
-  as before.
+  Mirroring an open line keeps its satin on the mirrored side; Reverse
+  Direction, Join, and the Pen drawing on from a line's end or onto one
+  keep it on the side it was, as does closing an open line. Unset sews
+  as before. Thanks to artapo, who built it
+  ([#83](https://github.com/simpsoka/zigzag/pull/83)).
+- Type in Embrilliance BX fonts. Open or drop a .bx file, or click the +
+  beside the font menu (in the Lettering panel and Add Text), and it's
+  kept with ZigZag's fonts, listed in the font menu and marked. Lettering
+  set in one is still text: retype it, align and kern it, put it on an
+  arc or a path, use it in Export Names. Its letters are sewn as they
+  were digitized, set edge to edge at the size they were made; the panel
+  says when they're scaled past 80–120%. The design keeps the stitches,
+  so it sews where the font isn't installed, and what a letter is sewn
+  over is cut away only where it's stitched (an o keeps its eye). BX
+  fonts made of shapes aren't read.
+- Add a TTF, OTF or TTC font from the same + button, File › Open or a
+  drop. The text in hand is set in it at once (Add Text's, or the
+  selected lettering's), and fonts added since ZigZag opened have a blue
+  dot in the font menu. A file that isn't a font can't replace one you
+  added before.
+- Link Letters: in the Text panel's Link row, Jump or Run, and how far
+  apart letters may be (3 mm to start, up to 20). Letters that close are
+  sewn on from one to the next without a cut, by a jump to snip or a run
+  hidden under the next letter, each letter finished beside the next. A
+  four-line text at 15 mm went from 57 cuts to 35 in Arial. Off, nothing
+  changes. Agents have `link` and `link_mm` on add_text and edit_text.
+  Thanks to artapo for the idea
+  ([#71](https://github.com/simpsoka/zigzag/pull/71)).
+- Satin letters are cut into better columns: a stroke that only curves
+  (s, c, a J's hook) is one column along its spine, a column that ends
+  on a flat edge starts square across it, and a stem an arch leaves (h,
+  n, m, u) is one straight column with the arch ending against it. Each
+  is kept only where the letter sews no worse. Thanks to artapo, who
+  built it ([#70](https://github.com/simpsoka/zigzag/pull/70)).
+- File › Browse…: Cloud Designs has a This Computer side, a folder tree
+  and the folder as a gallery of pictures (or a list) of every file
+  ZigZag reads, with its size, stitches, colors and trims on hover.
+  Click to open; Place and Show in Finder are in each file's menu. The
+  pictures are drawn in the background, only for what's in view, and
+  kept for next time. Signed out, Cloud Designs says what an account
+  gives you, with Sign In
+  ([#68](https://github.com/simpsoka/zigzag/issues/68)).
+- 21 more thread charts, Marathon Rayon and Polyester among them. Find a
+  thread by maker and number in the thread picker ("madeira 1147",
+  "isacord 700"); In Other Threads lists the nearest thread in every
+  other chart. Threads panel › Convert Threads… lists every thread in
+  the design beside its nearest in the chart you choose (or one of the
+  next four), converts them in one step, and copies the list.
+- The thread picker is laid out again: the thread at the top, then the
+  palette's row (its chooser, Search beside it, Swatches or List), the
+  palette, In Other Threads and Custom Color. A search lists the open
+  palette's threads first, then your chart's, then the rest, and finds
+  threads as soon as you start typing a color's name.
+- Edit › Edit Colors › Recolor Artwork… (also in the Threads panel's
+  menu): every thread in a row beside the thread it becomes. Click a new
+  thread to choose another, or fill the rows from a preset (the main
+  color in other hues, Pastel, Vivid, Soft, Autumn) or Shuffle; keep
+  whites, blacks and grays, and choose the chart they come from. The
+  canvas shows the new threads as you go, and Recolor is one undo step.
+  With objects selected, only they change
+  ([#82](https://github.com/simpsoka/zigzag/issues/82)).
+- Machine files open in their own threads. A PES (from version 5) or a
+  VP3 names the real threads it was made with: Madeira, Gunold or any
+  other maker, with their numbers and names. Those are the threads now,
+  not Brother's nearest, and the Threads panel, Sew screen, Sequence
+  and worksheet name them as the file did. After recoloring, the Threads
+  panel's Restore Original Colors puts them back. A DST or EXP has no
+  colors, and the Threads panel says so
+  ([#81](https://github.com/simpsoka/zigzag/issues/81),
+  [#82](https://github.com/simpsoka/zigzag/issues/82)).
+- File › Export starts with your machine and the file it reads, "JEF
+  (Janome Memory Craft 550E)…" (⌘E). Export's save panel opens where the
+  last export went, so a USB stick chosen once is where the next file
+  goes.
+- Fewer thread changes: ZigZag now groups each thread's objects in as
+  few blocks as the layering allows, for every design. Two objects of
+  different threads keep their order only where they're sewn over each
+  other or within half a millimetre. 39 real designs went from 316 color
+  blocks to 262, none more. Document › Sewing › Group threads, on to
+  start, sews a design exactly as listed when turned off.
+- Fewer trims: going on to an object's next piece or part, ZigZag takes
+  the nearest it can reach hidden (under what's sewn later, along the
+  outline, across the fill) rather than simply the nearest. Real designs
+  went from 861 trims to 784, lettering from 129 to 121 (15 mm).
+- Traced pictures come in the order a digitizer sews them: areas first,
+  then outlines on them, then a border last, a thread at a time, each
+  thread's pieces one object. Bands 1–5 mm wide become satin, and fills
+  take the angle that cuts them into fewest sections. A logo went from
+  21 color blocks to 5. Trace Image's Order for Sewing, on to start,
+  keeps every piece its own object in the tracer's order when off, and
+  the window says how many thread changes and trims the result comes to.
+- Agents elsewhere: Settings › Agent › Allow remote agents (off to start)
+  lets an agent you connect at zigzag.diy (Claude.ai's connectors, a
+  cloud agent) work on the design in front while ZigZag is open and
+  you're signed in. It can look, or look and change, as you allowed;
+  never files on this computer, your machine or lessons. Settings lists
+  each agent let in, with its access, when it last worked and a Revoke
+  button, and the latest calls agents made.
+- Settings › Agent › Exports: the folder agents save and export into when
+  they're given only a file name (Documents/ZigZag to start)
+  ([#78](https://github.com/simpsoka/zigzag/issues/78)).
+- Drop an image anywhere on the Agent panel, or on the Agent's icon with
+  the panel put away, and it's attached to your message; it attached
+  only on the text box, and a drop from Finder opened the image as a
+  design ([#77](https://github.com/simpsoka/zigzag/issues/77)). The
+  paperclip button is gone: drop or paste an image instead.
+- The Pencil, in the Brush group: draw freehand and get a smooth filled
+  shape (hold Alt for a straight line, sewn as a run). Change its stitch
+  type in the Stitch panel after.
+- Brother Innov-is V3 LE, with its 200 × 300 and 200 × 200 hoops.
+- On Windows, Antigravity signs in from the Agent panel as it does on a
+  Mac, instead of in a console window where the address had to be
+  copied by hand. The Agent stays open while a sign-in waits for its
+  code.
+- Signing in: Send Again asks for a new code a minute after the last,
+  and a note says to check spam and the address's spelling.
+- On Linux and Windows the window has ZigZag's icon, and on Linux ZigZag
+  is in the applications menu with it
+  ([#84](https://github.com/simpsoka/zigzag/issues/84)).
+- Realistic thread: no more light dashes of fabric across dark fills
+  where stitches meet, and no seam where a fill sewn in halves meets
+  itself.
+- A small shape cut by one on top of it keeps its holes and small
+  pieces (a scaled-down logo's letter counters, the dot of an i); only
+  the scraps the cover cuts off go.
+- The Knife (and every shape fitted from points) keeps a long straight
+  edge straight: a loop at a sharp point came back several times its
+  size.
+- Choosing another default hoop for your machine in Settings moves the
+  empty document in front to it.
+- A copy of ZigZag built from source, a fork's included, no longer
+  contacts zigzag.diy or looks for updates: sharing, signing in, Cloud
+  Designs and the font catalogue say it was built from source.
+- Fixes found reviewing this release: a slider dragged back to where it
+  started shows its stitches again; the Pen no longer joins onto hidden
+  or locked paths, or reverses a path it only continued; arrow keys or
+  Delete after undoing a point no longer crash; the marquee selects wide
+  satins and a closed shape's last side; Escape calls off a drag before
+  deselecting; ⌘⌃ shortcuts are kept apart from ⌘ on a Mac, and a
+  changed Export shortcut is the one the menu bar uses; Recolor and
+  Convert Threads close when you switch tabs; Copy List leaves Convert
+  Threads open; a thread you pick in Recolor stays the one you picked;
+  Cap order sews from the center out; Put on Path selects only the text
+  put on it; Enter in Add Text's text starts a new line (⌘Enter adds
+  it); the smallest spacing and stitch length allowed survive saving
+  and reopening; the Claude Desktop setup text is valid on Windows;
+  a revoked agent's relay waits before trying again.
 
 ## 0.1.19 — 2026-12-06
 

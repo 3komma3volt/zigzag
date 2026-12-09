@@ -52,7 +52,7 @@ impl Job {
 impl Studio {
     /// The bundle's files' name: the document's.
     pub(crate) fn bundle_stem(&self) -> String {
-        bundle::file_stem(&self.doc.name)
+        bundle::file_stem(&self.ed.doc.name)
     }
 
     /// The save panel for Export All Formats: a zip named after the design
@@ -60,14 +60,14 @@ impl Studio {
     pub(crate) fn export_all_dialog(&mut self) {
         let req = crate::file_dialog::Request::save()
             .file_name(format!("{}.zip", self.bundle_stem()))
-            .directory(self.doc_dir());
+            .directory(self.export_dir());
         self.file_dialog(req, crate::file_dialog::Then::Export("all"));
     }
 
     fn bundle_job(&mut self, extras: bool) -> anyhow::Result<Job> {
         self.teach_own_design();
         self.plan_now();
-        if self.design.blocks.is_empty() {
+        if self.ed.design.blocks.is_empty() {
             anyhow::bail!("there are no stitches to export");
         }
         let worksheet = if extras {
@@ -76,11 +76,11 @@ impl Studio {
             None
         };
         Ok(Job {
-            design: self.design.clone(),
+            design: self.ed.design.clone(),
             stem: self.bundle_stem(),
-            options: self.doc.settings.export_options(),
+            options: self.ed.doc.settings.export_options(),
             worksheet,
-            fabric: self.doc.settings.cloth,
+            fabric: self.ed.doc.settings.cloth,
         })
     }
 
@@ -96,7 +96,7 @@ impl Studio {
         let job = match self.bundle_job(true) {
             Ok(job) => job,
             Err(e) => {
-                self.status = tr!("Couldn't export {file}: {error}", file = path.display(), error = e);
+                self.ws.status = tr!("Couldn't export {file}: {error}", file = path.display(), error = e);
                 return;
             }
         };
@@ -108,7 +108,7 @@ impl Studio {
                 ctx.request_repaint();
             }
         });
-        self.status = tr!("Exporting every format to {file}…", file = path.display());
+        self.ws.status = tr!("Exporting every format to {file}…", file = path.display());
         self.export_all_writing = Some(Writing { path, answer });
     }
 
@@ -123,7 +123,7 @@ impl Studio {
             Err(mpsc::TryRecvError::Disconnected) => Err(tr("it stopped before it was done").to_string()),
         };
         let file = w.path.display().to_string();
-        self.status = match done {
+        self.ws.status = match done {
             Ok(n) => trn!("Exported {n} file to {file}", "Exported {n} files to {file}", n = n, file = file),
             Err(e) => tr!("Couldn't export {file}: {error}", file = file, error = e),
         };
@@ -138,7 +138,7 @@ mod tests {
 
     fn studio() -> Studio {
         let mut s = Studio::with_file(None, None);
-        s.doc.name = "Rose".into();
+        s.ed.doc.name = "Rose".into();
         let r = s.run_tool(
             "add_svg",
             &json!({ "svg": "<svg xmlns='http://www.w3.org/2000/svg'><rect x='-150' y='-100' width='300' height='200' fill='#c81e3c'/><circle r='60' fill='#1e7838'/></svg>" }),
@@ -184,7 +184,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
             s.poll_export_all();
         }
-        assert!(s.status.contains("Exported 10 files"), "{}", s.status);
+        assert!(s.ws.status.contains("Exported 10 files"), "{}", s.ws.status);
         check(&dir);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
@@ -207,8 +207,12 @@ mod tests {
         let r = s.run_tool("export", &json!({ "format": "all", "path": bare.to_str().unwrap(), "extras": false }));
         assert!(!r.is_error, "{r:?}");
         assert!(!bare.join("Rose.png").exists() && bare.join("Rose.pes").exists());
-        // A path that's relative is refused.
-        assert!(s.run_tool("export", &json!({ "format": "all", "path": "Rose.zip" })).is_error);
+        // A name alone goes in the exports folder.
+        s.prefs.exports_folder = Some(dir.join("exports"));
+        let r = s.run_tool("export", &json!({ "format": "all", "path": "Rose.zip" }));
+        assert!(!r.is_error, "{r:?}");
+        assert!(dir.join("exports").join("Rose.zip").is_file());
+        assert!(s.run_tool("export", &json!({ "format": "all", "path": "../Rose.zip" })).is_error);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

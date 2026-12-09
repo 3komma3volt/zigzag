@@ -12,8 +12,10 @@
 //! so an agent can work while the app is closed.
 
 use std::io::{BufRead, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
+
+const MAX_RESPONSE: u64 = 64 << 20;
 
 enum PostError {
     /// Nothing is listening: the studio isn't open.
@@ -23,8 +25,11 @@ enum PostError {
 }
 
 fn post(port: u16, panel: bool, role: &str, body: &str) -> Result<(u16, String), PostError> {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|_| PostError::NotRunning)?;
-    let mut exchange = || -> std::io::Result<(u16, String)> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
+        .map_err(|_| PostError::NotRunning)?;
+    let exchange = || -> std::io::Result<(u16, String)> {
+        s.set_write_timeout(Some(Duration::from_secs(30)))?;
         s.set_read_timeout(Some(Duration::from_secs(180)))?;
         write!(
             s,
@@ -36,69 +41,97 @@ fn post(port: u16, panel: bool, role: &str, body: &str) -> Result<(u16, String),
             body.len()
         )?;
         let mut raw = Vec::new();
-        s.read_to_end(&mut raw)?;
-        Ok(parse_response(&raw))
+        s.take(MAX_RESPONSE + 1).read_to_end(&mut raw)?;
+        if raw.len() as u64 > MAX_RESPONSE {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "response too large",
+            ));
+        }
+        parse_response_checked(&raw)
+            .map_err(|msg| std::io::Error::new(std::io::ErrorKind::InvalidData, msg))
     };
     exchange().map_err(PostError::Failed)
 }
 
 /// Status code and body of a raw HTTP response. Split on bytes, decoded
 /// afterwards: a chunk boundary can fall inside a multi-byte character.
+#[cfg(test)]
 fn parse_response(raw: &[u8]) -> (u16, String) {
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n");
-    let (head, rest) = match split {
-        Some(i) => (&raw[..i], &raw[i + 4..]),
-        None => (raw, &raw[raw.len()..]),
-    };
-    let head = String::from_utf8_lossy(head);
-    let status = head
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse().ok())
-        .unwrap_or(0);
-    let chunked = head.lines().any(|l| {
-        l.to_ascii_lowercase().starts_with("transfer-encoding:")
-            && l.to_ascii_lowercase().contains("chunked")
-    });
-    let body = if chunked {
-        dechunk(rest)
-    } else {
-        rest.to_vec()
-    };
-    (status, String::from_utf8_lossy(&body).into_owned())
+    parse_response_checked(raw).unwrap_or((0, String::new()))
 }
 
-fn dechunk(mut s: &[u8]) -> Vec<u8> {
+fn parse_response_checked(mut raw: &[u8]) -> Result<(u16, String), &'static str> {
+    loop {
+        let split = raw.windows(4).position(|w| w == b"\r\n\r\n");
+        let (head, rest) = match split {
+            Some(i) => (&raw[..i], &raw[i + 4..]),
+            None => (raw, &raw[raw.len()..]),
+        };
+        let head = String::from_utf8_lossy(head);
+        let status = head
+            .split_whitespace()
+            .nth(1)
+            .and_then(|c| c.parse().ok())
+            .unwrap_or(0);
+        // Skip interim 1xx responses (e.g. `100 Continue`) when followed by another header block.
+        if (100..200).contains(&status) && split.is_some() && !rest.is_empty() {
+            raw = rest;
+            continue;
+        }
+        let chunked = head.lines().any(|l| {
+            l.to_ascii_lowercase().starts_with("transfer-encoding:")
+                && l.to_ascii_lowercase().contains("chunked")
+        });
+        let body = if chunked {
+            dechunk(rest).ok_or("malformed chunked HTTP body")?
+        } else {
+            rest.to_vec()
+        };
+        return Ok((status, String::from_utf8_lossy(&body).into_owned()));
+    }
+}
+
+fn dechunk(mut s: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     while let Some(eol) = s.windows(2).position(|w| w == b"\r\n") {
         // A chunk size line: hex digits, then optional `;extensions`.
         let line = String::from_utf8_lossy(&s[..eol]);
         let len = line.split(';').next().unwrap_or("").trim();
-        let n = usize::from_str_radix(len, 16).unwrap_or(0);
+        let n = usize::from_str_radix(len, 16).ok()?;
         let rest = &s[eol + 2..];
-        if n == 0 || rest.len() < n {
-            break;
+        if n == 0 {
+            return Some(out);
+        }
+        if rest.len() < n {
+            return None;
         }
         out.extend_from_slice(&rest[..n]);
         s = &rest[n..];
-        s = s.strip_prefix(b"\r\n").unwrap_or(s);
+        s = s.strip_prefix(b"\r\n")?;
     }
-    out
+    None
 }
 
 /// A JSON-RPC error answering `line`; none for a notification (no id) or a
-/// line that isn't JSON.
+/// line that isn't JSON. Handles both single requests and JSON-RPC batches.
 fn error_reply(line: &str, message: &str) -> Option<String> {
     let req: serde_json::Value = serde_json::from_str(line).ok()?;
-    let id = req.get("id")?;
-    Some(
-        serde_json::json!({
+    let make = |v: &serde_json::Value| {
+        let id = v.get("id")?;
+        Some(serde_json::json!({
             "jsonrpc": "2.0",
             "id": id,
             "error": {"code": -32000, "message": message},
-        })
-        .to_string(),
-    )
+        }))
+    };
+    match &req {
+        serde_json::Value::Array(batch) => {
+            let rs: Vec<serde_json::Value> = batch.iter().filter_map(make).collect();
+            (!rs.is_empty()).then(|| serde_json::Value::Array(rs).to_string())
+        }
+        _ => make(&req).map(|v| v.to_string()),
+    }
 }
 
 fn main() {
@@ -118,7 +151,13 @@ fn main() {
             // (Letters only: it goes into the address as it is.)
             role = args.next().unwrap_or_default().chars().filter(|c| c.is_ascii_lowercase()).collect();
         } else if a == "--port" {
-            port = args.next().and_then(|v| v.parse().ok()).unwrap_or(port);
+            match args.next().and_then(|v| v.parse::<u16>().ok()).filter(|&p| p > 0) {
+                Some(p) => port = p,
+                None => {
+                    eprintln!("zigzag-mcp: --port expects a port number (1-65535)");
+                    std::process::exit(2);
+                }
+            }
         } else if a == "--headless" {
             let name = format!("zigzag-studio{}", std::env::consts::EXE_SUFFIX);
             let beside = std::env::current_exe()
@@ -204,5 +243,25 @@ mod tests {
         let raw = b"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnope";
         assert_eq!(parse_response(raw), (404, "nope".to_string()));
         assert_eq!(parse_response(b"garbage"), (0, String::new()));
+    }
+
+    #[test]
+    fn parse_response_skips_100_continue_and_rejects_malformed_chunks() {
+        let raw = b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+        assert_eq!(parse_response_checked(raw), Ok((200, "ok".to_string())));
+        let bad_chunk = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nZZZZ\r\nhello\r\n0\r\n\r\n";
+        assert!(parse_response_checked(bad_chunk).is_err());
+    }
+
+    #[test]
+    fn error_reply_handles_json_rpc_batches() {
+        let batch = r#"[{"jsonrpc":"2.0","method":"ping","id":1},{"jsonrpc":"2.0","method":"notify"},{"jsonrpc":"2.0","method":"ping","id":"two"}]"#;
+        let out = error_reply(batch, "down").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let arr = v.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["id"], 1);
+        assert_eq!(arr[1]["id"], "two");
+        assert!(error_reply(r#"[{"jsonrpc":"2.0","method":"notify"}]"#, "down").is_none());
     }
 }

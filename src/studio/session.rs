@@ -630,10 +630,10 @@ impl Studio {
             .map(|i| {
                 if i == self.tabs.active {
                     tab_meta_key(
-                        &self.doc,
+                        &self.ed.doc,
                         recovery,
                         self.session.rec,
-                        &self.view,
+                        &self.ws.view,
                         self.sel_index(),
                     )
                 } else {
@@ -660,10 +660,10 @@ impl Studio {
         for (i, k) in saved.tabs.iter().enumerate() {
             let ok = if i == self.tabs.active {
                 tab_meta_matches(
-                    &self.doc,
+                    &self.ed.doc,
                     recovery,
                     self.session.rec,
-                    &self.view,
+                    &self.ws.view,
                     self.sel_index(),
                     k,
                 )
@@ -680,10 +680,10 @@ impl Studio {
 
     fn session_meta(&self, recovery: bool) -> serde_json::Value {
         let front = tab_meta(
-            &self.doc,
+            &self.ed.doc,
             recovery,
             self.session.rec,
-            &self.view,
+            &self.ws.view,
             self.sel_index(),
         );
         let tabs: Vec<serde_json::Value> = (0..self.tab_count())
@@ -766,12 +766,12 @@ impl Studio {
         // back, and that changes which one is in front.)
         let changed = std::mem::take(&mut self.session.behind)
             || self.doc_unsaved_changed()
-            || (self.modified && self.session.plan.wanted(self.plan_is_current()))
+            || (self.ed.modified && self.session.plan.wanted(self.plan_is_current()))
             || !self
                 .session
                 .saved_meta
                 .as_ref()
-                .is_some_and(|m| self.session_meta_matches(self.modified, m));
+                .is_some_and(|m| self.session_meta_matches(self.ed.modified, m));
         if changed && self.session.due.is_none() {
             self.session.due = Some(now + SETTLE_S);
             self.session.since = Some(now);
@@ -815,11 +815,11 @@ impl Studio {
 
     /// Unsaved changes that the recovery file doesn't have yet.
     fn doc_unsaved_changed(&self) -> bool {
-        if !self.modified {
+        if !self.ed.modified {
             return self.session.saved_doc.is_some();
         }
         match &self.session.saved_doc {
-            Some((rev, snap)) => *rev != self.doc.rev() || !snap_matches(&self.doc, snap),
+            Some((rev, snap)) => *rev != self.ed.doc.rev() || !snap_matches(&self.ed.doc, snap),
             None => true,
         }
     }
@@ -935,14 +935,14 @@ impl Studio {
             self.session.file("session.json")?,
             self.session.file(&recovery_file(self.session.rec))?,
         );
-        let recovery = self.modified;
+        let recovery = self.ed.modified;
         let mut ops = Vec::new();
         let mut docs = Vec::new();
 
         // Front tab recovery SVG + plan cache.
         if self.doc_unsaved_changed() {
             if recovery {
-                let text = recovery_ops(&self.doc, &svg, &mut ops)?;
+                let text = recovery_ops(&self.ed.doc, &svg, &mut ops)?;
                 let plan_key = crate::plan_keep::key_of(&text);
                 ops.push(FileOp::Write {
                     path: svg.clone(),
@@ -951,9 +951,9 @@ impl Studio {
                 let plan_kept = if self.plan_is_current() {
                     let bytes = crate::plan_keep::encode(
                         plan_key,
-                        self.doc.offset,
-                        &self.design,
-                        &self.issues,
+                        self.ed.doc.offset,
+                        &self.ed.design,
+                        &self.ed.issues,
                     );
                     ops.push(FileOp::WriteBestEffort {
                         path: plan_file(&svg),
@@ -966,8 +966,8 @@ impl Studio {
                 docs.push(DocAck {
                     rec: self.session.rec,
                     update: DocAckUpdate::Written {
-                        rev: self.doc.rev(),
-                        snap: snapshot_of(&self.doc),
+                        rev: self.ed.doc.rev(),
+                        snap: snapshot_of(&self.ed.doc),
                         plan_key,
                         plan_kept,
                     },
@@ -985,9 +985,9 @@ impl Studio {
         {
             let bytes = crate::plan_keep::encode(
                 plan_key,
-                self.doc.offset,
-                &self.design,
-                &self.issues,
+                self.ed.doc.offset,
+                &self.ed.design,
+                &self.ed.issues,
             );
             ops.push(FileOp::WriteBestEffort {
                 path: plan_file(&svg),
@@ -1149,12 +1149,12 @@ impl Studio {
     pub(crate) fn start_with(&mut self, paths: &[PathBuf], select: Option<usize>, reopen: bool) {
         let mut notice = None;
         if reopen {
-            let before = self.status.clone();
+            let before = self.ws.status.clone();
             self.restore_session();
             // What the restore had to say (a session it wouldn't reopen,
             // changes it couldn't read) still shows once the file is open.
-            if self.status != before && self.session.trouble {
-                notice = Some(self.status.clone());
+            if self.ws.status != before && self.session.trouble {
+                notice = Some(self.ws.status.clone());
             }
         }
         if !paths.is_empty() {
@@ -1165,11 +1165,11 @@ impl Studio {
             for p in paths {
                 self.load(p);
             }
-            if let Some(i) = select.filter(|&i| i < self.doc.shapes.len()) {
+            if let Some(i) = select.filter(|&i| i < self.ed.doc.shapes.len()) {
                 self.select_index(Some(i));
             }
             if let Some(n) = notice {
-                self.status = format!("{} {n}", self.status);
+                self.ws.status = format!("{} {n}", self.ws.status);
             }
         }
     }
@@ -1233,7 +1233,7 @@ impl Studio {
                 .collect();
             self.session.saved_doc = None;
             self.session.saved_meta = None;
-            self.status = match kept.as_slice() {
+            self.ws.status = match kept.as_slice() {
                 [] => tr!(
                     "The app went down last time while reopening {what}, so it wasn't reopened.",
                     what = what
@@ -1280,12 +1280,12 @@ impl Studio {
                     front_tab = Some(self.tabs.active);
                 }
                 if self.session.trouble {
-                    notes.push(self.status.clone());
+                    notes.push(self.ws.status.clone());
                 }
             } else {
                 // (Why not is said, whichever tab it was: the first too.)
                 if self.session.trouble {
-                    notes.push(self.status.clone());
+                    notes.push(self.ws.status.clone());
                 }
                 // Nothing to show in the tab made for it.
                 if opened > 0 {
@@ -1305,16 +1305,16 @@ impl Studio {
             self.switch_tab(i);
         }
         if opened > 1 && notes.is_empty() {
-            self.status = trn!(
+            self.ws.status = trn!(
                 "Picked up where you left off: {n} document.",
                 "Picked up where you left off: {n} documents.",
                 n = opened
             );
         } else if let Some(n) = notes.into_iter().next() {
-            self.status = n;
+            self.ws.status = n;
         }
         self.session.resume_skitch = meta["skitch"].as_bool().unwrap_or(false);
-        self.session.saved_meta = Some(self.session_meta_key(self.modified));
+        self.session.saved_meta = Some(self.session_meta_key(self.ed.modified));
         true
     }
 
@@ -1361,7 +1361,7 @@ impl Studio {
         });
         let opened = if let Some((doc, key, kept)) = recovered {
             self.set_document(doc);
-            self.modified = true;
+            self.ed.modified = true;
             self.session.plan = KeptPlan {
                 key: Some(key),
                 kept: kept.is_some(),
@@ -1370,27 +1370,27 @@ impl Studio {
                 // Shown while it's planned again, on the worker: the first
                 // plan of a launch can take seconds (its letters split for
                 // the first time).
-                self.design = design;
-                self.issues = issues;
-                self.names = self.doc.object_names();
-                self.replans += 1;
-                self.planner.expect_slow();
+                self.ed.design = design;
+                self.ed.issues = issues;
+                self.ed.names = self.ed.doc.object_names();
+                self.ed.replans += 1;
+                self.ed.planner.expect_slow();
             }
-            self.status = tr!(
+            self.ws.status = tr!(
                 "Picked up where you left off: {name}, with its unsaved changes.",
                 name = name
             );
             true
         } else if let Some(p) = path.filter(|p| p.exists()) {
             self.load(&p);
-            let opened = !self.tab_is_blank() || self.doc.path.is_some();
+            let opened = !self.tab_is_blank() || self.ed.doc.path.is_some();
             if !opened && unreadable.is_none() {
                 // (Why it couldn't be opened, as `load` said it: kept in
                 // sight, not replaced by "Picked up where you left off".)
                 self.session.trouble = true;
             } else {
                 self.session.trouble = unreadable.is_some();
-                self.status = unreadable
+                self.ws.status = unreadable
                     .take()
                     .unwrap_or_else(|| tr!("Picked up where you left off: {name}.", name = name));
             }
@@ -1405,20 +1405,20 @@ impl Studio {
             && let [Some(x), Some(y), Some(s)] = [0, 1, 2].map(|k| v.get(k)?.as_f64())
             && s > 0.0
         {
-            self.view = View {
+            self.ws.view = View {
                 center: P { x, y },
                 scale: s as f32,
             };
             self.fit_pending = false;
         }
         if let Some(i) = e["selected"].as_u64() {
-            self.select_index(Some(i as usize).filter(|&i| i < self.doc.shapes.len()));
+            self.select_index(Some(i as usize).filter(|&i| i < self.ed.doc.shapes.len()));
         }
         // What's on disk is what's open: nothing to write until it changes.
         self.session.saved_doc = self
-            .modified
-            .then(|| (self.doc.rev(), snapshot_of(&self.doc)));
-        self.dirty = true;
+            .ed.modified
+            .then(|| (self.ed.doc.rev(), snapshot_of(&self.ed.doc)));
+        self.ed.dirty = true;
         true
     }
 }
@@ -1606,7 +1606,7 @@ mod tests {
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert_eq!(b.doc.shapes.len(), 1, "the delete came back");
+        assert_eq!(b.ed.doc.shapes.len(), 1, "the delete came back");
     }
 
     fn reference_doc(path: Option<PathBuf>) -> Document {
@@ -1633,11 +1633,11 @@ mod tests {
         std::fs::write(&file, &original).unwrap();
         a.set_document(named);
         a.structural(|d| d.delete(0)).unwrap();
-        let expected = a.doc.images().unwrap()[0].corners;
+        let expected = a.ed.doc.images().unwrap()[0].corners;
         a.new_tab();
         a.set_document(reference_doc(None));
-        a.modified = true;
-        let unnamed = a.doc.images().unwrap()[0].corners;
+        a.ed.modified = true;
+        let unnamed = a.ed.doc.images().unwrap()[0].corners;
         a.write_session_async();
         a.wait_session_writer();
         assert!(a.session.saved_meta.is_some());
@@ -1645,17 +1645,17 @@ mod tests {
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert!(b.modified);
-        assert_eq!(b.doc.path, None);
-        assert_eq!(b.doc.images().unwrap()[0].corners, unnamed);
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.path, None);
+        assert_eq!(b.ed.doc.images().unwrap()[0].corners, unnamed);
         b.switch_tab(0);
-        assert!(b.modified);
-        assert_eq!(b.doc.path.as_deref(), Some(file.as_path()));
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.path.as_deref(), Some(file.as_path()));
         assert_eq!(
-            &*b.doc.references[0].source,
+            &*b.ed.doc.references[0].source,
             "data:image/png;base64,PRIVATE_IMAGE"
         );
-        for (p, q) in b.doc.images().unwrap()[0].corners.iter().zip(expected) {
+        for (p, q) in b.ed.doc.images().unwrap()[0].corners.iter().zip(expected) {
             assert!(
                 (*p - q).len() < 0.001,
                 "reference placement survives changed artwork bounds"
@@ -1677,10 +1677,10 @@ mod tests {
         let dir = temp_dir("reference-assets");
         let mut a = studio_in(&dir);
         a.set_document(reference_doc(None));
-        a.modified = true;
-        let id = a.doc.images().unwrap()[0].id.clone();
-        let source = a.doc.references[0].source.clone();
-        let key = a.doc.references[0].key().to_owned();
+        a.ed.modified = true;
+        let id = a.ed.doc.images().unwrap()[0].id.clone();
+        let source = a.ed.doc.references[0].source.clone();
+        let key = a.ed.doc.references[0].key().to_owned();
         let asset = source_file(&dir, &key);
         a.write_session();
         let modified = std::fs::metadata(&asset).unwrap().modified().unwrap();
@@ -1720,10 +1720,10 @@ mod tests {
                 modified
             );
         }
-        let shared = a.doc.clone();
+        let shared = a.ed.doc.clone();
         a.new_tab();
         a.set_document(shared);
-        a.modified = true;
+        a.ed.modified = true;
         a.write_session();
         a.structural(|d| d.delete_images(&[id.clone()])).unwrap();
         a.write_session();
@@ -1745,9 +1745,9 @@ mod tests {
         let dir = temp_dir("reference-view-only");
         let mut a = studio_in(&dir);
         a.set_document(reference_doc(None));
-        a.modified = true;
+        a.ed.modified = true;
         a.write_session();
-        a.view.scale *= 1.25;
+        a.ws.view.scale *= 1.25;
         let job = a.build_session_job(1, None).unwrap();
         assert!(!job.ops.iter().any(|op| {
             matches!(op, FileOp::Source { .. } | FileOp::CleanSources { .. })
@@ -1760,8 +1760,8 @@ mod tests {
         let dir = temp_dir("reference-asset-failure");
         let mut a = studio_in(&dir);
         a.set_document(reference_doc(None));
-        a.modified = true;
-        let asset = source_file(&dir, a.doc.references[0].key());
+        a.ed.modified = true;
+        let asset = source_file(&dir, a.ed.doc.references[0].key());
         std::fs::create_dir(&asset).unwrap();
         a.write_session_async();
         a.wait_session_writer();
@@ -1796,7 +1796,7 @@ mod tests {
         {
             std::fs::remove_file(&asset).unwrap();
             std::os::unix::fs::symlink(dir.join("secret"), &asset).unwrap();
-            let xml = a.doc.to_recovery_svg().unwrap();
+            let xml = a.ed.doc.to_recovery_svg().unwrap();
             assert!(read_recovery(&xml, "bad", None, &file).is_err());
         }
         let _ = std::fs::remove_dir_all(dir);
@@ -1811,25 +1811,25 @@ mod tests {
         let mut a = studio_in(&dir);
         a.load(&file);
         a.replan();
-        let n = a.doc.shapes.len();
+        let n = a.ed.doc.shapes.len();
         a.structural(|d| d.delete(0)).unwrap();
         a.select_index(Some(0));
-        a.view.scale = 3.25;
+        a.ws.view.scale = 3.25;
         a.write_session();
         // (No save: the app went away.)
         drop(a);
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert_eq!(b.doc.shapes.len(), n - 1, "the delete came back");
-        assert!(b.modified, "still unsaved");
+        assert_eq!(b.ed.doc.shapes.len(), n - 1, "the delete came back");
+        assert!(b.ed.modified, "still unsaved");
         assert_eq!(
-            b.doc.path.as_deref(),
+            b.ed.doc.path.as_deref(),
             Some(file.as_path()),
             "saves to the same file"
         );
-        assert_eq!(b.doc.name, "logo");
-        assert_eq!(b.view.scale, 3.25);
+        assert_eq!(b.ed.doc.name, "logo");
+        assert_eq!(b.ws.view.scale, 3.25);
         assert_eq!(b.sel_index(), Some(0));
         assert!(!b.fit_pending);
         assert_eq!(
@@ -1861,11 +1861,11 @@ mod tests {
         // Launch 2: doesn't reopen it; keeps the unsaved changes aside.
         let mut c = studio_in(&dir);
         assert!(!c.restore_session(), "not reopened");
-        assert!(c.status.contains("went down last time"), "{}", c.status);
+        assert!(c.ws.status.contains("went down last time"), "{}", c.ws.status);
         assert!(dir.join("recovery-crashed.svg").exists());
         assert!(!dir.join("recovery.svg").exists());
         assert!(!dir.join(RESTORING).exists());
-        assert_eq!(c.doc.shapes.len(), 0, "starts fresh");
+        assert_eq!(c.ed.doc.shapes.len(), 0, "starts fresh");
 
         // A restore that gets through its first frame clears the mark.
         std::fs::rename(dir.join("recovery-crashed.svg"), dir.join("recovery.svg")).unwrap();
@@ -1875,7 +1875,7 @@ mod tests {
         assert!(!dir.join(RESTORING).exists(), "cleared after a frame");
         let mut e = studio_in(&dir);
         assert!(e.restore_session(), "reopens as usual");
-        assert_eq!(e.doc.shapes.len(), 1);
+        assert_eq!(e.ed.doc.shapes.len(), 1);
     }
 
     /// Unsaved changes that can't be read back aren't thrown away.
@@ -1891,8 +1891,8 @@ mod tests {
         std::fs::write(dir.join("recovery.svg"), "<svg").unwrap();
         let mut b = studio_in(&dir);
         assert!(b.restore_session(), "the file itself still opens");
-        assert_eq!(b.doc.shapes.len(), 2);
-        assert!(b.status.contains("kept in"), "{}", b.status);
+        assert_eq!(b.ed.doc.shapes.len(), 2);
+        assert!(b.ws.status.contains("kept in"), "{}", b.ws.status);
         assert!(dir.join("recovery-unreadable.svg").exists());
     }
 
@@ -1907,9 +1907,9 @@ mod tests {
         let mut a = studio_in(&dir);
         a.load(&file);
         a.replan();
-        let pen = zigzag::formats::pen::encode(&a.design);
+        let pen = zigzag::formats::pen::encode(&a.ed.design);
         a.machine
-            .send(&a.design, pen, &eframe::egui::Context::default());
+            .send(&a.ed.design, pen, &eframe::egui::Context::default());
         let sent = a.machine.sent.clone().unwrap();
         a.keep_sent();
         // (Written on a thread.)
@@ -1966,7 +1966,7 @@ mod tests {
         assert_eq!(a.keep_session_at(10.1, true, false), None);
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert_eq!(b.doc.shapes.len(), a.doc.shapes.len());
+        assert_eq!(b.ed.doc.shapes.len(), a.ed.doc.shapes.len());
     }
 
     #[test]
@@ -2026,8 +2026,8 @@ mod tests {
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert!(!b.modified);
-        assert_eq!(b.doc.shapes.len(), a.doc.shapes.len());
+        assert!(!b.ed.modified);
+        assert_eq!(b.ed.doc.shapes.len(), a.ed.doc.shapes.len());
     }
 
     /// Every tab comes back, in order, each with its own unsaved changes,
@@ -2046,7 +2046,7 @@ mod tests {
         let mut a = studio_in(&dir);
         a.load(&one);
         a.structural(|d| d.delete(0)).unwrap();
-        a.view.scale = 2.5;
+        a.ws.view.scale = 2.5;
         a.load(&two);
         a.select_index(Some(1));
         a.load(&three);
@@ -2073,15 +2073,15 @@ mod tests {
         assert_eq!(names, ["one", "two", "three"]);
         assert_eq!(b.active_tab(), 1, "two in front, as it was");
         assert_eq!(b.sel_index(), Some(1));
-        assert!(!b.modified);
+        assert!(!b.ed.modified);
         b.switch_tab(0);
-        assert!(b.modified);
-        assert_eq!(b.doc.shapes.len(), 1, "one's delete came back");
-        assert_eq!(b.view.scale, 2.5);
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.shapes.len(), 1, "one's delete came back");
+        assert_eq!(b.ws.view.scale, 2.5);
         b.switch_tab(2);
-        assert!(b.modified);
-        assert_eq!(b.doc.shapes.len(), 1, "three's too");
-        assert!(b.status.contains("3 documents"), "{}", b.status);
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.shapes.len(), 1, "three's too");
+        assert!(b.ws.status.contains("3 documents"), "{}", b.ws.status);
 
         // Closing a tab with changes, without saving, lets them go.
         b.discard_tab(2);
@@ -2118,7 +2118,7 @@ mod tests {
         a.keep_session_at(0.0, false, false);
         a.keep_session_at(100.0, false, false);
         assert!(plan.exists(), "kept once it's planned");
-        let issues = a.issues.clone();
+        let issues = a.ed.issues.clone();
         let pts = |d: &Design| -> Vec<P> {
             d.blocks
                 .iter()
@@ -2126,19 +2126,19 @@ mod tests {
                 .flat_map(|r| r.pts.iter().copied())
                 .collect()
         };
-        let count = a.design.stitch_count();
+        let count = a.ed.design.stitch_count();
         drop(a);
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert!(b.dirty, "planned again all the same");
-        assert_eq!(b.design.stitch_count(), count, "shown at once");
-        assert_eq!(b.issues, issues);
+        assert!(b.ed.dirty, "planned again all the same");
+        assert_eq!(b.ed.design.stitch_count(), count, "shown at once");
+        assert_eq!(b.ed.issues, issues);
         // Where the document read back plans them (its artwork, one object
         // gone, is placed again when it's read).
-        let shown = pts(&b.design);
+        let shown = pts(&b.ed.design);
         b.replan();
-        let now = pts(&b.design);
+        let now = pts(&b.ed.design);
         assert_eq!(now.len(), shown.len());
         let worst = now
             .iter()
@@ -2158,7 +2158,7 @@ mod tests {
         let mut c = studio_in(&dir);
         assert!(c.restore_session());
         c.keep_session_at(0.0, false, false);
-        assert_eq!(c.design.stitch_count(), 0, "nothing kept for this");
+        assert_eq!(c.ed.design.stitch_count(), 0, "nothing kept for this");
 
         // Its changes let go: the kept plan goes with them.
         c.replan();
@@ -2203,24 +2203,24 @@ mod tests {
         let mut h = egui_kittest::Harness::builder()
             .with_size(Vec2::new(1400.0, 900.0))
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), b);
-        h.state_mut().planner.timed = true;
+        h.state_mut().ed.planner.timed = true;
         h.run_steps(3);
         // (One's plans are quick: they're made here.)
-        h.state_mut().planner.took(1.0);
+        h.state_mut().ed.planner.took(1.0);
         h.state_mut().tabs.pending = Some(crate::tabs::TabOp::Switch(1));
         h.step();
         let s = h.state();
         assert_eq!(s.active_tab(), 1);
-        assert!(s.design.stitch_count() > 0, "its stitches show");
-        assert!(s.planner.pending, "planned again on the worker");
+        assert!(s.ed.design.stitch_count() > 0, "its stitches show");
+        assert!(s.ed.planner.pending, "planned again on the worker");
         for _ in 0..400 {
             h.step();
-            if !h.state().planner.pending {
+            if !h.state().ed.planner.pending {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(!h.state().planner.pending && !h.state().dirty);
+        assert!(!h.state().ed.planner.pending && !h.state().ed.dirty);
     }
 
     /// Opening a file with ZigZag (from the command line, or the desktop's
@@ -2249,10 +2249,10 @@ mod tests {
         b.keep_session_at(0.0, false, false);
         let names: Vec<String> = b.tab_infos().into_iter().map(|t| t.name).collect();
         assert_eq!(names, ["one", "two", "three"]);
-        assert_eq!(b.doc.name, "three", "the file asked for is in front");
+        assert_eq!(b.ed.doc.name, "three", "the file asked for is in front");
         assert_eq!(b.sel_index(), Some(1));
         b.switch_tab(0);
-        assert!(b.modified, "one's unsaved changes are still there");
+        assert!(b.ed.modified, "one's unsaved changes are still there");
         b.write_session();
         drop(b);
 
@@ -2260,14 +2260,14 @@ mod tests {
         let mut c = studio_in(&dir);
         c.start_with(std::slice::from_ref(&one), None, true);
         assert_eq!(c.tab_count(), 3);
-        assert_eq!(c.doc.name, "one");
-        assert!(c.modified);
+        assert_eq!(c.ed.doc.name, "one");
+        assert!(c.ed.modified);
 
         // A script taking pictures of a file gets just that file.
         let mut d = studio_in(&dir);
         d.start_with(std::slice::from_ref(&two), None, false);
         assert_eq!(d.tab_count(), 1);
-        assert_eq!(d.doc.name, "two");
+        assert_eq!(d.ed.doc.name, "two");
     }
 
     /// A file opened at launch that takes the app down isn't blamed on the
@@ -2290,7 +2290,7 @@ mod tests {
         // The session is in before the file is opened: no longer marked.
         let mut b = studio_in(&dir);
         b.start_with(std::slice::from_ref(&two), None, true);
-        assert!(!dir.join(RESTORING).exists(), "{}", b.status);
+        assert!(!dir.join(RESTORING).exists(), "{}", b.ws.status);
         assert_eq!(b.tab_count(), 2);
         drop(b);
 
@@ -2301,9 +2301,9 @@ mod tests {
         drop(c);
         let mut d = studio_in(&dir);
         d.start_with(std::slice::from_ref(&two), None, true);
-        assert!(d.status.starts_with("Opened"), "{}", d.status);
-        assert!(d.status.contains("went down last time"), "{}", d.status);
-        assert_eq!(d.doc.name, "two");
+        assert!(d.ws.status.starts_with("Opened"), "{}", d.ws.status);
+        assert!(d.ws.status.contains("went down last time"), "{}", d.ws.status);
+        assert_eq!(d.ed.doc.name, "two");
     }
 
     /// A session written before tabs (one document) still opens.
@@ -2324,8 +2324,8 @@ mod tests {
         let mut a = studio_in(&dir);
         assert!(a.restore_session());
         assert_eq!(a.tab_count(), 1);
-        assert_eq!(a.doc.name, "logo");
-        assert_eq!(a.view.scale, 1.5);
+        assert_eq!(a.ed.doc.name, "logo");
+        assert_eq!(a.ws.view.scale, 1.5);
     }
 
     #[test]
@@ -2337,14 +2337,14 @@ mod tests {
         let mut a = studio_in(&dir);
         let svg = Document::from_svg(SVG, "drawing", None).unwrap();
         a.set_document(svg);
-        a.modified = true;
+        a.ed.modified = true;
         a.write_session();
 
         let mut b = studio_in(&dir);
         assert!(b.restore_session());
-        assert!(b.modified);
-        assert_eq!(b.doc.path, None);
-        assert_eq!(b.doc.shapes.len(), 2);
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.path, None);
+        assert_eq!(b.ed.doc.shapes.len(), 2);
 
         // An untitled document with nothing in it isn't worth reopening.
         let mut c = studio_in(&dir);
@@ -2359,7 +2359,7 @@ mod tests {
         let mut a = studio_in(&dir);
         let svg = Document::from_svg(SVG, "drawing", None).unwrap();
         a.set_document(svg);
-        a.modified = true;
+        a.ed.modified = true;
 
         // Block `recovery.svg` with a directory so atomic rename fails on Unix.
         let blocker = dir.join("recovery.svg");
@@ -2398,12 +2398,12 @@ mod tests {
         a.session.async_writes = true;
         // Tab 0 (rec 0): modified unsaved document.
         a.set_document(Document::from_svg(SVG, "first", None).unwrap());
-        a.modified = true;
+        a.ed.modified = true;
         // Open tab 1 (rec 1): swap_live leaves tab 1's active husk with rec 0,
         // matching the real background tab now parked at index 0.
         a.new_tab();
         a.set_document(Document::from_svg(SVG, "second", None).unwrap());
-        a.modified = true;
+        a.ed.modified = true;
         // Reorder so the active husk (rec 0) sits at index 0 BEFORE the real
         // background tab (also rec 0) at index 1.
         a.move_tab(1, 0);
@@ -2438,7 +2438,7 @@ mod tests {
         let mut a = studio_in(&dir);
         a.session.async_writes = true;
         a.set_document(Document::from_svg(SVG, "drawing", None).unwrap());
-        a.modified = true;
+        a.ed.modified = true;
 
         // Trigger an async write from the frame loop (`due` becomes None while
         // `in_flight` becomes Some).
@@ -2468,7 +2468,7 @@ mod tests {
         assert!(dir.join("session.json").exists());
 
         // Also verify `flush_session()` waits when a write is in flight.
-        a.doc.shapes[0].params.angle = Some(25.0);
+        a.ed.doc.shapes[0].params.angle = Some(25.0);
         assert!(a.keep_session_at(SETTLE_S + 2.0, false, false).is_some());
         assert!(a.keep_session_at(SETTLE_S + 2.0 + SETTLE_S, false, false).is_none());
         a.flush_session();

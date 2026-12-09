@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use zigzag::document::{DEFAULT_MIN_STITCH_MM, HOOP_SIDE_MM, MIN_STITCH_MM};
 use zigzag::formats::{Lock, LockStyle, MACHINE_FORMATS};
 use zigzag::machine::profile::{self, Profile};
-use zigzag::{i18n::tr, tr};
+use zigzag::{i18n::tr, tr, trn};
 
 /// Light, dark, or whichever the system is in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,6 +110,9 @@ pub struct Prefs {
     /// Thread): on the GPU only, where its shader builds. Off, and on the
     /// CPU, they're drawn plainly. Kept from one launch to the next.
     pub realistic_thread: bool,
+    /// Shortcuts changed in Edit › Keyboard Shortcuts, by command id (""
+    /// takes a command's key away); the rest keep their defaults.
+    pub shortcuts: crate::shortcuts::Overrides,
     /// What draws the window, from the next launch.
     pub renderer: RendererChoice,
     /// The AI features: the Agent panel and the server agents connect to
@@ -118,6 +121,10 @@ pub struct Prefs {
     /// Run the server agents connect to (MCP), on this port. Read when the
     /// app starts; `--mcp-port`, `--no-mcp` and `ZIGZAG_MCP_PORT` win.
     pub agent_server: bool,
+    /// Let agents elsewhere (Claude.ai, cloud agents) work on the design
+    /// in front, through zigzag.diy, while signed in (see `remote`). Off
+    /// unless turned on.
+    pub remote_agents: bool,
     pub agent_port: u16,
     /// The sections that fold away (the machine window's Before You Sew
     /// and Machine Details, the MCP chip's Tools), by name: whether each
@@ -144,6 +151,13 @@ pub struct Prefs {
     /// Keep each document's chats with the agent on this computer (see
     /// `history`).
     pub agent_history: bool,
+    /// Where agents put the files they save or export when they're given
+    /// no folder (Settings › Agent › Exports): `None` for `Documents/ZigZag`
+    /// (see `exports_folder`).
+    pub exports_folder: Option<PathBuf>,
+    /// The folder the last export went to (a USB stick, often): where
+    /// Export's save panel opens next.
+    pub export_folder: Option<PathBuf>,
     /// Look for a newer ZigZag when it opens (and once a day).
     pub auto_update: bool,
     /// Download an update that's found, and check it, so it's ready to
@@ -156,6 +170,9 @@ pub struct Prefs {
     pub last_font: Option<String>,
     /// The thread chart colors are named from (Brother or Janome).
     pub thread_chart: crate::threads::Brand,
+    /// My Charts (Settings › General › Threads): the only charts menus,
+    /// search and names show. Empty: every chart (All Thread Charts).
+    pub my_charts: Vec<crate::threads::Brand>,
     /// How the last design was shared (license, editable, who can see it,
     /// how long a link lasts): what the next share starts with.
     pub share_defaults: Option<serde_json::Value>,
@@ -198,9 +215,11 @@ impl Default for Prefs {
             compact: crate::platform::COMPACT_FIRST,
             gpu: true,
             realistic_thread: true,
+            shortcuts: Default::default(),
             renderer: RendererChoice::Automatic,
             ai: true,
             agent_server: true,
+            remote_agents: false,
             agent_port: crate::mcp::DEFAULT_PORT,
             folds: Default::default(),
             agent_log: true,
@@ -210,11 +229,14 @@ impl Default for Prefs {
             teach_shape: crate::teach::Shape::Window,
             teach_cuts: true,
             agent_history: true,
+            exports_folder: None,
+            export_folder: None,
             auto_update: true,
             auto_download: true,
             seen_version: String::new(),
             last_font: None,
             thread_chart: Default::default(),
+            my_charts: Vec::new(),
             share_defaults: None,
             advanced: true,
             show_jumps: true,
@@ -228,7 +250,100 @@ impl Default for Prefs {
     }
 }
 
+/// The user's home directory, preferring `USERPROFILE` on Windows and `HOME` on Unix,
+/// ignoring empty or relative values before falling back.
+pub(crate) fn home_dir() -> Option<PathBuf> {
+    let vars: [&str; 2] = if cfg!(windows) {
+        ["USERPROFILE", "HOME"]
+    } else {
+        ["HOME", "USERPROFILE"]
+    };
+    vars.into_iter()
+        .filter_map(std::env::var_os)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .find(|h| h.is_absolute())
+}
+
+/// `Documents/ZigZag` in the home folder (the Documents folder the desktop
+/// names, on Linux): where agents' files go until another folder is
+/// chosen. (In tests, a folder of the tests' own.)
+pub(crate) fn default_exports_folder() -> Option<PathBuf> {
+    if cfg!(test) {
+        return Some(std::env::temp_dir().join(format!("zigzag-test-exports-{}", std::process::id())));
+    }
+    let home = home_dir()?;
+    Some(documents_in(&home, std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from)).join("ZigZag"))
+}
+
+/// Parse a shell-style double-quoted (or unquoted) value from an XDG
+/// `user-dirs.dirs` line, handling trailing comments and backslash escapes.
+fn parse_xdg_value(raw: &str) -> Option<String> {
+    let s = raw.trim();
+    if let Some(rest) = s.strip_prefix('"') {
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        let mut closed = false;
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => {
+                    if let Some(next) = chars.next() {
+                        out.push(next);
+                    }
+                }
+                '"' => {
+                    closed = true;
+                    break;
+                }
+                _ => out.push(c),
+            }
+        }
+        closed.then_some(out)
+    } else {
+        let end = s.find('#').unwrap_or(s.len());
+        let v = s[..end].trim();
+        (!v.is_empty()).then(|| v.to_string())
+    }
+}
+
+/// The Documents folder in `home`: on Linux and the like the one
+/// `user-dirs.dirs` names (a German desktop's is `Dokumente`), else
+/// `Documents`.
+fn documents_in(home: &std::path::Path, config: Option<PathBuf>) -> PathBuf {
+    let named = (!cfg!(any(target_os = "macos", target_os = "ios", windows)))
+        .then(|| {
+            config
+                .filter(|c| !c.as_os_str().is_empty() && c.is_absolute())
+                .unwrap_or_else(|| home.join(".config"))
+                .join("user-dirs.dirs")
+        })
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| {
+            // Shell file: last assignment wins.
+            t.lines().rev().find_map(|l| {
+                let v = parse_xdg_value(l.trim().strip_prefix("XDG_DOCUMENTS_DIR=")?)?;
+                let dir = if v == "$HOME" || v == "${HOME}" {
+                    home.to_path_buf()
+                } else if let Some(rest) = v.strip_prefix("$HOME/").or_else(|| v.strip_prefix("${HOME}/")) {
+                    home.join(rest.trim_start_matches('/'))
+                } else {
+                    PathBuf::from(v)
+                };
+                // (`$HOME/` alone is how a desktop says it has none.)
+                (dir.is_absolute() && dir != home).then_some(dir)
+            })
+        });
+    named.unwrap_or_else(|| home.join("Documents"))
+}
+
 impl Prefs {
+    /// Where agents put the files they save or export when they're given
+    /// a file name and no folder: the one chosen in Settings, else
+    /// `Documents/ZigZag`.
+    pub fn exports_folder(&self) -> Option<PathBuf> {
+        self.exports_folder.clone().or_else(default_exports_folder)
+    }
+
     /// The settings from last time; saved from now on.
     pub fn load() -> Prefs {
         let mut p = Self::load_from(crate::dock::config_file("settings.json"));
@@ -266,6 +381,7 @@ impl Prefs {
         else {
             return p;
         };
+        p.shortcuts = crate::shortcuts::load(&v["shortcuts"]);
         if let Some(code) = v["language"].as_str() {
             p.language = Some(code.to_string());
         }
@@ -330,6 +446,9 @@ impl Prefs {
         if let Some(on) = v["agent_server"].as_bool() {
             p.agent_server = on;
         }
+        if let Some(on) = v["remote_agents"].as_bool() {
+            p.remote_agents = on;
+        }
         for (name, open) in v["sections"].as_object().into_iter().flatten() {
             if let Some(open) = open.as_bool() {
                 p.folds.insert(name.clone(), open);
@@ -357,6 +476,12 @@ impl Prefs {
         if let Some(on) = v["agent_history"].as_bool() {
             p.agent_history = on;
         }
+        if let Some(dir) = v["exports_folder"].as_str().map(PathBuf::from).filter(|d| d.is_absolute()) {
+            p.exports_folder = Some(dir);
+        }
+        if let Some(dir) = v["export_folder"].as_str().map(PathBuf::from).filter(|d| d.is_absolute()) {
+            p.export_folder = Some(dir);
+        }
         if let Some(s) = v["seen_version"].as_str() {
             p.seen_version = s.to_string();
         }
@@ -372,6 +497,7 @@ impl Prefs {
         if let Some(b) = v["thread_chart"].as_str().and_then(crate::threads::Brand::from_id) {
             p.thread_chart = b;
         }
+        p.my_charts = crate::threads::charts_from_json(&v["my_charts"]);
         if v["share_defaults"].is_object() {
             p.share_defaults = Some(v["share_defaults"].clone());
         }
@@ -402,9 +528,11 @@ impl Prefs {
             "layout": if self.compact { "compact" } else { "standard" },
             "gpu": self.gpu,
             "realistic_thread": self.realistic_thread,
+            "shortcuts": self.shortcuts,
             "renderer": self.renderer.id(),
             "ai_features": self.ai,
             "agent_server": self.agent_server,
+            "remote_agents": self.remote_agents,
             "agent_port": self.agent_port,
             "sections": self.folds,
             "agent_log": self.agent_log,
@@ -413,7 +541,10 @@ impl Prefs {
             "teach_shape": self.teach_shape.key(),
             "teach_cuts": self.teach_cuts,
             "agent_history": self.agent_history,
+            "exports_folder": self.exports_folder,
+            "export_folder": self.export_folder,
             "thread_chart": self.thread_chart.id(),
+            "my_charts": crate::threads::charts_to_json(&self.my_charts),
             "share_defaults": self.share_defaults,
             "auto_update": self.auto_update,
             "auto_download": self.auto_download,
@@ -856,7 +987,90 @@ pub(crate) fn note(ui: &mut egui::Ui, text: &str) {
     });
 }
 
+/// A folder as it's shown in Settings: in the home folder, from `~`.
+pub(crate) fn shown_folder(dir: &std::path::Path) -> String {
+    match home_dir().and_then(|h| dir.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
+        Some(rest) if !rest.as_os_str().is_empty() => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),
+        _ => dir.display().to_string(),
+    }
+}
+
 /// A value that's shown, not changed (one of ZigZag's machines).
+impl Studio {
+    /// Settings › Agent › Agents Elsewhere: the agents let in, what each
+    /// may do and last did, with Revoke, and their latest calls.
+    fn agents_rows(&mut self, ui: &mut egui::Ui) {
+        if self.account.signed_in().is_none() {
+            return;
+        }
+        self.keep_agents_listed(false);
+        let p = pal_ui(ui);
+        let busy = self.agents.is_busy();
+        let mut revoke = None;
+        row(ui, tr("Agents"), |ui, _| {
+            ui.vertical(|ui| {
+                match &self.agents.list {
+                    None => {
+                        value(ui, tr("Looking…"));
+                    }
+                    Some((agents, _)) if agents.is_empty() => {
+                        value(ui, tr("No agents yet"));
+                    }
+                    Some((agents, _)) => {
+                        for a in agents {
+                            ui.horizontal(|ui| {
+                                value(ui, &a.name);
+                                let access = if a.edit { tr("Look and change") } else { tr("Look") };
+                                let when = match a.last_used {
+                                    Some(t) => tr!("last worked {ago}", ago = crate::remote::ago_ms(t)),
+                                    None => tr!("let in {ago}", ago = crate::remote::ago_ms(a.allowed)),
+                                };
+                                ui.label(egui::RichText::new(access).color(p.secondary));
+                                ui.label(egui::RichText::new(when).color(p.secondary));
+                                if ui
+                                    .add_enabled_ui(!busy, |ui| ui.small_button(tr("Revoke")))
+                                    .inner
+                                    .clicked()
+                                {
+                                    revoke = Some(a.id.clone());
+                                }
+                            });
+                        }
+                    }
+                }
+                if let Some(e) = &self.agents.error {
+                    ui.label(egui::RichText::new(e).color(p.error));
+                }
+            });
+        });
+        if let Some(id) = revoke {
+            self.revoke_agent(id);
+        }
+        if let Some((_, done)) = &self.agents.list
+            && !done.is_empty()
+        {
+            row(ui, tr("Latest"), |ui, _| {
+                ui.vertical(|ui| {
+                    for d in done.iter().take(8) {
+                        let line = tr!(
+                            "{agent}: {tool}, {ago}",
+                            agent = d.agent,
+                            tool = d.tool,
+                            ago = crate::remote::ago_ms(d.at)
+                        );
+                        let color = if d.ok { p.secondary } else { p.error };
+                        ui.label(egui::RichText::new(line).color(color));
+                    }
+                });
+            });
+        }
+        note(
+            ui,
+            tr("Revoke ends an agent's access at once; it can ask to be let in again. Signing out everywhere ends them all."),
+        );
+    }
+}
+
 fn value(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let p = pal_ui(ui);
     ui.label(egui::RichText::new(text).color(p.text))
@@ -884,33 +1098,71 @@ impl Studio {
         };
         let known = |id: &Option<String>| {
             id.as_deref()
-                .filter(|id| self.machines.find(id).is_some())
+                .filter(|id| self.ws.machines.find(id).is_some())
                 .map(str::to_string)
         };
         if known(&ui.machine).is_none() {
-            ui.machine = known(&self.doc.settings.machine)
-                .or_else(|| known(&self.machines.current))
+            ui.machine = known(&self.ed.doc.settings.machine)
+                .or_else(|| known(&self.ws.machines.current))
                 .or_else(|| profile::builtin().first().map(|p| p.id.clone()));
         }
         if ui.new_hoop == (0.0, 0.0) {
-            ui.new_hoop = self.doc.settings.hoop;
+            ui.new_hoop = self.ed.doc.settings.hoop;
         }
     }
 
     /// The thread chart colors are named from: kept, and it follows you
     /// to other computers when signed in (see `sync`).
     pub(crate) fn set_thread_chart(&mut self, b: crate::threads::Brand) {
-        self.view_tools.brand = b;
         if self.prefs.thread_chart != b {
             self.prefs.thread_chart = b;
             self.prefs.save();
+        }
+        self.brand = self.chart_in_use();
+    }
+
+    /// The chart colors are named from: the one chosen, if it's one of My
+    /// Charts (or every chart is shown), else the first of My Charts.
+    pub(crate) fn chart_in_use(&self) -> crate::threads::Brand {
+        let b = self.prefs.thread_chart;
+        match self.prefs.my_charts.first() {
+            Some(&first) if !self.prefs.my_charts.contains(&b) => first,
+            _ => b,
+        }
+    }
+
+    /// Show only these thread charts (empty: all of them). Kept, and it
+    /// follows you to other computers when signed in.
+    pub(crate) fn set_my_charts(&mut self, charts: Vec<crate::threads::Brand>) {
+        if self.prefs.my_charts != charts {
+            self.prefs.my_charts = charts;
+            self.prefs.save();
+        }
+        self.apply_my_charts();
+    }
+
+    /// Menus, search and names to My Charts, and the chart in use to one
+    /// of them.
+    pub(crate) fn apply_my_charts(&mut self) {
+        crate::threads::set_shown(&self.prefs.my_charts);
+        self.brand = self.chart_in_use();
+        self.keep_palette_shown();
+    }
+
+    /// The palette chosen, if it's a chart that isn't one of My Charts:
+    /// the chart in use instead.
+    pub(crate) fn keep_palette_shown(&mut self) {
+        if let crate::palettes::Source::Chart(b) = self.palettes.source
+            && !b.is_shown()
+        {
+            self.palettes.source = crate::palettes::Source::Chart(self.brand);
         }
     }
 
     /// Put how the app looks and draws to what the settings say.
     pub(crate) fn apply_prefs(&mut self) {
-        self.view_tools.brand = self.prefs.thread_chart;
-        self.view_tools.gpu_stitches = self.prefs.gpu;
+        self.apply_my_charts();
+        self.ws.view_tools.gpu_stitches = self.prefs.gpu;
         // (An appearance forced from outside, for screenshots, stays.)
         let forced = std::env::var_os("ZIGZAG_THEME").is_some()
             || std::env::var_os("THREADLINE_THEME").is_some();
@@ -944,18 +1196,31 @@ impl Studio {
 
     /// One of your machines as it now is, from Settings: kept, and the
     /// document in front, if it's set up for that machine, takes on what
-    /// changed (its hoop only if the machine no longer has it).
+    /// changed (a design's hoop only if the machine no longer has it; an
+    /// empty document's always, to the machine's default).
     pub(crate) fn update_machine(&mut self, p: Profile) {
         let id = p.id.clone();
-        if !self.machines.replace(p) {
+        if !self.ws.machines.replace(p) {
             return;
         }
-        self.machines.save();
-        if self.doc.settings.machine.as_deref() == Some(id.as_str())
-            && let Some(p) = self.machines.find(&id).cloned()
-        {
-            p.apply(&mut self.doc.settings, true);
-            self.hoop_custom = false;
+        self.ws.machines.save();
+        if let Some(p) = self.ws.machines.find(&id).cloned() {
+            if self.ed.doc.settings.machine.as_deref() == Some(id.as_str()) {
+                // A design (including one with reference images or history) stays
+                // in its hoop if the machine still has it; an empty blank tab
+                // moves to the machine's default hoop, as a new one would start in.
+                let keep_hoop = !self.tab_is_blank();
+                let old_hoop = self.ed.doc.settings.hoop;
+                p.apply(&mut self.ed.doc.settings, keep_hoop);
+                if !keep_hoop {
+                    p.apply(&mut self.ed.stable.settings, false);
+                    if self.ed.doc.settings.hoop != old_hoop {
+                        self.fit_pending = true;
+                    }
+                }
+                self.hoop_custom = false;
+            }
+            self.update_inactive_tabs_machine(&p);
         }
     }
 
@@ -1045,15 +1310,15 @@ impl Studio {
     fn settings_machines(&mut self, ui: &mut egui::Ui) {
         let top = ui.cursor().top();
         let p = pal_ui(ui);
-        let yours: Vec<Profile> = self.machines.yours().into_iter().cloned().collect();
+        let yours: Vec<Profile> = self.ws.machines.yours().into_iter().cloned().collect();
         // (The one shown: as chosen here, else the one in use, else the
         // first.)
         let selected = self
             .settings_ui
             .machine
             .clone()
-            .filter(|id| self.machines.is_yours(id))
-            .or_else(|| self.machines.current.clone().filter(|id| self.machines.is_yours(id)))
+            .filter(|id| self.ws.machines.is_yours(id))
+            .or_else(|| self.ws.machines.current.clone().filter(|id| self.ws.machines.is_yours(id)))
             .or_else(|| yours.first().map(|m| m.id.clone()));
         let mut select: Option<String> = None;
         let mut toggle_default: Option<String> = None;
@@ -1121,13 +1386,13 @@ impl Studio {
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let default = self.machines.default_machine().map(str::to_string);
+                let default = self.ws.machines.default_machine().map(str::to_string);
                 for m in &yours {
                     let on = selected.as_deref() == Some(m.id.as_str());
                     // Its name, then what it is (ZigZag's model: two of the
                     // same are named apart). How it's reached is on its page.
                     let line = self
-                        .machines
+                        .ws.machines
                         .model_of(m)
                         .map_or_else(|| tr("Custom machine").to_string(), |b| b.name.clone());
                     let is_default = default.as_deref() == Some(m.id.as_str());
@@ -1157,10 +1422,10 @@ impl Studio {
         if let Some((id, keep)) = renamed {
             let text = self.settings_ui.renaming.take().map(|r| r.1).unwrap_or_default();
             let text = text.trim();
-            let now = self.machines.find(&id).map(|m| m.name.clone());
+            let now = self.ws.machines.find(&id).map(|m| m.name.clone());
             if keep && !text.is_empty() && now.as_deref() != Some(text) {
-                if let Some(own) = self.machines.make_own(&id) {
-                    if let Some(mut m) = self.machines.find(&own).cloned() {
+                if let Some(own) = self.ws.machines.make_own(&id) {
+                    if let Some(mut m) = self.ws.machines.find(&own).cloned() {
                         m.name = text.to_string();
                         self.update_machine(m);
                     }
@@ -1173,19 +1438,19 @@ impl Studio {
         // on the default, back to Automatic. (Your only machine is the
         // default anyway.)
         if let Some(id) = toggle_default {
-            if self.machines.default.as_deref() == Some(id.as_str()) {
-                self.machines.default = None;
-                self.machines.save();
-            } else if self.machines.default_machine() != Some(id.as_str())
-                || self.machines.default.is_some()
+            if self.ws.machines.default.as_deref() == Some(id.as_str()) {
+                self.ws.machines.default = None;
+                self.ws.machines.save();
+            } else if self.ws.machines.default_machine() != Some(id.as_str())
+                || self.ws.machines.default.is_some()
             {
-                self.machines.default = Some(id.clone());
-                self.machines.save();
+                self.ws.machines.default = Some(id.clone());
+                self.ws.machines.save();
                 self.choose_machine(Some(&id));
             }
         }
         hline(ui);
-        let shown = selected.as_deref().and_then(|id| self.machines.find(id)).cloned();
+        let shown = selected.as_deref().and_then(|id| self.ws.machines.find(id)).cloned();
         if let Some(m) = shown {
             let room = (PANE_H - (ui.cursor().top() - top)).max(ROW_H);
             egui::ScrollArea::vertical()
@@ -1205,7 +1470,7 @@ impl Studio {
         match adding {
             // One of ZigZag's (another of one you have: yours, numbered).
             Some(Some(id)) => {
-                if let Some(id) = self.machines.add_model(&id) {
+                if let Some(id) = self.ws.machines.add_model(&id) {
                     self.settings_ui.machine = Some(id);
                 }
                 self.settings_ui.edit = None;
@@ -1213,15 +1478,15 @@ impl Studio {
             // One of your own: from the document's hoop, named first.
             Some(None) => {
                 let id = self
-                    .machines
-                    .add_from(tr("New Machine"), &self.doc.settings.clone());
+                    .ws.machines
+                    .add_from(tr("New Machine"), &self.ed.doc.settings.clone());
                 self.settings_ui.machine = Some(id.clone());
                 self.settings_ui.edit = Some((id, MachinePart::About));
             }
             None => {}
         }
         if remove && let Some(id) = selected.as_deref() {
-            self.machines.let_go(id);
+            self.ws.machines.let_go(id);
             self.settings_ui.machine = None;
             self.settings_ui.edit = None;
         }
@@ -1472,7 +1737,7 @@ impl Studio {
         if p.name.trim().is_empty() {
             p.name = was.name.clone();
         }
-        let mine = self.machines.is_mine(&was.id);
+        let mine = self.ws.machines.is_mine(&was.id);
         if mine && p != was {
             self.update_machine(p);
         }
@@ -1483,7 +1748,7 @@ impl Studio {
             self.settings_ui.edit = if now == Some(part) {
                 None
             } else {
-                self.machines.make_own(&was.id).map(|id| {
+                self.ws.machines.make_own(&was.id).map(|id| {
                     self.settings_ui.machine = Some(id.clone());
                     (id, part)
                 })
@@ -1495,6 +1760,7 @@ impl Studio {
         let mut prefs = self.prefs.clone();
         let mut units = self.dock.units;
         let gpu = self.gpu.is_some();
+        let mut open_keys = false;
 
         group(ui, tr("Language"), true);
         row(ui, tr("Language"), |ui, lid| {
@@ -1539,6 +1805,41 @@ impl Studio {
                 .response
                 .labelled_by(lid)
                 .on_hover_text(tr("What lengths are shown and typed in"));
+        });
+
+        group(ui, tr("Threads"), false);
+        row(ui, tr("Charts"), |ui, lid| {
+            use crate::threads::Brand;
+            let shown = match prefs.my_charts.as_slice() {
+                [] => tr("All Thread Charts").to_string(),
+                [b] => b.chart_name().to_string(),
+                v => trn!("{n} Thread Chart", "{n} Thread Charts", n = v.len()),
+            };
+            egui::ComboBox::from_id_salt("settings-charts")
+                .selected_text(shown)
+                .width(160.0)
+                .height(360.0)
+                // (Several may be ticked: it stays open.)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show_ui(ui, |ui| {
+                    if ui.selectable_label(prefs.my_charts.is_empty(), tr("All Thread Charts")).clicked() {
+                        prefs.my_charts.clear();
+                    }
+                    ui.separator();
+                    for b in Brand::all() {
+                        let mut on = prefs.my_charts.contains(&b);
+                        if ui.checkbox(&mut on, b.chart_name()).changed() {
+                            if on {
+                                prefs.my_charts.push(b);
+                            } else {
+                                prefs.my_charts.retain(|&x| x != b);
+                            }
+                        }
+                    }
+                })
+                .response
+                .labelled_by(lid)
+                .on_hover_text(tr("The thread charts you use: menus, search and thread names show only these"));
         });
 
         group(ui, tr("Panels"), false);
@@ -1607,6 +1908,11 @@ impl Studio {
             ui,
             tr("Compact has slimmer bars, and panels that fit a narrow dock, leaving more of the window to your design."),
         );
+
+        group(ui, tr("Shortcuts"), false);
+        if crate::dialog::secondary(ui, tr("Keyboard Shortcuts…")).clicked() {
+            open_keys = true;
+        }
 
         group(ui, tr("Zoom Keys"), false);
         for n in 0..2 {
@@ -1719,6 +2025,9 @@ impl Studio {
             }
         }
 
+        if open_keys {
+            self.open_keys_dialog();
+        }
         if units != self.dock.units {
             self.set_units(units);
         }
@@ -1815,6 +2124,37 @@ impl Studio {
             ui,
             tr("Each design's chats with the agent, kept in ZigZag's settings folder (not in the file). A design's last chat comes back with it for a day; older ones are under the clock in the Agent panel."),
         );
+        let exports = prefs.exports_folder();
+        let mut choose = false;
+        row(ui, tr("Exports"), |ui, lid| {
+            let shown = exports.as_deref().map_or_else(|| tr("None").to_string(), shown_folder);
+            let color = pal_ui(ui).text;
+            // Place the buttons right-to-left first so long folder paths
+            // truncate cleanly instead of pushing Choose… / Default off-screen.
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if prefs.exports_folder.is_some()
+                    && ui
+                        .button(tr("Default"))
+                        .on_hover_text(tr("Back to Documents/ZigZag"))
+                        .clicked()
+                {
+                    prefs.exports_folder = None;
+                }
+                choose = ui.button(tr("Choose…")).clicked();
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let r = ui
+                        .add(egui::Label::new(egui::RichText::new(&shown).color(color)).truncate())
+                        .labelled_by(lid);
+                    if let Some(dir) = &exports {
+                        r.on_hover_text(dir.display().to_string());
+                    }
+                });
+            });
+        });
+        note(
+            ui,
+            tr("Where agents put the files they save or export when you don't say where: the Agent panel's and those connected to the Agent Server."),
+        );
         if clear {
             self.agent.store.clear();
             self.agent.forget_kept();
@@ -1862,6 +2202,20 @@ impl Studio {
             tr("A change to the server takes effect the next time ZigZag opens."),
         );
 
+        group(ui, tr("Agents Elsewhere"), false);
+        row(ui, tr("Connections"), |ui, _| {
+            ui.checkbox(&mut prefs.remote_agents, tr("Allow remote agents"));
+        });
+        note(
+            ui,
+            tr("For Claude.ai, ChatGPT and agents running in the cloud, through zigzag.diy: add https://api.zigzag.diy/mcp as a connector there and allow it. They work on the design in front while ZigZag is open, and can't open or save files on this computer or send to your machine."),
+        );
+        let said = self.remote_said(prefs.remote_agents);
+        row(ui, tr("Status"), |ui, lid| {
+            value(ui, &said).labelled_by(lid);
+        });
+        self.agents_rows(ui);
+
         group(ui, tr("Log"), false);
         let mut show = false;
         row(ui, tr("Tool calls"), |ui, _| {
@@ -1891,12 +2245,41 @@ impl Studio {
                 self.apply_agent_log();
             }
         }
+        // (After the settings above are kept: on Windows the folder is
+        // chosen, and kept, before this returns.)
+        if choose {
+            let start = exports.filter(|d| d.is_dir());
+            self.file_dialog(
+                crate::file_dialog::Request::folder().directory(start),
+                crate::file_dialog::Then::ExportsFolder,
+            );
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Documents folder is the one the desktop names, on Linux.
+    #[test]
+    fn documents_is_the_desktops() {
+        let dir = std::env::temp_dir().join(format!("zigzag-user-dirs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let home = std::path::Path::new("/home/ana");
+        std::fs::write(dir.join("user-dirs.dirs"), "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Schreibtisch\"\nXDG_DOCUMENTS_DIR=\"$HOME/Dokumente\"\n").unwrap();
+        let named = documents_in(home, Some(dir.clone()));
+        if cfg!(any(target_os = "macos", target_os = "ios", windows)) {
+            assert_eq!(named, home.join("Documents"));
+        } else {
+            assert_eq!(named, home.join("Dokumente"));
+            // None named, or one that's the home folder itself: Documents.
+            std::fs::write(dir.join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"$HOME/\"\n").unwrap();
+            assert_eq!(documents_in(home, Some(dir.clone())), home.join("Documents"));
+        }
+        assert_eq!(documents_in(home, Some(dir.join("none"))), home.join("Documents"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn settings_are_remembered_and_odd_ones_ignored() {
@@ -1925,6 +2308,11 @@ mod tests {
         p.agent_port = 9000;
         p.agent_log = false;
         p.agent_prompts = false;
+        assert_eq!(p.exports_folder, None, "Documents/ZigZag until another is chosen");
+        assert_eq!(p.exports_folder(), default_exports_folder());
+        let chosen = std::env::temp_dir().join("zigzag-chosen-exports");
+        p.exports_folder = Some(chosen.clone());
+        assert_eq!(p.exports_folder(), Some(chosen));
         assert!(!p.teaching, "teaching mode is off until it's turned on");
         p.teach_shape = crate::teach::Shape::Vertical;
         p.auto_update = false;
@@ -1956,12 +2344,13 @@ mod tests {
         // as it comes.
         std::fs::write(
             &file,
-            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan"}"#,
+            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan","exports_folder":"relative/dir"}"#,
         )
         .unwrap();
         let odd = Prefs::load_from(Some(file.clone()));
         assert!(odd.folds.is_empty());
         assert!(odd.advanced, "settings that don't say: every setting");
+        assert_eq!(odd.exports_folder, None, "a folder that isn't absolute");
         assert!(!odd.compact, "a layout that isn't offered");
         std::fs::write(
             &file,
@@ -1984,52 +2373,105 @@ mod tests {
     fn a_machine_changed_in_settings_reaches_the_document_set_up_for_it() {
         let mut s = Studio::with_file(None, None);
         // One of your own, from the document as it is: its hoop.
-        s.doc.settings.hoop = (150.0, 220.0);
-        let id = s.machines.add_from("Shop Tajima", &s.doc.settings.clone());
+        s.ed.doc.settings.hoop = (150.0, 220.0);
+        let id = s.ws.machines.add_from("Shop Tajima", &s.ed.doc.settings.clone());
         s.choose_machine(Some(&id));
-        assert_eq!(s.doc.settings.hoop, (150.0, 220.0));
-        assert_eq!(s.doc.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
+        assert_eq!(s.ed.doc.settings.hoop, (150.0, 220.0));
+        assert_eq!(s.ed.doc.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
         // In Settings it's told it drops short stitches, wants triangle
         // locks and has another hoop: the document follows the first two,
         // and stays in the hoop it's in.
-        let mut p = s.machines.find(&id).unwrap().clone();
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
         p.min_stitch_mm = Some(0.4);
         p.lock = Some(Lock::new(LockStyle::Triangle, 0.5, 3));
         p.hoops.push((300.0, 200.0));
         p.format = profile::machine_format("dst");
         s.update_machine(p);
-        assert_eq!(s.doc.settings.min_stitch_mm, 0.4);
-        assert_eq!(s.doc.settings.lock.style, LockStyle::Triangle);
-        assert_eq!(s.doc.settings.hoop, (150.0, 220.0));
+        assert_eq!(s.ed.doc.settings.min_stitch_mm, 0.4);
+        assert_eq!(s.ed.doc.settings.lock.style, LockStyle::Triangle);
+        assert_eq!(s.ed.doc.settings.hoop, (150.0, 220.0));
         assert_eq!(s.machine().and_then(|m| m.format), Some("dst"));
         // The hoop it's in taken away: it moves to the machine's default.
-        let mut p = s.machines.find(&id).unwrap().clone();
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
         p.hoops.retain(|&h| !profile::same_hoop(h, (150.0, 220.0)));
         p.default_hoop = p.hoops[0];
         s.update_machine(p);
-        assert_eq!(s.doc.settings.hoop, (300.0, 200.0));
+        assert_eq!(s.ed.doc.settings.hoop, (300.0, 200.0));
+        // Another hoop chosen for new documents: the empty document in
+        // front starts in it too, though it still has the old one.
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
+        p.hoops.push((100.0, 200.0));
+        p.default_hoop = (100.0, 200.0);
+        s.update_machine(p);
+        assert_eq!(s.ed.doc.settings.hoop, (100.0, 200.0));
+        assert_eq!(s.blank_document().settings.hoop, (100.0, 200.0));
+        // A design stays in the hoop it's in.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
+        s.ed.doc.shapes = zigzag::document::Document::from_svg(svg, "sq", None).unwrap().shapes;
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
+        p.default_hoop = (300.0, 200.0);
+        s.update_machine(p);
+        assert_eq!(s.ed.doc.settings.hoop, (100.0, 200.0));
+        s.ed.doc.shapes.clear();
         // A document on another machine is left alone; and ZigZag's own
         // machines aren't changed from here.
         s.choose_machine(Some("brother-5x7"));
-        let mut p = s.machines.find(&id).unwrap().clone();
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
         p.min_stitch_mm = Some(0.6);
         s.update_machine(p);
-        assert_eq!(s.doc.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
-        let mut builtin = s.machines.find("melco-summit").unwrap().clone();
+        assert_eq!(s.ed.doc.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
+        let mut builtin = s.ws.machines.find("melco-summit").unwrap().clone();
         builtin.min_stitch_mm = Some(0.9);
         s.update_machine(builtin);
         assert_eq!(
-            s.machines.find("melco-summit").unwrap().min_stitch_mm,
+            s.ws.machines.find("melco-summit").unwrap().min_stitch_mm,
             Some(0.4)
         );
         // A copy of one of ZigZag's is yours to change.
-        let copy = s.machines.duplicate("melco-summit").unwrap();
-        assert!(s.machines.is_mine(&copy));
-        let c = s.machines.find(&copy).unwrap();
+        let copy = s.ws.machines.duplicate("melco-summit").unwrap();
+        assert!(s.ws.machines.is_mine(&copy));
+        let c = s.ws.machines.find(&copy).unwrap();
         assert_eq!(
             (c.name.as_str(), c.min_stitch_mm, c.format),
             ("Melco Summit copy", Some(0.4), Some("exp"))
         );
         assert!(!c.tested && c.source.is_empty());
+    }
+
+    #[test]
+    fn xdg_value_parser_handles_comments_escapes_and_home_boundaries() {
+        assert_eq!(
+            parse_xdg_value(r#""$HOME/My \"Docs\"" # trailing comment"#).as_deref(),
+            Some(r#"$HOME/My "Docs""#)
+        );
+        assert_eq!(
+            parse_xdg_value(r#""${HOME}/Dokumente""#).as_deref(),
+            Some("${HOME}/Dokumente")
+        );
+        assert_eq!(parse_xdg_value(r#""unclosed"#), None);
+        assert_eq!(parse_xdg_value("$HOME/Docs # comment").as_deref(), Some("$HOME/Docs"));
+    }
+
+    #[test]
+    fn update_machine_preserves_hoop_on_tab_with_reference_image() {
+        let mut s = Studio::with_file(None, None);
+        s.ed.doc.settings.hoop = (150.0, 220.0);
+        let id = s.ws.machines.add_from("Ref Machine", &s.ed.doc.settings.clone());
+        s.choose_machine(Some(&id));
+        // Simulate a design that only has a reference image so far (no stitched shapes yet).
+        let ref_svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><image width="50" height="50" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="/></svg>"#;
+        s.ed.doc.references = zigzag::document::Document::from_svg(ref_svg, "ref", None)
+            .unwrap()
+            .references;
+        assert!(!s.ed.doc.references.is_empty());
+        let mut p = s.ws.machines.find(&id).unwrap().clone();
+        p.hoops.push((300.0, 200.0));
+        p.default_hoop = (300.0, 200.0);
+        s.update_machine(p);
+        assert_eq!(
+            s.ed.doc.settings.hoop,
+            (150.0, 220.0),
+            "tab with a reference image is not blank and must keep its hoop"
+        );
     }
 }

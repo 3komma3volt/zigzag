@@ -107,19 +107,19 @@ impl Studio {
 
     /// The view's zoom in percent: 100 is the design's real size.
     pub(crate) fn zoom_percent(&self) -> f32 {
-        self.view.scale / self.zoom.points_per_mm() * 100.0
+        self.ws.view.scale / self.zoom.points_per_mm() * 100.0
     }
 
     /// Zoom to `percent` of the real size, keeping the design point under
     /// `anchor` (the canvas's middle when it's `None`) where it is.
     pub(crate) fn zoom_to_percent(&mut self, percent: f32, anchor: Option<Pos2>) {
-        let rect = self.canvas_rect;
+        let rect = self.ws.canvas_rect;
         if rect.width() <= 0.0 || !percent.is_finite() || percent <= 0.0 {
             return;
         }
         let want = self.zoom.points_per_mm() * percent / 100.0;
         let at = anchor.filter(|p| rect.contains(*p)).unwrap_or(rect.center());
-        self.view.zoom_at(rect, at, want / self.view.scale);
+        self.ws.view.zoom_at(rect, at, want / self.ws.view.scale);
     }
 
     /// A zoom key (1, 2, 3, or View › Actual Size): to `percent`, about
@@ -129,7 +129,7 @@ impl Studio {
             && (went - percent).abs() < 0.01
             && (self.zoom_percent() - percent).abs() < 0.5
         {
-            self.view = view;
+            self.ws.view = view;
             self.zoom.back = None;
             return;
         }
@@ -137,7 +137,7 @@ impl Studio {
         // before either.)
         let from = match self.zoom.back {
             Some((view, went)) if (self.zoom_percent() - went).abs() < 0.5 => view,
-            _ => self.view,
+            _ => self.ws.view,
         };
         self.zoom_to_percent(percent, self.zoom.pointer);
         self.zoom.back = Some((from, percent));
@@ -216,9 +216,12 @@ impl Studio {
                     }
                 }
                 menu_separator(ui);
-                let fit_key = ui
-                    .ctx()
-                    .format_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Num0));
+                let fit_key = self
+                    .shortcut_for_action(crate::commands::Action::ZoomFit, Some(crate::commands::Sc {
+                        key: egui::Key::Num0, cmd: true, shift: false, alt: false,
+                    }))
+                    .map(|sc| ui.ctx().format_shortcut(&sc.egui()))
+                    .unwrap_or_default();
                 if menu_row(ui, RowIcon::None, tr("Zoom to Fit"), &fit_key, false, true).clicked() {
                     fit = true;
                     ui.close();
@@ -404,15 +407,15 @@ mod tests {
         let s = h.state();
         // (No display in a test: 96 of the system's points to an inch.)
         assert!(!s.screen_measured());
-        assert!((s.view.scale - 96.0 / 25.4).abs() < 0.01, "{}", s.view.scale);
+        assert!((s.ws.view.scale - 96.0 / 25.4).abs() < 0.01, "{}", s.ws.view.scale);
         assert!((s.zoom_percent() - 100.0).abs() < 0.01);
     }
 
     #[test]
     fn a_zoom_key_goes_about_the_pointer_and_the_same_key_again_goes_back() {
         let mut h = studio();
-        let before = h.state().view;
-        let rect = h.state().canvas_rect;
+        let before = h.state().ws.view;
+        let rect = h.state().ws.canvas_rect;
         let at = rect.center() + Vec2::new(120.0, -60.0);
         h.hover_at(at);
         h.run_steps(2);
@@ -420,7 +423,7 @@ mod tests {
         h.key_press(Key::Num3);
         h.run_steps(2);
         assert!((h.state().zoom_percent() - 600.0).abs() < 0.5, "{}", h.state().zoom_percent());
-        let v = h.state().view;
+        let v = h.state().ws.view;
         assert!(v.to_design(rect, at).dist(under) < 0.01, "the point under the pointer stays");
         // 1 from there, then 1 again: back to the view before either.
         h.key_press(Key::Num1);
@@ -428,7 +431,7 @@ mod tests {
         assert!((h.state().zoom_percent() - 100.0).abs() < 0.5);
         h.key_press(Key::Num1);
         h.run_steps(2);
-        let after = h.state().view;
+        let after = h.state().ws.view;
         assert!((after.scale - before.scale).abs() < 1e-4 && after.center.dist(before.center) < 1e-6);
         // 2 is the zoom Settings gives it.
         h.state_mut().prefs.zoom_keys[0] = 250;

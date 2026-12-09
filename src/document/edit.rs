@@ -399,10 +399,27 @@ impl Document {
             }
         }
         // Stitches edited by hand turn and stretch with their object (they're
-        // kept from its origin, as a direction line is).
+        // kept from its origin, as a direction line is). Live BX lettering is
+        // already laid out with the text element's new `abs_transform()` by
+        // `import()` above, so only transform stored stitches when the shape is
+        // not live BX lettering (hand-edited shapes, or BX text whose font is
+        // not installed locally).
         if (m[0], m[1], m[2], m[3]) != (1.0, 0.0, 0.0, 1.0) {
-            for s in self.shapes.iter_mut().filter(|s| affected.contains(s.id.as_str())) {
-                if let Some(edited) = &s.stitches {
+            let live_bx: Vec<bool> = (0..self.shapes.len())
+                .map(|i| {
+                    affected.contains(self.shapes[i].id.as_str())
+                        && self.shapes[i].stitches.is_some()
+                        && self.is_lettering(i)
+                        && self
+                            .lettering(i)
+                            .is_some_and(|t| crate::formats::bx::is_stitch_font(&t.font))
+                })
+                .collect();
+            for (i, s) in self.shapes.iter_mut().enumerate() {
+                if affected.contains(s.id.as_str())
+                    && !live_bx[i]
+                    && let Some(edited) = &s.stitches
+                {
                     s.stitches = edited.turned([m[0], m[1], m[2], m[3]]);
                 }
             }

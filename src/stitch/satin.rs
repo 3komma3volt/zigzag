@@ -117,13 +117,13 @@ pub const UNDERLAY_INSET: f64 = 4.0;
 /// Zigzag underlay peak spacing, units.
 const ZIGZAG_UNDERLAY_SPACING: f64 = 30.0;
 
-struct Arc<'a> {
+pub(crate) struct Arc<'a> {
     pts: &'a [P],
     cum: Vec<f64>,
 }
 
 impl<'a> Arc<'a> {
-    fn new(pts: &'a [P]) -> Self {
+    pub(crate) fn new(pts: &'a [P]) -> Self {
         let mut cum = Vec::with_capacity(pts.len());
         let mut s = 0.0;
         for (i, p) in pts.iter().enumerate() {
@@ -137,7 +137,7 @@ impl<'a> Arc<'a> {
     fn len(&self) -> f64 {
         *self.cum.last().unwrap_or(&0.0)
     }
-    fn at(&self, s: f64) -> P {
+    pub(crate) fn at(&self, s: f64) -> P {
         let n = self.pts.len();
         if n == 1 {
             return self.pts[0];
@@ -480,9 +480,15 @@ fn flat_start(r: &Rails, comp: &[Polyline]) -> Option<Rails> {
     let margin = FACE_TURNING * long;
     let moved = |(sa, sb): (f64, f64)| (sa - cut.0, sb - cut.1);
     let (na, nb) = (Arc::new(&a), Arc::new(&b));
-    let nearest = |arc: &Arc, p: P| -> f64 {
+    let reach = 2.0 * (long + width);
+    let nearest = |arc: &Arc, p: P, around: f64| -> f64 {
         let mut best = (f64::INFINITY, 0.0);
         for (i, w) in arc.pts.windows(2).enumerate() {
+            // (Not a part of the rail far along it: a column that bends
+            // back on itself has it near, but it isn't across.)
+            if arc.cum[i + 1] < around - reach || arc.cum[i] > around + reach {
+                continue;
+            }
             let e = w[1] - w[0];
             let len2 = e.dot(e);
             let t = if len2 > 0.0 {
@@ -501,7 +507,7 @@ fn flat_start(r: &Rails, comp: &[Polyline]) -> Option<Rails> {
     let from = (1..steps)
         .map(|i| {
             let sa = na.len() * i as f64 / steps as f64;
-            (sa, nearest(&nb, na.at(sa)))
+            (sa, nearest(&nb, na.at(sa), sa))
         })
         .find(|&(sa, sb)| sa > 1.0 && sb > 1.0 && sb < nb.len() - 1.0 && (sa + sb) * 0.5 >= margin);
     let mut sync: Vec<(f64, f64)> = from.into_iter().collect();
@@ -1522,6 +1528,19 @@ pub fn strip(r: &Rails, t0: f64, t1: f64) -> Rails {
     }
 }
 
+/// Whether left of the way a closed line runs is its inside (y down: it
+/// runs anticlockwise on screen). Where [`rails_from_centerline_at`] puts a
+/// closed line's position 1, whichever way it runs, so an edit that closes
+/// an open line can keep its satin on the side it was (see
+/// `Document::keep_satin_side`).
+pub fn left_is_inside(ring: &[P]) -> bool {
+    let (Some(&first), Some(&last)) = (ring.first(), ring.last()) else {
+        return true;
+    };
+    ring.windows(2).map(|w| crate::geom::cross(w[0], w[1])).sum::<f64>() + crate::geom::cross(last, first)
+        <= 0.0
+}
+
 /// Rails for a satin of `width` along a single centerline.
 pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
     rails_from_centerline_at(line, closed, width, 0.5)
@@ -1533,7 +1552,8 @@ pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
 /// the way it runs (y down: up, for a line drawn left to right).
 pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: f64) -> Rails {
     let mut base: Polyline = line.to_vec();
-    if closed && base.len() > 2 {
+    let closed = closed && base.len() > 2;
+    if closed {
         base.push(base[0]);
     }
     // Resample finely so offset rails follow curves smoothly.
@@ -1551,7 +1571,7 @@ pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: 
     let half = width * 0.5;
     // (How far the column's middle is left of the line; `perp` is right.)
     let mut left = (position - 0.5) * width;
-    if closed && c.windows(2).map(|w| crate::geom::cross(w[0], w[1])).sum::<f64>() > 0.0 {
+    if closed && !left_is_inside(&c) {
         left = -left;
     }
     let tangent = |i: usize| -> P {

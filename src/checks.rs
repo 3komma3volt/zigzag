@@ -167,7 +167,7 @@ impl StitchIndex {
         s.a.lerp(s.b, t).dist(q) <= r
     }
 
-    fn near_any(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
+    fn visit_near(&self, q: P, mut f: impl FnMut(&Seg) -> bool) -> bool {
         if self.gw > 0 && self.gh > 0 {
             let qx = ((q.x - self.origin.x) / self.cell).floor() as i64;
             let qy = ((q.y - self.origin.y) / self.cell).floor() as i64;
@@ -180,8 +180,7 @@ impl StitchIndex {
                     let row = cy as usize * self.gw;
                     for cx in x0..=x1 {
                         for &si in &self.grid[row + cx as usize] {
-                            let s = &self.segs[si];
-                            if pred(s) && Self::near(q, s) {
+                            if f(&self.segs[si]) {
                                 return true;
                             }
                         }
@@ -190,12 +189,15 @@ impl StitchIndex {
             }
         }
         for &si in &self.overflow {
-            let s = &self.segs[si];
-            if pred(s) && Self::near(q, s) {
+            if f(&self.segs[si]) {
                 return true;
             }
         }
         false
+    }
+
+    fn near_any(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
+        self.visit_near(q, |s| pred(s) && Self::near(q, s))
     }
 
     fn near_two(&self, q: P, mut pred: impl FnMut(&Seg) -> bool) -> bool {
@@ -419,6 +421,9 @@ fn exposed_travel_with(design: &Design, index: &OnceCell<Option<StitchIndex>>) -
         let Some(&base) = bases.get(t.block).and_then(|b| b.get(t.run)) else {
             continue;
         };
+        if pts.is_empty() {
+            continue;
+        }
         let (from, to) = (t.from.min(pts.len() - 1), t.to.min(pts.len() - 1));
         if to <= from {
             continue;
@@ -695,7 +700,7 @@ fn travel_seen_of(
                 // (Under a thread sewn after it: one passing within half
                 // a thread's width. A fill's rows 0.45 mm apart cover all
                 // of it; an open fill's a millimetre apart, half.)
-                if idx.near_any(q, |s| s.first >= g1 && StitchIndex::within(q, s, BURIED)) {
+                if idx.visit_near(q, |s| s.first >= g1 && StitchIndex::within(q, s, BURIED)) {
                     seen.hidden_mm += mm;
                     seen.pieces.push((a, b, -1.0));
                     continue;
@@ -703,7 +708,7 @@ fn travel_seen_of(
                 // The stitch it lies on: the last sewn before it there.
                 // (Its order, which way it runs, its thread.)
                 let mut top: Option<(usize, P, [u8; 3])> = None;
-                idx.near_any(q, |s| {
+                idx.visit_near(q, |s| {
                     // (The test comes before the distance's: ask both.)
                     if s.last <= g0
                         && top.is_none_or(|t| s.first > t.0)
@@ -884,7 +889,7 @@ pub fn machine_issues(design: &Design, opt: &PlanOptions) -> Vec<Issue> {
             p.1 += crate::geom::polyline_length(&run.pts);
             for (k, &q) in run.pts.iter().enumerate() {
                 let cell = spot_of(q);
-                let count = match in_grid(cell).filter(|_| dense) {
+                let count = match if dense { in_grid(cell) } else { None } {
                     Some(c) => &mut grid[c],
                     None => sparse.entry(cell).or_insert(0),
                 };
@@ -1026,7 +1031,7 @@ pub fn machine_issues(design: &Design, opt: &PlanOptions) -> Vec<Issue> {
     // (In the order they filled: the same spots said the same way each
     // time. Whose a spot is: the point's that filled it.)
     for (cell, (bi, ri, k)) in piled {
-        let count = match in_grid(cell).filter(|_| dense) {
+        let count = match if dense { in_grid(cell) } else { None } {
             Some(c) => grid[c],
             None => sparse.get(&cell).copied().unwrap_or(0),
         };
@@ -1109,7 +1114,7 @@ enum Facts {
 
 /// `measure`'s result for a shape's geometry (and `settings`, when they
 /// matter), from the last time it was asked if it was.
-fn facts(geometry: &Geometry, settings: Option<&str>, measure: impl FnOnce() -> Facts) -> Facts {
+fn facts(geometry: &Geometry, settings: Option<u64>, measure: impl FnOnce() -> Facts) -> Facts {
     use std::hash::{Hash, Hasher};
     static MEMO: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, Facts>>> =
         std::sync::OnceLock::new();
@@ -1133,12 +1138,25 @@ fn facts(geometry: &Geometry, settings: Option<&str>, measure: impl FnOnce() -> 
     f
 }
 
+fn satin_facts_key(tag: u8, s: &Shape, narrow_satin: f64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    tag.hash(&mut h);
+    s.outline.hash(&mut h);
+    s.part.hash(&mut h);
+    s.joined.hash(&mut h);
+    s.params.hash_canonical(&mut h);
+    let ns = if narrow_satin == 0.0 { 0.0f64.to_bits() } else { narrow_satin.to_bits() };
+    ns.hash(&mut h);
+    h.finish()
+}
+
 /// How wide satin shape `s` is: its widest and mean width, mm, and the
 /// share of its length that's too narrow (see [`Facts::Satin`]). None if
 /// nothing of it is a column.
 fn satin_widths(s: &Shape, opt: &PlanOptions) -> Option<(f64, f64, f64)> {
-    let settings = format!("{:?} {}", s.params, opt.narrow_satin);
-    let found = facts(&s.geometry, Some(&settings), || {
+    let settings = satin_facts_key(1, s, opt.narrow_satin);
+    let found = facts(&s.geometry, Some(settings), || {
         // Each width across a column with the length of column it stands
         // for (mm, mm): a long stem counts for more than a serif's short
         // tip.
@@ -1177,8 +1195,8 @@ fn satin_widths(s: &Shape, opt: &PlanOptions) -> Option<(f64, f64, f64)> {
 /// where it would have a warning of its own: changed to it and back, each
 /// said to use the other.)
 fn sews_as_satin(s: &Shape, opt: &PlanOptions) -> bool {
-    let settings = format!("as satin {:?} {}", s.params, opt.narrow_satin);
-    let found = facts(&s.geometry, Some(&settings), || {
+    let settings = satin_facts_key(2, s, opt.narrow_satin);
+    let found = facts(&s.geometry, Some(settings), || {
         let mut satin = s.clone();
         satin.params.kind = Some(Kind::Satin);
         let wide_enough = satin_widths(&satin, opt)

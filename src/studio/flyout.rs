@@ -10,137 +10,12 @@
 //! group off into a small floating toolbar of its own.
 
 use crate::app::{Studio, Tool};
+pub use zigzag::editor::tools::strip::*;
 use crate::icons::{self, Icon};
 use crate::theme::{icon_button, pal_ui};
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use zigzag::i18n::{tr, trc};
 use zigzag::tr;
-
-/// One tool of a group: (tool, name, key, icon). (Its name is translated
-/// where it's shown, as `trc("tool", name)`, like the names in
-/// `commands::TOOLS`; "Tool" is put after it there.)
-type Entry = (Tool, &'static str, &'static str, Icon);
-
-/// The tools that select parts of things: points, by hand or by a loop.
-pub const DIRECT_GROUP: [Entry; 2] = [
-    (Tool::Direct, "Direct Selection", "A", Icon::Direct),
-    (Tool::Lasso, "Lasso", "Q", Icon::Lasso),
-];
-
-/// Illustrator's Pen group, and its Curvature tool.
-pub const PEN_GROUP: [Entry; 6] = [
-    (Tool::Pen, "Pen", "P", Icon::Pen),
-    (Tool::Curvature, "Curvature", "Shift+`", Icon::Curvature),
-    (Tool::Column, "Satin Column", "Shift+P", Icon::Column),
-    (Tool::AddAnchor, "Add Anchor Point", "+", Icon::PenAdd),
-    (
-        Tool::DeleteAnchor,
-        "Delete Anchor Point",
-        "-",
-        Icon::PenDelete,
-    ),
-    (Tool::Anchor, "Anchor Point", "Shift+C", Icon::AnchorPoint),
-];
-
-/// VectorCraft's Brush group: the brushes and the path clean-up tools.
-pub const BRUSH_GROUP: [Entry; 5] = [
-    (Tool::Brush, "Brush", "B", Icon::Brush),
-    (Tool::Blob, "Blob Brush", "Shift+B", Icon::BlobBrush),
-    (Tool::Smooth, "Smooth", "", Icon::Smooth),
-    (Tool::PathEraser, "Path Eraser", "", Icon::PathEraser),
-    (Tool::Join, "Join", "", Icon::Join),
-];
-
-/// The tools that make shapes out of shapes: joining their parts, and
-/// cutting them.
-pub const BUILD_GROUP: [Entry; 4] = [
-    (Tool::ShapeBuilder, "Shape Builder", "Shift+M", Icon::ShapeBuilder),
-    (Tool::Eraser, "Eraser", "Shift+E", Icon::Eraser),
-    (Tool::Scissors, "Scissors", "", Icon::Scissors),
-    (Tool::Knife, "Knife", "K", Icon::Knife),
-];
-
-/// Illustrator's Eyedropper group: the tools that read the design.
-pub const SAMPLE_GROUP: [Entry; 2] = [
-    (Tool::Eyedropper, "Eyedropper", "E", Icon::Eyedropper),
-    (Tool::Measure, "Measure", "I", Icon::Measure),
-];
-
-/// Text, anywhere or along a path.
-pub const TYPE_GROUP: [Entry; 2] = [
-    (Tool::Text, "Type", "T", Icon::Text),
-    (Tool::TypeOnPath, "Type on a Path", "", Icon::TypeOnPath),
-];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Group {
-    Direct,
-    Pen,
-    Shape,
-    Brush,
-    Build,
-    Sample,
-    Type,
-}
-
-impl Group {
-    /// The groups of tools (the shapes' is of kinds of one tool).
-    const OF_TOOLS: [Group; 6] = [
-        Group::Direct,
-        Group::Pen,
-        Group::Brush,
-        Group::Build,
-        Group::Sample,
-        Group::Type,
-    ];
-
-    fn title(self) -> &'static str {
-        match self {
-            Group::Direct => tr("Direct Selection Tools"),
-            Group::Pen => tr("Pen Tools"),
-            Group::Shape => tr("Shape Tools"),
-            Group::Brush => tr("Brush Tools"),
-            Group::Build => tr("Shape Builder Tools"),
-            Group::Sample => tr("Eyedropper Tools"),
-            Group::Type => tr("Type Tools"),
-        }
-    }
-
-    /// Its tools, in the flyout's order.
-    fn tools(self) -> &'static [Entry] {
-        match self {
-            Group::Direct => &DIRECT_GROUP,
-            Group::Pen => &PEN_GROUP,
-            Group::Brush => &BRUSH_GROUP,
-            Group::Build => &BUILD_GROUP,
-            Group::Sample => &SAMPLE_GROUP,
-            Group::Type => &TYPE_GROUP,
-            Group::Shape => &[],
-        }
-    }
-
-    /// The group `t` is in, if it's in one.
-    pub fn of(t: Tool) -> Option<Group> {
-        Self::OF_TOOLS
-            .into_iter()
-            .find(|g| g.tools().iter().any(|e| e.0 == t))
-    }
-}
-
-impl crate::view_tools::ViewTools {
-    /// The tool of group `g` that its slot in the tool strip shows.
-    pub fn slot(&mut self, g: Group) -> Option<&mut Tool> {
-        match g {
-            Group::Direct => Some(&mut self.direct_slot),
-            Group::Pen => Some(&mut self.pen_slot),
-            Group::Brush => Some(&mut self.brush_slot),
-            Group::Build => Some(&mut self.build_slot),
-            Group::Sample => Some(&mut self.sample_slot),
-            Group::Type => Some(&mut self.type_slot),
-            Group::Shape => None,
-        }
-    }
-}
 
 /// One tool in a group's flyout.
 struct Item {
@@ -148,7 +23,7 @@ struct Item {
     /// Its name, "Pen Tool", and its label on a button, "Pen".
     name: String,
     label: &'static str,
-    key: &'static str,
+    key: String,
     /// The one the slot shows.
     in_slot: bool,
     /// The tool in use.
@@ -170,15 +45,7 @@ const HOLD: f64 = 0.35;
 
 impl Studio {
     fn group_items(&self, g: Group) -> Vec<Item> {
-        let in_slot = match g {
-            Group::Direct => self.view_tools.direct_slot,
-            Group::Pen => self.view_tools.pen_slot,
-            Group::Brush => self.view_tools.brush_slot,
-            Group::Build => self.view_tools.build_slot,
-            Group::Sample => self.view_tools.sample_slot,
-            Group::Type => self.view_tools.type_slot,
-            Group::Shape => Tool::Shape,
-        };
+        let in_slot = slot_tool(&self.ws.view_tools, g);
         match g {
             Group::Shape => crate::shapes::KINDS
                 .iter()
@@ -187,21 +54,23 @@ impl Studio {
                     // (`ShapeKind::name` is also a key: translated here.)
                     name: tr!("{tool} Tool", tool = tr(k.name())),
                     label: tr(k.name()),
-                    key: k.key(),
-                    in_slot: self.shapes.kind == k,
-                    active: self.tool == Tool::Shape && self.shapes.kind == k,
+                    key: self.shortcut_label(crate::shortcuts::Target::Shape(k)),
+                    in_slot: self.ws.shapes.kind == k,
+                    active: self.ws.tool == Tool::Shape && self.ws.shapes.kind == k,
                 })
                 .collect(),
             _ => g
                 .tools()
                 .iter()
-                .map(|&(t, name, key, icon)| Item {
+                .map(|&(t, name, _, icon)| Item {
                     icon,
                     name: tr!("{tool} Tool", tool = trc("tool", name)),
                     label: trc("tool", name),
-                    key,
+                    key: self.shortcut_label(crate::shortcuts::Target::Action(
+                        crate::commands::Action::Tool(t),
+                    )),
                     in_slot: in_slot == t,
-                    active: self.tool == t,
+                    active: self.ws.tool == t,
                 })
                 .collect(),
         }
@@ -211,7 +80,7 @@ impl Studio {
     fn choose(&mut self, g: Group, k: usize) {
         match g {
             Group::Shape => {
-                self.shapes.kind = crate::shapes::KINDS[k];
+                self.ws.shapes.kind = crate::shapes::KINDS[k];
                 self.set_tool(Tool::Shape);
             }
             _ => self.set_tool(g.tools()[k].0),
@@ -253,20 +122,12 @@ impl Studio {
         Some((slot.label.to_string(), row))
     }
 
-    /// The group's tool in its slot (index into its items).
-    fn slot_index(&self, g: Group) -> usize {
-        self.group_items(g)
-            .iter()
-            .position(|i| i.in_slot)
-            .unwrap_or(0)
-    }
-
     /// A group's slot in the tool strip: the tool it shows, a small
     /// triangle for the group behind it, and the ways to reach the rest.
     pub fn group_button(&mut self, ui: &mut egui::Ui, g: Group) {
         let p = pal_ui(ui);
         let items = self.group_items(g);
-        let k = self.slot_index(g);
+        let k = items.iter().position(|i| i.in_slot).unwrap_or(0);
         let item = &items[k];
         let label = item.label;
         let tip = if item.key.is_empty() {
@@ -275,7 +136,7 @@ impl Studio {
             tr!(
                 "{tool} ({key}) · hold or right-click for the group",
                 tool = label,
-                key = item.key
+                key = &item.key
             )
         };
         let r = icon_button(ui, item.icon, label, item.active, 30.0).on_hover_text(tip);
@@ -313,16 +174,15 @@ impl Studio {
             }
         }
         if self.flyouts.open.is_some_and(|(o, _, _)| o == g) {
-            self.flyout(ui.ctx(), g, r.rect);
+            self.flyout(ui.ctx(), g, r.rect, &items);
         }
     }
 
     /// The open flyout beside its button.
-    fn flyout(&mut self, ctx: &egui::Context, g: Group, button: Rect) {
+    fn flyout(&mut self, ctx: &egui::Context, g: Group, button: Rect, items: &[Item]) {
         let Some((_, at, by_hold)) = self.flyouts.open else {
             return;
         };
-        let items = self.group_items(g);
         let mut chosen = None;
         let mut tear = false;
         const ROW: f32 = 28.0;
@@ -713,9 +573,9 @@ impl Studio {
         icon: RowIcon,
     ) -> bool {
         let key = crate::commands::all_actions()
-            .into_iter()
+            .iter()
             .find(|(x, _, _)| *x == a)
-            .and_then(|(_, _, sc)| sc)
+            .and_then(|&(_, _, sc)| self.shortcut_for_action(a, sc))
             .map(|sc| ui.ctx().format_shortcut(&sc.egui()))
             .unwrap_or_default();
         let current = self.action_checked(a).unwrap_or(false);

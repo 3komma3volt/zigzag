@@ -643,17 +643,25 @@ fn register_windows(exe: &Path) {
 }
 
 /// A `.desktop` entry for `x-scheme-handler/zigzag`, in the user's
-/// applications folder, made the default for it.
+/// applications folder, made the default for it; and ZigZag's icon in the
+/// user's icon theme, which the entry names (menus, launchers, and on
+/// Wayland the window's, found by its app id).
 #[cfg(all(unix, not(target_os = "macos")))]
 fn register_linux(exe: &Path) {
-    let Some(dir) = std::env::var_os("XDG_DATA_HOME")
+    let Some(data) = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|d| d.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .map(|d| d.join("applications"))
     else {
         return;
     };
+    let icon_dir = data.join("icons/hicolor/256x256/apps");
+    let icon = icon_dir.join("zigzag-studio.png");
+    let png: &[u8] = include_bytes!("AppIcon-256.png");
+    if std::fs::read(&icon).ok().as_deref() != Some(png) && std::fs::create_dir_all(&icon_dir).is_ok() {
+        let _ = std::fs::write(&icon, png);
+    }
+    let dir = data.join("applications");
     let entry = desktop_entry(exe);
     let file = dir.join("zigzag-studio.desktop");
     if std::fs::read_to_string(&file).ok().as_deref() == Some(entry.as_str()) {
@@ -693,7 +701,7 @@ fn desktop_entry(exe: &Path) -> String {
     let quoted = quoted.replace('\\', "\\\\").replace('%', "%%");
     format!(
         "[Desktop Entry]\nType=Application\nName=ZigZag\nComment=Embroidery design studio\n\
-         Exec={} %U\nTerminal=false\nCategories=Graphics;VectorGraphics;\n\
+         Exec={} %U\nIcon=zigzag-studio\nTerminal=false\nCategories=Graphics;VectorGraphics;\n\
          MimeType=x-scheme-handler/zigzag;\nStartupWMClass=zigzag-studio\n",
         quoted
     )
@@ -862,6 +870,7 @@ mod tests {
             "{e}"
         );
         assert!(e.contains("MimeType=x-scheme-handler/zigzag;"));
+        assert!(e.contains("\nIcon=zigzag-studio\n"), "{e}");
     }
 
     /// A server on this computer answering every request with `body`.

@@ -129,6 +129,7 @@ Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; Va
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".jef"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".vp3"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".cse"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".bx"; ValueData: ""
 
 [Run]
 Filename: "{app}\ZigZag.exe"; Description: "{cm:LaunchProgram,ZigZag}"; Flags: nowait postinstall skipifsilent

@@ -16,7 +16,7 @@ use crate::stitch::stroke::running;
 use crate::svg::{Geometry, Part, Shape};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::sync::Arc;
 
 pub mod measure;
 
@@ -142,7 +142,7 @@ pub fn contrast(a: [u8; 3], b: [u8; 3]) -> f64 {
 /// Over's to say, not Blend's). What's covered is kept as [`Banded`]: a
 /// way round is found by asking what's under some thousands of points.
 pub struct Backdrop<'a> {
-    pub under: &'a [(Rc<Banded>, [u8; 3])],
+    pub under: &'a [(Arc<Banded>, [u8; 3])],
     pub own: Option<&'a Banded>,
     pub cloth: [u8; 3],
     pub thread: [u8; 3],
@@ -572,6 +572,20 @@ pub struct Travel {
 pub struct LetterMark {
     pub corners: [P; 4],
     pub after: Option<crate::params::Link>,
+    /// Its text's Link Letters, where `after` says nothing: a jump or a
+    /// run on to another letter no further than this (design units), the
+    /// letter's last column split to finish beside the next where its end
+    /// is further (see [`link_pieces`]).
+    pub link: Option<(crate::params::Link, f64)>,
+}
+
+impl LetterMark {
+    /// How far the thread may go on from this letter to the next without
+    /// a cut, by its text's Link Letters (`None` where it's set by hand, or
+    /// the text isn't linked).
+    pub fn link_reach(&self) -> Option<f64> {
+        self.link.filter(|_| self.after.is_none()).map(|l| l.1)
+    }
 }
 
 /// The glyph of `marks` that point `p` is in: the one whose space holds
@@ -644,6 +658,9 @@ pub struct PlanOptions {
     /// thread in a short travelling order rather than strictly as listed
     /// (see [`shorten_travel`]). What's sewn on top of what never changes.
     pub short_travel: bool,
+    /// Sew each thread in as few blocks as what's on top of what allows,
+    /// rather than strictly as listed (see [`fewest_changes`]).
+    pub group_colors: bool,
 }
 
 impl Default for PlanOptions {
@@ -664,6 +681,7 @@ impl Default for PlanOptions {
             narrow_satin: 1.0,
             letters: Vec::new(),
             short_travel: true,
+            group_colors: true,
         }
     }
 }
@@ -689,6 +707,9 @@ struct Piece {
     /// where a piece is its underlay and then its top stitching (a
     /// satin's column). Other underlay is a group of its own.
     under: (usize, usize),
+    /// Which glyph of `letter_marks` this piece belongs to, pinned before
+    /// [`link_pieces`] splits a column so split halves stay with their letter.
+    glyph: Option<usize>,
 }
 
 impl Piece {
@@ -703,6 +724,7 @@ impl Piece {
             alt_sewn: None,
             column: None,
             under: (0, 0),
+            glyph: None,
         }
     }
     fn fixed(pts: Polyline) -> Piece {
@@ -714,6 +736,7 @@ impl Piece {
             alt_sewn: None,
             column: None,
             under: (0, 0),
+            glyph: None,
         }
     }
     /// A closed loop (first point repeated at the end).
@@ -730,6 +753,7 @@ impl Piece {
             alt_sewn: None,
             column: None,
             under: (0, 0),
+            glyph: None,
         }
     }
     /// Distance from `here` to where this piece would start, and that start.
@@ -842,7 +866,7 @@ impl ShapeRuns {
 }
 
 /// The point of `ring` nearest `p`: (distance, distance along the ring).
-fn nearest_along(ring: &[P], p: P) -> (f64, f64) {
+pub(crate) fn nearest_along(ring: &[P], p: P) -> (f64, f64) {
     let (mut best_d, mut best_along, mut along) = (f64::INFINITY, 0.0, 0.0);
     for w in ring.windows(2) {
         let d = w[0].dist(w[1]);
@@ -1038,8 +1062,8 @@ const HIDING_SPACING: f64 = 1.0;
 /// the same, but for a satin's parts that are filled instead, whose rows
 /// already sewn nothing covers).
 struct Ground {
-    ways: Option<Rc<Zone>>,
-    cover: Option<Rc<Zone>>,
+    ways: Option<Arc<Zone>>,
+    cover: Option<Arc<Zone>>,
 }
 
 /// Where travel to and within the shape sewn at `order[pos]` is out of
@@ -1065,7 +1089,7 @@ fn hidden_zone(
     covers: &mut [Option<Covered>],
     shape_bounds: &mut Option<Vec<Bounds>>,
     kept: &Kept,
-) -> Option<Rc<Zone>> {
+) -> Option<Arc<Zone>> {
     let bounds = shape_bounds.get_or_insert_with(|| {
         shapes
             .iter()
@@ -1629,6 +1653,15 @@ fn satin_rails_sewn(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, String)>>
                     .sum()
             };
             let mut out = columns(&plain);
+            // (Each tangle's whole worked out together first, in parallel,
+            // for the one at a time below to find kept: a font that draws
+            // its letters in overlapping pieces, as variable fonts do, had
+            // them cut into columns one after another.)
+            if tangles.len() > 1 {
+                let wholes: Vec<Polyline> =
+                    tangles.iter().flat_map(|(_, whole)| whole.iter().cloned()).collect();
+                columns(&wholes);
+            }
             for (pieces, whole) in &tangles {
                 // Rings that overlap, as the one shape they fill, if that
                 // can be sewn in columns: a letter drawn in pieces is. If
@@ -1965,7 +1998,7 @@ enum Strokes {
     /// By its chordal axis (see [`crate::stitch::cat`]): each stroke a
     /// column, corners mitred, joins butted; unless a corner is too sharp
     /// to mitre cleanly or a join can't be read clearly, when it's `Cut`.
-    /// The default.
+    /// (Not the default: a shape is `Cut` unless it is asked for otherwise.)
     Auto,
     /// By its chordal axis, whatever its corners (the `mitred` setting).
     Mitred,
@@ -1996,7 +2029,7 @@ impl Strokes {
 /// touch, and before any of its columns is cut in two for the thread.
 /// Whether every end of `was` that `now` has moved came to a point:
 /// narrower than [`POINTED`] of the column's usual width.
-fn only_pointed_ends_moved(was: &Rails, now: &Rails) -> bool {
+pub(crate) fn only_pointed_ends_moved(was: &Rails, now: &Rails) -> bool {
     let ps = satin::pairs(was, 3.0);
     let mut widths: Vec<f64> = ps.iter().map(|(a, b)| a.dist(*b)).collect();
     widths.sort_by(f64::total_cmp);
@@ -2019,12 +2052,13 @@ fn only_pointed_ends_moved(was: &Rails, now: &Rails) -> bool {
 
 /// A column's end narrower than this share of its usual width comes to
 /// a point.
-const POINTED: f64 = 0.25;
+pub(crate) const POINTED: f64 = 0.25;
 
 fn part_columns(comp: &[Polyline], how: Strokes) -> Result<Vec<Rails>, String> {
     // Its strokes laid over each other, when that's asked for and they
     // can be read (as they're found: their ends are their own); or by its
-    // chordal axis (the default), where that reads them and they cover it;
+    // chordal axis (where it's asked for: `Cut` is the default), where that
+    // reads them and they cover it;
     // else cut into columns as below (asked for, or a square, a dot, a
     // shape whose axis is all corners).
     if how == Strokes::Overlap
@@ -2071,9 +2105,12 @@ fn part_columns(comp: &[Polyline], how: Strokes) -> Result<Vec<Rails>, String> {
     let unsound = one
         .as_ref()
         .is_ok_and(|r| !crate::stitch::columns::sound(comp, r));
+    // (With, apart, the shape cut along its stems' sides where that might
+    // be better: taken below only where it sews no worse.)
     let cut = if one.is_err() || leaning.is_some() || unsound {
-        crate::stitch::columns::split(comp)
-            .filter(|c| leaning.is_none_or(|l| satin::lean(c) < l * 0.7))
+        let squarer = |c: &Vec<Rails>| leaning.is_none_or(|l| satin::lean(c) < l * 0.7);
+        let (cut, stems) = crate::stitch::columns::split_stems(comp);
+        cut.filter(squarer).map(|c| (c, stems.filter(squarer)))
     } else {
         None
     };
@@ -2169,7 +2206,26 @@ fn part_columns(comp: &[Polyline], how: Strokes) -> Result<Vec<Rails>, String> {
         best
     };
     match (cut, one) {
-        (Some(columns), _) => Ok(columns.into_iter().map(finished).collect()),
+        (Some((columns, stems)), _) => {
+            let columns: Vec<Rails> = columns.into_iter().map(finished).collect();
+            let columns = match stems {
+                Some(stems) => {
+                    let stems: Vec<Rails> = stems.into_iter().map(finished).collect();
+                    if crate::stitch::columns::sewn_no_worse(comp, &stems, &columns) {
+                        stems
+                    } else {
+                        columns
+                    }
+                }
+                None => columns,
+            };
+            // A stroke that only bends, cut where it curls (an s), is
+            // one column along its axis if that's no worse.
+            let stroke = (how == Strokes::Cut)
+                .then(|| crate::stitch::columns::one_stroke(comp, &columns))
+                .flatten();
+            Ok(stroke.map_or(columns, |r| vec![r]))
+        }
         (None, Ok(rails)) => Ok(vec![ended(rails, true)]),
         (None, Err(e)) => {
             // "Too wide" as one column may only mean it
@@ -2568,6 +2624,7 @@ fn satin_pieces_strip(
                     alt_sewn,
                     column: Some((pieces.len(), false)),
                     under: (under, alt_under),
+                    glyph: None,
                 });
             }
             Err((comp, why)) => {
@@ -3457,14 +3514,14 @@ struct Kept {
     /// By [`satin_key`].
     satins: RefCell<HashMap<u64, std::sync::Arc<KeptSatin>>>,
     /// By what the zone is made of and the box it's in.
-    zones: RefCell<HashMap<u64, Option<Rc<Zone>>>>,
+    zones: RefCell<HashMap<u64, Option<Arc<Zone>>>>,
     /// By the area the ring is inset from (see [`travel_ring`]).
-    travels: RefCell<HashMap<u64, Rc<Vec<Polyline>>>>,
+    travels: RefCell<HashMap<u64, Arc<Vec<Polyline>>>>,
     /// By the area and how far it's grown.
-    grown: RefCell<HashMap<u64, Rc<Banded>>>,
+    grown: RefCell<HashMap<u64, Arc<Banded>>>,
     /// By all the search of a letter's columns was given (see
     /// [`LetterGraph::search`]).
-    letters: RefCell<HashMap<u64, Rc<KeptLetter>>>,
+    letters: RefCell<HashMap<u64, Arc<KeptLetter>>>,
     /// The zones, rings and letters the plan under way has asked for: the
     /// rest are forgotten when it's done.
     used: RefCell<HashSet<u64>>,
@@ -3519,7 +3576,7 @@ fn satin_key(shape: &Shape) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = hasher();
     geometry_key(&shape.geometry).hash(&mut h);
-    format!("{:?}", shape.params).hash(&mut h);
+    shape.params.hash_canonical(&mut h);
     shape.part.hash(&mut h);
     shape.outline.hash(&mut h);
     shape.joined.hash(&mut h);
@@ -3574,7 +3631,7 @@ impl Kept {
         parts: &[(&[Polyline], FillRule)],
         keys: &[u64],
         bounds: Bounds,
-    ) -> Option<Rc<Zone>> {
+    ) -> Option<Arc<Zone>> {
         use std::hash::{Hash, Hasher};
         debug_assert_eq!(parts.len(), keys.len());
         let key = {
@@ -3589,13 +3646,13 @@ impl Kept {
         if let Some(z) = self.zones.borrow().get(&key) {
             return z.clone();
         }
-        let z = Zone::new(parts, bounds).map(Rc::new);
+        let z = Zone::new(parts, bounds).map(Arc::new);
         self.zones.borrow_mut().insert(key, z.clone());
         z
     }
 
     /// [`travel_ring`], from last time when the area is as it was.
-    fn travel_ring(&self, rings: &[Polyline], rule: FillRule) -> Rc<Vec<Polyline>> {
+    fn travel_ring(&self, rings: &[Polyline], rule: FillRule) -> Arc<Vec<Polyline>> {
         use std::hash::Hasher;
         let key = {
             let mut h = hasher();
@@ -3606,7 +3663,7 @@ impl Kept {
         if let Some(t) = self.travels.borrow().get(&key) {
             return t.clone();
         }
-        let t = Rc::new(travel_ring(rings, rule));
+        let t = Arc::new(travel_ring(rings, rule));
         self.travels.borrow_mut().insert(key, t.clone());
         t
     }
@@ -3614,7 +3671,7 @@ impl Kept {
     /// What the search of a letter's columns found when it was last given
     /// what `key` is of, if the next object is still reached from the
     /// places it asked of then, and not from the others (`reaches_next`).
-    fn letter(&self, key: u64, reaches_next: Option<&dyn Fn(P) -> bool>) -> Option<Rc<KeptLetter>> {
+    fn letter(&self, key: u64, reaches_next: Option<&dyn Fn(P) -> bool>) -> Option<Arc<KeptLetter>> {
         self.used.borrow_mut().insert(key);
         let found = self.letters.borrow().get(&key).cloned()?;
         let holds = match reaches_next {
@@ -3624,14 +3681,14 @@ impl Kept {
         holds.then_some(found)
     }
 
-    fn keep_letter(&self, key: u64, found: Rc<KeptLetter>) {
+    fn keep_letter(&self, key: u64, found: Arc<KeptLetter>) {
         self.used.borrow_mut().insert(key);
         self.letters.borrow_mut().insert(key, found);
     }
 
     /// An area grown by `by` units (as it is, for none), to ask of a point
     /// whether it's inside: from last time when the area is as it was.
-    fn grown(&self, rings: &[Polyline], rule: FillRule, by: f64) -> Rc<Banded> {
+    fn grown(&self, rings: &[Polyline], rule: FillRule, by: f64) -> Arc<Banded> {
         use std::hash::{Hash, Hasher};
         let key = {
             let mut h = hasher();
@@ -3643,7 +3700,7 @@ impl Kept {
         if let Some(g) = self.grown.borrow().get(&key) {
             return g.clone();
         }
-        let g = Rc::new(if by > 0.0 {
+        let g = Arc::new(if by > 0.0 {
             Banded::new(&boolean::offset(rings, rule, by), FillRule::NonZero)
         } else {
             Banded::new(rings, rule)
@@ -3683,9 +3740,26 @@ pub fn line_reach(s: &Shape) -> f64 {
         if p.kind == Some(Kind::Satin) { w * (p.satin_position_pct() / 100.0 - 0.5).abs() } else { 0.0 }
     };
     match &s.geometry {
-        Geometry::Stroke { width, .. } => width / 2.0 + moved(p.width.map(mm).unwrap_or(*width)),
-        Geometry::Fill { .. } if p.is_border() => {
-            moved(p.width.map(mm).unwrap_or(mm(defaults::OUTLINE_SATIN_WIDTH)))
+        Geometry::Stroke { width, .. } => {
+            if p.kind == Some(Kind::Blanket) {
+                let bw = p.width.map(mm).unwrap_or(mm(defaults::BLANKET_WIDTH));
+                (*width / 2.0).max(bw)
+            } else {
+                let w = if p.kind == Some(Kind::Satin) {
+                    p.width.map(mm).unwrap_or(*width)
+                } else {
+                    *width
+                };
+                w / 2.0 + moved(w)
+            }
+        }
+        Geometry::Fill { .. } if p.is_border() && p.kind == Some(Kind::Satin) => {
+            let w = p.width.map(mm).unwrap_or(mm(defaults::OUTLINE_SATIN_WIDTH));
+            w / 2.0 + moved(w)
+        }
+        // (A Blanket round a shape points its prongs in: nothing outside.)
+        Geometry::Fill { .. } if p.kind == Some(Kind::Applique) => {
+            p.width.map(mm).unwrap_or(mm(defaults::APPLIQUE_WIDTH)) / 2.0
         }
         Geometry::Fill { .. } => 0.0,
     }
@@ -3759,10 +3833,13 @@ fn joined_satin(shapes: &[Shape], order: &[usize], pos: usize) -> Option<(Vec<us
     }
     let (_, width) = column(first)?;
     // (Settings but for what happens after: that's the last one's to say.)
-    let settings_of = |s: &Shape| {
+    let settings_of = |s: &Shape| -> u64 {
+        use std::hash::Hasher;
         let mut p = s.params.clone();
         (p.trim, p.stop, p.trim_before, p.join) = (None, None, None, None);
-        format!("{p:?}")
+        let mut h = hasher();
+        p.hash_canonical(&mut h);
+        h.finish()
     };
     let ends = |s: &Shape| {
         s.params.trim == Some(true) || s.params.stop == Some(true) || s.params.join.is_some()
@@ -3811,10 +3888,13 @@ fn joined_satin(shapes: &[Shape], order: &[usize], pos: usize) -> Option<(Vec<us
     ))
 }
 
-fn sew_order(shapes: &[Shape], opt: &PlanOptions) -> Vec<usize> {
+fn sew_order(shapes: &[Shape], opt: &PlanOptions, keys: &[u64], layered: &mut Layered) -> Vec<usize> {
     let n = shapes.len();
     if !opt.hat_order {
         let mut order: Vec<usize> = (0..n).collect();
+        if opt.group_colors {
+            order = fewest_changes(shapes, &order, keys, layered);
+        }
         if opt.short_travel {
             shorten_travel(shapes, &mut order);
         }
@@ -3832,6 +3912,7 @@ fn sew_order(shapes: &[Shape], opt: &PlanOptions) -> Vec<usize> {
         }
     }
     let bottom = all.max.y;
+    let center_x = if all.is_empty() { 0.0 } else { all.center().x };
     // deps[j] = shapes that must come before j (earlier in the document and overlapping,
     // or separated by a stop / pinned in order with `keep`).
     let deps: Vec<Vec<usize>> = (0..n)
@@ -3857,7 +3938,7 @@ fn sew_order(shapes: &[Shape], opt: &PlanOptions) -> Vec<usize> {
                 let key = |j: usize| {
                     let c = bounds[j].center();
                     let change = (color.is_some() && Some(shapes[j].color) != color) as u8;
-                    (change, c.x.abs() + 0.5 * (bottom - c.y))
+                    (change, (c.x - center_x).abs() + 0.5 * (bottom - c.y))
                 };
                 let (ka, kb) = (key(a), key(b));
                 ka.0.cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
@@ -3927,31 +4008,162 @@ fn edges(g: &Geometry) -> Vec<(P, P)> {
 struct ShapeEdges {
     segs: Vec<((P, P), f64, f64, f64, f64)>,
     half_width: f64,
+    /// Two-rail satin column area (when `shape.geometry` is a Stroke whose
+    /// subpaths define a filled column between rails rather than bare lines).
+    cover: Option<Vec<Polyline>>,
 }
 
 impl ShapeEdges {
     fn of(shape: &Shape) -> Self {
+        let p = &shape.params;
+        if let Geometry::Stroke { lines, .. } = &shape.geometry
+            && p.kind == Some(Kind::Satin)
+            && !shape.outline
+            && !shape.is_single_line()
+            && let Some(rails) = satin::rails_from_subpaths(lines, p.satin_rails())
+        {
+            let rings = rails.outline();
+            let mut segs = Vec::new();
+            for r in &rings {
+                for w in r.windows(2) {
+                    segs.push(((w[0], w[1]), w[0].x.min(w[1].x), w[0].y.min(w[1].y), w[0].x.max(w[1].x), w[0].y.max(w[1].y)));
+                }
+                if r.len() >= 3 && r.first() != r.last() {
+                    let (a, b) = (*r.last().unwrap(), r[0]);
+                    segs.push(((a, b), a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)));
+                }
+            }
+            return ShapeEdges { segs, half_width: 0.0, cover: Some(rings) };
+        }
         let raw = edges(&shape.geometry);
         let half_width = line_reach(shape);
         let segs = raw
             .into_iter()
-            .map(|(a, b)| ( (a, b), a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y) ))
+            .map(|(a, b)| ((a, b), a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)))
             .collect();
-        ShapeEdges { segs, half_width }
+        ShapeEdges { segs, half_width, cover: None }
     }
+}
+
+fn geometry_inside(f: &Geometry, ef: &ShapeEdges, o: &Geometry, eo: &ShapeEdges) -> bool {
+    let any_sample_in = |rings: &[Polyline], rule: FillRule| -> bool {
+        if let Some(cover) = &eo.cover {
+            return cover
+                .iter()
+                .filter_map(|r| r.first())
+                .any(|&p| crate::geom::point_inside(rings, rule, p));
+        }
+        match o {
+            Geometry::Fill { rings: rs, .. } => rs
+                .iter()
+                .filter_map(|r| r.first())
+                .any(|&p| crate::geom::point_inside(rings, rule, p)),
+            Geometry::Stroke { lines, .. } => lines
+                .iter()
+                .filter_map(|(l, _)| l.first())
+                .any(|&p| crate::geom::point_inside(rings, rule, p)),
+        }
+    };
+    if let Some(cover) = &ef.cover {
+        return any_sample_in(cover, FillRule::EvenOdd);
+    }
+    match f {
+        Geometry::Fill { rings, rule } => any_sample_in(rings, *rule),
+        Geometry::Stroke { .. } => false,
+    }
+}
+
+/// Whether two objects' stitches come within `limit` of one another (one
+/// over the other counts): [`object_gap_edges`] `<= limit`, without
+/// measuring further than it needs to. Only the edges near the other
+/// object's box are compared, and the first close pair answers.
+fn objects_within(
+    ga: &Geometry,
+    ea: &ShapeEdges,
+    gb: &Geometry,
+    eb: &ShapeEdges,
+    limit: f64,
+) -> bool {
+    if geometry_inside(ga, ea, gb, eb) || geometry_inside(gb, eb, ga, ea) {
+        return true;
+    }
+    let reach = limit + ea.half_width + eb.half_width;
+    let span = |e: &ShapeEdges| {
+        e.segs.iter().fold(
+            (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+            |(x0, y0, x1, y1), &(_, a, b, c, d)| (x0.min(a), y0.min(b), x1.max(c), y1.max(d)),
+        )
+    };
+    let near = |e: &ShapeEdges, (x0, y0, x1, y1): (f64, f64, f64, f64)| -> Vec<((P, P), f64, f64, f64, f64)> {
+        e.segs
+            .iter()
+            .copied()
+            .filter(|&(_, a, b, c, d)| a <= x1 + reach && c >= x0 - reach && b <= y1 + reach && d >= y0 - reach)
+            .collect()
+    };
+    let a = near(ea, span(eb));
+    if a.is_empty() {
+        return false;
+    }
+    let b = near(eb, span(ea));
+    if b.is_empty() {
+        return false;
+    }
+    // The other's edges on a grid (each in the cells its box, grown by
+    // `reach`, covers), cells about an edge long, so each edge here meets
+    // only the few near it, not all of them.
+    let (bx0, by0, bx1, by1) = b.iter().fold(
+        (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
+        |(x0, y0, x1, y1), &(_, a, b, c, d)| (x0.min(a), y0.min(b), x1.max(c), y1.max(d)),
+    );
+    let cell = (((bx1 - bx0) * (by1 - by0)).max(1.0) / b.len() as f64)
+        .sqrt()
+        .max((bx1 - bx0).max(by1 - by0) / 64.0)
+        .max(reach)
+        .max(1.0);
+    let at = |v: f64, o: f64| ((v - o) / cell).floor() as i64;
+    let mut grid: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
+    for (k, &(_, x0, y0, x1, y1)) in b.iter().enumerate() {
+        for cx in at(x0 - reach, bx0)..=at(x1 + reach, bx0) {
+            for cy in at(y0 - reach, by0)..=at(y1 + reach, by0) {
+                grid.entry((cx, cy)).or_default().push(k as u32);
+            }
+        }
+    }
+    let (gx0, gy0, gx1, gy1) = (
+        at(bx0 - reach, bx0),
+        at(by0 - reach, by0),
+        at(bx1 + reach, bx0),
+        at(by1 + reach, by0),
+    );
+    let mut seen = vec![usize::MAX; b.len()];
+    for (n, &(x, ax0, ay0, ax1, ay1)) in a.iter().enumerate() {
+        for cx in at(ax0, bx0).max(gx0)..=at(ax1, bx0).min(gx1) {
+            for cy in at(ay0, by0).max(gy0)..=at(ay1, by0).min(gy1) {
+                let Some(ks) = grid.get(&(cx, cy)) else { continue };
+                for &k in ks {
+                    let k = k as usize;
+                    if std::mem::replace(&mut seen[k], n) == n {
+                        continue;
+                    }
+                    let (y, qx0, qy0, qx1, qy1) = b[k];
+                    if (ax0 - qx1).max(qx0 - ax1) > reach || (ay0 - qy1).max(qy0 - ay1) > reach {
+                        continue;
+                    }
+                    if segment_gap(x, y) <= reach {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
 }
 
 /// How far apart two objects' stitches are: 0 where one is over the
 /// other (edges crossing, or one inside a fill).
 fn object_gap_edges(ga: &Geometry, ea: &ShapeEdges, gb: &Geometry, eb: &ShapeEdges) -> f64 {
-    let inside = |f: &Geometry, o: &ShapeEdges| match f {
-        Geometry::Fill { rings, rule } => o
-            .segs
-            .first()
-            .is_some_and(|&((p, _), _, _, _, _)| crate::geom::point_inside(rings, *rule, p)),
-        Geometry::Stroke { .. } => false,
-    };
-    if inside(ga, eb) || inside(gb, ea) {
+    if geometry_inside(ga, ea, gb, eb) || geometry_inside(gb, eb, ga, ea) {
         return 0.0;
     }
     let mut best = f64::INFINITY;
@@ -3977,6 +4189,15 @@ fn object_gap_edges(ga: &Geometry, ea: &ShapeEdges, gb: &Geometry, eb: &ShapeEdg
 /// (pull compensation, underlay, a fill's edge stitches): their order is
 /// kept.
 const LAYERED: f64 = 5.0;
+
+/// Of an object's pieces (or parts) nearest where the thread is, how many
+/// are asked whether the thread gets to them out of sight before the
+/// nearest is taken anyway: each asking is a way looked for.
+/// (On traced pictures and real designs: none tried, 1,936 trims; six,
+/// 1,681; twelve, 1,643; twenty-four, 1,636 for half as much time again.
+/// Pictures plan about a quarter slower at twelve than at six; drawn
+/// designs no slower.)
+const NEXT_TRIED: usize = 12;
 
 /// Objects whose boxes are further apart than this (units) are told apart
 /// by their boxes alone: the exact gap matters only to choose among near
@@ -4014,6 +4235,8 @@ fn shorten_travel(shapes: &[Shape], order: &mut [usize]) {
         let s = &shapes[i];
         let p = &s.params;
         p.kind != Some(Kind::Skip)
+            && p.kind != Some(Kind::Tartan)
+            && !(p.kind == Some(Kind::Applique) && p.step.is_none())
             && p.start.is_none()
             && p.end.is_none()
             && p.trim != Some(true)
@@ -4048,53 +4271,58 @@ fn short_tour(shapes: &[Shape], bounds: &[Bounds], stretch: &mut [usize]) {
     let m = stretch.len();
     let b: Vec<Bounds> = stretch.iter().map(|&i| bounds[i]).collect();
     let exact = m <= TOUR_MAX;
-    let mut cached_edges: Vec<Option<ShapeEdges>> = if exact {
-        (0..m).map(|_| None).collect()
-    } else {
-        Vec::new()
-    };
-    // The gap between each two, and whether they must keep their order.
-    let mut gap = vec![0.0; m * m];
     let mut over_after: Vec<Vec<usize>> = vec![Vec::new(); m];
     let mut indeg = vec![0usize; m];
-    let mut over_adj: Vec<Vec<usize>> = if exact {
-        vec![Vec::new(); m]
-    } else {
-        Vec::new()
-    };
-    let exact_limit = NEAR.max(LAYERED);
-    for x in 0..m {
-        for y in x + 1..m {
-            let boxes = box_gap(&b[x], &b[y]);
-            let g = if !exact || boxes > exact_limit {
-                boxes
-            } else {
-                if cached_edges[x].is_none() {
-                    cached_edges[x] = Some(ShapeEdges::of(&shapes[stretch[x]]));
-                }
-                if cached_edges[y].is_none() {
-                    cached_edges[y] = Some(ShapeEdges::of(&shapes[stretch[y]]));
-                }
-                object_gap_edges(
-                    &shapes[stretch[x]].geometry,
-                    cached_edges[x].as_ref().unwrap(),
-                    &shapes[stretch[y]].geometry,
-                    cached_edges[y].as_ref().unwrap(),
-                )
-            };
-            gap[x * m + y] = g;
-            gap[y * m + x] = g;
-            let o = if exact {
-                g <= LAYERED
-            } else {
-                boxes <= LAYERED
-            };
-            if o {
-                over_after[x].push(y);
-                indeg[y] += 1;
-                if exact {
+    let mut gap: Vec<f64> = Vec::new();
+    let mut over_adj: Vec<Vec<usize>> = Vec::new();
+    if exact {
+        let mut cached_edges: Vec<Option<ShapeEdges>> = (0..m).map(|_| None).collect();
+        gap = vec![0.0; m * m];
+        over_adj = vec![Vec::new(); m];
+        let exact_limit = NEAR.max(LAYERED);
+        for x in 0..m {
+            for y in x + 1..m {
+                let boxes = box_gap(&b[x], &b[y]);
+                let g = if boxes > exact_limit {
+                    boxes
+                } else {
+                    if cached_edges[x].is_none() {
+                        cached_edges[x] = Some(ShapeEdges::of(&shapes[stretch[x]]));
+                    }
+                    if cached_edges[y].is_none() {
+                        cached_edges[y] = Some(ShapeEdges::of(&shapes[stretch[y]]));
+                    }
+                    object_gap_edges(
+                        &shapes[stretch[x]].geometry,
+                        cached_edges[x].as_ref().unwrap(),
+                        &shapes[stretch[y]].geometry,
+                        cached_edges[y].as_ref().unwrap(),
+                    )
+                };
+                gap[x * m + y] = g;
+                gap[y * m + x] = g;
+                if g <= LAYERED {
+                    over_after[x].push(y);
+                    indeg[y] += 1;
                     over_adj[x].push(y);
                     over_adj[y].push(x);
+                }
+            }
+        }
+    } else {
+        // Large stretch: avoid O(m^2) memory by finding overlapping boxes via
+        // sweep-and-prune on `min.x` and computing box gaps on demand below.
+        let mut by_x: Vec<usize> = (0..m).collect();
+        by_x.sort_by(|&x, &y| b[x].min.x.total_cmp(&b[y].min.x));
+        for (pos, &x) in by_x.iter().enumerate() {
+            for &y in &by_x[pos + 1..] {
+                if b[y].min.x > b[x].max.x + LAYERED {
+                    break;
+                }
+                if box_gap(&b[x], &b[y]) <= LAYERED {
+                    let (first, second) = if x < y { (x, y) } else { (y, x) };
+                    over_after[first].push(second);
+                    indeg[second] += 1;
                 }
             }
         }
@@ -4109,11 +4337,17 @@ fn short_tour(shapes: &[Shape], bounds: &[Bounds], stretch: &mut [usize]) {
     let mut ready: Vec<usize> = (1..m).filter(|&j| indeg[j] == 0).collect();
     while tour.len() < m {
         let here = *tour.last().unwrap();
-        let row = here * m;
+        let dist = |x: usize| {
+            if exact {
+                gap[here * m + x]
+            } else {
+                box_gap(&b[here], &b[x])
+            }
+        };
         let (pos, &next) = ready
             .iter()
             .enumerate()
-            .min_by(|&(_, &x), &(_, &y)| gap[row + x].total_cmp(&gap[row + y]).then(x.cmp(&y)))
+            .min_by(|&(_, &x), &(_, &y)| dist(x).total_cmp(&dist(y)).then(x.cmp(&y)))
             .expect("layering only holds back later objects, so one is free");
         ready.swap_remove(pos);
         tour.push(next);
@@ -4216,8 +4450,8 @@ fn effective_geometry_cached(
             kind.hash(&mut h);
             (s.params.fill_fade() != 0.0).hash(&mut h);
             if kind == Kind::Satin {
-                format!("{:?}", s.params).hash(&mut h);
-                (s.outline, &s.joined).hash(&mut h);
+                s.params.hash_canonical(&mut h);
+                (s.outline, s.part, &s.joined).hash(&mut h);
             }
             h.finish()
         })
@@ -4308,9 +4542,41 @@ fn effective_geometry_cached(
             cache.insert(key, out[i].clone());
             continue;
         }
+        // Scraps the cover leaves (under 1.5 mm²: specks between the
+        // shapes on top, too small to sew) go. A ring the cover didn't
+        // touch stays whatever its size: drawn that small (a letter's
+        // counter, once the design is scaled down), it's sewn as it is
+        // where nothing is on top of it.
+        let ring_bounds = |r: &[P]| {
+            let mut b = Bounds::empty();
+            r.iter().for_each(|&q| b.add(q));
+            b
+        };
+        let mut whole: Option<Vec<(f64, Bounds)>> = None;
         let remaining: Vec<Polyline> = boolean::difference(rings, *rule, &shrunk)
             .into_iter()
-            .filter(|r| r.len() >= 3 && boolean::ring_area(r) > 150.0)
+            .filter(|r| {
+                if r.len() < 3 {
+                    return false;
+                }
+                let area = boolean::ring_area(r);
+                if area > 150.0 {
+                    return true;
+                }
+                let whole = whole.get_or_insert_with(|| {
+                    boolean::normalize(rings, *rule)
+                        .iter()
+                        .map(|w| (boolean::ring_area(w), ring_bounds(w)))
+                        .filter(|(a, _)| *a <= 160.0)
+                        .collect()
+                });
+                let b = ring_bounds(r);
+                whole.iter().any(|(a, wb)| {
+                    (a - area).abs() <= 0.01 * area + 0.1
+                        && wb.min.dist(b.min) < 0.1
+                        && wb.max.dist(b.max) < 0.1
+                })
+            })
             .collect();
         out[i] = Geometry::Fill {
             rings: remaining,
@@ -4337,6 +4603,8 @@ pub struct PlanCache {
     /// Satins' columns, travel's hiding places and the orders of letters'
     /// columns (see [`Kept`]).
     kept: Kept,
+    /// Which objects are over one another, for grouping colors.
+    layered: Layered,
 }
 
 fn hasher() -> std::collections::hash_map::DefaultHasher {
@@ -4407,8 +4675,9 @@ pub fn plan_cached(
 
 fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanCache) -> Design {
     use std::hash::{Hash, Hasher};
-    let order = sew_order(shapes, opt);
     let geo_keys: Vec<u64> = shapes.iter().map(|s| geometry_key(&s.geometry)).collect();
+    let layer_keys: Vec<u64> = shapes.iter().zip(&geo_keys).map(|(s, &k)| layer_key(s, k)).collect();
+    let order = sew_order(shapes, opt, &layer_keys, &mut cache.layered);
     let kept = &cache.kept;
     kept.begin(shapes);
     // Hash only the `PlanOptions` fields that `shape_runs` actually reads
@@ -4441,13 +4710,13 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         for (s, k) in shapes.iter().zip(&geo_keys) {
             k.hash(&mut h);
             let kind = s.params.kind.unwrap_or(Kind::Fill);
-            format!("{kind:?}").hash(&mut h);
+            kind.hash(&mut h);
             if kind == Kind::Fill {
                 (s.params.fill_fade() != 0.0).hash(&mut h);
             }
             if kind == Kind::Satin {
-                format!("{:?}", s.params).hash(&mut h);
-                (s.outline, &s.joined).hash(&mut h);
+                s.params.hash_canonical(&mut h);
+                (s.outline, s.part, &s.joined).hash(&mut h);
             }
         }
         h.finish()
@@ -4492,7 +4761,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
     // looks for cover.
     let covers: RefCell<Vec<Option<Covered>>> = RefCell::new(shapes.iter().map(|_| None).collect());
     // (The same as a thread crossing it asks what it lies on: see [`Backdrop`].)
-    let grounds: RefCell<Vec<Option<Option<Rc<Banded>>>>> = RefCell::new(vec![None; shapes.len()]);
+    let grounds: RefCell<Vec<Option<Option<Arc<Banded>>>>> = RefCell::new(vec![None; shapes.len()]);
     let shape_bounds: RefCell<Option<Vec<Bounds>>> = RefCell::new(None);
     let mut cursor: Option<P> = None;
     // Set by the last object: cut before the next run, or pause before
@@ -4638,7 +4907,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         });
         let shape = as_edited.as_ref().or(joined.as_ref()).unwrap_or(&shapes[si]);
         // The fill's travel ring, worked out when a gap first needs it.
-        let travel: std::cell::OnceCell<Rc<Vec<Polyline>>> = std::cell::OnceCell::new();
+        let travel: std::cell::OnceCell<Arc<Vec<Polyline>>> = std::cell::OnceCell::new();
         // A tatami fill's rows sewn so far (when it's in several
         // sections): the way to the next section goes straight across the
         // fill only where that isn't over them.
@@ -4658,7 +4927,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         let mut zones: HashMap<(Vec<usize>, [u64; 2]), Ground> = HashMap::new();
         // (And where it's under what's sewn later, whatever this shape
         // has sewn: for a fill's travel over its own finished rows.)
-        let mut later_zone: Option<Option<Rc<Zone>>> = None;
+        let mut later_zone: Option<Option<Arc<Zone>>> = None;
         // (A fill's own area is part of each of those: its fingerprint,
         // which a zone is found again by, taken when one's first asked for.)
         let area_print: std::cell::OnceCell<u64> = std::cell::OnceCell::new();
@@ -4700,10 +4969,10 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         } else {
             0.0
         };
-        let grown = |(rings, rule): &(Vec<Polyline>, FillRule)| -> Rc<Banded> {
+        let grown = |(rings, rule): &(Vec<Polyline>, FillRule)| -> Arc<Banded> {
             kept.grown(rings, *rule, if row_past > 0.0 { row_past + 1.0 } else { 0.0 })
         };
-        let covered: std::cell::OnceCell<Option<Rc<Banded>>> = std::cell::OnceCell::new();
+        let covered: std::cell::OnceCell<Option<Arc<Banded>>> = std::cell::OnceCell::new();
         let (sr, notes) = cache.runs[&key].clone();
         design.notes.extend(notes.into_iter().map(|n| (si, n)));
         if sr.groups.iter().all(|g| g.is_empty()) {
@@ -4827,7 +5096,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         let how = std::cell::Cell::new(TravelHow::Across);
         // What's been sewn before this shape, the last first: what a
         // thread sewn across the open here would lie on (see `blends`).
-        let sewn_under: std::cell::OnceCell<Vec<(Rc<Banded>, [u8; 3])>> = std::cell::OnceCell::new();
+        let sewn_under: std::cell::OnceCell<Vec<(Arc<Banded>, [u8; 3])>> = std::cell::OnceCell::new();
         // (And its own area, for a gap within it.)
         let own_ground: std::cell::OnceCell<Option<Banded>> = std::cell::OnceCell::new();
         // The way a gap can be sewn across because the thread blends into
@@ -4851,7 +5120,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                                     .get_or_insert_with(|| Covered::new(kept.coverage(&shapes[j])))
                                     .cover
                                     .as_ref()?;
-                                Some(Rc::new(Banded::new(rings, *rule)))
+                                Some(Arc::new(Banded::new(rings, *rule)))
                             })
                             .clone()?;
                         Some((banded, shapes[j].color))
@@ -5247,19 +5516,36 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         loop {
             if queue.is_empty() && !parts.is_empty() {
                 let next = cursor.map_or(0, |here| {
-                    let reach = |part: &Vec<(usize, Vec<Piece>)>| {
+                    // How near a part comes, and where.
+                    let reach = |part: &Vec<(usize, Vec<Piece>)>| -> (f64, P) {
                         part[0]
                             .1
                             .iter()
-                            .map(|piece| {
-                                let d = piece.nearest_start(here).0;
-                                piece.alt.as_ref().map_or(d, |alt| d.min(here.dist(alt[0])))
+                            .flat_map(|piece| {
+                                let (d, at) = piece.nearest_start(here);
+                                std::iter::once((d, piece.pts[at]))
+                                    .chain(piece.alt.as_ref().map(|alt| (here.dist(alt[0]), alt[0])))
                             })
-                            .fold(f64::INFINITY, f64::min)
+                            .min_by(|a, b| a.0.total_cmp(&b.0))
+                            .unwrap_or((f64::INFINITY, here))
                     };
-                    (0..parts.len())
-                        .min_by(|&a, &b| reach(&parts[a]).total_cmp(&reach(&parts[b])))
-                        .unwrap_or(0)
+                    let mut near: Vec<(f64, usize, P)> =
+                        (0..parts.len()).map(|i| { let (d, p) = reach(&parts[i]); (d, i, p) }).collect();
+                    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    // The nearest the thread gets to out of sight, of the
+                    // nearest few (as for the pieces of one, below).
+                    if near.len() > 1 && !force_trim && design.blocks.last().is_some_and(|b| !b.runs.is_empty()) {
+                        let taken = blend_taken.borrow().clone();
+                        let uncut = near.iter().take(NEXT_TRIED).find(|n| {
+                            let (way, shows) = connect(here, n.2, false, true);
+                            way.is_some() && !shows
+                        });
+                        *blend_taken.borrow_mut() = taken;
+                        if let Some(n) = uncut {
+                            return n.1;
+                        }
+                    }
+                    near.first().map_or(0, |n| n.1)
                 });
                 queue.extend(parts.swap_remove(next));
             }
@@ -5377,6 +5663,140 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     .is_some()
                     .then_some(&reaches_next as &dyn Fn(P) -> bool);
                 let drawn = joined.is_some();
+                // (A linked text's letters: the glyph each piece is of, by
+                // where the middle of its stitches is, as sewing tells
+                // them; and how far on from each the thread may go uncut.)
+                let link_of: Option<(Vec<Option<usize>>, Vec<Option<f64>>)> = letter_marks
+                    .filter(|marks| marks.iter().any(|m| m.link_reach().is_some()))
+                    .map(|marks| {
+                        let glyph = group.iter().map(|piece| letter_at(marks, middle(&piece.pts))).collect();
+                        (glyph, marks.iter().map(LetterMark::link_reach).collect())
+                    });
+                let linked = link_of.as_ref().map(|(glyph, reach)| Linked { glyph, reach });
+                // (Whether the thread goes on uncut from piece `a` to piece
+                // `b` by Link Letters: from one letter to another, where
+                // they come near enough to be joined (see [`link_pieces`]).
+                // Each oriented pair worked out once.)
+                let can_split_style = !matches!(
+                    shape.params.satin_style(),
+                    crate::stitch::satin::SatinStyle::Zigzag | crate::stitch::satin::SatinStyle::SStitch
+                );
+                let piece_bounds: Vec<Bounds> = if linked.is_some() {
+                    group
+                        .iter()
+                        .map(|p| {
+                            // (Either way round, as the hop is asked for both.)
+                            let mut b = Bounds::empty();
+                            for &pt in p.sewn.as_deref().unwrap_or(&p.pts) {
+                                b.add(pt);
+                            }
+                            for &pt in p.alt_sewn.as_deref().or(p.alt.as_deref()).unwrap_or(&[]) {
+                                b.add(pt);
+                            }
+                            b
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                let near_pairs: RefCell<HashMap<(usize, bool, usize, bool), bool>> = RefCell::new(HashMap::new());
+                let link_hop = |a: usize, ta: bool, b: usize, tb: bool| -> bool {
+                    let Some(l) = linked else { return false };
+                    let (Some(ga), gb) = (l.glyph[a], l.glyph[b]) else { return false };
+                    let Some(reach) = l.reach[ga].filter(|_| Some(ga) != gb) else { return false };
+                    if !bounds_within(&piece_bounds[a], &piece_bounds[b], reach) {
+                        return false;
+                    }
+                    *near_pairs.borrow_mut().entry((a, ta, b, tb)).or_insert_with(|| {
+                        let oriented = |idx: usize, turned: bool| -> (&[P], usize, bool) {
+                            let p = &group[idx];
+                            if turned && p.alt.is_some() {
+                                (
+                                    p.alt_sewn.as_deref().or(p.alt.as_deref()).unwrap_or(&p.pts),
+                                    p.under.1,
+                                    p.column.is_some() && can_split_style,
+                                )
+                            } else {
+                                (
+                                    p.sewn.as_deref().unwrap_or(&p.pts),
+                                    p.under.0,
+                                    p.column.is_some() && can_split_style,
+                                )
+                            }
+                        };
+                        let (sa, ua, col_a) = oriented(a, ta);
+                        let (sb, ub, col_b) = oriented(b, tb);
+                        if sa.len() < 2 || sb.len() < 2 {
+                            return false;
+                        }
+                        let r2 = reach * reach;
+                        let mut ba = Bounds::empty();
+                        sa.iter().for_each(|&p| ba.add(p));
+                        let mut bb = Bounds::empty();
+                        sb.iter().for_each(|&p| bb.add(p));
+                        if !bounds_within(&ba, &bb, reach) {
+                            return false;
+                        }
+                        let exit_range = if col_a { ua.max(2)..sa.len().saturating_sub(4) } else { 0..0 };
+                        let entry_range = if col_b { ub.max(1)..sb.len().saturating_sub(1) } else { 0..0 };
+                        let exits: Vec<P> = std::iter::once(sa[sa.len() - 1])
+                            .chain(exit_range.map(|j| sa[j + 1]))
+                            .filter(|p| {
+                                p.x >= bb.min.x - reach
+                                    && p.x <= bb.max.x + reach
+                                    && p.y >= bb.min.y - reach
+                                    && p.y <= bb.max.y + reach
+                            })
+                            .collect();
+                        if exits.is_empty() {
+                            return false;
+                        }
+                        let entries: Vec<P> = std::iter::once(sb[0])
+                            .chain(sb.get(entry_range).unwrap_or(&[]).iter().copied())
+                            .filter(|q| {
+                                q.x >= ba.min.x - reach
+                                    && q.x <= ba.max.x + reach
+                                    && q.y >= ba.min.y - reach
+                                    && q.y <= ba.max.y + reach
+                            })
+                            .collect();
+                        if entries.is_empty() {
+                            return false;
+                        }
+                        if exits.len() * entries.len() <= 256 {
+                            for p in exits {
+                                if entries.iter().any(|&q| {
+                                    let d = p - q;
+                                    d.x * d.x + d.y * d.y <= r2
+                                }) {
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }
+                        let cell = reach.max(1.0);
+                        let mut grid: HashMap<(i64, i64), Vec<P>> = HashMap::new();
+                        for q in entries {
+                            let k = ((q.x / cell).floor() as i64, (q.y / cell).floor() as i64);
+                            grid.entry(k).or_default().push(q);
+                        }
+                        for p in exits {
+                            let (cx, cy) = ((p.x / cell).floor() as i64, (p.y / cell).floor() as i64);
+                            for dx in -1..=1 {
+                                for dy in -1..=1 {
+                                    let Some(pts) = grid.get(&(cx + dx, cy + dy)) else { continue };
+                                    if pts.iter().any(|&q| {
+                                        let d = p - q;
+                                        d.x * d.x + d.y * d.y <= r2
+                                    }) {
+                                        return true;
+                                    }
+                                }
+                            }
+                        }
+                        false
+                    })
+                };
                 // An order as it'd be sewn: its cuts, and which of its
                 // steps are cut (by their places in it). As the loop below
                 // sews it: each piece as planned and as sewn, and what
@@ -5387,6 +5807,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     let rows = fill_sewn.borrow().len();
                     let left = left_fill.get();
                     let mut prev = from;
+                    let mut prev_piece: Option<(usize, bool)> = None;
                     let mut cut_at = Vec::new();
                     for (k, &(i, turned, leave)) in order.iter().enumerate() {
                         let piece = &group[i];
@@ -5415,8 +5836,12 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                             && let Some(&start) = pts.first()
                             && connect(p, start, false, k > 0 || same_shape).0.is_none()
                             && part.is_none_or(|c| under_own(p, start, c).is_none())
+                            && !prev_piece.is_some_and(|(a, ta)| link_hop(a, ta, i, turned))
                         {
                             cut_at.push(k);
+                        }
+                        if !pts.is_empty() {
+                            prev_piece = Some((i, turned));
                         }
                         satin_sewn.borrow_mut().extend(part);
                         fill_sewn.borrow_mut().extend(rows.into_iter().flatten());
@@ -5437,7 +5862,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     ColumnOrderPrep::new(&group, &ks.columns, &ks.filled, from, opt, drawn)
                 {
                     for _ in 0..ORDER_SEARCHES {
-                        let Some(plan) = prep.plan(reach, &known, kept) else {
+                        let Some(plan) = prep.plan(reach, &known, kept, linked) else {
                             break;
                         };
                         searches += 1;
@@ -5503,6 +5928,42 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     group.push(piece);
                 }
                 planned = true;
+                // Link Letters: a letter that ends further from where the
+                // next begins than its text links has its last column
+                // split to finish beside it (see [`link_pieces`]), for the
+                // thread to go on uncut.
+                if let Some(marks) = letter_marks.filter(|m| m.iter().any(|m| m.link_reach().is_some()))
+                    && !matches!(
+                        shape.params.satin_style(),
+                        crate::stitch::satin::SatinStyle::Zigzag | crate::stitch::satin::SatinStyle::SStitch
+                    )
+                {
+                    for p in &mut group {
+                        p.glyph = letter_at(marks, middle(&p.pts));
+                    }
+                    let mut out: Vec<Piece> = Vec::with_capacity(group.len());
+                    let mut iter = group.into_iter();
+                    if let Some(mut cur) = iter.next() {
+                        for mut next in iter {
+                            let (a, b) = (cur.glyph, next.glyph);
+                            let reach = a.filter(|_| a != b).and_then(|a| marks[a].link_reach());
+                            if let Some(reach) = reach
+                                && let Some((left, entered)) =
+                                    link_pieces(&cur, &next, reach, opt.min_stitch, opt.max_jump_no_trim)
+                            {
+                                next = entered;
+                                if let Some((first, last)) = left {
+                                    out.push(first);
+                                    cur = last;
+                                }
+                            }
+                            out.push(cur);
+                            cur = next;
+                        }
+                        out.push(cur);
+                    }
+                    group = out;
+                }
             } else if is_tatami
                 && gi == last_group
                 // (A start point alone is sewn from nearest first; with an
@@ -5523,6 +5984,24 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                         let (rings, rule) = sr.area.as_ref().unwrap();
                         kept.travel_ring(rings, *rule)
                     }),
+                    // (What's sewn later covers, as ground between sections.)
+                    &|| {
+                        (opt.travel_route > 0.0).then(|| {
+                            hidden_zone(
+                                shapes,
+                                &order,
+                                pos,
+                                None,
+                                &[],
+                                entry.unwrap_or(group[0].pts[0]),
+                                opt.travel_route,
+                                &mut covers.borrow_mut(),
+                                &mut shape_bounds.borrow_mut(),
+                                kept,
+                            )
+                        })
+                        .flatten()
+                    },
                     opt,
                 )
             {
@@ -5586,9 +6065,45 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 } else {
                     None
                 };
+                // Nearest next, but of the nearest few, the first the thread
+                // gets to out of sight (under what's sewn later, round the
+                // inside of the outline) before one it'd be cut for: the
+                // nearest is often across a gap the next one over isn't.
+                let reachable = !planned
+                    && !finishing
+                    && !from_start
+                    && group.len() > 1
+                    && cursor.is_some()
+                    && !block.runs.is_empty()
+                    && !force_trim;
+                if reachable {
+                    let mut near: Vec<(f64, usize, bool, usize, P)> = Vec::with_capacity(group.len() * 2);
+                    for (i, piece) in group.iter().enumerate() {
+                        if held == Some(i) {
+                            continue;
+                        }
+                        let (d, at) = piece.nearest_start(here);
+                        near.push((d, i, false, at, piece.pts[at]));
+                        if let Some(alt) = &piece.alt {
+                            near.push((here.dist(alt[0]), i, true, 0, alt[0]));
+                        }
+                    }
+                    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    // (Only asked: what a way found leaves behind is the
+                    // way that's taken's to say.)
+                    let taken = blend_taken.borrow().clone();
+                    let uncut = near.iter().take(NEXT_TRIED).find(|n| {
+                        let (way, shows) = connect(here, n.4, false, same_shape);
+                        way.is_some() && !shows
+                    });
+                    *blend_taken.borrow_mut() = taken;
+                    if let Some(&(d, i, alt, at, _)) = uncut.or(near.first()) {
+                        (best, best_d, best_alt, best_at) = (i, d, alt, at);
+                    }
+                }
                 for (i, piece) in group.iter().enumerate() {
-                    if planned {
-                        // (In the order worked out: the first.)
+                    if planned || reachable {
+                        // (In the order worked out: the first. Or chosen.)
                         break;
                     }
                     if held == Some(i) {
@@ -5633,26 +6148,47 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 // end, with another object to follow: sewn toward the end
                 // the next object can be reached from, when that saves a
                 // cut (counting the one it may cost on the way in).
+                // (Or with another part of this one to follow: toward the
+                // end one of the nearest few is reached from out of sight.)
                 if last_piece
                     && gi == last_group
                     && queue.is_empty()
-                    && parts.is_empty()
                     && !piece.ring
                     && ender.is_none()
                     && !from_start
-                    && next_reach.is_some()
+                    && (!parts.is_empty() || next_reach.is_some())
                     && let Some(alt) = piece.alt.as_ref()
                     && let (Some(&a0), Some(&a1)) = (piece.pts.first(), piece.pts.last())
                     && let (Some(&b0), Some(&b1)) = (alt.first(), alt.last())
                 {
                     let sewing = cursor.filter(|_| !block.runs.is_empty());
+                    let taken = blend_taken.borrow().clone();
                     let mut cuts = |from: P, to: P| -> usize {
                         let cut_in = sewing.is_some_and(|prev| {
                             connect(prev, from, force_trim, same_shape).0.is_none()
                         });
-                        cut_in as usize + !reaches_next(to) as usize
+                        let out = if parts.is_empty() {
+                            reaches_next(to)
+                        } else {
+                            let mut near: Vec<(f64, P)> = parts
+                                .iter()
+                                .flat_map(|part| part[0].1.iter())
+                                .flat_map(|pc| {
+                                    let (d, at) = pc.nearest_start(to);
+                                    std::iter::once((d, pc.pts[at]))
+                                        .chain(pc.alt.as_ref().map(|a| (to.dist(a[0]), a[0])))
+                                })
+                                .collect();
+                            near.sort_by(|x, y| x.0.total_cmp(&y.0));
+                            near.into_iter().take(NEXT_TRIED / 2).any(|(_, p)| {
+                                let (way, shows) = connect(to, p, false, true);
+                                way.is_some() && !shows
+                            })
+                        };
+                        cut_in as usize + !out as usize
                     };
                     let (plain, turned) = (cuts(a0, a1), cuts(b0, b1));
+                    *blend_taken.borrow_mut() = taken;
                     if best_alt && plain < turned {
                         best_alt = false;
                     } else if !best_alt && turned < plain {
@@ -5792,19 +6328,29 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 // The letter this piece is of: where the middle of its
                 // stitches is. (Not where it begins or ends: a stroke's
                 // end can reach into the space of the letter beside it.)
-                let letter_now = letter_marks.and_then(|marks| {
-                    let n = pts.len().max(1) as f64;
-                    let mid = pts.iter().fold(P::default(), |a, &q| a + q) * (1.0 / n);
-                    letter_at(marks, mid)
+                let letter_now = piece.glyph.or_else(|| {
+                    letter_marks.and_then(|marks| {
+                        let n = pts.len().max(1) as f64;
+                        let mid = pts.iter().fold(P::default(), |a, &q| a + q) * (1.0 / n);
+                        letter_at(marks, mid)
+                    })
                 });
                 let mut trim_before = false;
                 let (travel_block, travel_run) = (block_index, block.runs.len().saturating_sub(1));
                 if let (Some(prev), Some(run)) = (cursor, block.runs.last_mut()) {
                     // From one letter of a text to another: what the one
                     // it leaves says of that, if it says.
+                    // (Or, by its text's Link Letters, not cut where the
+                    // thread goes no further than that.)
                     let letter = letter_marks.filter(|_| same_shape).and_then(|marks| {
                         let (a, b) = (letter_was?, letter_now?);
-                        marks[a].after.filter(|_| a != b)
+                        if a == b {
+                            return None;
+                        }
+                        marks[a].after.or_else(|| {
+                            let (how, reach) = marks[a].link?;
+                            (prev.dist(start) <= reach).then_some(how)
+                        })
                     });
                     let cut_here = force_trim || letter == Some(crate::params::Link::Trim);
                     let (mut across, mut bridged) = connect(prev, start, cut_here, same_shape);
@@ -5845,7 +6391,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                                 thread: shape.color,
                             };
                             // (What's sewn later and hides what's under it.)
-                            let later: Vec<Rc<Banded>> = order[pos + 1..]
+                            let later: Vec<Arc<Banded>> = order[pos + 1..]
                                 .iter()
                                 .filter(|&&j| match shapes[j].params.kind.unwrap_or(Kind::Fill) {
                                     Kind::Satin => true,
@@ -5860,7 +6406,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                                                 .get_or_insert_with(|| Covered::new(kept.coverage(&shapes[j])))
                                                 .cover
                                                 .as_ref()?;
-                                            Some(Rc::new(Banded::new(rings, *rule)))
+                                            Some(Arc::new(Banded::new(rings, *rule)))
                                         })
                                         .clone()
                                 })
@@ -6163,8 +6709,8 @@ fn over_sewn(
     path: &[P],
     start: P,
     rows: &[(P, P)],
-    later: &mut Option<Option<Rc<Zone>>>,
-    zone: impl FnOnce() -> Option<Rc<Zone>>,
+    later: &mut Option<Option<Arc<Zone>>>,
+    zone: impl FnOnce() -> Option<Arc<Zone>>,
     free: f64,
 ) -> usize {
     let mut whole = vec![prev];
@@ -6326,6 +6872,7 @@ impl<'a> ColumnOrderPrep<'a> {
         reaches_next: Option<&dyn Fn(P) -> bool>,
         known: &HashMap<Step, bool>,
         kept: &Kept,
+        linked: Option<Linked>,
     ) -> Option<ColumnPlan> {
         let found = match &self.graph {
             Some(g) => g.search(
@@ -6336,6 +6883,8 @@ impl<'a> ColumnOrderPrep<'a> {
                 known,
                 usize::MAX,
                 Some(kept),
+                linked.map(|l| (l, self.outlines.as_slice())),
+                0,
             )?,
             None => fewest_cuts(
                 &self.outlines,
@@ -6347,6 +6896,7 @@ impl<'a> ColumnOrderPrep<'a> {
                 known,
                 usize::MAX,
                 Some(kept),
+                linked,
             )?,
         };
         let as_pieces = |ways: &[usize]| -> PieceOrder {
@@ -6623,6 +7173,115 @@ const SEARCH_COLUMNS: usize = 64;
 /// (`None` if there's none): what [`through`] has already found, which
 /// the search's bound then cuts it short at. `kept`: what the search of
 /// each letter found before, to use again (see [`LetterGraph::search`]).
+/// A linked text's letters (its Link Letters, see [`LetterMark::link`]),
+/// for the column order search: which glyph each piece is of, by its place
+/// in the group, and how far each glyph's thread may go on to the next
+/// without a cut.
+#[derive(Clone, Copy)]
+struct Linked<'a> {
+    glyph: &'a [Option<usize>],
+    reach: &'a [Option<f64>],
+}
+
+/// Whether two bounding boxes come within `reach` of each other.
+fn bounds_within(a: &Bounds, b: &Bounds, reach: f64) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let dx = (a.min.x - b.max.x).max(b.min.x - a.max.x).max(0.0);
+    let dy = (a.min.y - b.max.y).max(b.min.y - a.max.y).max(0.0);
+    dx * dx + dy * dy <= reach * reach
+}
+
+fn outline_bounds(rings: &[Polyline]) -> Bounds {
+    let mut b = Bounds::empty();
+    for p in rings.iter().flatten() {
+        b.add(*p);
+    }
+    b
+}
+
+impl Linked<'_> {
+    /// Where a letter whose last column is piece `last` should be left
+    /// from, for the next glyph's search to begin beside it: the point of
+    /// that column's outline nearest the next glyph's columns still to be
+    /// sewn (pieces in `rest`; `outlines`, every piece's), within its text's
+    /// link. The two are then joined there (see [`link_pieces`]). `None`
+    /// where it isn't linked, or a part of its glyph is still to come (the
+    /// dot of an i), or the next glyph is out of reach.
+    fn exit(&self, last: usize, outlines: &[&Vec<Polyline>], rest: &[Vec<usize>]) -> Option<(P, f64)> {
+        let of = |i: usize| self.glyph.get(i).copied().flatten();
+        let g = of(last)?;
+        let reach = self.reach.get(g).copied().flatten()?;
+        if rest.iter().flatten().any(|&i| of(i) == Some(g)) {
+            return None;
+        }
+        let target = g + 1;
+        let outline = outlines[last];
+        let b_last = outline_bounds(outline);
+        let r2 = reach * reach;
+        let mut best: Option<(f64, P)> = None;
+        for &i in rest.iter().flatten().filter(|&&i| of(i) == Some(target)) {
+            if !bounds_within(&b_last, &outline_bounds(outlines[i]), reach) {
+                continue;
+            }
+            for &s in outlines[i].iter().flatten() {
+                if s.x < b_last.min.x - reach
+                    || s.x > b_last.max.x + reach
+                    || s.y < b_last.min.y - reach
+                    || s.y > b_last.max.y + reach
+                {
+                    continue;
+                }
+                for r in outline.iter().filter(|r| r.len() > 1) {
+                    let (d2, on) = nearest_on_ring_sq(r, s);
+                    if d2 <= r2 && best.is_none_or(|(bd2, _)| d2 < bd2) {
+                        best = Some((d2, on));
+                    }
+                }
+            }
+        }
+        best.map(|(_, on)| (on, reach))
+    }
+}
+
+/// The columns among `pieces` (a bit each, by their place in `outlines`)
+/// that come within `reach` of `p`: a linked letter left from `p` goes on
+/// to one of them uncut, entered there (see [`link_pieces`]).
+fn within_reach(outlines: &[&Vec<Polyline>], pieces: impl Iterator<Item = usize>, p: P, reach: f64) -> u64 {
+    let r2 = reach * reach;
+    let pb = Bounds { min: p, max: p };
+    pieces
+        .filter(|&i| {
+            i < 64
+                && bounds_within(&outline_bounds(outlines[i]), &pb, reach)
+                && outlines[i]
+                    .iter()
+                    .filter(|r| r.len() > 1)
+                    .any(|r| nearest_on_ring_sq(r, p).0 <= r2)
+        })
+        .fold(0, |m, i| m | (1u64 << i))
+}
+
+/// The point of closed ring `ring` nearest `p`, with its squared distance.
+fn nearest_on_ring_sq(ring: &[P], p: P) -> (f64, P) {
+    let n = ring.len();
+    let mut best = (f64::INFINITY, ring[0]);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        let ab = b - a;
+        let l2 = ab.dot(ab);
+        let t = if l2 > 0.0 { ((p - a).dot(ab) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let q = a + ab * t;
+        let v = q - p;
+        let d2 = v.x * v.x + v.y * v.y;
+        if d2 < best.0 {
+            best = (d2, q);
+        }
+    }
+    best
+}
+
 #[allow(clippy::too_many_arguments)]
 fn fewest_cuts(
     outlines: &[&Vec<Polyline>],
@@ -6634,12 +7293,11 @@ fn fewest_cuts(
     known: &HashMap<Step, bool>,
     below: usize,
     kept: Option<&Kept>,
+    linked: Option<Linked>,
 ) -> Option<ColumnOrder> {
     let n = outlines.len();
     if n <= SEARCH_COLUMNS {
-        return letter_cuts(
-            outlines,
-            ends,
+        return LetterGraph::build(outlines, ends, from, near, drawn)?.search(
             from,
             reaches_next,
             near,
@@ -6647,6 +7305,8 @@ fn fewest_cuts(
             known,
             below,
             kept,
+            linked.map(|l| (l, outlines)),
+            0,
         );
     }
     // The columns that touch (a point of one's outline in the other, or
@@ -6696,6 +7356,8 @@ fn fewest_cuts(
         letters = in_turn(&letters, n);
     }
     let mut here = from;
+    // (Where a linked letter was left from, and how near the next must be.)
+    let mut left_at: Option<(P, f64)> = None;
     let mut found = ColumnOrder {
         cuts: 0,
         searched: 0,
@@ -6735,10 +7397,12 @@ fn fewest_cuts(
             .collect();
         // (Only the last letter leads on to the next object.)
         let next = reaches_next.filter(|_| letters.is_empty());
+        // (Its columns that a linked letter left beside goes on to uncut.)
+        let entry = left_at
+            .take()
+            .map_or(0, |(p, r)| within_reach(&its, 0..its.len(), p, r));
         // (A word too long to search at once isn't told of steps cut.)
-        let one = letter_cuts(
-            &its,
-            &ways,
+        let one = LetterGraph::build(&its, &ways, here, near, drawn)?.search(
             here,
             next,
             near,
@@ -6746,14 +7410,243 @@ fn fewest_cuts(
             &HashMap::new(),
             usize::MAX,
             kept,
+            None,
+            entry,
         )?;
         found.cuts += one.cuts;
         found.searched += one.searched;
         here = one.order.last().map(|&w| ways[w].end).or(here);
+        // (A linked letter is left from beside the next.)
+        if let Some(l) = linked
+            && let Some(&w) = one.order.last()
+        {
+            let last = letter[ways[w].piece];
+            if let Some((e, r)) = l.exit(last, outlines, &letters) {
+                here = Some(e);
+                left_at = Some((e, r));
+            }
+        }
         found.order.extend(one.order.iter().map(|&w| which[w]));
         found.first.extend(one.first.iter().map(|&w| which[w]));
     }
     Some(found)
+}
+
+/// The middle of points `pts` (their mean): which letter a piece is of
+/// goes by it, not by where it begins or ends.
+fn middle(pts: &[P]) -> P {
+    let n = pts.len().max(1) as f64;
+    pts.iter().fold(P::default(), |a, &q| a + q) * (1.0 / n)
+}
+
+/// How far apart the stitches of the way back along a split column are
+/// (see [`link_pieces`]), units: a running stitch, under the column's
+/// covering stitches still to come.
+const SPLIT_RUN: f64 = 25.0;
+
+/// The way along the middle of a column sewn as `base` (top stitching
+/// from `from` on, in pairs across it) from its point `i` (between stitches
+/// `i` and `i + 1`) toward its point `to`, a stitch at most [`SPLIT_RUN`]
+/// apart and held within 0.2 mm of curved centerlines: the thread carried
+/// under its covering stitches still to come.
+fn along_middle(base: &[P], i: usize, to: usize, min_stitch: f64) -> Polyline {
+    let mid = |k: usize| base[k].lerp(base[k + 1], 0.5);
+    let mids: Polyline = if to >= i {
+        (i..=to).map(mid).collect()
+    } else {
+        (to..=i).rev().map(mid).collect()
+    };
+    let mut way = crate::geom::stitch_along(&mids, SPLIT_RUN, 2.0);
+    if way.len() > 2 && way.last().is_some_and(|l| l.dist(way[way.len() - 2]) < min_stitch) {
+        let last = way.pop().unwrap();
+        *way.last_mut().unwrap() = last;
+    }
+    way
+}
+
+/// Two columns of a linked text, `a` sewn last in one letter and `b` first
+/// in the next, joined where they come nearest, if that's within `reach`:
+/// `a` to finish there and `b` to begin there. `a` in two where its end is
+/// further (see the first part of the answer): sewn as far as beside the
+/// join, the thread back along the middle of the rest to its far end under
+/// its covering stitches still to come, and those sewn back to the join.
+/// `b` begun at the join where its start is further (the second part):
+/// the thread along its middle to its start, under the whole column, which
+/// is then sewn as it was. Both cut in their top stitching, past the
+/// underlay (which goes the whole length first), so their laps stay. `None`
+/// where they come no nearer than `reach`, or where their natural ends are
+/// already within `max_jump_no_trim`.
+fn link_pieces(
+    a: &Piece,
+    b: &Piece,
+    reach: f64,
+    min_stitch: f64,
+    max_jump_no_trim: f64,
+) -> Option<(Option<(Piece, Piece)>, Piece)> {
+    let (sa, sb) = (a.sewn.as_ref().unwrap_or(&a.pts), b.sewn.as_ref().unwrap_or(&b.pts));
+    let (na, nb) = (sa.len(), sb.len());
+    if na < 2 || nb < 2 {
+        return None;
+    }
+    // Already touching seamlessly at their natural ends: no split needed.
+    if sa[na - 1].dist(sb[0]) <= max_jump_no_trim {
+        return None;
+    }
+    let (mut ba, mut bb) = (Bounds::empty(), Bounds::empty());
+    for &p in sa {
+        ba.add(p);
+    }
+    for &p in sb {
+        bb.add(p);
+    }
+    if !bounds_within(&ba, &bb, reach) {
+        return None;
+    }
+    // Where `a` can finish (its end, or a split: the last part ends at
+    // `j + 1`) and where `b` can begin (its start, or along its middle).
+    let mut exits: Vec<(Option<usize>, P)> = vec![(None, sa[na - 1])];
+    if a.column.is_some() {
+        exits.extend((a.under.0.max(2)..na.saturating_sub(4)).map(|j| (Some(j), sa[j + 1])));
+    }
+    let mut entries: Vec<(Option<usize>, P)> = vec![(None, sb[0])];
+    if b.column.is_some() {
+        let from = b.under.0.max(1);
+        entries.extend((from..nb.saturating_sub(1)).map(|i| (Some(i), sb[i])));
+    }
+    // (The nearest, the ends where they're as near.)
+    let r2 = reach * reach;
+    let filtered_exits: Vec<(Option<usize>, P)> = exits
+        .into_iter()
+        .filter(|&(_, p)| {
+            p.x >= bb.min.x - reach
+                && p.x <= bb.max.x + reach
+                && p.y >= bb.min.y - reach
+                && p.y <= bb.max.y + reach
+        })
+        .collect();
+    let filtered_entries: Vec<(Option<usize>, P)> = entries
+        .into_iter()
+        .filter(|&(_, q)| {
+            q.x >= ba.min.x - reach
+                && q.x <= ba.max.x + reach
+                && q.y >= ba.min.y - reach
+                && q.y <= ba.max.y + reach
+        })
+        .collect();
+    // (Of pairs as near, the first exit, then the first entry, wins:
+    // whichever way they're visited.)
+    let mut best: Option<(f64, usize, usize, Option<usize>, Option<usize>)> = None;
+    let mut consider = |xi: usize, (x, p): (Option<usize>, P), yi: usize, (y, q): (Option<usize>, P)| {
+        let v = p - q;
+        let d2 = v.x * v.x + v.y * v.y;
+        if d2 > r2 {
+            return;
+        }
+        let d = d2.sqrt() + 1e-6 * (x.is_some() as u8 + y.is_some() as u8) as f64;
+        if best.is_none_or(|b| d.total_cmp(&b.0).then((xi, yi).cmp(&(b.1, b.2))).is_lt()) {
+            best = Some((d, xi, yi, x, y));
+        }
+    };
+    if filtered_exits.len() * filtered_entries.len() <= 256 {
+        for (xi, &e) in filtered_exits.iter().enumerate() {
+            for (yi, &n) in filtered_entries.iter().enumerate() {
+                consider(xi, e, yi, n);
+            }
+        }
+    } else {
+        let cell = reach.max(1.0);
+        let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+        for (yi, &(_, q)) in filtered_entries.iter().enumerate() {
+            let k = ((q.x / cell).floor() as i64, (q.y / cell).floor() as i64);
+            grid.entry(k).or_default().push(yi);
+        }
+        for (xi, &e) in filtered_exits.iter().enumerate() {
+            let (cx, cy) = ((e.1.x / cell).floor() as i64, (e.1.y / cell).floor() as i64);
+            for dx in -1..=1 {
+                for dy in -1..=1 {
+                    let Some(near) = grid.get(&(cx + dx, cy + dy)) else { continue };
+                    for &yi in near {
+                        consider(xi, e, yi, filtered_entries[yi]);
+                    }
+                }
+            }
+        }
+    }
+    let (d, _, _, x, y) = best?;
+    if d > reach + 2e-6 || (x.is_none() && y.is_none()) {
+        return None;
+    }
+    // (A way's last point no nearer what follows than a stitch's length,
+    // without stretching the final travel stitch past SPLIT_RUN.)
+    let min_gap = 2.0 * min_stitch.max(1.0);
+    let onto = |way: &mut Polyline, next: P| {
+        while way.len() > 1
+            && way.last().is_some_and(|p| p.dist(next) < min_gap)
+            && way[way.len() - 2].dist(next) <= SPLIT_RUN
+        {
+            way.pop();
+        }
+    };
+    let left = x.map(|j| {
+        // Keep the cross-stitch `sa[j] -> sa[j + 1]` in `first`, start `last`
+        // at `sa[j + 1]`, run back along the middle under the remaining rows
+        // (tagged as underlay), and sew `sa[j + 1..]` in reverse back to `sa[j + 1]`.
+        let mut back = vec![sa[j + 1]];
+        back.extend(along_middle(sa, j + 1, na - 2, min_stitch));
+        onto(&mut back, sa[na - 1]);
+        let run = back.len();
+        back.extend(sa[j + 1..].iter().rev().copied());
+        let mut first = Piece::fixed(sa[..=j + 1].to_vec());
+        first.column = a.column;
+        first.under = (a.under.0, 0);
+        first.glyph = a.glyph;
+        let mut last = Piece::fixed(back);
+        last.column = a.column.map(|(c, t)| (c, !t));
+        last.under = (run, 0);
+        last.glyph = a.glyph;
+        (first, last)
+    });
+    let entered = match y {
+        Some(i) => {
+            // (Toward the end the column begins at: its top stitching may
+            // run either way, its underlay having gone up it and back or
+            // only up it. On closed rings where both ends meet `sb[0]`,
+            // walk the shorter arc around the ring.)
+            let from = b.under.0.max(1);
+            let mid = |k: usize| sb[k].lerp(sb[k + 1], 0.5);
+            let (df, dl) = (mid(from).dist(sb[0]), mid(nb - 2).dist(sb[0]));
+            let to = if (df - dl).abs() <= SPLIT_RUN && df.max(dl) <= SPLIT_RUN {
+                if i.saturating_sub(from) <= (nb - 2).saturating_sub(i) {
+                    from
+                } else {
+                    nb - 2
+                }
+            } else if df <= dl {
+                from
+            } else {
+                nb - 2
+            };
+            let mut way = vec![sb[i]];
+            way.extend(along_middle(sb, i, to, min_stitch));
+            onto(&mut way, sb[0]);
+            let run = way.len();
+            way.extend(sb.iter().copied());
+            let mut p = Piece::fixed(way);
+            p.column = b.column;
+            p.under = (b.under.0 + run, 0);
+            p.glyph = b.glyph;
+            p
+        }
+        None => b.clone(),
+    };
+    // (No stitch longer than either column's own longest, or SPLIT_RUN.)
+    let longest = |pts: &[P]| pts.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
+    let most = longest(sa).max(longest(sb)).max(SPLIT_RUN) + 1e-6;
+    let fits = |p: &Piece| longest(&p.pts) <= most;
+    if !fits(&entered) || left.as_ref().is_some_and(|(f, l)| !fits(f) || !fits(l)) {
+        return None;
+    }
+    Some((left, entered))
 }
 
 /// Each way of sewing a column in [`LetterGraph`], and the columns its end is at.
@@ -6928,6 +7821,8 @@ impl LetterGraph {
         known: &HashMap<Step, bool>,
         below: usize,
         kept: Option<&Kept>,
+        linked: Option<(Linked, &[&Vec<Polyline>])>,
+        entry: u64,
     ) -> Option<ColumnOrder> {
         let n = self.touch_bits.len();
         // Every order of a letter's columns, nearest next first (so the first
@@ -6950,6 +7845,9 @@ impl LetterGraph {
             touch: &'a [u64],
             reaches_next: Option<&'a dyn Fn(P) -> bool>,
             drawn: bool,
+            /// The columns the letter can begin with uncut, a linked letter
+            /// having been left beside them (see [`within_reach`]).
+            entered: u64,
             /// Steps tried out (see [`Step`]) that are this letter's: whether
             /// each was cut, whatever the hop or the ground says; and the
             /// way sewn before the letter, for those.
@@ -6971,7 +7869,7 @@ impl LetterGraph {
             /// thread comes to the letter), each with how far: sorted when
             /// first gone on from, as every step from there goes on by the
             /// same ones in the same order, but for those sewn by then.
-            nearest: Vec<Option<Rc<Vec<(f64, usize)>>>>,
+            nearest: Vec<Option<Arc<Vec<(f64, usize)>>>>,
         }
         impl Search<'_> {
             /// The fewest cuts sewing what's left takes: thread goes on
@@ -7049,7 +7947,7 @@ impl LetterGraph {
                             })
                             .collect();
                         next.sort_by(|a, b| a.0.total_cmp(&b.0));
-                        let next = Rc::new(next);
+                        let next = Arc::new(next);
                         self.nearest[from] = Some(next.clone());
                         next
                     }
@@ -7090,6 +7988,7 @@ impl LetterGraph {
                         continue;
                     }
                     let cut = here.is_some()
+                        && !(self.path.is_empty() && self.entered & (1 << way.piece) != 0)
                         && match self.told.get(&(sewn, last, w)) {
                             Some(&cut) => cut,
                             None => {
@@ -7112,6 +8011,16 @@ impl LetterGraph {
             }
         }
         let mut letters = self.letters.clone();
+        // (A linked letter is left from beside the next: see
+        // [`Linked::exit`].)
+        let leave = |last: &LetterWay, letters: &[Vec<usize>]| -> Option<(P, f64)> {
+            let (l, outlines) = linked?;
+            l.exit(last.piece, outlines, letters)
+        };
+        // (The columns a linked letter left beside goes on to uncut: see
+        // [`within_reach`]. The first letter's, as the caller says.)
+        let empty_reach = Reach { at: 0, nearest: Vec::new() };
+        let mut entered: u64 = entry;
         let mut here: Option<P> = from;
         let mut here_at: &Reach = &self.from_at;
         let mut sewn: u64 = 0;
@@ -7168,6 +8077,7 @@ impl LetterGraph {
                 drawn.hash(&mut h);
                 below.hash(&mut h);
                 reaches_next.is_some().hash(&mut h);
+                (entered & letter_bits).hash(&mut h);
                 h.finish()
             });
             let again = kept
@@ -7179,8 +8089,12 @@ impl LetterGraph {
                 total += cuts;
                 first_order.extend(&first.1);
                 let last = &self.ways[*path.last()?];
-                here = Some(last.end);
-                here_at = &last.reach;
+                let left = leave(last, &letters);
+                here = left.map(|l| l.0).or(Some(last.end));
+                entered = left.zip(linked).map_or(0, |((p, r), (_, outlines))| {
+                    within_reach(outlines, letters.iter().flatten().copied(), p, r)
+                });
+                here_at = if left.is_some() { &empty_reach } else { &last.reach };
                 sewn |= letter_bits;
                 order.extend(path);
                 continue;
@@ -7219,6 +8133,7 @@ impl LetterGraph {
                 touch: &self.touch_bits,
                 reaches_next,
                 drawn,
+                entered: entered & letter_bits,
                 told: told.into_iter().collect(),
                 before,
                 // (A letter of many columns as long as one of few: the best
@@ -7239,7 +8154,7 @@ impl LetterGraph {
             if let (Some(kept), Some(key)) = (kept, key) {
                 kept.keep_letter(
                     key,
-                    Rc::new(KeptLetter {
+                    Arc::new(KeptLetter {
                         asked: asked.take(),
                         steps,
                         first: first.clone(),
@@ -7251,8 +8166,12 @@ impl LetterGraph {
             total += cuts;
             first_order.extend(first.1);
             let last = &self.ways[*path.last()?];
-            here = Some(last.end);
-            here_at = &last.reach;
+            let left = leave(last, &letters);
+            here = left.map(|l| l.0).or(Some(last.end));
+            entered = left.zip(linked).map_or(0, |((p, r), (_, outlines))| {
+                within_reach(outlines, letters.iter().flatten().copied(), p, r)
+            });
+            here_at = if left.is_some() { &empty_reach } else { &last.reach };
             sewn |= letter_bits;
             order.extend(path);
         }
@@ -7265,29 +8184,6 @@ impl LetterGraph {
     }
 }
 
-/// [`fewest_cuts`], of no more columns than [`SEARCH_COLUMNS`].
-#[allow(clippy::too_many_arguments)]
-fn letter_cuts(
-    outlines: &[&Vec<Polyline>],
-    ends: &[ColumnWay],
-    from: Option<P>,
-    reaches_next: Option<&dyn Fn(P) -> bool>,
-    near: f64,
-    drawn: bool,
-    known: &HashMap<Step, bool>,
-    below: usize,
-    kept: Option<&Kept>,
-) -> Option<ColumnOrder> {
-    LetterGraph::build(outlines, ends, from, near, drawn)?.search(
-        from,
-        reaches_next,
-        near,
-        drawn,
-        known,
-        below,
-        kept,
-    )
-}
 
 /// Columns that touch (`letters`, of `n` columns) taken in the order
 /// they're drawn: each run of them one after another in the same letter,
@@ -7357,6 +8253,11 @@ fn laps(columns: &[Rails], inside: &dyn Fn(P) -> bool) -> Vec<satin::Laps> {
         }
         tip - back
     };
+    // (Each open column's outline, for what's carried on under it.)
+    let rings: Vec<Option<Polyline>> = columns
+        .iter()
+        .map(|r| if r.closed { None } else { r.outline().into_iter().next() })
+        .collect();
     let mut laps = vec![satin::NO_LAPS; columns.len()];
     for (i, &(k, start, pa, pb)) in ends.iter().enumerate() {
         let met = ends.iter().enumerate().any(|(j, &(_, _, qa, qb))| {
@@ -7373,6 +8274,23 @@ fn laps(columns: &[Rails], inside: &dyn Fn(P) -> bool) -> Vec<satin::Laps> {
         // An end on the shape's own outline has nothing beyond it.
         let mid = pa.lerp(pb, 0.5);
         if !inside(mid) || !inside(mid + u) {
+            continue;
+        }
+        // Nor one that's carried on under the stem already (see
+        // `columns::stem_end`): its stitches end well inside the column it
+        // ends against, which covers them, and a row more is a heap. (Both
+        // corners and the middle: an end with a corner out of the other
+        // isn't under it.)
+        let buried = rings.iter().enumerate().any(|(j, ring)| {
+            j != k
+                && ring.as_ref().is_some_and(|ring| {
+                    [pa, pb, mid].iter().all(|&p| {
+                        crate::geom::point_inside(std::slice::from_ref(ring), FillRule::EvenOdd, p)
+                            && dist_to_ring(ring, p) > crate::stitch::columns::BURIED
+                    })
+                })
+        });
+        if buried {
             continue;
         }
         // (Less far under a thin column: no further than halfway
@@ -7472,6 +8390,7 @@ fn through(columns: Vec<Rails>, touching: &[P]) -> Vec<Rails> {
             false,
             &HashMap::new(),
             below,
+            None,
             None,
         )
         .map(|found| found.cuts)
@@ -7611,10 +8530,11 @@ fn section_order(
     exit: Option<P>,
     area: &Banded,
     ring: &[Polyline],
+    zone: &dyn Fn() -> Option<Arc<crate::route::Zone>>,
     opt: &PlanOptions,
 ) -> Option<Vec<(usize, bool)>> {
     let n = pieces.len();
-    let most = if exit.is_some() { 7 } else { 6 };
+    let most = 8;
     if !(2..=most).contains(&n)
         || pieces.iter().any(|p| {
             p.ring || p.pts.len() < 2 || (p.alt.is_none() && exit.is_none())
@@ -7657,6 +8577,9 @@ fn section_order(
     // it's always been done) or straight across. (None at all: the
     // thread is cut.) A short hop crosses nothing that matters.
     type Way = (f64, Vec<usize>, bool);
+    // (The ground under what's sewn later is worked out when a way first
+    // needs it: most fills never get that far.)
+    let zone_once: std::cell::OnceCell<Option<Arc<crate::route::Zone>>> = Default::default();
     let ways = |a: P, b: P| -> Vec<Way> {
         let gap = a.dist(b);
         if gap <= opt.max_jump_no_trim {
@@ -7680,6 +8603,18 @@ fn section_order(
             path.insert(0, a);
             add(path, true);
         }
+        // Under what's sewn later: covered by a later object, so rows of
+        // this fill already sewn beneath it won't show the travel line.
+        // (Not when the straight way can't be bettered: no longer, and
+        // over too few rows to count, whatever's been sewn.)
+        let straight = out.first().is_some_and(|w| !w.2 && w.1.iter().sum::<usize>() <= FEW_ROWS);
+        if !straight
+            && let Some(z) = zone_once.get_or_init(zone).as_deref()
+            && let Some(mut path) = z.route_from(a, b, opt.travel_route, opt.max_jump_no_trim)
+        {
+            path.insert(0, a);
+            out.push((crate::geom::polyline_length(&path), vec![0; n], false));
+        }
         out
     };
     // (Cuts, rows crossed round the edge, length): less is better, in
@@ -7688,20 +8623,22 @@ fn section_order(
     let plus = |a: Cost, b: Cost| (a.0 + b.0, a.1 + b.1, a.2 + b.2);
     let less =
         |a: &Cost, b: &Cost| (a.0, a.1) < (b.0, b.1) || ((a.0, a.1) == (b.0, b.1) && a.2 < b.2);
-    let mut between: Vec<Vec<Way>> = Vec::with_capacity(4 * n * n);
-    for s in 0..2 * n {
-        for t in 0..2 * n {
-            between.push(if s / 2 == t / 2 || !can(s) || !can(t) {
+    // (Each looked for when first asked: the usual order alone may show
+    // there's nothing to better.)
+    let between: Vec<std::cell::OnceCell<Vec<Way>>> = (0..4 * n * n).map(|_| Default::default()).collect();
+    let between_ways = |s: usize, t: usize| -> &Vec<Way> {
+        between[s * 2 * n + t].get_or_init(|| {
+            if s / 2 == t / 2 || !can(s) || !can(t) {
                 Vec::new()
             } else {
                 ways(ends(s / 2, s % 2 == 1).1, ends(t / 2, t % 2 == 1).0)
-            });
-        }
-    }
+            }
+        })
+    };
     // From state `s` (a section and which way it was sewn) to `t`, with
     // the sections in `sewn` done.
     let step = |sewn: usize, s: usize, t: usize| -> Cost {
-        between[s * 2 * n + t]
+        between_ways(s, t)
             .iter()
             .filter_map(|(len, over, edge)| {
                 let seen: usize = (0..n).filter(|k| sewn >> k & 1 == 1).map(|k| over[k]).sum();
@@ -7836,32 +8773,167 @@ fn extend_run(run: &mut Polyline, pts: impl IntoIterator<Item = P>, min: f64) ->
 /// first, but nothing moves above an object it overlaps that was meant to be
 /// on top. Returns shape indices.
 pub fn grouped_by_color(shapes: &[Shape]) -> Vec<usize> {
-    let n = shapes.len();
-    let bounds: Vec<Bounds> = shapes
-        .iter()
-        .map(|s| geometry_bounds(s))
-        .collect();
-    let deps: Vec<Vec<usize>> = (0..n)
-        .map(|j| {
-            (0..j)
-                .filter(|&i| overlaps(&bounds[i], &bounds[j]))
-                .collect()
-        })
-        .collect();
-    let mut done = vec![false; n];
-    let mut order = Vec::with_capacity(n);
-    let mut color: Option<[u8; 3]> = None;
-    while order.len() < n {
-        let ready = |j: usize| !done[j] && deps[j].iter().all(|&i| done[i]);
-        let pick = (0..n)
-            .find(|&j| ready(j) && Some(shapes[j].color) == color)
-            .or_else(|| (0..n).find(|&j| ready(j)))
-            .expect("dependencies only point backwards");
-        done[pick] = true;
-        color = Some(shapes[pick].color);
-        order.push(pick);
+    let order: Vec<usize> = (0..shapes.len()).collect();
+    let keys: Vec<u64> = shapes.iter().map(|s| layer_key(s, geometry_key(&s.geometry))).collect();
+    fewest_changes(shapes, &order, &keys, &mut Layered::default())
+}
+
+/// An object's key in [`Layered`]: its geometry's (`geo`) and how far its
+/// stitches reach off its lines ([`line_reach`]: a satin's position moves
+/// it without moving the geometry).
+fn layer_key(s: &Shape, geo: u64) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = hasher();
+    geo.hash(&mut h);
+    line_reach(s).to_bits().hash(&mut h);
+    let two_rail = matches!(s.geometry, Geometry::Stroke { .. })
+        && s.params.kind == Some(Kind::Satin)
+        && !s.outline
+        && !s.is_single_line();
+    two_rail.hash(&mut h);
+    if two_rail {
+        s.params.satin_rails().hash(&mut h);
     }
-    order
+    h.finish()
+}
+
+/// Which pairs of objects, by their keys ([`layer_key`]), were found within
+/// [`LAYERED`] of one another: kept from one plan to the next, so an edit
+/// measures again only the pairs it touched.
+#[derive(Default)]
+pub(crate) struct Layered(HashMap<(u64, u64), bool>);
+
+/// `order` regrouped so each thread is sewn in as few blocks as the
+/// layering allows: the greedy list schedule digitizers' "sort by color"
+/// is, over a precedence graph. Two objects whose stitches are over one
+/// another, or nearly (see [`LAYERED`], measured on the objects
+/// themselves, not their boxes: the hands and feet of a figure in one
+/// thread share a box with everything between them), keep their order,
+/// which is what overlap removal and the eye go by. So does everything
+/// either side of an object kept where it's listed (`keep=1`: put there
+/// by hand) or a machine stop. Otherwise the next object sewn is the first
+/// listed that's free in the thread already in the needle, else the first
+/// listed that's free: of one thread, objects keep their listed order.
+fn fewest_changes(shapes: &[Shape], order: &[usize], keys: &[u64], layered: &mut Layered) -> Vec<usize> {
+    let m = order.len();
+    if m < 3 {
+        return order.to_vec();
+    }
+    let mut kept: HashMap<(u64, u64), bool> = HashMap::new();
+    let at = |k: usize| &shapes[order[k]];
+    let sewn = |k: usize| !at(k).params.hidden() && at(k).params.kind != Some(Kind::Skip);
+    let bounds: Vec<Bounds> = (0..m).map(|k| geometry_bounds(at(k))).collect();
+    let pinned = |k: usize| sewn(k) && (at(k).params.keep == Some(true) || at(k).params.stop == Some(true));
+    // The thread on the machine after object `k`: a multicolor satin ends
+    // on its last; a Tartan's last stripe isn't known here.
+    let ends_on = |k: usize| {
+        let p = &at(k).params;
+        if p.kind == Some(Kind::Tartan) {
+            None
+        } else if let Some(colors) = p.colors.as_ref().filter(|c| c.len() >= 2) {
+            colors.last().copied()
+        } else {
+            Some(at(k).color)
+        }
+    };
+    // Only where two threads meet can the order matter: an object of one
+    // thread never moves past another of the same.
+    let mut edges: Vec<Option<ShapeEdges>> = (0..m).map(|_| None).collect();
+    let mut after: Vec<Vec<usize>> = vec![Vec::new(); m];
+    let mut indeg = vec![0usize; m];
+    // By left edge, so each object meets only those that reach it across.
+    // Hidden and skipped objects aren't sewn, so they create no constraints.
+    let mut by_x: Vec<usize> = (0..m).filter(|&k| sewn(k) && !bounds[k].is_empty()).collect();
+    by_x.sort_by(|&a, &b| bounds[a].min.x.total_cmp(&bounds[b].min.x));
+    let link = |x: usize, y: usize, after: &mut Vec<Vec<usize>>, indeg: &mut Vec<usize>| {
+        let (x, y) = if x < y { (x, y) } else { (y, x) };
+        after[x].push(y);
+        indeg[y] += 1;
+    };
+    for (pos, &x) in by_x.iter().enumerate() {
+        for &y in &by_x[pos + 1..] {
+            if bounds[y].min.x > bounds[x].max.x + LAYERED {
+                break;
+            }
+            if at(x).color == at(y).color || box_gap(&bounds[x], &bounds[y]) > LAYERED {
+                continue;
+            }
+            let (kx, ky) = (keys[order[x]], keys[order[y]]);
+            let pair = (kx.min(ky), kx.max(ky));
+            let near = match layered.0.get(&pair) {
+                Some(&near) => near,
+                None => {
+                    for k in [x, y] {
+                        if edges[k].is_none() {
+                            edges[k] = Some(ShapeEdges::of(at(k)));
+                        }
+                    }
+                    objects_within(
+                        &at(x).geometry,
+                        edges[x].as_ref().unwrap(),
+                        &at(y).geometry,
+                        edges[y].as_ref().unwrap(),
+                        LAYERED,
+                    )
+                }
+            };
+            kept.insert(pair, near);
+            if near {
+                link(x, y, &mut after, &mut indeg);
+            }
+        }
+    }
+    // Same thread: listed order. A pinned object: everything listed before
+    // it, before; everything after, after.
+    let mut last_of: Vec<([u8; 3], usize)> = Vec::new();
+    let mut last_pin: Option<usize> = None;
+    for k in 0..m {
+        if let Some(p) = last_pin {
+            link(p, k, &mut after, &mut indeg);
+        }
+        if pinned(k) {
+            for j in 0..k {
+                if Some(j) != last_pin {
+                    link(j, k, &mut after, &mut indeg);
+                }
+            }
+            last_pin = Some(k);
+        }
+        match last_of.iter_mut().find(|(c, _)| *c == at(k).color) {
+            Some(l) => {
+                if !pinned(k) && last_pin != Some(l.1) {
+                    link(l.1, k, &mut after, &mut indeg);
+                }
+                l.1 = k;
+            }
+            None => last_of.push((at(k).color, k)),
+        }
+    }
+    // What this plan measured, and nothing older.
+    layered.0 = kept;
+    let mut ready: std::collections::BTreeSet<usize> = (0..m).filter(|&k| indeg[k] == 0).collect();
+    let mut out = Vec::with_capacity(m);
+    let mut color: Option<[u8; 3]> = None;
+    while let Some(&first) = ready.iter().next() {
+        let pick = ready
+            .iter()
+            .copied()
+            .find(|&k| Some(at(k).color) == color)
+            .unwrap_or(first);
+        ready.remove(&pick);
+        if sewn(pick) {
+            color = ends_on(pick);
+        }
+        out.push(order[pick]);
+        for &y in &after[pick] {
+            indeg[y] -= 1;
+            if indeg[y] == 0 {
+                ready.insert(y);
+            }
+        }
+    }
+    debug_assert_eq!(out.len(), m, "links only point down the list");
+    out
 }
 
 /// Default satin width (mm) for a shape: its stroke width, or the outline default.
@@ -8516,11 +9588,11 @@ mod tests {
         );
         let first = zone(&own, over.clone(), &[], from);
         assert!(
-            Rc::ptr_eq(&first, &zone(&own, over.clone(), &[], from)),
+            Arc::ptr_eq(&first, &zone(&own, over.clone(), &[], from)),
             "the same again"
         );
         assert!(
-            Rc::ptr_eq(&first, &zone(&own, over.clone(), &[], P::new(20.0, 30.0))),
+            Arc::ptr_eq(&first, &zone(&own, over.clone(), &[], P::new(20.0, 30.0))),
             "from elsewhere within the same box"
         );
         let mut nudged = own.clone();
@@ -8548,13 +9620,13 @@ mod tests {
             ),
         ];
         for (i, (what, z)) in others.iter().enumerate() {
-            assert!(!Rc::ptr_eq(&first, z), "{what}");
+            assert!(!Arc::ptr_eq(&first, z), "{what}");
             for (other, y) in &others[..i] {
-                assert!(!Rc::ptr_eq(y, z), "{what}, {other}");
+                assert!(!Arc::ptr_eq(y, z), "{what}, {other}");
             }
         }
         // (And each of those is kept in its turn.)
-        assert!(Rc::ptr_eq(
+        assert!(Arc::ptr_eq(
             &others[0].1,
             &zone(&own, sq(61.0, 0.0, 100.0), &[], from)
         ));
@@ -8640,6 +9712,58 @@ mod tests {
         // C on top of B must stay after it.
         let c2 = shape(fill(sq(120.0, 120.0, 50.0)), Kind::Fill, red);
         assert_eq!(grouped_by_color(&[a, b, c2, d]), vec![0, 1, 3, 2]);
+    }
+
+    #[test]
+    fn a_figures_hands_and_feet_sew_in_one_go() {
+        let skin = [240, 180, 150];
+        let shirt = [0, 120, 60];
+        let jeans = [30, 40, 120];
+        // A body, a shirt across it, a hand off the shirt's sleeve end,
+        // trousers, the other hand, two feet, as a drawing lists them.
+        // The shirt is a triangle whose box takes in the left hand, which
+        // its stitches are nowhere near.
+        let tri = vec![P::new(0.0, 0.0), P::new(400.0, 0.0), P::new(400.0, 300.0)];
+        let shapes = vec![
+            shape(fill(sq(100.0, 0.0, 200.0)), Kind::Fill, skin),
+            shape(fill(tri), Kind::Fill, shirt),
+            shape(fill(sq(10.0, 250.0, 40.0)), Kind::Fill, skin),
+            shape(fill(sq(120.0, 400.0, 160.0)), Kind::Fill, jeans),
+            shape(fill(sq(450.0, 100.0, 40.0)), Kind::Fill, skin),
+            shape(fill(sq(110.0, 700.0, 50.0)), Kind::Fill, skin),
+            shape(fill(sq(240.0, 700.0, 50.0)), Kind::Fill, skin),
+        ];
+        let listed = PlanOptions {
+            group_colors: false,
+            ..PlanOptions::default()
+        };
+        assert_eq!(plan("t", &shapes, &listed).blocks.len(), 5);
+        // Box by box the left hand had to wait for the shirt: 4 blocks.
+        assert_eq!(grouped_by_color(&shapes), vec![0, 2, 4, 5, 6, 1, 3]);
+        let d = plan("t", &shapes, &PlanOptions::default());
+        assert_eq!(d.blocks.len(), 3, "skin, shirt, jeans");
+        // What's on top stays on top: the shirt after the body under it.
+        let at = |i: usize| d.sew_order.iter().position(|&k| k == i).unwrap();
+        assert!(at(0) < at(1));
+    }
+
+    #[test]
+    fn grouping_leaves_an_object_put_there_by_hand() {
+        let red = [200, 0, 0];
+        let blue = [0, 0, 200];
+        let mut shapes = vec![
+            shape(fill(sq(0.0, 0.0, 50.0)), Kind::Fill, red),
+            shape(fill(sq(200.0, 0.0, 50.0)), Kind::Fill, blue),
+            shape(fill(sq(400.0, 0.0, 50.0)), Kind::Fill, red),
+            shape(fill(sq(600.0, 0.0, 50.0)), Kind::Fill, blue),
+        ];
+        assert_eq!(grouped_by_color(&shapes), vec![0, 2, 1, 3]);
+        // Kept second: the rest still group after it.
+        shapes[1].params.keep = Some(true);
+        assert_eq!(grouped_by_color(&shapes), vec![0, 1, 3, 2]);
+        shapes[1].params.keep = None;
+        shapes[2].params.stop = Some(true);
+        assert_eq!(grouped_by_color(&shapes), vec![0, 1, 2, 3]);
     }
 
     #[test]
@@ -9674,6 +10798,7 @@ mod tests {
         // (as a t's bar reaches back over an x): where the second begins
         // is in the first's space, and it's still the second letter.
         let space = |x0: f64, x1: f64, after| LetterMark {
+            link: None,
             corners: [P::new(x0, -10.0), P::new(x1, -10.0), P::new(x1, 110.0), P::new(x0, 110.0)],
             after,
         };
@@ -9962,6 +11087,114 @@ mod tests {
         assert!(geometry_bounds(&line).min.y <= 20.0);
         line.params.kind = Some(Kind::Run);
         assert_eq!(line_reach(&line), 15.0);
+    }
+
+    #[test]
+    fn line_reach_covers_satin_borders_and_stroke_width_override() {
+        let mut border = shape(
+            Geometry::Fill {
+                rings: vec![vec![
+                    P::new(0.0, 0.0),
+                    P::new(100.0, 0.0),
+                    P::new(100.0, 100.0),
+                    P::new(0.0, 100.0),
+                ]],
+                rule: FillRule::NonZero,
+            },
+            Kind::Satin,
+            [0, 0, 0],
+        );
+        border.params.border = Some(true);
+        border.params.width = Some(4.0); // 40 units
+        assert_eq!(line_reach(&border), 20.0);
+        border.params.satin_position = Some(100.0);
+        assert_eq!(line_reach(&border), 40.0);
+
+        let mut line = stroke(&[(0.0, 50.0), (200.0, 50.0)], 10.0, Kind::Satin);
+        line.params.width = Some(5.0); // 50 units overrides 10-unit SVG stroke
+        assert_eq!(line_reach(&line), 25.0);
+    }
+
+    #[test]
+    fn objects_within_catches_compound_subpath_inside_fill() {
+        let big = shape(
+            Geometry::Fill {
+                rings: vec![vec![
+                    P::new(0.0, 0.0),
+                    P::new(200.0, 0.0),
+                    P::new(200.0, 200.0),
+                    P::new(0.0, 200.0),
+                ]],
+                rule: FillRule::NonZero,
+            },
+            Kind::Fill,
+            [200, 0, 0],
+        );
+        let compound = shape(
+            Geometry::Fill {
+                rings: vec![
+                    // Subpath 0: far outside `big`.
+                    vec![
+                        P::new(500.0, 500.0),
+                        P::new(520.0, 500.0),
+                        P::new(520.0, 520.0),
+                        P::new(500.0, 520.0),
+                    ],
+                    // Subpath 1: wholly inside `big`.
+                    vec![
+                        P::new(80.0, 80.0),
+                        P::new(120.0, 80.0),
+                        P::new(120.0, 120.0),
+                        P::new(80.0, 120.0),
+                    ],
+                ],
+                rule: FillRule::NonZero,
+            },
+            Kind::Fill,
+            [0, 0, 200],
+        );
+        let ea = ShapeEdges::of(&big);
+        let eb = ShapeEdges::of(&compound);
+        assert!(objects_within(&big.geometry, &ea, &compound.geometry, &eb, LAYERED));
+        assert_eq!(object_gap_edges(&big.geometry, &ea, &compound.geometry, &eb), 0.0);
+    }
+
+    #[test]
+    fn fewest_changes_ignores_hidden_and_skipped_shapes() {
+        let rect = |x: f64, y: f64| {
+            vec![
+                P::new(x, y),
+                P::new(x + 100.0, y),
+                P::new(x + 100.0, y + 100.0),
+                P::new(x, y + 100.0),
+            ]
+        };
+        let a = shape(Geometry::Fill { rings: vec![rect(0.0, 0.0)], rule: FillRule::NonZero }, Kind::Fill, [200, 0, 0]);
+        let mut hidden = shape(Geometry::Fill { rings: vec![rect(0.0, 0.0)], rule: FillRule::NonZero }, Kind::Fill, [0, 0, 200]);
+        hidden.params.hide = Some(true);
+        let b = shape(Geometry::Fill { rings: vec![rect(200.0, 0.0)], rule: FillRule::NonZero }, Kind::Fill, [0, 200, 0]);
+        let c = shape(Geometry::Fill { rings: vec![rect(0.0, 0.0)], rule: FillRule::NonZero }, Kind::Fill, [200, 0, 0]);
+        // `hidden` overlaps both `a` and `c` (and has a different color), but is
+        // hidden, so `a` and `c` can still group together without a color change!
+        let shapes = [a, hidden, b, c];
+        let order = grouped_by_color(&shapes);
+        let sewn_colors: Vec<[u8; 3]> = order
+            .iter()
+            .filter(|&&i| !shapes[i].params.hidden())
+            .map(|&i| shapes[i].color)
+            .collect();
+        assert_eq!(sewn_colors, vec![[200, 0, 0], [200, 0, 0], [0, 200, 0]]);
+    }
+
+    #[test]
+    fn moving_a_satin_measures_its_layering_again() {
+        // (The geometry is the same: the layering cache must still tell.)
+        let mut line = stroke(&[(0.0, 50.0), (200.0, 50.0)], 30.0, Kind::Satin);
+        let geo = geometry_key(&line.geometry);
+        let centered = layer_key(&line, geo);
+        line.params.satin_position = Some(100.0);
+        assert_eq!(geometry_key(&line.geometry), geo);
+        assert_ne!(layer_key(&line, geo), centered);
     }
 
     #[test]
@@ -10475,6 +11708,50 @@ mod tests {
         assert!(near_edge);
     }
 
+    #[test]
+    fn overlap_removal_keeps_small_islands_nothing_covers() {
+        // A field with a letter-like hole and a 1 mm counter in it (as a
+        // traced 'o', scaled down), and beside it a small piece of the same
+        // shape that another is sewn over but for a sliver: the sliver,
+        // too small to sew, goes; the counter, which nothing covers, is
+        // sewn.
+        let base = shape(
+            Geometry::Fill {
+                rings: vec![
+                    sq(0.0, 0.0, 200.0),
+                    sq(60.0, 60.0, 80.0),
+                    sq(95.0, 95.0, 10.0),
+                    rect(250.0, 0.0, 30.0, 15.0),
+                ],
+                rule: FillRule::EvenOdd,
+            },
+            Kind::Fill,
+            [0, 0, 0],
+        );
+        let top = shape(fill(rect(245.0, -10.0, 31.0, 35.0)), Kind::Fill, [255, 200, 0]);
+        let sewn_in = |d: &Design, lo: P, hi: P| {
+            d.blocks[0]
+                .runs
+                .iter()
+                .flat_map(|r| r.pts.windows(2))
+                .filter(|w| {
+                    let m = w[0].lerp(w[1], 0.5);
+                    m.x > lo.x && m.x < hi.x && m.y > lo.y && m.y < hi.y
+                })
+                .count()
+        };
+        let d = plan("t", &[base, top], &PlanOptions::default());
+        assert!(
+            sewn_in(&d, P::new(96.0, 96.0), P::new(104.0, 104.0)) > 0,
+            "the counter is sewn"
+        );
+        assert_eq!(
+            sewn_in(&d, P::new(272.0, 1.0), P::new(279.0, 14.0)),
+            0,
+            "the sliver isn't"
+        );
+    }
+
     /// Two clusters of small same-thread pieces 20 mm apart, listed
     /// alternately (as a tracer lists them): three 3 mm runs 1.5 mm apart
     /// and a small fill in each.
@@ -10747,6 +12024,7 @@ mod tests {
                 &HashMap::new(),
                 usize::MAX,
                 None,
+                None,
             )
             .expect("an order");
             // Every column once, and each letter's two together.
@@ -10809,13 +12087,14 @@ mod tests {
                                 &known,
                                 usize::MAX,
                                 kept,
+                                None,
                             )
                         };
                         let fresh = search(None);
                         assert!(fresh.is_some());
                         let what = format!("{count} Ts, round {round}, from {from:?}");
                         assert!(same(&search(Some(&kept)), &fresh), "{what}");
-                        let had: Vec<Rc<KeptLetter>> =
+                        let had: Vec<Arc<KeptLetter>> =
                             kept.letters.borrow().values().cloned().collect();
                         assert!(!had.is_empty());
                         assert!(same(&search(Some(&kept)), &fresh), "{what}, again");
@@ -10823,7 +12102,7 @@ mod tests {
                             kept.letters
                                 .borrow()
                                 .values()
-                                .all(|l| had.iter().any(|h| Rc::ptr_eq(h, l))),
+                                .all(|l| had.iter().any(|h| Arc::ptr_eq(h, l))),
                             "{what}: searched again"
                         );
                     }
@@ -10842,6 +12121,7 @@ mod tests {
                             false,
                             known,
                             usize::MAX,
+                            None,
                             None,
                         )
                     };
@@ -11963,6 +13243,31 @@ mod tests {
     }
 
     #[test]
+    fn a_column_already_carried_under_another_gets_no_lap_row() {
+        // A stem 30 wide and a bar across it, 14 deep, ended against its side
+        // (a row lapped under the stem), carried on to the middle of it (7 or
+        // more inside: sewn under it already, a row more would heap), and
+        // carried on with one corner out of the stem (not under it).
+        let rails = |from: f64, to: f64, y: (f64, f64)| Rails {
+            a: vec![P::new(from, y.0), P::new(to, y.0)],
+            b: vec![P::new(from, y.1), P::new(to, y.1)],
+            closed: false,
+            sync: Vec::new(),
+        };
+        let stem = Rails {
+            a: vec![P::new(0.0, 0.0), P::new(0.0, 100.0)],
+            b: vec![P::new(30.0, 0.0), P::new(30.0, 100.0)],
+            closed: false,
+            sync: Vec::new(),
+        };
+        let all = |_: P| true;
+        let end = |bar: Rails| laps(&[stem.clone(), bar], &all)[1][1];
+        assert!(end(rails(120.0, 30.0, (40.0, 54.0))).is_some(), "an end against the side is lapped");
+        assert!(end(rails(120.0, 15.0, (40.0, 54.0))).is_none(), "an end carried on under the stem is not");
+        assert!(end(rails(120.0, 15.0, (50.0, 130.0))).is_some(), "an end with a corner out of the stem is");
+    }
+
+    #[test]
     fn a_column_that_ends_against_the_side_of_another_is_sewn_on_under_it() {
         // A T, the bar 3 mm deep: the stem ends at the underside of the
         // bar, where the bar's stitches come down end on. Sewn to there
@@ -12254,6 +13559,73 @@ mod tests {
         let d3 = plan_cached("t", &[under, over], &opt, &mut cache);
         assert!(d3.covered[0]);
         assert_eq!(d3.per_shape[0], 0);
+    }
+
+    /// A satin text letter's columns (bundled faces: the same on any machine).
+    fn letter_columns(font: &str, ch: &str) -> (Vec<Polyline>, Vec<Rails>) {
+        let mut d = crate::document::Document::empty();
+        let spec = crate::document::TextSpec {
+            text: ch.into(),
+            font: font.into(),
+            size_mm: 20.0,
+            kind: Kind::Satin,
+            ..crate::document::TextSpec::default()
+        };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let Geometry::Fill { rings, rule } = &d.shapes[i].geometry else {
+            panic!("a fill")
+        };
+        let comp = satin::components(rings, *rule).remove(0);
+        let columns = satin_rails(&d.shapes[i])
+            .into_iter()
+            .map(|r| r.expect("a column"))
+            .collect();
+        (comp, columns)
+    }
+
+    #[test]
+    fn a_single_curved_stroke_is_one_column_not_cut_where_it_bends() {
+        // An s (Oswald, Righteous), a C, an S with rounded ends (Fredoka):
+        // one column from terminal to terminal, its stitches crossing it
+        // square along the spine, where the cuts at their bends made three.
+        for (font, ch) in [
+            ("Oswald", "s"),
+            ("Oswald", "C"),
+            ("Righteous", "s"),
+            ("Fredoka", "S"),
+        ] {
+            let (comp, columns) = letter_columns(font, ch);
+            assert_eq!(columns.len(), 1, "{font} {ch}");
+            let one = &columns[0];
+            assert!(!one.closed);
+            assert!(crate::stitch::columns::sound(&comp, one), "{font} {ch} is not sound: stitches cross");
+            assert_eq!(crate::stitch::columns::astray(&comp, one), 0, "{font} {ch}");
+            let split = crate::stitch::columns::split(&comp).expect("cut columns");
+            assert!(split.len() > 1, "{font} {ch}: premise");
+            let skews = |c: &[Rails]| -> usize {
+                c.iter()
+                    .map(|r| measure::skewed(&comp, r, &satin::pairs(r, 3.0)))
+                    .sum()
+            };
+            assert!(skews(&columns) <= skews(&split), "{font} {ch} skewed");
+            assert!(satin::lean(&columns) <= satin::lean(&split) + 3.0, "{font} {ch} lean");
+        }
+    }
+
+    #[test]
+    fn a_letter_with_a_real_junction_is_cut_as_before() {
+        // An h, a k, a t, a rounded V: strokes that meet or turn a corner
+        // are columns butted at the joins, not one column round them (the
+        // counts are what they were before a bending stroke was one column).
+        for (font, ch, count) in [
+            ("Oswald", "h", 4),
+            ("Oswald", "k", 3),
+            ("Fredoka", "V", 2),
+            ("Fredoka", "k", 3),
+        ] {
+            let (_, columns) = letter_columns(font, ch);
+            assert_eq!(columns.len(), count, "{font} {ch}");
+        }
     }
 }
 

@@ -482,9 +482,9 @@ impl Studio {
         if indices.is_empty() {
             return;
         }
-        let targets = self.doc.effect_targets(&indices);
+        let targets = self.ed.doc.effect_targets(&indices);
         if targets.is_empty() {
-            self.status = tr("Distort & Transform works on shapes: turn text into outlines first (Type › Create Outlines).").to_string();
+            self.ws.status = tr("Distort & Transform works on shapes: turn text into outlines first (Type › Create Outlines).").to_string();
             return;
         }
         let first = targets
@@ -495,7 +495,7 @@ impl Studio {
             .all(|t| t.effect.is_some_and(|e| e.kind() == kind));
         let effect = first.unwrap_or_else(|| kind.default_effect());
         // Paths in one group distort as the one shape they make.
-        let group = |t: &EffectTarget| self.doc.shapes[t.index].groups.first();
+        let group = |t: &EffectTarget| self.ed.doc.shapes[t.index].groups.first();
         let grouped = targets.len() > 1
             && group(&targets[0]).is_some()
             && targets.iter().all(|t| group(t) == group(&targets[0]));
@@ -513,13 +513,13 @@ impl Studio {
         let opened = untouched.then_some((effect, across));
         let points = targets
             .iter()
-            .filter_map(|t| self.doc.edit_path(t.index).ok())
+            .filter_map(|t| self.ed.doc.edit_path(t.index).ok())
             .map(|p| distort::anchor_count(&p))
             .sum();
         self.layout.distort_dialog = Some(DistortDialog {
             effect,
             across,
-            base: self.doc.clone(),
+            base: self.ed.doc.clone(),
             indices,
             had: targets.iter().filter(|t| t.effect.is_some()).count(),
             replaces: targets
@@ -539,34 +539,34 @@ impl Studio {
     /// as they were before theirs.
     pub fn remove_effect_selected(&mut self) {
         let indices = self.sel_indices();
-        let had = self.doc.has_effects()
+        let had = self.ed.doc.has_effects()
             && self
-                .doc
+                .ed.doc
                 .effect_targets(&indices)
                 .iter()
                 .any(|t| t.effect.is_some());
         if !had {
-            self.status = tr("Nothing selected has an effect to remove.").to_string();
+            self.ws.status = tr("Nothing selected has an effect to remove.").to_string();
             return;
         }
         let uids: Vec<usize> = indices
             .iter()
-            .filter_map(|&i| self.doc.shapes.get(i))
+            .filter_map(|&i| self.ed.doc.shapes.get(i))
             .map(|s| s.uid)
             .collect();
         match self.structural(|doc| doc.remove_effect(&indices).map(|_| ())) {
-            Ok(()) => self.status = tr("Effect removed.").to_string(),
-            Err(e) => self.status = tr!("Couldn't distort: {error}", error = format!("{e:#}")),
+            Ok(()) => self.ws.status = tr("Effect removed.").to_string(),
+            Err(e) => self.ws.status = tr!("Couldn't distort: {error}", error = format!("{e:#}")),
         }
         self.restore_selection(&uids);
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 
     /// Cancel the window (Escape), putting the document back.
     pub fn cancel_distort_dialog(&mut self) {
         if let Some(d) = self.layout.distort_dialog.take() {
-            self.doc = d.base;
-            self.dirty = true;
+            self.ed.doc = d.base;
+            self.ed.dirty = true;
         }
     }
 
@@ -629,9 +629,9 @@ impl Studio {
             for (k, (t, b)) in d.targets.iter().zip(&boxes).enumerate() {
                 let path = d.effect.for_object(k).apply(&t.base, *b, MAX_ANCHORS);
                 d.points += distort::anchor_count(&path);
-                self.doc.preview_path(t.index, &path);
+                self.ed.doc.preview_path(t.index, &path);
             }
-            self.dirty = true;
+            self.ed.dirty = true;
             d.shown = Some((d.effect, d.across));
         }
         if !(ok || cancel || remove) {
@@ -644,7 +644,7 @@ impl Studio {
             .filter_map(|&i| d.base.shapes.get(i))
             .map(|s| s.uid)
             .collect();
-        self.doc = d.base;
+        self.ed.doc = d.base;
         // (As it opened, or an effect that changes nothing where there was
         // none: no undo step.)
         let nothing =
@@ -660,7 +660,7 @@ impl Studio {
                 };
                 Ok(())
             });
-            self.status = match done {
+            self.ws.status = match done {
                 Err(e) => tr!("Couldn't distort: {error}", error = format!("{e:#}")),
                 Ok(()) if remove || effect.is_identity() => tr("Effect removed.").to_string(),
                 Ok(()) => trn!(
@@ -672,7 +672,7 @@ impl Studio {
             };
         }
         self.restore_selection(&uids);
-        self.dirty = true;
+        self.ed.dirty = true;
     }
 }
 
@@ -710,7 +710,7 @@ mod tests {
 
     fn find(h: &Harness<'_, Studio>, id: &str) -> usize {
         let tagged = format!("{id}_");
-        let shapes = &h.state().doc.shapes;
+        let shapes = &h.state().ed.doc.shapes;
         shapes
             .iter()
             .position(|s| s.id == id || s.id.starts_with(&tagged))
@@ -718,7 +718,7 @@ mod tests {
     }
 
     fn path(h: &Harness<'_, Studio>, id: &str) -> BezPath {
-        h.state().doc.edit_path(find(h, id)).unwrap()
+        h.state().ed.doc.edit_path(find(h, id)).unwrap()
     }
 
     fn count(h: &Harness<'_, Studio>, id: &str) -> usize {
@@ -727,7 +727,7 @@ mod tests {
 
     /// Points of the shape as the canvas draws it.
     fn drawn(h: &Harness<'_, Studio>, id: &str) -> usize {
-        match &h.state().doc.shapes[find(h, id)].geometry {
+        match &h.state().ed.doc.shapes[find(h, id)].geometry {
             zigzag::svg::Geometry::Fill { rings, .. } => rings.iter().map(Vec::len).sum(),
             zigzag::svg::Geometry::Stroke { lines, .. } => lines.iter().map(|l| l.0.len()).sum(),
         }
@@ -787,7 +787,7 @@ mod tests {
     fn zig_zag_previews_and_escape_puts_it_back() {
         let mut h = studio();
         let before = drawn(&h, "sq");
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         let sq = find(&h, "sq");
         h.state_mut().set_selection(&[sq]);
         h.run_steps(2);
@@ -803,21 +803,21 @@ mod tests {
         assert!(shown.width() > box_before.width() + 15.0, "{shown:?}");
         assert!(h.state().corner_widgets().is_empty());
         // The file is as it was until OK.
-        assert!(!h.state().doc.has_effects());
+        assert!(!h.state().ed.doc.has_effects());
         h.key_press(Key::Escape);
         h.run_steps(3);
         assert!(h.state().layout.distort_dialog.is_none());
         assert_eq!(drawn(&h, "sq"), before);
         assert_eq!(h.state().selection_bounds().width(), box_before.width());
         assert_eq!(h.state().corner_widgets().len(), 4);
-        assert_eq!(h.state().undo.len(), undo);
-        assert!(!h.state().modified);
+        assert_eq!(h.state().ed.undo.len(), undo);
+        assert!(!h.state().ed.modified);
     }
 
     #[test]
     fn ok_keeps_the_effect_live_and_the_window_opens_on_it_again() {
         let mut h = studio();
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         open(&mut h, &["sq"], Kind::ZigZag);
         if let Effect::ZigZag { ridges, smooth, .. } = &mut dialog(&mut h).effect {
             (*ridges, *smooth) = (2, false);
@@ -826,7 +826,7 @@ mod tests {
         h.get_by_label("OK").click();
         h.run_steps(3);
         assert!(h.state().layout.distort_dialog.is_none());
-        assert_eq!(h.state().undo.len(), undo + 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.undo.len(), undo + 1, "{}", h.state().ws.status);
         assert_eq!(count(&h, "sq"), 12);
         let want = Effect::ZigZag {
             size: 10.0,
@@ -834,7 +834,7 @@ mod tests {
             ridges: 2,
             smooth: false,
         };
-        assert_eq!(h.state().doc.live_effect(find(&h, "sq")), Some(want));
+        assert_eq!(h.state().ed.doc.live_effect(find(&h, "sq")), Some(want));
         assert_eq!(
             h.state().sel_indices(),
             vec![find(&h, "sq")],
@@ -846,7 +846,7 @@ mod tests {
         h.get_by_label("Remove Effect");
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
         // Changed: ridges of the square, not of the ridges.
         open(&mut h, &["sq"], Kind::ZigZag);
         if let Effect::ZigZag { ridges, .. } = &mut dialog(&mut h).effect {
@@ -856,12 +856,12 @@ mod tests {
         h.get_by_label("OK").click();
         h.run_steps(3);
         assert_eq!(count(&h, "sq"), 20);
-        assert_eq!(h.state().undo.len(), undo + 2);
+        assert_eq!(h.state().ed.undo.len(), undo + 2);
         // Undo: the two ridges again, still live.
         h.state_mut().run_action(Action::Undo);
         h.run_steps(2);
         assert_eq!(count(&h, "sq"), 12);
-        assert_eq!(h.state().doc.live_effect(find(&h, "sq")), Some(want));
+        assert_eq!(h.state().ed.doc.live_effect(find(&h, "sq")), Some(want));
     }
 
     #[test]
@@ -881,7 +881,7 @@ mod tests {
         h.run_steps(3);
         assert_eq!(count(&h, "sq"), 4);
         assert_eq!(
-            h.state().doc.live_effect(find(&h, "sq")),
+            h.state().ed.doc.live_effect(find(&h, "sq")),
             Some(Effect::PuckerBloat { amount: 40.0 })
         );
         // The window's Remove Effect.
@@ -889,7 +889,7 @@ mod tests {
         h.get_by_label("Remove Effect").click();
         h.run_steps(3);
         assert!(h.state().layout.distort_dialog.is_none());
-        assert!(!h.state().doc.has_effects());
+        assert!(!h.state().ed.doc.has_effects());
         assert!(path(&h, "sq")[0].anchors.iter().all(|a| !a.has_handles()));
         // And the menu's.
         open(&mut h, &["sq"], Kind::Twist);
@@ -897,15 +897,15 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert!(h.state().doc.has_effects());
+        assert!(h.state().ed.doc.has_effects());
         h.state_mut().run_action(Action::RemoveEffect);
         h.run_steps(2);
-        assert!(!h.state().doc.has_effects());
+        assert!(!h.state().ed.doc.has_effects());
         assert_eq!(count(&h, "sq"), 4);
         // With none to take off, it says so and makes no undo step.
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.state_mut().run_action(Action::RemoveEffect);
-        assert_eq!(h.state().undo.len(), undo);
+        assert_eq!(h.state().ed.undo.len(), undo);
     }
 
     #[test]
@@ -919,26 +919,26 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert_eq!(h.state().status, "Twist on 2 paths.");
+        assert_eq!(h.state().ws.status, "Twist on 2 paths.");
         for id in ["sq", "box"] {
             assert_eq!(
-                h.state().doc.live_effect(find(&h, id)),
+                h.state().ed.doc.live_effect(find(&h, id)),
                 Some(Effect::Twist { angle: 90.0 })
             );
         }
         // Open on the pair again: together still, nothing to change.
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         open(&mut h, &["sq", "box"], Kind::Twist);
         assert_eq!(dialog(&mut h).across, Across::Together);
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert_eq!(h.state().undo.len(), undo);
+        assert_eq!(h.state().ed.undo.len(), undo);
         // And on one of the pair: it keeps the pair's bounds.
         open(&mut h, &["box"], Kind::Twist);
         assert!(matches!(dialog(&mut h).across, Across::Within(_)));
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert_eq!(h.state().undo.len(), undo);
+        assert_eq!(h.state().ed.undo.len(), undo);
     }
 
     #[test]
@@ -952,11 +952,11 @@ mod tests {
         assert!(!p[0].closed);
         open(&mut h, &["sq"], Kind::Roughen);
         let before = dialog(&mut h).effect;
-        let shown = h.state().doc.shapes[find(&h, "sq")].geometry.clone();
+        let shown = h.state().ed.doc.shapes[find(&h, "sq")].geometry.clone();
         h.get_by_label("Shuffle").click();
         h.run_steps(3);
         assert_ne!(dialog(&mut h).effect, before);
-        let now = &h.state().doc.shapes[find(&h, "sq")].geometry;
+        let now = &h.state().ed.doc.shapes[find(&h, "sq")].geometry;
         assert!(
             format!("{now:?}") != format!("{shown:?}"),
             "another roughening on the canvas"
@@ -1025,12 +1025,12 @@ mod tests {
             h.run_steps(3);
             assert!(h.state().layout.distort_dialog.is_none(), "{kind:?}");
             assert!(
-                h.state().status.contains("3 paths"),
+                h.state().ws.status.contains("3 paths"),
                 "{kind:?}: {}",
-                h.state().status
+                h.state().ws.status
             );
             for id in ["sq", "box", "line"] {
-                let e = h.state().doc.live_effect(find(&h, id));
+                let e = h.state().ed.doc.live_effect(find(&h, id));
                 assert_eq!(e.map(|e| e.kind()), Some(kind), "{id}");
             }
         }

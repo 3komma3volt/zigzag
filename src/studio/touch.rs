@@ -93,10 +93,10 @@ impl Studio {
                         // along with them first, then scaled about where
                         // they are now.
                         let d = to - from;
-                        self.view.center = self.view.center
-                            - P::new(d.x as f64, d.y as f64) * (10.0 / self.view.scale as f64);
+                        self.ws.view.center = self.ws.view.center
+                            - P::new(d.x as f64, d.y as f64) * (10.0 / self.ws.view.scale as f64);
                         if was_apart > 1.0 && apart > 1.0 {
-                            self.view.zoom_at(resp.rect, to, apart / was_apart);
+                            self.ws.view.zoom_at(resp.rect, to, apart / was_apart);
                         }
                     }
                 }
@@ -135,42 +135,42 @@ impl Studio {
     /// the document and the path being drawn as they were before it.
     pub(crate) fn call_off_gesture(&mut self) {
         // Something being moved, sized or turned.
-        if let Some(d) = self.drag.take() {
-            self.doc = d.base;
-            self.dirty |= d.split;
+        if let Some(d) = self.ws.drag.take() {
+            self.ed.doc = d.base;
+            self.ed.dirty |= d.split;
         }
         // A point, a handle or a corner.
         self.cancel_point_drag();
-        self.marquee = None;
-        self.panning = false;
+        self.ws.marquee = None;
+        self.ws.panning = false;
         // A text's place on its path.
         self.call_off_bracket();
         // A stitch angle or a start or end marker, changed as it's dragged.
-        let live = self.angle_drag.take().is_some() | self.view_tools.marker_drag.take().is_some();
-        if live && self.editing {
-            self.doc = self.stable.clone();
-            self.undo.pop();
-            self.editing = false;
-            self.dirty = true;
+        let live = self.ws.angle_drag.take().is_some() | self.ws.view_tools.marker_drag.take().is_some();
+        if live && self.ed.editing {
+            self.ed.doc = self.ed.stable.clone();
+            self.ed.undo.pop();
+            self.ed.editing = false;
+            self.ed.dirty = true;
         }
-        if std::mem::take(&mut self.view_tools.measuring) {
-            self.view_tools.measure = None;
+        if std::mem::take(&mut self.ws.view_tools.measuring) {
+            self.ws.view_tools.measure = None;
         }
         // A shape, a stroke or a loop being drawn.
-        self.shapes.call_off();
-        self.brush.call_off();
-        self.gesture = Default::default();
-        self.view_tools.lasso.clear();
-        self.view_tools.build.cancel();
+        self.ws.shapes.call_off();
+        self.ws.brush.call_off();
+        self.ws.gesture = Default::default();
+        self.ws.view_tools.lasso.clear();
+        self.ws.view_tools.build.cancel();
         // The point the Pen or the Curvature tool placed on the press.
-        if self.view_tools.pen_press.take().is_some() {
-            self.view_tools.pen = self.view_tools.pen_base.clone();
-            if self.view_tools.pen.is_empty() {
-                self.view_tools.pen_continue = None;
+        if self.ws.view_tools.pen_press.take().is_some() {
+            self.ws.view_tools.pen = self.ws.view_tools.pen_base.clone();
+            if self.ws.view_tools.pen.is_empty() {
+                self.ws.view_tools.pen_continue = None;
             }
         }
-        self.view_tools.curve.call_off();
-        self.view_tools.column.call_off();
+        self.ws.view_tools.curve.call_off();
+        self.ws.column.call_off();
     }
 }
 
@@ -253,15 +253,15 @@ mod tests {
     #[test]
     fn two_fingers_zoom_and_pan_the_view() {
         let mut h = harness();
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
-        let before = h.state().view;
+        let before = h.state().ws.view;
         // Apart: twice as far from each other, about the same middle.
         let (a, b) = (c + Vec2::new(-50.0, 0.0), c + Vec2::new(50.0, 0.0));
         let (a2, b2) = (c + Vec2::new(-100.0, 0.0), c + Vec2::new(100.0, 0.0));
         let under = before.to_design(rect, c);
         two_fingers(&mut h, a, b, a2, b2);
-        let zoomed = h.state().view;
+        let zoomed = h.state().ws.view;
         assert!(
             (zoomed.scale / before.scale - 2.0).abs() < 0.05,
             "{} from {}",
@@ -274,7 +274,7 @@ mod tests {
         // Together, the same way: the view goes along, no nearer or further.
         let by = Vec2::new(120.0, -60.0);
         two_fingers(&mut h, a, b, a + by, b + by);
-        let panned = h.state().view;
+        let panned = h.state().ws.view;
         assert!((panned.scale - zoomed.scale).abs() < 1e-3);
         let now = panned.to_screen(rect, under);
         assert!((now - (c + by)).length() < 1.5, "{now:?}");
@@ -289,9 +289,9 @@ mod tests {
         // A frame slow to come has the fingers landing and moving in it:
         // none of the way they went is lost.
         let mut h = harness();
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
-        let before = h.state().view;
+        let before = h.state().ws.view;
         let touch = |id: u64, phase: TouchPhase, pos: Pos2| Event::Touch {
             device_id: TouchDeviceId(0),
             id: TouchId(id),
@@ -316,7 +316,7 @@ mod tests {
             h.event(touch(1, TouchPhase::Move, b + out));
         }
         h.run_steps(1);
-        let now = h.state().view;
+        let now = h.state().ws.view;
         assert!(
             (now.scale / before.scale - 2.0).abs() < 0.01,
             "{} from {}",
@@ -332,19 +332,19 @@ mod tests {
     #[test]
     fn a_second_finger_calls_off_what_the_first_began() {
         let mut h = harness();
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
         let (a, b) = (c + Vec2::new(-60.0, 10.0), c + Vec2::new(60.0, -10.0));
         let (a2, b2) = (c + Vec2::new(-90.0, 40.0), c + Vec2::new(90.0, 20.0));
-        let svg = h.state().doc.to_svg().unwrap();
-        let (shapes, undo) = (h.state().doc.shapes.len(), h.state().undo.len());
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let (shapes, undo) = (h.state().ed.doc.shapes.len(), h.state().ed.undo.len());
         let unchanged = |h: &Harness<'_, Studio>, what: &str| {
             let s = h.state();
-            assert_eq!(s.doc.shapes.len(), shapes, "{what}: a shape more or less");
-            assert_eq!(s.doc.to_svg().unwrap(), svg, "{what}: the document changed");
-            assert_eq!(s.undo.len(), undo, "{what}: an undo step");
+            assert_eq!(s.ed.doc.shapes.len(), shapes, "{what}: a shape more or less");
+            assert_eq!(s.ed.doc.to_svg().unwrap(), svg, "{what}: the document changed");
+            assert_eq!(s.ed.undo.len(), undo, "{what}: an undo step");
             assert!(
-                s.drag.is_none() && s.marquee.is_none(),
+                s.ws.drag.is_none() && s.ws.marquee.is_none(),
                 "{what}: still dragging"
             );
         };
@@ -363,7 +363,7 @@ mod tests {
             Tool::Knife,
             Tool::PathEraser,
         ] {
-            h.state_mut().tool = tool;
+            h.state_mut().ws.tool = tool;
             h.run_steps(2);
             two_fingers(&mut h, a, b, a2, b2);
             unchanged(&h, &format!("{tool:?}"));
@@ -372,14 +372,14 @@ mod tests {
         // taken back, and the path so far is kept.
         h.state_mut().set_selection(&[]);
         for tool in [Tool::Pen, Tool::Curvature] {
-            h.state_mut().tool = tool;
+            h.state_mut().ws.tool = tool;
             h.run_steps(2);
             // (On the cloth beside the design.)
             let at = Pos2::new(rect.left() + 60.0, rect.bottom() - 60.0);
             finger(&mut h, 0, TouchPhase::Start, at);
             finger(&mut h, 0, TouchPhase::End, at);
             let drawn = |h: &Harness<'_, Studio>| {
-                let v = &h.state().view_tools;
+                let v = &h.state().ws.view_tools;
                 v.pen.len() + v.curve.pts.len()
             };
             assert_eq!(drawn(&h), 1, "{tool:?}: a tap places a point");
@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn one_finger_still_works_the_tool_after_a_pinch() {
         let mut h = harness();
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
         two_fingers(
             &mut h,
@@ -403,8 +403,8 @@ mod tests {
             c + Vec2::new(-80.0, 0.0),
             c + Vec2::new(80.0, 0.0),
         );
-        let shapes = h.state().doc.shapes.len();
-        h.state_mut().tool = Tool::Shape;
+        let shapes = h.state().ed.doc.shapes.len();
+        h.state_mut().ws.tool = Tool::Shape;
         h.run_steps(2);
         let at = Pos2::new(rect.left() + 60.0, rect.bottom() - 160.0);
         finger(&mut h, 0, TouchPhase::Start, at);
@@ -418,6 +418,6 @@ mod tests {
         }
         finger(&mut h, 0, TouchPhase::End, at + Vec2::splat(90.0));
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes.len(), shapes + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), shapes + 1);
     }
 }

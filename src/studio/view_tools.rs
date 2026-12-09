@@ -1,617 +1,86 @@
+//! Measure and the start and end markers are the editor's
+//! (`zigzag::editor::tools::view_tools`), and the grid and needle points
+//! are drawn by `zigzag::editor::canvas`; what's here is the tools'
+//! dispatch and the studio's calls into them.
+//!
 //! Canvas helpers: mm grid, needle points, measuring, the pen tool for drawing
 //! shapes and manual stitches, sewing-order tools and the worksheet.
 
 use crate::app::{SPM, Studio, Tool};
 use crate::canvas::View;
-use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+use eframe::egui::{self, Rect};
 use zigzag::design::Design;
-use zigzag::geom::P;
-use zigzag::i18n::tr;
-use zigzag::tr;
+#[allow(unused_imports)]
+pub use zigzag::editor::tools::view_tools::*;
+#[allow(unused_imports)]
+pub use zigzag::editor::canvas::grid_steps;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum PenMode {
-    /// Closed → filled shape, open → running line.
-    #[default]
-    Shape,
-    /// Every click is a needle point.
-    Manual,
-}
-
-/// An object's start or end point (see `Params::start`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Marker {
-    Start,
-    End,
-}
-
-pub struct ViewTools {
-    pub grid: bool,
-    /// View › Density Map and View › Sewing Order.
-    pub density: bool,
-    pub order_labels: bool,
-    /// The next click on the canvas places this marker on the selected
-    /// object (the Stitch panel's Start and End buttons).
-    pub marker_pick: Option<Marker>,
-    /// A marker being dragged along the selected object's outline.
-    pub marker_drag: Option<Marker>,
-    pub points: bool,
-    /// Settings › General › Draw stitches on the GPU (off: egui's painter
-    /// draws them).
-    pub gpu_stitches: bool,
-    pub measure: Option<(P, P)>,
-    /// A Measure drag is under way.
-    pub measuring: bool,
-    /// The path being drawn with the pen.
-    pub pen: Vec<zigzag::bezier::Anchor>,
-    /// What the pen's mouse press is doing.
-    pub pen_press: Option<crate::pen::PenPress>,
-    /// The path being drawn when the press began, and where (a segment
-    /// being bent is reshaped from these).
-    pub pen_base: Vec<zigzag::bezier::Anchor>,
-    pub pen_press_at: P,
-    /// The press has moved far enough to be a drag.
-    pub pen_moved: bool,
-    /// Pointer position last frame (for Space-moving a point).
-    pub pen_pointer: Option<P>,
-    /// Continuing a selected path: (object uid, subpath).
-    pub pen_continue: Option<(usize, usize)>,
-    pub pen_mode: PenMode,
-    /// Which tool of the Pen's group the tool strip shows (Pen or Anchor Point).
-    pub pen_slot: Tool,
-    /// Which tool of the Brush's group the tool strip shows.
-    pub brush_slot: Tool,
-    /// And of the others: Direct Selection's (with the Lasso), the Shape
-    /// Builder's (with the Knife), the Eyedropper's (with Measure).
-    pub direct_slot: Tool,
-    pub build_slot: Tool,
-    pub sample_slot: Tool,
-    /// And Type's (with Type on a Path).
-    pub type_slot: Tool,
-    /// The Knife, the Blob Brush and the Shape Builder.
-    pub build: crate::build_tools::BuildTools,
-    /// The path the Curvature tool is drawing.
-    pub curve: crate::curvature::CurveDraw,
-    /// The column the Satin Column tool is drawing.
-    pub column: crate::column::ColumnDraw,
-    /// The object whose stitches are being edited one by one (Object ›
-    /// Edit Stitches), if any.
-    pub stitch_edit: Option<crate::stitch_edit::StitchEdit>,
-    /// The Lasso's loop as drawn so far (design units).
-    pub lasso: Vec<P>,
-    /// The look the Eyedropper last read.
-    pub sample: Option<crate::eyedropper::Look>,
-    /// The Rotate tool: its reference point, and its window.
-    pub rotate: crate::rotate::RotateState,
-    pub stitch_view: crate::canvas::StitchView,
-    /// The view Stitch Lines was turned on in: what turning it off goes
-    /// back to.
-    pub before_lines: crate::canvas::StitchView,
-    /// Thread chart shown in the Threads panel.
-    pub brand: crate::threads::Brand,
-}
-
-impl Default for ViewTools {
-    fn default() -> Self {
-        ViewTools {
-            stitch_edit: None,
-            grid: false,
-            density: false,
-            order_labels: false,
-            marker_pick: None,
-            marker_drag: None,
-            points: false,
-            gpu_stitches: true,
-            measure: None,
-            measuring: false,
-            pen: Vec::new(),
-            pen_press: None,
-            pen_base: Vec::new(),
-            pen_press_at: P::default(),
-            pen_moved: false,
-            pen_pointer: None,
-            pen_continue: None,
-            pen_mode: PenMode::default(),
-            pen_slot: Tool::Pen,
-            brush_slot: Tool::Brush,
-            direct_slot: Tool::Direct,
-            build_slot: Tool::ShapeBuilder,
-            sample_slot: Tool::Eyedropper,
-            type_slot: Tool::Text,
-            build: Default::default(),
-            curve: Default::default(),
-            column: Default::default(),
-            lasso: Vec::new(),
-            sample: None,
-            rotate: Default::default(),
-            stitch_view: Default::default(),
-            before_lines: Default::default(),
-            brand: Default::default(),
-        }
-    }
-}
-
-/// The grid at this zoom, in design units: its minor step and its
-/// labelled major step, at nice steps of the current unit (see
-/// [`crate::units::Unit::grid`]).
-pub fn grid_steps(view: &View) -> (f64, f64) {
-    let u = crate::units::current();
-    let (minor, major) = u.grid(view.scale as f64);
-    (u.to_units(minor), u.to_units(major))
-}
-
-/// Grid lines every minor step, stronger every major one (in the current
-/// unit, from the hoop's center). Their labels go on top of the design
-/// ([`draw_grid_labels`]).
+/// Grid lines (see `zigzag::editor::canvas::draw_grid`).
 pub fn draw_grid(painter: &egui::Painter, rect: Rect, view: &View) {
-    let (step, major) = grid_steps(view);
-    let minor_c = Color32::from_black_alpha(22);
-    let major_c = Color32::from_black_alpha(50);
-    for (v, s, horizontal) in grid_lines(rect, view, step) {
-        let c = if on_step(v, major) { major_c } else { minor_c };
-        let ends = if horizontal {
-            [Pos2::new(rect.left(), s), Pos2::new(rect.right(), s)]
-        } else {
-            [Pos2::new(s, rect.top()), Pos2::new(s, rect.bottom())]
-        };
-        painter.line_segment(ends, Stroke::new(1.0, c));
-    }
+    let mut o = zigzag::editor::overlay::Overlay::default();
+    zigzag::editor::canvas::draw_grid(&mut o, rect, view);
+    crate::canvas::paint_overlay(painter, o);
 }
 
-/// The major grid lines' values along the canvas's top and left edges,
-/// and the unit in the corner where they meet.
+/// The grid's labels (see `zigzag::editor::canvas::draw_grid_labels`).
 pub fn draw_grid_labels(painter: &egui::Painter, rect: Rect, view: &View) {
-    let u = crate::units::current();
-    let major = grid_steps(view).1;
-    let p = crate::theme::pal(painter.ctx());
-    let font = egui::FontId::proportional(10.0);
-    let tag = |at: Pos2, text: String| {
-        let g = painter.layout_no_wrap(text, font.clone(), p.secondary);
-        let r = Rect::from_min_size(at, g.size() + Vec2::new(6.0, 2.0));
-        painter.rect_filled(r, 3.0, p.toolbar.gamma_multiply(0.85));
-        painter.galley(r.min + Vec2::new(3.0, 1.0), g, p.secondary);
-    };
-    for (v, s, horizontal) in grid_lines(rect, view, major) {
-        if horizontal && s > rect.top() + 18.0 {
-            tag(Pos2::new(rect.left() + 2.0, s + 2.0), u.number(u.amount(v)));
-        } else if !horizontal && s > rect.left() + 24.0 {
-            tag(Pos2::new(s + 2.0, rect.top() + 2.0), u.number(u.amount(v)));
-        }
-    }
-    tag(
-        rect.left_top() + Vec2::new(2.0, 2.0),
-        u.suffix().to_string(),
-    );
+    let mut o = zigzag::editor::overlay::Overlay::default();
+    zigzag::editor::canvas::draw_grid_labels(&mut o, rect, view, &crate::canvas::look(painter.ctx()));
+    crate::canvas::paint_overlay(painter, o);
 }
 
-/// Is `v` a whole number of `step`s?
-fn on_step(v: f64, step: f64) -> bool {
-    let k = v / step;
-    (k - k.round()).abs() < 1e-6
-}
-
-/// The grid lines `step` apart across `rect`: (design value, screen
-/// coordinate, horizontal). Counted from zero, so they fall on whole steps.
-fn grid_lines(rect: Rect, view: &View, step: f64) -> Vec<(f64, f32, bool)> {
-    let a = view.to_design(rect, rect.left_top());
-    let b = view.to_design(rect, rect.right_bottom());
-    let mut out = Vec::new();
-    let mut k = (a.x / step).floor() as i64;
-    while k as f64 * step <= b.x {
-        let x = k as f64 * step;
-        out.push((x, view.to_screen(rect, P::new(x, 0.0)).x, false));
-        k += 1;
-    }
-    let mut k = (a.y / step).floor() as i64;
-    while k as f64 * step <= b.y {
-        let y = k as f64 * step;
-        out.push((y, view.to_screen(rect, P::new(0.0, y)).y, true));
-        k += 1;
-    }
-    out
-}
-
-/// Needle penetration points (only drawn when zoomed in enough to see them).
+/// Needle points (see `zigzag::editor::canvas::draw_points`).
 pub fn draw_points(painter: &egui::Painter, rect: Rect, view: &View, d: &Design, limit: usize) {
-    let r = (view.scale * 0.12).clamp(1.0, 2.5);
-    let cull = rect.expand(4.0);
-    let mut left = limit;
-    for blk in &d.blocks {
-        let c = Color32::from_rgb(
-            255 - blk.color[0] / 2,
-            255 - blk.color[1] / 2,
-            255 - blk.color[2] / 2,
-        );
-        for run in &blk.runs {
-            for &p in run.pts.iter().take(left) {
-                let s = view.to_screen(rect, p);
-                if cull.contains(s) {
-                    painter.circle_filled(s, r, c);
-                }
-            }
-            left = left.saturating_sub(run.pts.len());
-            if left == 0 {
-                return;
-            }
-        }
-    }
-}
-
-pub fn label(painter: &egui::Painter, at: Pos2, text: String) {
-    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
-    let bg = Rect::from_min_size(at, galley.size() + Vec2::new(10.0, 6.0));
-    painter.rect_filled(bg, 4.0, Color32::from_black_alpha(190));
-    painter.galley(bg.min + Vec2::new(5.0, 3.0), galley, Color32::WHITE);
-}
-
-/// The start marker's green, the end marker's red.
-fn marker_color(m: Marker, p: &crate::theme::Pal) -> Color32 {
-    match m {
-        Marker::Start => Color32::from_rgb(52, 199, 89),
-        Marker::End => p.error,
-    }
+    let mut o = zigzag::editor::overlay::Overlay::default();
+    zigzag::editor::canvas::draw_points(&mut o, rect, view, d, limit);
+    crate::canvas::paint_overlay(painter, o);
 }
 
 impl Studio {
-    /// Where the selected object's markers are on screen.
-    fn marker_positions(&self, rect: Rect) -> Vec<(Marker, Pos2)> {
-        let Some(i) = self.sel_index() else {
-            return Vec::new();
-        };
-        let s = &self.doc.shapes[i];
-        [(Marker::Start, s.params.start), (Marker::End, s.params.end)]
-            .into_iter()
-            .filter_map(|(m, t)| {
-                let p = zigzag::design::outline_at(&s.geometry, t?)?;
-                Some((m, self.view.to_screen(rect, p)))
-            })
-            .collect()
-    }
 
-    /// The selected object's start and end markers: placed by a click after
-    /// the Stitch panel's Start or End button, and dragged along the
-    /// object's outline. True while the pointer is busy with one (the
-    /// Select tool then leaves it alone).
-    pub fn markers_canvas(
-        &mut self,
-        ctx: &egui::Context,
-        resp: &egui::Response,
-        rect: Rect,
-    ) -> bool {
-        let Some(i) = self.sel_index() else {
-            self.view_tools.marker_pick = None;
-            self.view_tools.marker_drag = None;
-            return false;
-        };
-        let view = self.view;
-        let at = |pos: Option<Pos2>, s: &zigzag::svg::Shape| {
-            zigzag::design::outline_param(&s.geometry, view.to_design(rect, pos?))
-        };
-        if let Some(m) = self.view_tools.marker_pick {
-            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-                self.view_tools.marker_pick = None;
-                self.status = tr("Cancelled.").into();
-                return true;
-            }
-            self.want_cursor(crate::cursors::Glyph::Cross(None));
-            if resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary) {
-                let pos = ctx
-                    .input(|i| i.pointer.press_origin())
-                    .or(resp.interact_pointer_pos());
-                let t = at(pos, &self.doc.shapes[i]);
-                let pr = &mut self.doc.shapes[i].params;
-                match m {
-                    Marker::Start => pr.start = t,
-                    Marker::End => pr.end = t,
-                }
-                self.view_tools.marker_pick = None;
-                self.status = match m {
-                    Marker::Start => tr("Sewing starts there. Drag the marker to move it.").into(),
-                    Marker::End => tr("Sewing ends there. Drag the marker to move it.").into(),
-                };
-            }
-            return true;
-        }
-        if self.tool != Tool::Select {
-            return false;
-        }
-        let positions = self.marker_positions(rect);
-        let hit = |pos: Option<Pos2>| {
-            let pos = pos?;
-            positions
-                .iter()
-                .find(|(_, s)| s.distance(pos) <= 8.0)
-                .map(|(m, _)| *m)
-        };
-        if resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(m) = hit(ctx.input(|i| i.pointer.press_origin()))
-        {
-            self.view_tools.marker_drag = Some(m);
-        }
-        if let Some(m) = self.view_tools.marker_drag {
-            if resp.dragged_by(egui::PointerButton::Primary) {
-                let t = at(resp.interact_pointer_pos(), &self.doc.shapes[i]);
-                let pr = &mut self.doc.shapes[i].params;
-                match m {
-                    Marker::Start => pr.start = t.or(pr.start),
-                    Marker::End => pr.end = t.or(pr.end),
-                }
-                ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-                ctx.request_repaint();
-            }
-            if resp.drag_stopped() {
-                self.view_tools.marker_drag = None;
-            }
-            return true;
-        }
-        if hit(resp.hover_pos()).is_some() {
-            ctx.set_cursor_icon(egui::CursorIcon::Grab);
-            return true;
-        }
-        false
-    }
-
-    /// Draw the selected object's start and end markers (and, while one is
-    /// being placed, where it would land).
-    pub fn draw_markers(&self, painter: &egui::Painter, rect: Rect) {
-        let p = crate::theme::pal(painter.ctx());
-        let dot = |m: Marker, s: Pos2, ghost: bool| {
-            let c = marker_color(m, &p);
-            let c = if ghost { c.gamma_multiply(0.5) } else { c };
-            painter.circle_filled(s, 5.5, Color32::WHITE);
-            painter.circle_filled(s, 4.0, c);
-            if m == Marker::End {
-                // A square inside: "stop".
-                painter.rect_filled(
-                    Rect::from_center_size(s, Vec2::splat(3.0)),
-                    0.0,
-                    Color32::WHITE,
-                );
-            }
-        };
-        for (m, s) in self.marker_positions(rect) {
-            dot(m, s, false);
-        }
-        if let Some(m) = self.view_tools.marker_pick
-            && let Some(i) = self.sel_index()
-            && let Some(pos) = painter.ctx().pointer_latest_pos()
-            && rect.contains(pos)
-        {
-            let g = &self.doc.shapes[i].geometry;
-            if let Some(t) = zigzag::design::outline_param(g, self.view.to_design(rect, pos))
-                && let Some(q) = zigzag::design::outline_at(g, t)
-            {
-                dot(m, self.view.to_screen(rect, q), true);
-            }
-        }
-    }
-}
-
-/// What a measurement reads: distance, angle (degrees, counter-clockwise
-/// from the right, as on a protractor) and the horizontal and vertical
-/// distances, all in the current unit.
-pub fn measure_text(a: P, b: P) -> String {
-    let d = b - a;
-    let u = crate::units::current();
-    let ang = (-d.y).atan2(d.x).to_degrees() + 0.0;
-    // (D, W and H: distance, width and height, by their first letters.)
-    tr!(
-        "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}",
-        distance = u.fmt(d.len()),
-        angle = format!("{ang:.1}"),
-        width = u.fmt(d.x.abs()),
-        height = u.fmt(d.y.abs())
-    )
-}
-
-impl Studio {
-    /// The Measure tool (I), as VectorCraft's: drag between two points to
-    /// read the distance, angle, width and height. The ends snap to points,
-    /// edges and the hoop (smart guides), or to the grid when it's showing;
-    /// Shift keeps the line to 45° steps. The reading stays until the next
-    /// drag (Escape clears it); the document isn't changed.
-    fn measure_canvas(
-        &mut self,
-        ui: &egui::Ui,
-        resp: &egui::Response,
-        painter: &egui::Painter,
-        rect: Rect,
-    ) {
-        // Cyan, as VectorCraft's: apart from the fill angle's yellow arrow.
-        let accent = Color32::from_rgb(40, 200, 255);
-        self.want_cursor(crate::cursors::Glyph::Cross(Some(
-            crate::icons::Icon::Measure,
-        )));
-        let dragging = resp.dragged_by(egui::PointerButton::Primary);
-        self.snap_targets(None, dragging);
-        let shift = ui.input(|i| i.modifiers.shift);
-        if resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(p) = ui.input(|i| i.pointer.press_origin())
-        {
-            let a = self.snap_point(self.view.to_design(rect, p), None, false, &[]);
-            self.view_tools.measure = Some((a, a));
-            self.view_tools.measuring = true;
-        }
-        if dragging
-            && self.view_tools.measuring
-            && let (Some(p), Some((a, _))) = (resp.interact_pointer_pos(), self.view_tools.measure)
-        {
-            let b = self.snap_point(self.view.to_design(rect, p), Some(a), shift, &[]);
-            self.view_tools.measure = Some((a, b));
-        } else if !dragging {
-            self.view_tools.measuring = false;
-            // Show where a measurement would start.
-            if let Some(p) = resp.hover_pos() {
-                self.snap_point(self.view.to_design(rect, p), None, false, &[]);
-            }
-        }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.view_tools.measure = None;
-        }
-        let Some((a, b)) = self.view_tools.measure else {
-            return;
-        };
-        if (b - a).len() < 1e-9 {
-            return;
-        }
-        let (sa, sb) = (self.view.to_screen(rect, a), self.view.to_screen(rect, b));
-        let halo = Color32::from_black_alpha(90);
-        painter.line_segment([sa, sb], Stroke::new(3.5, halo));
-        painter.line_segment([sa, sb], Stroke::new(1.5, accent));
-        for s in [sa, sb] {
-            painter.circle_filled(s, 3.5, accent);
-            painter.circle_stroke(s, 3.5, Stroke::new(1.0, halo));
-        }
-        // The reading beside the far end, kept on the canvas.
-        let text = measure_text(a, b);
-        let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.0), Color32::WHITE);
-        let size = galley.size() + Vec2::new(12.0, 8.0);
-        let mut at = sb + Vec2::new(12.0, 12.0);
-        at.x = at.x.min(rect.right() - size.x - 4.0).max(rect.left() + 4.0);
-        at.y = at.y.min(rect.bottom() - size.y - 4.0).max(rect.top() + 4.0);
-        let bg = Rect::from_min_size(at, size);
-        painter.rect_filled(bg, 5.0, Color32::from_black_alpha(200));
-        painter.galley(bg.min + Vec2::new(6.0, 4.0), galley, Color32::WHITE);
-    }
-
-    /// Canvas input and drawing for the measure and pen tools.
+    /// The drawing tools on the canvas this frame (`Workspace::drawing_tools`,
+    /// in `zigzag::editor::tools::view_tools`), with the window told and
+    /// answered, and the window's own parts: the tool's options bar, and
+    /// typing.
     pub fn view_tools_canvas(
         &mut self,
         ui: &egui::Ui,
-        resp: &egui::Response,
+        input: &crate::canvas_input::CanvasInput,
         painter: &egui::Painter,
         rect: Rect,
     ) {
-        // Space and a drag pans the view, whatever the tool: the tools that
-        // act on a press or a drag sit that out. (The Pen moves the point
-        // it's placing by Space; the Curvature tool goes on showing its
-        // path, and takes no presses.)
-        let panning =
-            !ui.ctx().egui_wants_keyboard_input() && ui.input(|i| i.key_down(egui::Key::Space));
-        if panning
-            && matches!(
-                self.tool,
-                Tool::Brush
-                    | Tool::Blob
-                    | Tool::Knife
-                    | Tool::Eraser
-                    | Tool::Scissors
-                    | Tool::ShapeBuilder
-                    | Tool::Lasso
-                    | Tool::Eyedropper
-                    | Tool::Shape
-                    | Tool::Measure
-                    | Tool::Smooth
-                    | Tool::PathEraser
-                    | Tool::Join
-            )
-        {
-            self.view_tools.lasso.clear();
-            self.view_tools.build.cancel();
-            self.view_tools.measuring = false;
-            self.brush.call_off();
-            self.shapes.cancel();
-            self.gesture = Default::default();
+        self.tell_ws();
+        let mut overlay = zigzag::editor::overlay::Overlay::default();
+        let busy = self.ws.drawing_tools(&mut self.ed, input, &mut overlay, rect);
+        crate::canvas::paint_overlay(painter, overlay);
+        self.after_ws();
+        self.apply_ws_cursor(ui.ctx());
+        if !busy {
             return;
         }
-        match self.tool {
-            Tool::Measure => self.measure_canvas(ui, resp, painter, rect),
-            Tool::Eyedropper => self.eyedropper_canvas(ui, resp, painter, rect),
-            Tool::Lasso => self.lasso_canvas(ui, resp, painter, rect),
-            Tool::Curvature => self.curvature_canvas(ui, resp, painter, rect),
-            Tool::Column => self.column_canvas(ui, resp, painter, rect),
-            Tool::Knife => self.knife_canvas(ui, resp, painter, rect),
-            Tool::Eraser => self.eraser_canvas(ui, resp, painter, rect),
-            Tool::Scissors => self.scissors_canvas(ui, resp, painter, rect),
-            Tool::Blob => self.blob_canvas(ui, resp, painter, rect),
-            Tool::ShapeBuilder => self.builder_canvas(ui, resp, painter, rect),
-            Tool::Text | Tool::TypeOnPath => {
-                self.draw_path_to_type_on(resp, painter, rect);
-                self.type_canvas(ui, resp, rect);
-            }
-            Tool::Shape => self.shape_canvas(ui, resp, painter, rect),
-            Tool::Rotate => self.draw_rotate(painter, rect, resp.interact_pointer_pos()),
-            Tool::Brush => self.brush_canvas(ui, resp, painter, rect),
-            Tool::Smooth | Tool::PathEraser | Tool::Join => {
-                self.cleanup_canvas(ui, resp, painter, rect)
-            }
-            Tool::Pen => {
-                self.pen_canvas(ui, resp, painter, rect);
-                // Pen options float over the canvas, like a control bar.
-                let mut mode = self.view_tools.pen_mode;
-                egui::Area::new(ui.make_persistent_id("pen-options"))
-                    .pivot(egui::Align2::CENTER_TOP)
-                    .fixed_pos(rect.center_top() + Vec2::new(0.0, crate::theme::space::M))
-                    .constrain_to(rect)
-                    .show(ui.ctx(), |ui| {
-                        ui.set_max_width(crate::theme::canvas_bar_width(rect));
-                        egui::Frame::popup(ui.style())
-                            .corner_radius(9)
-                            .inner_margin(egui::Margin::same(crate::theme::space::XS as i8))
-                            .show(ui, |ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().item_spacing.x = crate::theme::space::XS;
-                                    for (m, icon, name) in [
-                                        (
-                                            PenMode::Shape,
-                                            crate::icons::Icon::PenPath,
-                                            tr("Shape or Line"),
-                                        ),
-                                        (
-                                            PenMode::Manual,
-                                            crate::icons::Icon::NeedlePoints,
-                                            tr("Manual Stitches"),
-                                        ),
-                                    ] {
-                                        if crate::theme::icon_button(
-                                            ui,
-                                            icon,
-                                            name,
-                                            mode == m,
-                                            26.0,
-                                        )
-                                        .clicked()
-                                        {
-                                            mode = m;
-                                        }
-                                    }
-                                });
-                            });
-                    });
-                self.view_tools.pen_mode = mode;
-            }
-            _ => {}
+        let bar = match self.ws.tool {
+            Tool::Eraser => Some("eraser-options"),
+            Tool::Blob => Some("blob-options"),
+            Tool::Shape => Some("shape-options"),
+            Tool::Brush => Some("brush-options"),
+            Tool::Pencil => Some("pencil-options"),
+            Tool::Smooth => Some("smooth-options"),
+            Tool::Pen => Some("pen-options"),
+            _ => None,
+        };
+        if let Some(id) = bar {
+            self.show_tool_bar(ui.ctx(), ui.make_persistent_id(id), rect);
+        }
+        if matches!(self.ws.tool, Tool::Text | Tool::TypeOnPath) {
+            self.type_canvas(ui, input, rect);
         }
     }
 
-    /// Reorder to sew each color in as few passes as layering allows.
+    /// `Workspace::group_colors` (in `zigzag::editor::tools::view_tools`), with the window told and answered.
     pub fn group_colors(&mut self) {
-        let before = self.design.blocks.len();
-        let order = zigzag::design::grouped_by_color(&self.doc.shapes);
-        if order.iter().enumerate().any(|(k, &i)| k != i) {
-            // An edit like any other: one undo step, and unsaved.
-            let _ = self.structural(|d| {
-                let shapes = std::mem::take(&mut d.shapes);
-                let mut slots: Vec<Option<zigzag::svg::Shape>> =
-                    shapes.into_iter().map(Some).collect();
-                d.shapes = order
-                    .iter()
-                    .map(|&i| slots[i].take().expect("permutation"))
-                    .collect();
-                Ok(())
-            });
-        }
-        self.replan();
-        let after = self.design.blocks.len();
-        self.status = if after < before {
-            format!(
-                "Color changes: {} → {}.",
-                before.saturating_sub(1),
-                after.saturating_sub(1)
-            )
-        } else {
-            "Already in the fewest color changes the layering allows.".into()
-        };
+        self.tell_ws();
+        self.ws.group_colors(&mut self.ed);
+        self.after_ws();
     }
 
     pub fn move_selected_to(&mut self, first: bool) {
@@ -620,7 +89,7 @@ impl Studio {
             return;
         }
         idx.sort_unstable();
-        let uids: Vec<usize> = idx.iter().map(|&i| self.doc.shapes[i].uid).collect();
+        let uids: Vec<usize> = idx.iter().map(|&i| self.ed.doc.shapes[i].uid).collect();
         let _ = self.structural(|d| {
             let mut moving = Vec::new();
             for &i in idx.iter().rev() {
@@ -636,13 +105,13 @@ impl Studio {
         });
         let new: Vec<usize> = uids
             .iter()
-            .filter_map(|u| self.doc.shapes.iter().position(|s| s.uid == *u))
+            .filter_map(|u| self.ed.doc.shapes.iter().position(|s| s.uid == *u))
             .collect();
         self.set_selection(&new);
     }
 
     pub fn worksheet_html(&self) -> anyhow::Result<String> {
-        zigzag::formats::worksheet::html(&self.design, &self.worksheet_info())
+        zigzag::formats::worksheet::html(&self.ed.design, &self.worksheet_info())
     }
 
     /// What the worksheet says besides the stitches: the title, fabric,
@@ -650,27 +119,76 @@ impl Studio {
     pub(crate) fn worksheet_info(&self) -> zigzag::formats::worksheet::WorksheetInfo {
         let (hw, hh) = self.hoop_dims();
         zigzag::formats::worksheet::WorksheetInfo {
-            title: if self.doc.name.is_empty() {
+            title: if self.ed.doc.name.is_empty() {
                 "Design".into()
             } else {
-                self.doc.name.clone()
+                self.ed.doc.name.clone()
             },
-            fabric: self.doc.settings.fabric().name.to_string(),
+            fabric: self.ed.doc.settings.fabric().name.to_string(),
             hoop: Some((self.hoop_label(), hw, hh)),
-            background: self.doc.settings.cloth,
-            names: self.names.clone(),
+            background: self.ed.doc.settings.cloth,
+            names: self.ed.names.clone(),
             spm: SPM,
-            chart: match self.view_tools.brand {
-                crate::threads::Brand::Brother => zigzag::formats::worksheet::Chart::Brother,
-                crate::threads::Brand::Janome => zigzag::formats::worksheet::Chart::Janome,
-                crate::threads::Brand::Madeira => zigzag::formats::worksheet::Chart::Madeira,
-            },
+            chart: self.brand.worksheet_chart(),
+            file_threads: self.worksheet_threads(),
         }
     }
+
+    /// The threads the worksheet names as given: the machine file's own,
+    /// and, with My Charts set, every other thread as named here (so one
+    /// that is exactly another maker's thread isn't named after it).
+    fn worksheet_threads(&self) -> Vec<([u8; 3], zigzag::formats::read::FileThread)> {
+        let mut v = self.ed.doc.file_threads();
+        if self.prefs.my_charts.is_empty() {
+            return v;
+        }
+        for (c, ..) in self.design_threads() {
+            if v.iter().any(|(k, _)| *k == c) {
+                continue;
+            }
+            let (b, name, number) = crate::threads::named(self.brand, c);
+            v.push((
+                c,
+                zigzag::formats::read::FileThread {
+                    brand: b.label().to_string(),
+                    number: number.unwrap_or_default().to_string(),
+                    name: name.to_string(),
+                },
+            ));
+        }
+        v
+    }
+}
+
+impl Studio {
+
+    /// `Workspace::draw_markers` (in `zigzag::editor::tools::view_tools`), with the window told and answered.
+    pub fn draw_markers(&self, painter: &egui::Painter, rect: Rect) {
+        self.tell_ws();
+        let mut overlay = zigzag::editor::overlay::Overlay::default();
+        let r = self.ws.draw_markers(&self.ed, &mut overlay, rect);
+        crate::canvas::paint_overlay(painter, overlay);
+        r
+    }
+
 }
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::app::{SPM, Studio, Tool};
+    #[allow(unused_imports)]
+    use crate::canvas::View;
+    #[allow(unused_imports)]
+    use eframe::egui::{self, Color32, Pos2, Rect, Stroke, Vec2};
+    #[allow(unused_imports)]
+    use zigzag::design::Design;
+    #[allow(unused_imports)]
+    use zigzag::geom::P;
+    #[allow(unused_imports)]
+    use zigzag::i18n::tr;
+    #[allow(unused_imports)]
+    use zigzag::tr;
     use super::*;
     use eframe::egui::Key;
     use egui_kittest::Harness;
@@ -722,7 +240,7 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().dock.place_of(agent), Place::Float);
         // (Top right of the canvas: clear of the panel in the lower left.)
-        let r = h.state().canvas_rect;
+        let r = h.state().ws.canvas_rect;
         let at = Pos2::new(r.right() - 60.0, r.top() + 60.0);
 
         // On as it comes; off, the panel stays.
@@ -763,11 +281,11 @@ mod tests {
         h.state_mut().prefs.smart_guides = false;
         h.key_press(Key::I);
         h.run_steps(1);
-        assert_eq!(h.state().tool, Tool::Measure);
-        let c = h.state().canvas_rect.center();
-        let s = h.state().view.scale; // points per mm
+        assert_eq!(h.state().ws.tool, Tool::Measure);
+        let c = h.state().ws.canvas_rect.center();
+        let s = h.state().ws.view.scale; // points per mm
         drag(&mut h, c, c + Vec2::new(30.0 * s, -40.0 * s));
-        let (a, b) = h.state().view_tools.measure.expect("measured");
+        let (a, b) = h.state().ws.view_tools.measure.expect("measured");
         assert!(((b - a).len() - 500.0).abs() < 1.0, "{a:?} {b:?}");
         let text = measure_text(a, b);
         assert!(text.starts_with("D  50 mm"), "{text}");
@@ -778,39 +296,39 @@ mod tests {
             .run_action(crate::commands::Action::Units(crate::units::Unit::In));
         h.run_steps(1);
         assert!(measure_text(a, b).starts_with("D  1.969 in"));
-        assert!(h.state().doc.shapes.is_empty());
-        assert!(!h.state().modified);
+        assert!(h.state().ed.doc.shapes.is_empty());
+        assert!(!h.state().ed.modified);
         // It stays after the drag; Escape clears it.
         h.run_steps(2);
-        assert!(h.state().view_tools.measure.is_some());
+        assert!(h.state().ws.view_tools.measure.is_some());
         h.key_press(Key::Escape);
         h.run_steps(1);
-        assert!(h.state().view_tools.measure.is_none());
+        assert!(h.state().ws.view_tools.measure.is_none());
     }
 
     #[test]
     fn measure_snaps_to_the_grid_and_shift_keeps_it_level() {
         let mut h = studio(None);
         h.state_mut().prefs.smart_guides = false;
-        h.state_mut().view_tools.grid = true;
+        h.state_mut().ws.view_tools.grid = true;
         h.state_mut()
             .run_action(crate::commands::Action::Units(crate::units::Unit::In));
         h.state_mut().set_tool(Tool::Measure);
         h.run_steps(1);
-        let c = h.state().canvas_rect.center();
+        let c = h.state().ws.canvas_rect.center();
         drag(&mut h, c + Vec2::new(3.0, 2.0), c + Vec2::new(97.0, 41.0));
-        let (a, b) = h.state().view_tools.measure.unwrap();
-        let step = grid_steps(&h.state().view).0;
+        let (a, b) = h.state().ws.view_tools.measure.unwrap();
+        let step = grid_steps(&h.state().ws.view).0;
         for v in [a.x, a.y, b.x, b.y] {
             let k = v / step;
             assert!((k - k.round()).abs() < 1e-6, "{v} on a {step} grid");
         }
         // Shift: level, however the pointer wanders.
-        h.state_mut().view_tools.grid = false;
+        h.state_mut().ws.view_tools.grid = false;
         h.event(egui::Event::ModifiersChanged(egui::Modifiers::SHIFT));
         drag(&mut h, c, c + Vec2::new(120.0, 9.0));
         h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
-        let (a, b) = h.state().view_tools.measure.unwrap();
+        let (a, b) = h.state().ws.view_tools.measure.unwrap();
         assert!((a.y - b.y).abs() < 1e-6 && b.x > a.x, "{a:?} {b:?}");
     }
 
@@ -831,9 +349,9 @@ mod tests {
     #[test]
     fn pen_tool_draws_a_filled_shape_and_a_line() {
         let mut h = studio(None);
-        h.state_mut().tool = Tool::Pen;
+        h.state_mut().ws.tool = Tool::Pen;
         h.run_steps(1);
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let c = rect.center();
         for p in [c, c + Vec2::new(80.0, 0.0), c + Vec2::new(40.0, 70.0), c] {
             h.hover_at(p);
@@ -844,12 +362,12 @@ mod tests {
             h.run_steps(2);
         }
         assert_eq!(
-            h.state().doc.shapes.len(),
+            h.state().ed.doc.shapes.len(),
             1,
             "clicking the first point closes the shape"
         );
-        assert_eq!(h.state().doc.shapes[0].params.kind, Some(Kind::Fill));
-        assert!(h.state().design.stitch_count() > 50);
+        assert_eq!(h.state().ed.doc.shapes[0].params.kind, Some(Kind::Fill));
+        assert!(h.state().ed.design.stitch_count() > 50);
 
         for p in [c + Vec2::new(0.0, -100.0), c + Vec2::new(120.0, -100.0)] {
             h.hover_at(p);
@@ -861,22 +379,22 @@ mod tests {
         }
         h.key_press(Key::Enter);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), 2);
-        assert_eq!(h.state().doc.shapes[1].params.kind, Some(Kind::Run));
-        assert_eq!(h.state().undo.len(), 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), 2);
+        assert_eq!(h.state().ed.doc.shapes[1].params.kind, Some(Kind::Run));
+        assert_eq!(h.state().ed.undo.len(), 2);
     }
 
     #[test]
     fn command_y_switches_to_stitch_lines() {
         let mut h = studio(Some("badge.svg"));
         assert_eq!(
-            h.state().view_tools.stitch_view,
+            h.state().ws.view_tools.stitch_view,
             crate::canvas::StitchView::Thread
         );
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Y);
         h.run_steps(2);
         assert_eq!(
-            h.state().view_tools.stitch_view,
+            h.state().ws.view_tools.stitch_view,
             crate::canvas::StitchView::Lines
         );
     }
@@ -884,10 +402,10 @@ mod tests {
     #[test]
     fn hand_tool_pans_without_selecting() {
         let mut h = studio(Some("badge.svg"));
-        h.state_mut().tool = Tool::Hand;
+        h.state_mut().ws.tool = Tool::Hand;
         h.run_steps(1);
-        let before = h.state().view.center;
-        let c = h.state().canvas_rect.center();
+        let before = h.state().ws.view.center;
+        let c = h.state().ws.canvas_rect.center();
         h.hover_at(c);
         h.run_steps(1);
         h.drag_at(c);
@@ -898,8 +416,8 @@ mod tests {
         }
         h.drop_at(c + Vec2::new(90.0, 0.0));
         h.run_steps(2);
-        assert!(h.state().view.center.x < before.x - 1.0, "view moved");
-        assert!(h.state().undo.is_empty(), "nothing was edited");
+        assert!(h.state().ws.view.center.x < before.x - 1.0, "view moved");
+        assert!(h.state().ed.undo.is_empty(), "nothing was edited");
     }
 
     #[test]
@@ -908,48 +426,48 @@ mod tests {
         // (Tall enough for the advanced Stitch panel's last rows, with its Inset row, to show Start.)
         h.set_size(Vec2::new(1400.0, 1000.0));
         h.state_mut().prefs.advanced = true;
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
         // The Stitch panel's Start menu's Set Start Point, then a click on
         // the sun's left edge.
         crate::dock::choose_in_sewing_menu(&mut h, "Start", "Set Start Point");
-        assert_eq!(h.state().view_tools.marker_pick, Some(Marker::Start));
-        let rect = h.state().canvas_rect;
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[sun]);
+        assert_eq!(h.state().ws.view_tools.marker_pick, Some(Marker::Start));
+        let rect = h.state().ws.canvas_rect;
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[sun]);
         let left = h
             .state()
-            .view
+            .ws.view
             .to_screen(rect, P::new(b.min.x, b.center().y));
         click_at(&mut h, left);
         h.run_steps(2);
-        let t = h.state().doc.shapes[sun].params.start.expect("placed");
-        let at = zigzag::design::outline_at(&h.state().doc.shapes[sun].geometry, t).unwrap();
+        let t = h.state().ed.doc.shapes[sun].params.start.expect("placed");
+        let at = zigzag::design::outline_at(&h.state().ed.doc.shapes[sun].geometry, t).unwrap();
         assert!(at.dist(P::new(b.min.x, b.center().y)) < 5.0, "{at:?}");
-        assert_eq!(h.state().view_tools.marker_pick, None);
+        assert_eq!(h.state().ws.view_tools.marker_pick, None);
         // Drag the marker round to the right edge.
         let right = h
             .state()
-            .view
+            .ws.view
             .to_screen(rect, P::new(b.max.x, b.center().y));
         drag(&mut h, left, right);
-        let t2 = h.state().doc.shapes[sun].params.start.unwrap();
-        let at2 = zigzag::design::outline_at(&h.state().doc.shapes[sun].geometry, t2).unwrap();
+        let t2 = h.state().ed.doc.shapes[sun].params.start.unwrap();
+        let at2 = zigzag::design::outline_at(&h.state().ed.doc.shapes[sun].geometry, t2).unwrap();
         assert!(at2.dist(P::new(b.max.x, b.center().y)) < 5.0, "{at2:?}");
-        assert!(h.state().modified);
+        assert!(h.state().ed.modified);
         // As Planned in each menu takes each away; the token round-trips
         // through the SVG.
         crate::dock::choose_in_sewing_menu(&mut h, "End", "Set End Point");
         click_at(&mut h, left);
         h.run_steps(2);
-        assert!(h.state().doc.shapes[sun].params.end.is_some());
-        let svg = h.state().doc.to_svg().unwrap();
+        assert!(h.state().ed.doc.shapes[sun].params.end.is_some());
+        let svg = h.state().ed.doc.to_svg().unwrap();
         assert!(svg.contains("st=") && svg.contains("en="), "{svg}");
         crate::dock::choose_in_sewing_menu(&mut h, "Start", "As Planned");
-        let p = &h.state().doc.shapes[sun].params;
+        let p = &h.state().ed.doc.shapes[sun].params;
         assert!(p.start.is_none() && p.end.is_some());
         crate::dock::choose_in_sewing_menu(&mut h, "End", "As Planned");
-        let p = &h.state().doc.shapes[sun].params;
+        let p = &h.state().ed.doc.shapes[sun].params;
         assert!(p.start.is_none() && p.end.is_none());
     }
 
@@ -959,38 +477,46 @@ mod tests {
         // (Tall enough for the panel's last rows, which these are.)
         h.set_size(Vec2::new(1400.0, 940.0));
         h.state_mut().prefs.advanced = true;
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         h.state_mut().set_selection(&[sun]);
         h.run_steps(2);
-        let undos = h.state().undo.len();
-        let choose = crate::dock::choose_in_sewing_menu;
+        let undos = h.state().ed.undo.len();
+        // (Set by hand, it's kept where it was seen in the sewing order,
+        // which can move it in the document: found by name each time, and
+        // still the one selected.)
+        let choose = |h: &mut Harness<'_, Studio>, menu: &str, item: &str| {
+            crate::dock::choose_in_sewing_menu(h, menu, item);
+            let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
+            assert_eq!(h.state().sel_indices(), vec![sun], "{item}");
+        };
+        let sun = |h: &Harness<'_, Studio>| h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         choose(&mut h, "Start", "Trim Before");
-        assert_eq!(h.state().doc.shapes[sun].params.trim_before, Some(true));
-        assert!(h.state().undo.len() > undos);
+        assert_eq!(h.state().ed.doc.shapes[sun(&h)].params.trim_before, Some(true));
+        assert!(h.state().ed.undo.len() > undos);
         choose(&mut h, "Start", "Trim Before");
-        assert_eq!(h.state().doc.shapes[sun].params.trim_before, None);
+        assert_eq!(h.state().ed.doc.shapes[sun(&h)].params.trim_before, None);
         choose(&mut h, "Start", "Trim Before");
         choose(&mut h, "End", "Trim After");
         choose(&mut h, "End", "Stop");
-        let p = &h.state().doc.shapes[sun].params;
+        let p = &h.state().ed.doc.shapes[sun(&h)].params;
         assert_eq!(p.trim_before, Some(true));
         assert_eq!((p.trim, p.stop), (Some(true), Some(true)));
         // A run on to the next takes the cut after it off, and the other
         // way round.
         choose(&mut h, "End", "Run to Next");
-        let p = &h.state().doc.shapes[sun].params;
+        let p = &h.state().ed.doc.shapes[sun(&h)].params;
         assert_eq!((p.trim, p.join), (None, Some(zigzag::params::Join::Run)));
         choose(&mut h, "End", "Trim After");
-        let p = &h.state().doc.shapes[sun].params;
+        let p = &h.state().ed.doc.shapes[sun(&h)].params;
         assert_eq!((p.trim, p.join), (Some(true), None));
-        let blocks = h.state().design.blocks.len();
+        let blocks = h.state().ed.design.blocks.len();
         choose(&mut h, "End", "Stop");
-        assert_eq!(h.state().doc.shapes[sun].params.stop, None);
-        assert!(h.state().design.blocks.len() <= blocks);
+        assert_eq!(h.state().ed.doc.shapes[sun(&h)].params.stop, None);
+        assert!(h.state().ed.design.blocks.len() <= blocks);
         // Connect gaps: kept in the document, and used by the plan.
-        h.state_mut().doc.settings.connect_mm = 20.0;
+        h.state_mut().ed.doc.settings.connect_mm = 20.0;
         h.state_mut().replan();
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         assert!(svg.contains("connect=20"), "{svg}");
         assert_eq!(
             zigzag::document::Document::from_svg(&svg, "x", None)
@@ -1031,12 +557,12 @@ mod tests {
         assert_eq!(h.state().hoop_dims(), (100.0, 100.0));
         assert!(h.query_by_label("Hoop height").is_some());
         // A frame no list has: named by its size, saved, and read back.
-        h.state_mut().doc.settings.hoop = (160.0, 155.5);
+        h.state_mut().ed.doc.settings.hoop = (160.0, 155.5);
         h.state_mut().replan();
         h.run_steps(3);
         assert_eq!(h.state().hoop_label(), "Custom · 160 × 155.5 mm");
         assert!(!h.state().design_over_hoop());
-        let out = h.state().doc.to_svg().unwrap();
+        let out = h.state().ed.doc.to_svg().unwrap();
         assert!(out.contains("hoop=160x155.5"), "{out}");
         let back = zigzag::document::Document::from_svg(&out, "sq", None).unwrap();
         h.state_mut().set_document(back);
@@ -1051,14 +577,14 @@ mod tests {
     #[test]
     fn density_map_and_sewing_order_toggle_from_the_view_menu() {
         let mut h = studio(Some("badge.svg"));
-        assert!(!h.state().view_tools.density && !h.state().view_tools.order_labels);
+        assert!(!h.state().ws.view_tools.density && !h.state().ws.view_tools.order_labels);
         h.state_mut()
             .run_action(crate::commands::Action::ToggleDensity);
         h.state_mut()
             .run_action(crate::commands::Action::ToggleOrder);
         h.run_steps(2);
-        assert!(h.state().view_tools.density && h.state().view_tools.order_labels);
-        assert!(h.state().status.contains("per mm²"), "{}", h.state().status);
+        assert!(h.state().ws.view_tools.density && h.state().ws.view_tools.order_labels);
+        assert!(h.state().ws.status.contains("per mm²"), "{}", h.state().ws.status);
         // The map is worked out once per plan.
         let a = std::rc::Rc::as_ptr(&h.state().density_map());
         h.run_steps(2);
@@ -1076,12 +602,12 @@ mod tests {
     fn decorative_fills_and_satin_styles_from_the_panel() {
         use egui_kittest::kittest::Queryable;
         let mut h = studio(Some("badge.svg"));
-        let disc = h.state().names.iter().position(|n| n == "disc").unwrap();
-        let swoosh = h.state().names.iter().position(|n| n == "swoosh").unwrap();
+        let disc = h.state().ed.names.iter().position(|n| n == "disc").unwrap();
+        let swoosh = h.state().ed.names.iter().position(|n| n == "swoosh").unwrap();
         h.state_mut().set_selection(&[disc]);
         h.run_steps(2);
         h.state_mut().plan_now();
-        let tatami = h.state().design.per_shape[disc];
+        let tatami = h.state().ed.design.per_shape[disc];
         for (label, kind) in [
             ("Meander", Kind::Meander),
             ("Ripple", Kind::Ripple),
@@ -1092,15 +618,15 @@ mod tests {
             h.run_steps(3);
             // Slow plans may still be on the worker after these UI frames.
             h.state_mut().plan_now();
-            assert_eq!(h.state().doc.shapes[disc].params.kind, Some(kind));
-            let n = h.state().design.per_shape[disc];
+            assert_eq!(h.state().ed.doc.shapes[disc].params.kind, Some(kind));
+            let n = h.state().ed.design.per_shape[disc];
             assert!(n > 0 && n != tatami, "{label}: {n}");
         }
         // Tartan: two threads from one object, shown in the Threads panel.
-        let blocks = h.state().design.blocks.len();
+        let blocks = h.state().ed.design.blocks.len();
         assert!(
             h.state()
-                .design
+                .ed.design
                 .block_shapes
                 .iter()
                 .filter(|b| b.contains(&disc))
@@ -1111,7 +637,7 @@ mod tests {
         h.get_by_label("+ Stripe").click();
         h.run_steps(3);
         assert_eq!(
-            h.state().doc.shapes[disc]
+            h.state().ed.doc.shapes[disc]
                 .params
                 .sett
                 .as_ref()
@@ -1122,21 +648,21 @@ mod tests {
         h.state_mut().set_selection(&[swoosh]);
         h.run_steps(2);
         h.state_mut().replan();
-        let plain = h.state().design.per_shape[swoosh];
+        let plain = h.state().ed.design.per_shape[swoosh];
         h.get_by_label("Zig-zag").click();
         h.run_steps(2);
         h.state_mut().replan();
-        assert!(h.state().design.per_shape[swoosh] < plain);
+        assert!(h.state().ed.design.per_shape[swoosh] < plain);
         h.get_by_label("S-stitch").click();
         h.run_steps(2);
         h.state_mut().replan();
-        assert!(h.state().design.per_shape[swoosh] > plain);
-        let before = h.state().design.blocks.len();
-        h.state_mut().doc.shapes[swoosh].params.colors = Some(vec![[200, 0, 0], [0, 0, 200]]);
+        assert!(h.state().ed.design.per_shape[swoosh] > plain);
+        let before = h.state().ed.design.blocks.len();
+        h.state_mut().ed.doc.shapes[swoosh].params.colors = Some(vec![[200, 0, 0], [0, 0, 200]]);
         h.state_mut().replan();
-        assert_eq!(h.state().design.blocks.len(), before + 1, "a second thread");
+        assert_eq!(h.state().ed.design.blocks.len(), before + 1, "a second thread");
         // Everything round-trips through the SVG.
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         let back = zigzag::document::Document::from_svg(&svg, "x", None).unwrap();
         assert_eq!(back.shapes[disc].params.kind, Some(Kind::Tartan));
         assert_eq!(
@@ -1158,12 +684,12 @@ mod tests {
         let mut h = studio(Some("badge.svg"));
         h.state_mut().group_colors();
         h.run_steps(3);
-        assert!(h.state().design.blocks.len() <= 4);
+        assert!(h.state().ed.design.blocks.len() <= 4);
         let html = h.state().worksheet_html().unwrap();
         assert!(html.contains("<table>") && html.contains("disc"));
         h.state_mut().set_selection(&[0]);
         h.state_mut().move_selected_to(false);
         h.run_steps(3);
-        assert_eq!(h.state().sel_index(), Some(h.state().doc.shapes.len() - 1));
+        assert_eq!(h.state().sel_index(), Some(h.state().ed.doc.shapes.len() - 1));
     }
 }

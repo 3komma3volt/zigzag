@@ -243,12 +243,10 @@ impl AgentKind {
     }
 
     /// Its sign-in page can show a code to paste back into the program
-    /// (where the panel can pass it on: Antigravity signs in from a window
-    /// of its own on Windows).
+    /// (where the panel passes it on).
     pub fn pastes_code(self) -> bool {
         match self {
-            AgentKind::Claude => true,
-            AgentKind::Antigravity => !cfg!(windows),
+            AgentKind::Claude | AgentKind::Antigravity => true,
             AgentKind::Codex => false,
         }
     }
@@ -566,6 +564,9 @@ const NEWS_KEPT: usize = 3;
 #[derive(Default)]
 pub struct AgentState {
     pub kind: AgentKind,
+    /// Who the tool call being answered comes from (set for the length of
+    /// one call: see `Studio::answer_call`).
+    pub caller: crate::tools::Caller,
     /// Whose `session` is: the agent the last message went to (see
     /// [`Role`]).
     pub role: Role,
@@ -681,8 +682,16 @@ pub struct AgentState {
     /// A prompt sent before what starting needs was looked up: it goes
     /// once that's in (shown as working meanwhile).
     deferred: Option<Deferred>,
-    /// Where the panel was last frame (an image dropped there is attached).
+    /// Where the panel was last frame, header and all (an image dropped
+    /// there is attached).
     pub panel_rect: Option<Rect>,
+    /// A file is being dragged over the panel: it shows it takes images.
+    pub drop_over: bool,
+    /// The Agent's icons drawn last frame (the tool strip's, a dock's in
+    /// icons): an image dropped on one is attached, and the panel opens.
+    pub drop_icons: Vec<Rect>,
+    /// The one of them an image is held over.
+    pub drop_icon: Option<Rect>,
     /// A message sent while the stitches were still being planned on the
     /// worker: it goes when they're in (the document it's for, and whether
     /// the canvas's notes go with it). Sending needs the plan, and making it
@@ -1408,7 +1417,10 @@ on by saying so, and nothing happens if you write that you're handing over witho
 shown how reaches you, call ask_teach_or_do and end your reply. When they simply ask for a result \
 (\"make this line straight\", \"clean up the trims\"), do it without asking. With a message you may be told in a line or two \
 what the teacher showed them since your last turn: that's all you know of it. \
-Don't save or export unless asked. Finish with one or two sentences on what you made.";
+Don't save or export unless asked. When asked to without being told where, give save or export a file name alone, \
+named after the design (Rose.pes), not a folder of your choosing such as the one a picture came from: it goes in the \
+exports folder the person chose in Settings, and the answer gives the whole path to tell them. \
+Finish with one or two sentences on what you made.";
 
 /// For an agent that can generate images (Codex): draw pictures by
 /// generating one and tracing it, which often beats hand-written SVG.
@@ -2047,6 +2059,9 @@ impl AgentState {
     pub fn set_kind(&mut self, kind: AgentKind) {
         self.on_setup = false;
         if kind != self.kind {
+            if matches!(self.setup.step, crate::agent_setup::Step::SigningIn(_)) {
+                self.setup.cancel();
+            }
             self.new_chat();
             self.kind = kind;
         }
@@ -2558,10 +2573,13 @@ impl AgentState {
                 }
                 // stderr closes when the process ends: report how it ended.
                 let code = loop {
-                    if let Ok(mut c) = child.lock()
-                        && let Ok(Some(s)) = c.try_wait()
-                    {
-                        break s.code();
+                    match child.lock() {
+                        Ok(mut c) => match c.try_wait() {
+                            Ok(Some(s)) => break s.code(),
+                            Ok(None) => {}
+                            Err(_) => break None,
+                        },
+                        Err(_) => break None,
                     }
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 };
@@ -2708,7 +2726,7 @@ impl AgentState {
     /// Add an entry; a tool result (same id as its call) updates the call.
     fn push(&mut self, id: Option<String>, e: Entry) {
         if let (Entry::Tool(_, _, Some(ok)), Some(id)) = (&e, &id)
-            && let Some(&k) = self.calls.get(id)
+            && let Some(k) = self.calls.remove(id)
             && let Some(Entry::Tool(_, _, state)) = self.log.get_mut(k)
         {
             *state = Some(*ok);
@@ -3012,7 +3030,7 @@ fn agy_settings(home: &str, images: &[PathBuf]) -> Value {
 /// for either. ZigZag's tools are loaded up front ("eager"), so it calls
 /// them by name rather than looking each one up first.
 fn write_agy_workspace(dir: &std::path::Path, mcp_url: &str, brief: &str, role: Role) {
-    let tools: serde_json::Map<String, Value> = crate::tools::specs_for(&crate::tools::tool_specs(), Some(role))
+    let tools: serde_json::Map<String, Value> = crate::tools::specs_for(crate::tools::cached_tool_specs(), Some(role))
         .as_array()
         .into_iter()
         .flatten()
@@ -3420,7 +3438,7 @@ pub(crate) fn fingerprint(s: &zigzag::svg::Shape) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.color.hash(&mut h);
-    format!("{:?}", s.params).hash(&mut h);
+    s.params.hash_canonical(&mut h);
     let mut eat = |pts: &[zigzag::geom::P]| {
         pts.len().hash(&mut h);
         for p in pts {
@@ -3447,11 +3465,11 @@ impl Studio {
         self.agent.poll();
         // What was sent while the stitches were being planned goes now
         // they're in (if its document is still the one in front).
-        if !self.planner.pending && !self.dirty {
+        if !self.ed.planner.pending && !self.ed.dirty {
             let here = self.session.rec;
             if let Some(rec) = self.agent.fix_held.take() {
                 self.agent.held = None;
-                if rec == here && !self.planner.failed {
+                if rec == here && !self.ed.planner.failed {
                     self.fix_issues_with_agent(ctx);
                 }
             } else if let Some((rec, notes)) = self.agent.held.take() {
@@ -3608,7 +3626,7 @@ impl Studio {
 
     /// Run an MCP call and note which objects it touched, for the canvas.
     pub fn run_mcp_call(&mut self, name: &str, args: &Value) -> crate::mcp::ToolResult {
-        let uid = |s: &Studio, i: usize| s.doc.shapes.get(i).map(|x| x.uid);
+        let uid = |s: &Studio, i: usize| s.ed.doc.shapes.get(i).map(|x| x.uid);
         // The objects it names (a look at one counts as working on it).
         let mut named: Vec<usize> = Vec::new();
         if args.get("object").is_some()
@@ -3630,7 +3648,7 @@ impl Studio {
             let result = self.run_tool_caught(name, args);
             let mut touched: Vec<usize> = Vec::new();
             for u in named {
-                if !touched.contains(&u) && self.doc.shapes.iter().any(|s| s.uid == u) {
+                if !touched.contains(&u) && self.ed.doc.shapes.iter().any(|s| s.uid == u) {
                     touched.push(u);
                 }
             }
@@ -3639,7 +3657,7 @@ impl Studio {
             return result;
         }
         let before: std::collections::HashMap<usize, u64> = self
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .map(|s| (s.uid, fingerprint(s)))
@@ -3648,7 +3666,7 @@ impl Studio {
         // What it added, or else what it changed. (A new document isn't a
         // piece of the design being worked on.)
         let added: Vec<usize> = self
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .filter(|s| !before.contains_key(&s.uid))
@@ -3664,7 +3682,7 @@ impl Studio {
         } else if !added.is_empty() {
             added
         } else {
-            self.doc
+            self.ed.doc
                 .shapes
                 .iter()
                 .filter(|s| before.get(&s.uid) != Some(&fingerprint(s)))
@@ -3672,7 +3690,7 @@ impl Studio {
                 .collect()
         };
         for u in named {
-            if !touched.contains(&u) && self.doc.shapes.iter().any(|s| s.uid == u) {
+            if !touched.contains(&u) && self.ed.doc.shapes.iter().any(|s| s.uid == u) {
                 touched.push(u);
             }
         }
@@ -3683,26 +3701,29 @@ impl Studio {
 
     /// Keep the running turn's prompt with the objects `uids` it made
     /// (unless that's turned off in Settings). Part of the tool call's
-    /// own undo step. (The calls that come while the panel's agent works
-    /// are taken to be its: they don't say who sent them.)
+    /// own undo step. Only objects created by the panel's own agent are
+    /// tagged, not concurrent local/remote MCP callers.
     fn keep_prompt(&mut self, uids: &[usize]) {
-        if !self.prefs.agent_prompts || !self.agent.running() {
+        if !self.prefs.agent_prompts
+            || !self.agent.running()
+            || !matches!(self.agent.caller, crate::tools::Caller::Panel(_))
+        {
             return;
         }
         let Some(prompt) = self.agent.turn_prompt.clone() else {
             return;
         };
         let idx: Vec<usize> = self
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .enumerate()
             .filter(|(_, s)| uids.contains(&s.uid))
             .map(|(i, _)| i)
             .collect();
-        if self.doc.set_prompt(&idx, &prompt).is_ok() {
-            self.stable = self.doc.clone();
-            self.modified = true;
+        if self.ed.doc.set_prompt(&idx, &prompt).is_ok() {
+            self.ed.stable = self.ed.doc.clone();
+            self.ed.modified = true;
         }
     }
 
@@ -3748,8 +3769,8 @@ impl Studio {
             }
             let mut b = zigzag::geom::Bounds::empty();
             let held: std::collections::HashSet<usize> =
-                boxed(&self.doc.shapes, &uids).into_iter().collect();
-            for s in self.doc.shapes.iter().filter(|s| held.contains(&s.uid)) {
+                boxed(&self.ed.doc.shapes, &uids).into_iter().collect();
+            for s in self.ed.doc.shapes.iter().filter(|s| held.contains(&s.uid)) {
                 let sb = crate::app::shape_bounds(s);
                 if !sb.is_empty() {
                     b.add(sb.min);
@@ -3761,8 +3782,8 @@ impl Studio {
             }
             // (The selection box's own margin: `selection_screen_rect`.)
             let r = Rect::from_two_pos(
-                self.view.to_screen(canvas, b.min),
-                self.view.to_screen(canvas, b.max),
+                self.ws.view.to_screen(canvas, b.min),
+                self.ws.view.to_screen(canvas, b.max),
             )
             .expand(4.0);
             working(painter, r, k, time, p.accent);
@@ -3858,25 +3879,25 @@ impl Studio {
     /// they're about selected for it to start on. A message being written
     /// there is kept for after, and so are the notes pinned on the canvas.
     pub fn fix_issues_with_agent(&mut self, ctx: &egui::Context) {
-        if !self.ai() || self.issues.is_empty() || self.agent.running() {
+        if !self.ai() || self.ed.issues.is_empty() || self.agent.running() {
             return;
         }
         // (The issues are the plan's: asked about once it's the one being
         // made, not the one before.)
-        if self.planner.pending {
+        if self.ed.planner.pending {
             self.agent.fix_held = Some(self.session.rec);
-            self.status = tr("Waiting for the stitches, then asking the agent…").into();
+            self.ws.status = tr("Waiting for the stitches, then asking the agent…").into();
             return;
         }
         let mut lines = Vec::new();
         let mut objects = Vec::new();
-        for (k, issue) in self.issues.iter().enumerate() {
+        for (k, issue) in self.ed.issues.iter().enumerate() {
             let what = match issue.shape {
                 Some(i) => {
                     if !objects.contains(&i) {
                         objects.push(i);
                     }
-                    self.names.get(i).cloned().unwrap_or_default()
+                    self.ed.names.get(i).cloned().unwrap_or_default()
                 }
                 None => "The design".to_string(),
             };
@@ -3966,8 +3987,6 @@ impl Studio {
 
     /// The Agent panel: which agent, the conversation, and the prompt.
     pub fn agent_body(&mut self, ui: &mut egui::Ui) {
-        // (Where it is, for an image dropped on it next frame.)
-        self.agent.panel_rect = Some(ui.max_rect());
         // What starting the agent needs, looked up while the panel's open,
         // before a prompt is sent.
         self.agent.warm_up(ui.ctx());
@@ -4008,7 +4027,7 @@ impl Studio {
             .collect();
         let mut ai_off = false;
         let busy = self.agent.running();
-        let has_design = !self.doc.shapes.is_empty();
+        let has_design = !self.ed.doc.shapes.is_empty();
         let a = &mut self.agent;
         // (A new chat gets new ideas.)
         if !a.log.is_empty() {
@@ -4392,7 +4411,7 @@ impl Studio {
         };
         for img in pasted {
             if !self.attach_pasted(&img) {
-                self.status = tr("Couldn't attach that image.").into();
+                self.ws.status = tr("Couldn't attach that image.").into();
             }
         }
         let mut field_rect = None;
@@ -4478,6 +4497,21 @@ impl Studio {
                     ui.add_space(space::S);
                     // (Room for Teach, Annotate and Send at the right.)
                     let field_w = ui.available_width() - 3.0 * button_w - 3.0 * space::S;
+                    // (One hint, working or not, on one line, cut short in a
+                    // narrow panel: one wrapped to two lines, and the box
+                    // jumped when typed in. A multi-line field wraps its
+                    // hint, so it's laid out here.)
+                    let hint = egui::WidgetText::from(
+                        egui::RichText::new(tr("Describe a design…"))
+                            .font(egui::FontId::proportional(crate::review::FIELD_PT))
+                            .color(crate::review::hint_color(p)),
+                    )
+                    .into_galley(
+                        ui,
+                        Some(egui::TextWrapMode::Truncate),
+                        field_w.max(0.0),
+                        egui::FontSelection::Default,
+                    );
                     let r = ui.add_sized(
                         [field_w, button_h],
                         egui::TextEdit::multiline(&mut a.prompt)
@@ -4490,12 +4524,7 @@ impl Studio {
                             .min_size(Vec2::new(field_w, button_h))
                             .align(egui::Align2::LEFT_CENTER)
                             .font(egui::FontId::proportional(crate::review::FIELD_PT))
-                            // (One hint, working or not: a longer one wrapped
-                            // to two lines, and the box jumped when typed in.)
-                            .hint_text(
-                                egui::RichText::new(tr("Describe a design, or a change…"))
-                                    .color(crate::review::hint_color(p)),
-                            )
+                            .hint_text(hint)
                             // (Enter sends, below; Shift-Enter is the
                             // field's own new line, at the caret.)
                             .return_key(egui::KeyboardShortcut::new(
@@ -4586,7 +4615,7 @@ impl Studio {
         if teach {
             self.prefs.teaching = !teaching;
             self.prefs.save();
-            self.status = if self.prefs.teaching {
+            self.ws.status = if self.prefs.teaching {
                 tr("Teaching mode is on: ask for something and the agent shows you how it's done.").into()
             } else {
                 tr("Teaching mode is off.").into()
@@ -4674,14 +4703,10 @@ impl Studio {
         }
     }
 
-    /// The names of the selected objects (the first few dozen), as the
-    /// agent is told them.
+
+    /// `Editor::selected_names`.
     pub(crate) fn selected_names(&self) -> Vec<String> {
-        self.sel_indices()
-            .iter()
-            .filter_map(|&i| self.names.get(i).cloned())
-            .take(40)
-            .collect()
+        self.ed.selected_names()
     }
 
     /// Send the prompt, with the canvas's notes or (`notes` false) on its
@@ -4726,9 +4751,9 @@ impl Studio {
         }
         // The stitches are still with the worker: the message stays in the
         // box and goes when they're in (see `AgentState::held`).
-        if self.planner.pending {
+        if self.ed.planner.pending {
             self.agent.held = Some((here, notes));
-            self.status = tr("Waiting for the stitches, then asking the agent…").into();
+            self.ws.status = tr("Waiting for the stitches, then asking the agent…").into();
             return;
         }
         let addr = self.mcp.as_ref().map(|m| m.addr);
@@ -4848,7 +4873,7 @@ impl Studio {
             let sel: Vec<usize> = self
                 .sel_indices()
                 .iter()
-                .filter_map(|&i| self.doc.shapes.get(i).map(|s| s.uid))
+                .filter_map(|&i| self.ed.doc.shapes.get(i).map(|s| s.uid))
                 .collect();
             self.agent.work.note("get_design", &sel);
         }
@@ -5451,6 +5476,12 @@ fn setup_text(ui: &mut egui::Ui, text: impl Into<String>) {
 /// its own: egui's `open_url` would go nowhere. In tests it's only noted,
 /// in `OPENED`, so a test can see it and no browser opens.)
 pub(crate) fn open_web(ctx: &egui::Context, url: &str) {
+    // (A link in an agent's answer opens only as a web page: never a file
+    // or another app's scheme.)
+    let url = url.trim();
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url.chars().any(char::is_whitespace) {
+        return;
+    }
     #[cfg(test)]
     {
         ctx.open_url(egui::OpenUrl::new_tab(url));
@@ -5691,13 +5722,10 @@ fn sign_in_steps(ui: &mut egui::Ui, a: &mut AgentState) {
     if let Step::SigningIn(job) = &a.setup.step
         && job.kind == kind
     {
-        let in_window = kind == AgentKind::Antigravity && cfg!(windows);
         status_bar(
             ui,
             if job.code_sent {
                 tr("Checking the code…")
-            } else if in_window {
-                tr("Waiting for you in the sign-in window…")
             } else {
                 tr("Waiting for you in your browser…")
             },
@@ -5713,12 +5741,10 @@ fn sign_in_steps(ui: &mut egui::Ui, a: &mut AgentState) {
     if waiting && let Step::SigningIn(job) = &a.setup.step {
         let url = job.url.clone();
         let code_sent = job.code_sent;
-        let in_window = kind == AgentKind::Antigravity && cfg!(windows);
         setup_text(
             ui,
             match kind {
                 // (It waits a minute, then gives up.)
-                AgentKind::Antigravity if in_window => tr("Sign in with your Google account in that window, within a minute."),
                 AgentKind::Antigravity => tr("Sign in with your Google account, then paste the code here within a minute."),
                 _ => tr("Sign in, then come back here."),
             },
@@ -6024,46 +6050,48 @@ mod tests {
     fn what_the_panels_agent_makes_keeps_its_prompt_unless_turned_off() {
         let mut h = studio();
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><rect id="leaf" width="10" height="10" fill="#2a7"/></svg>"##;
-        let add = |h: &mut egui_kittest::Harness<'static, Studio>| {
+        let add = |h: &mut egui_kittest::Harness<'static, Studio>, panel: bool| {
             let r = h
                 .state_mut()
-                .run_mcp_call("add_svg", &serde_json::json!({ "svg": svg }));
+                .answer_call("add_svg", &serde_json::json!({ "svg": svg }), panel);
             assert!(!r.is_error);
-            h.state().doc.shapes.len() - 1
+            h.state().ed.doc.shapes.len() - 1
         };
         // Not while nothing is running (an outside agent, say).
-        let i = add(&mut h);
-        assert_eq!(h.state().doc.prompt(i), None);
-        // While the panel's agent works on a prompt: kept, and read back.
+        let i = add(&mut h, false);
+        assert_eq!(h.state().ed.doc.prompt(i), None);
+        // While the panel's agent works on a prompt: kept for panel calls, not outside callers.
         h.state_mut().agent.turn_prompt = Some("A leaf, \"green\" & <small>\nplease".into());
         h.state_mut().agent.start_fake_run();
-        let i = add(&mut h);
+        let outside = add(&mut h, false);
+        assert_eq!(h.state().ed.doc.prompt(outside), None);
+        let i = add(&mut h, true);
         assert_eq!(
-            h.state().doc.prompt(i),
+            h.state().ed.doc.prompt(i),
             Some("A leaf, \"green\" & <small>\nplease")
         );
         let got = h
             .state_mut()
-            .run_mcp_call("get_design", &serde_json::json!({}));
+            .answer_mcp_call("get_design", &serde_json::json!({}));
         let text = match &got.content[0] {
             crate::mcp::Content::Text(t) => t.clone(),
             _ => unreachable!(),
         };
         assert!(text.contains("A leaf"), "get_design shows it");
         // Saved with the file, and back on reopening.
-        let svg_out = h.state().doc.to_svg().unwrap();
+        let svg_out = h.state().ed.doc.to_svg().unwrap();
         let back = zigzag::document::Document::from_svg(&svg_out, "back", None).ok();
         assert!(back.is_some_and(|d| {
             (0..d.shapes.len()).any(|k| d.prompt(k).is_some_and(|p| p.ends_with("please")))
         }));
         // One undo takes the object and its prompt together.
-        let n = h.state().doc.shapes.len();
-        h.state_mut().run_mcp_call("undo", &serde_json::json!({}));
-        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        let n = h.state().ed.doc.shapes.len();
+        h.state_mut().answer_mcp_call("undo", &serde_json::json!({}));
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1);
         // Turned off in Settings: not kept.
         h.state_mut().prefs.agent_prompts = false;
-        let i = add(&mut h);
-        assert_eq!(h.state().doc.prompt(i), None);
+        let i = add(&mut h, true);
+        assert_eq!(h.state().ed.doc.prompt(i), None);
         h.state_mut().agent.stop();
     }
 
@@ -6103,6 +6131,72 @@ mod tests {
     }
 
     #[test]
+    fn an_image_dropped_on_the_agents_icon_is_attached_and_opens_it() {
+        use crate::dock::PanelId;
+        let mut h = studio();
+        h.state_mut().agent.config = None;
+        let dir = std::env::temp_dir().join(format!("zz-drop-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("logo.png");
+        std::fs::write(
+            &file,
+            vectorcraft_trace::Raster::from_fn(16, 16, |_, _| [20, 60, 200, 255]).encode_png(),
+        )
+        .unwrap();
+        #[derive(Debug)]
+        struct Dropped(PathBuf);
+        impl egui::DroppedFile for Dropped {
+            fn path(&self) -> &std::path::Path {
+                &self.0
+            }
+            fn bytes(&self) -> Result<Vec<u8>, String> {
+                std::fs::read(&self.0).map_err(|e| e.to_string())
+            }
+        }
+        // Drag in from another program onto the icon `k` of those drawn.
+        let drop_on = |h: &mut egui_kittest::Harness<'static, Studio>, k: usize| {
+            h.event(egui::Event::PointerGone);
+            h.run_steps(2);
+            let icon = h.state().agent.drop_icons[k];
+            crate::drop_point::set_system_pointer(Some(icon.center()));
+            h.input_mut().hovered_files.push(egui::HoveredFile {
+                path: Some(file.clone()),
+                mime: String::new(),
+            });
+            h.run_steps(2);
+            assert_eq!(h.state().agent.drop_icon, Some(icon), "the icon says it takes it");
+            assert!(!h.state().agent.drop_over);
+            h.input_mut().hovered_files.clear();
+            h.input_mut()
+                .dropped_files
+                .push(std::sync::Arc::new(Dropped(file.clone())));
+            h.run_steps(3);
+            crate::drop_point::set_system_pointer(None);
+            assert_eq!(h.state().agent.drop_icon, None);
+        };
+
+        // The panel put away: the tool strip's sparkle.
+        assert!(!h.state().agent_showing());
+        assert_eq!(h.state().agent.drop_icons.len(), 1, "the tool strip's");
+        drop_on(&mut h, 0);
+        assert_eq!(h.state().agent.attach.len(), 1);
+        assert!(h.state().agent_showing(), "opened");
+        assert_eq!(h.state().tab_count(), 1, "no design opened for it");
+
+        // Its dock down to icons: the dock's icon opens it as a flyout.
+        h.state_mut().agent.attach.clear();
+        h.state_mut().dock.move_panel(PanelId::Agent, crate::dock::Place::Right, None);
+        h.state_mut().dock.reveal(PanelId::Agent);
+        h.state_mut().dock.iconic = [true, true];
+        h.state_mut().dock_ui.flyout = None;
+        h.run_steps(3);
+        assert_eq!(h.state().agent.drop_icons.len(), 2, "the strip's and the dock's");
+        drop_on(&mut h, 1);
+        assert_eq!(h.state().agent.attach.len(), 1);
+        assert_eq!(h.state().dock_ui.flyout, Some(PanelId::Agent), "flown out");
+    }
+
+    #[test]
     fn an_image_pasted_or_dropped_goes_with_the_prompt_to_either_agent() {
         use crate::dock::PanelId;
         use egui_kittest::kittest::Queryable;
@@ -6118,7 +6212,7 @@ mod tests {
         h.run_steps(3);
         assert_eq!(h.state().agent.attach.len(), 1, "attached");
         assert!(h.state().agent.attach[0].exists(), "kept as a file");
-        let shapes = h.state().doc.shapes.len();
+        let shapes = h.state().ed.doc.shapes.len();
         // Its × takes it off.
         h.get_by_label("Remove Image").click();
         h.run_steps(3);
@@ -6151,8 +6245,33 @@ mod tests {
         h.run_steps(3);
         assert_eq!(h.state().agent.attach.len(), 1, "the dropped image");
         assert_eq!(h.state().tab_count(), 1, "no design opened for it");
-        assert_eq!(h.state().doc.shapes.len(), shapes);
+        assert_eq!(h.state().ed.doc.shapes.len(), shapes);
         let kept = h.state().agent.attach[0].clone();
+
+        // Dragged in from another program: the pointer left the window to
+        // pick the file up, and the drag brings no pointer moves, so where
+        // it is comes from the system. The header takes it as well.
+        h.state_mut().agent.attach.clear();
+        h.event(egui::Event::PointerGone);
+        h.run_steps(2);
+        let header = h.state().agent.panel_rect.unwrap().left_top() + egui::vec2(40.0, 10.0);
+        crate::drop_point::set_system_pointer(Some(header));
+        h.input_mut().hovered_files.push(egui::HoveredFile {
+            path: Some(file.clone()),
+            mime: String::new(),
+        });
+        h.run_steps(2);
+        assert!(h.state().agent.drop_over, "the panel says it takes it");
+        h.input_mut().hovered_files.clear();
+        h.input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(Dropped(file.clone())));
+        h.run_steps(3);
+        crate::drop_point::set_system_pointer(None);
+        assert!(!h.state().agent.drop_over);
+        assert_eq!(h.state().agent.attach.len(), 1, "dropped on the header");
+        assert_eq!(h.state().tab_count(), 1, "no design opened for it");
+        h.state_mut().agent.attach = vec![kept.clone()];
 
         // Codex: each image an --image option; the prompt names the file.
         let a = &mut h.state_mut().agent;
@@ -6255,32 +6374,32 @@ mod tests {
             h.query_by_label("Apply").is_none(),
             "no button: a click is the choice"
         );
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         // One click on an option makes it, as one undo step.
         h.get_by_label("Travel over fills").click();
         h.run_steps(3);
-        assert!(h.state().doc.settings.over_sewn, "made");
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert!(h.state().ed.doc.settings.over_sewn, "made");
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
         // The card is closed: another click makes nothing.
-        let sun = h.state().names.iter().position(|n| n == "sun").unwrap();
+        let sun = h.state().ed.names.iter().position(|n| n == "sun").unwrap();
         h.get_by_label("Sun as satin").click();
         h.run_steps(3);
         assert_ne!(
-            h.state().doc.shapes[sun].params.kind,
+            h.state().ed.doc.shapes[sun].params.kind,
             Some(zigzag::params::Kind::Satin)
         );
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
         // Keeping it as it is changes nothing, and closes the card.
         assert!(!h.state_mut().run_mcp_call("offer_choices", &offer).is_error);
         h.run_steps(3);
-        let before = h.state().doc.to_svg().unwrap();
+        let before = h.state().ed.doc.to_svg().unwrap();
         // (The new card's: the first card's is closed.)
         h.get_all_by_label("Keep it as it is")
             .last()
             .unwrap()
             .click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.to_svg().unwrap(), before);
+        assert_eq!(h.state().ed.doc.to_svg().unwrap(), before);
         assert!(matches!(
             h.state().agent.log.iter().rev().find(|e| matches!(e, Entry::Choices { .. })),
             Some(Entry::Choices { applied: Some(a), .. }) if a == &["Keep it as it is".to_string()]
@@ -6330,18 +6449,18 @@ mod tests {
         );
         // Doing them all makes both, as one undo step.
         h.run_steps(3);
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.get_all_by_label("Do all of these")
             .last()
             .unwrap()
             .click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.settings.connect_mm, 2.0);
+        assert_eq!(h.state().ed.doc.settings.connect_mm, 2.0);
         assert_eq!(
-            h.state().doc.shapes[sun].params.kind,
+            h.state().ed.doc.shapes[sun].params.kind,
             Some(zigzag::params::Kind::Satin)
         );
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
         // Kept in history, a card comes back closed.
         let kept = h
             .state()
@@ -6381,7 +6500,7 @@ mod tests {
         );
         h.get_by_label("Yes, do it").click();
         h.run_steps(3);
-        assert!(h.state().doc.settings.over_sewn);
+        assert!(h.state().ed.doc.settings.over_sewn);
         assert!(h.query_by_label("Done: Yes, do it.").is_some());
         // Not now: nothing changes.
         let off = json!({ "title": "t", "question": "Stitch across tiny gaps?",
@@ -6390,7 +6509,7 @@ mod tests {
         h.run_steps(3);
         h.get_by_label("Not now").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.settings.connect_mm, 0.0);
+        assert_eq!(h.state().ed.doc.settings.connect_mm, 0.0);
         assert!(h.query_by_label("Kept it as it is.").is_some());
     }
 
@@ -6918,16 +7037,16 @@ mod tests {
             crate::mcp::start(0, crate::tools::tool_specs(), String::new(), || {}).unwrap(),
         );
         let ctx = h.ctx.clone();
-        let replans = h.state().replans;
-        h.state_mut().planner.pending = true;
+        let replans = h.state().ed.replans;
+        h.state_mut().ed.planner.pending = true;
         h.state_mut().agent.prompt = "make a badge".into();
         h.state_mut().agent_send(&ctx);
         h.run_steps(2);
         assert!(!h.state().agent.running(), "not yet");
         assert_eq!(h.state().agent.prompt, "make a badge", "still in the box");
-        assert_eq!(h.state().replans, replans, "nothing planned here meanwhile");
+        assert_eq!(h.state().ed.replans, replans, "nothing planned here meanwhile");
         // The plan's in.
-        h.state_mut().planner.pending = false;
+        h.state_mut().ed.planner.pending = false;
         h.run_steps(2);
         assert!(h.state().agent.running(), "sent");
         assert!(h.state().agent.prompt.is_empty());
@@ -7381,7 +7500,7 @@ mod tests {
         let mut h = studio();
         h.state_mut().agent.start_fake_run();
         assert!(h.state().agent.running());
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let text = |r: &crate::mcp::ToolResult| match &r.content[0] {
             crate::mcp::Content::Text(t) => t.clone(),
             _ => String::new(),
@@ -7390,7 +7509,7 @@ mod tests {
         h.state_mut().agent.role = Role::Teacher;
         let r = h.state_mut().answer_call("delete_object", &json!({ "object": 0 }), true);
         assert!(r.is_error && text(&r).contains("You're the teacher") && text(&r).contains("delete_object"), "{}", text(&r));
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
         assert!(!h.state_mut().answer_call("get_design", &json!({}), true).is_error);
         // The work agent: no lessons.
         h.state_mut().agent.role = Role::Work;
@@ -7402,7 +7521,7 @@ mod tests {
         h.state_mut().agent.role = Role::Teacher;
         let r = h.state_mut().answer_call("delete_object", &json!({ "object": 0 }), false);
         assert!(!r.is_error, "{}", text(&r));
-        assert_eq!(h.state().doc.shapes.len(), n - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1);
         h.state_mut().agent.stop();
     }
 
@@ -8058,8 +8177,8 @@ mod tests {
     fn agent_calls_mark_the_objects_they_work_on() {
         let mut h = studio();
         let uid = |h: &egui_kittest::Harness<'_, Studio>, name: &str| {
-            let i = h.state().names.iter().position(|n| n == name).unwrap();
-            h.state().doc.shapes[i].uid
+            let i = h.state().ed.names.iter().position(|n| n == name).unwrap();
+            h.state().ed.doc.shapes[i].uid
         };
         let (sun, swoosh) = (uid(&h, "sun"), uid(&h, "swoosh"));
         let r = h.state_mut().run_mcp_call(
@@ -8102,7 +8221,7 @@ mod tests {
             "add_svg",
             &serde_json::json!({ "svg": "<svg xmlns='http://www.w3.org/2000/svg' width='10mm' height='10mm' viewBox='0 0 10 10'><rect id='box' width='10' height='10' fill='#c00'/></svg>" }),
         );
-        let added = h.state().doc.shapes.last().unwrap().uid;
+        let added = h.state().ed.doc.shapes.last().unwrap().uid;
         assert_eq!(
             h.state().agent.work.active(),
             vec![added],
@@ -8194,7 +8313,7 @@ mod tests {
             .set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
         h.state_mut().replan();
         h.run_steps(2);
-        assert!(!h.state().issues.is_empty());
+        assert!(!h.state().ed.issues.is_empty());
         h.state_mut().agent.start_fake_run();
         h.state_mut().agent.started = Some(Instant::now());
         h
@@ -8309,7 +8428,7 @@ mod tests {
                 "{:?}",
                 s.agent.log
             );
-            assert_eq!(s.doc.shapes[0].color, [0, 0xaa, 0]);
+            assert_eq!(s.ed.doc.shapes[0].color, [0, 0xaa, 0]);
         }
         // One that had finished, its program still about: done, as it said.
         let mut a = AgentState::default();
@@ -8743,7 +8862,7 @@ mod tests {
         h.get_by_label_contains("longer than a minute");
         h.get_by_label("Sign In");
         // Its page shows a code to paste back (on Windows, into its window).
-        assert_eq!(AgentKind::Antigravity.pastes_code(), !cfg!(windows));
+        assert!(AgentKind::Antigravity.pastes_code());
         assert!(AgentKind::Claude.pastes_code() && !AgentKind::Codex.pastes_code());
     }
 }

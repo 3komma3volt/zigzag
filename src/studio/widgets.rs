@@ -2,29 +2,9 @@
 
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use zigzag::params::{Kind, Params};
-use zigzag::svg::{Geometry, Shape};
 use zigzag::{i18n::tr, tr};
+pub use zigzag::editor::objects::kind_name;
 
-/// A stitch type's name, in English: it's also what agents are told (MCP
-/// results), so it's translated where it's shown (`kind_label`).
-pub fn kind_name(k: Kind) -> &'static str {
-    match k {
-        Kind::Fill => "Fill",
-        Kind::Satin => "Satin",
-        Kind::Run => "Run",
-        Kind::Skip => "Off",
-        Kind::Contour => "Contour",
-        Kind::Blanket => "Blanket",
-        Kind::Applique => "Appliqué",
-        Kind::Manual => "Manual",
-        Kind::Meander => "Meander",
-        Kind::Ripple => "Ripple",
-        Kind::Cross => "Cross-stitch",
-        Kind::Tartan => "Tartan",
-        Kind::Motif => "Motif",
-        Kind::Photo => "Photo",
-    }
-}
 
 /// A stitch type's name as it's shown, in the language in use.
 pub fn kind_label(k: Kind) -> &'static str {
@@ -77,22 +57,7 @@ pub fn kind_help(k: Kind, on_filled_shape: bool) -> &'static str {
     }
 }
 
-/// Every stitch type, in the order the Stitch panel shows them.
-pub const ALL_KINDS: [Kind; 13] = [
-    Kind::Fill,
-    Kind::Satin,
-    Kind::Run,
-    Kind::Contour,
-    Kind::Blanket,
-    Kind::Applique,
-    Kind::Meander,
-    Kind::Ripple,
-    Kind::Cross,
-    Kind::Tartan,
-    Kind::Motif,
-    Kind::Manual,
-    Kind::Skip,
-];
+pub use zigzag::editor::objects::ALL_KINDS;
 
 /// Why a stitch type an object can't take is dimmed in the Stitch panel
 /// (only a line can't take one: the types that cover an area).
@@ -107,29 +72,10 @@ pub fn kind_unavailable(k: Kind) -> String {
     )
 }
 
-pub fn allowed_kinds(s: &Shape) -> Vec<Kind> {
-    match s.geometry {
-        // (A photo's frame can be sewn as its photo: it has the picture.)
-        Geometry::Fill { .. } if s.photo.is_some() => {
-            ALL_KINDS.into_iter().chain([Kind::Photo]).collect()
-        }
-        Geometry::Fill { .. } => ALL_KINDS.to_vec(),
-        Geometry::Stroke { .. } => vec![
-            Kind::Satin,
-            Kind::Run,
-            Kind::Blanket,
-            Kind::Manual,
-            Kind::Skip,
-        ],
-    }
-}
+pub use zigzag::editor::objects::allowed_kinds;
 
-pub fn normalize_angle(deg: f64) -> f64 {
-    // Rows have no direction: 30° and 210° are the same fill.
-    // (Not by stepping there: an agent's 1e300 would never arrive.)
-    let d = deg.rem_euclid(180.0);
-    if d > 90.0 { d - 180.0 } else { d }
-}
+#[allow(unused_imports)]
+pub use zigzag::editor::objects::normalize_angle;
 
 pub fn fmt_int(n: usize) -> String {
     let s = n.to_string();
@@ -341,8 +287,7 @@ fn tile_name(painter: &egui::Painter, rect: Rect, name: &str, c: Color32) {
 /// The line a stitch type's icon is drawn with.
 /// (Whole pixels wide, like the other icons' lines.)
 fn kind_stroke(p: &egui::Painter, c: Color32) -> Stroke {
-    let ppp = p.pixels_per_point();
-    Stroke::new((1.3 * ppp).round().max(1.0) / ppp, c)
+    zigzag::editor::icon::kind_stroke(p.pixels_per_point(), c)
 }
 
 /// A reference image's icon, where a layer has its stitch type's (and
@@ -378,195 +323,9 @@ pub fn draw_reference_icon(p: &egui::Painter, center: Pos2, c: Color32) {
 }
 
 pub fn draw_kind_icon(p: &egui::Painter, r: Rect, k: Kind, c: Color32) {
-    let s = kind_stroke(p, c);
-    let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
-    match k {
-        Kind::Fill => {
-            // Staggered tatami rows.
-            for row in 0..5 {
-                let y = 0.1 + row as f32 * 0.2;
-                let off = (row % 3) as f32 * 0.12;
-                let mut x = 0.0;
-                let mut pts = vec![at(0.0, y)];
-                while x < 1.0 {
-                    x = (x + 0.36 + if pts.len() == 1 { off - 0.12 } else { 0.0 }).min(1.0);
-                    pts.push(at(x, y));
-                }
-                for w in pts.windows(2) {
-                    p.line_segment([w[0] + Vec2::new(1.0, 0.0), w[1] - Vec2::new(1.0, 0.0)], s);
-                }
-            }
-        }
-        Kind::Satin => {
-            let n = 9;
-            let pts: Vec<Pos2> = (0..n)
-                .map(|i| {
-                    at(
-                        i as f32 / (n - 1) as f32,
-                        if i % 2 == 0 { 0.15 } else { 0.85 },
-                    )
-                })
-                .collect();
-            p.add(egui::Shape::line(pts, s));
-        }
-        Kind::Run => {
-            let pts: Vec<Pos2> = (0..=4)
-                .map(|i| at(i as f32 / 4.0, 0.5 + 0.25 * ((i as f32) * 1.3).sin()))
-                .collect();
-            for w in pts.windows(2) {
-                p.line_segment([w[0].lerp(w[1], 0.12), w[1].lerp(w[0], 0.12)], s);
-            }
-            for q in pts {
-                p.circle_filled(q, 1.5, c);
-            }
-        }
-        Kind::Skip => {
-            let cen = r.center();
-            let rad = r.height().min(r.width()) * 0.4;
-            p.circle_stroke(cen, rad, s);
-            let d = Vec2::splat(rad * std::f32::consts::FRAC_1_SQRT_2);
-            p.line_segment([cen - d, cen + d], s);
-        }
-        Kind::Contour => {
-            for k in 0..3 {
-                let inset = k as f32 * r.height().min(r.width()) * 0.16;
-                p.rect_stroke(
-                    r.shrink(inset + 1.0),
-                    8.0 - k as f32 * 2.5,
-                    s,
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
-        Kind::Blanket => {
-            p.line_segment([at(0.0, 0.8), at(1.0, 0.8)], s);
-            for i in 0..5 {
-                let x = 0.1 + i as f32 * 0.2;
-                p.line_segment([at(x, 0.8), at(x, 0.2)], s);
-            }
-        }
-        Kind::Applique => {
-            let inner = r.shrink(5.0);
-            let dash = Stroke::new(1.0, c.gamma_multiply(0.7));
-            p.add(egui::Shape::dashed_line(
-                &[
-                    inner.left_top(),
-                    inner.right_top(),
-                    inner.right_bottom(),
-                    inner.left_bottom(),
-                    inner.left_top(),
-                ],
-                dash,
-                3.0,
-                2.0,
-            ));
-            p.rect_stroke(
-                r.shrink(1.0),
-                3.0,
-                Stroke::new(3.0, c),
-                egui::StrokeKind::Inside,
-            );
-        }
-        Kind::Meander => {
-            // A wandering line.
-            let pts = [
-                at(0.05, 0.85),
-                at(0.1, 0.3),
-                at(0.3, 0.25),
-                at(0.35, 0.7),
-                at(0.5, 0.75),
-                at(0.55, 0.2),
-                at(0.75, 0.15),
-                at(0.8, 0.6),
-                at(0.95, 0.65),
-            ];
-            let mut smooth = vec![pts[0]];
-            for w in pts.windows(2) {
-                smooth.push(w[0].lerp(w[1], 0.3));
-                smooth.push(w[0].lerp(w[1], 0.7));
-            }
-            smooth.push(pts[pts.len() - 1]);
-            p.add(egui::Shape::line(smooth, s));
-        }
-        Kind::Ripple => {
-            // Three nested rounded shapes, far apart.
-            for k in 0..3 {
-                let inset = k as f32 * r.height().min(r.width()) * 0.22;
-                p.rect_stroke(
-                    r.shrink(inset + 1.0),
-                    10.0 - k as f32 * 3.0,
-                    Stroke::new(1.0, c),
-                    egui::StrokeKind::Inside,
-                );
-            }
-        }
-        Kind::Cross => {
-            for (x, y) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
-                let d = 0.17;
-                p.line_segment([at(x - d, y - d), at(x + d, y + d)], s);
-                p.line_segment([at(x - d, y + d), at(x + d, y - d)], s);
-            }
-        }
-        Kind::Tartan => {
-            let thin = Stroke::new(1.0, c.gamma_multiply(0.6));
-            for v in [0.25, 0.7] {
-                p.line_segment(
-                    [at(v, 0.05), at(v, 0.95)],
-                    Stroke::new(3.0, c.gamma_multiply(0.5)),
-                );
-                p.line_segment(
-                    [at(0.05, v), at(0.95, v)],
-                    Stroke::new(3.0, c.gamma_multiply(0.5)),
-                );
-            }
-            for v in [0.45, 0.9] {
-                p.line_segment([at(v, 0.05), at(v, 0.95)], thin);
-                p.line_segment([at(0.05, v), at(0.95, v)], thin);
-            }
-        }
-        Kind::Motif => {
-            // A little zigzag motif, repeated in rows.
-            for (row, y) in [0.3f32, 0.75].into_iter().enumerate() {
-                let shift = row as f32 * 0.17;
-                let mut pts = Vec::new();
-                for i in 0..4 {
-                    let x = shift + i as f32 * 0.33 - 0.17;
-                    pts.push(at(x.clamp(0.0, 1.0), y + 0.12));
-                    pts.push(at((x + 0.17).clamp(0.0, 1.0), y - 0.12));
-                }
-                p.add(egui::Shape::line(pts, s));
-            }
-        }
-        Kind::Photo => {
-            // Rows that swell where the picture is dark.
-            for (row, wide) in [(0.2f32, 0.0f32), (0.5, 0.16), (0.8, 0.08)] {
-                let pts: Vec<Pos2> = (0..=8)
-                    .map(|i| {
-                        let x = i as f32 / 8.0;
-                        let swell = wide * (1.0 - (2.0 * x - 1.0).abs());
-                        at(x, row + if i % 2 == 0 { -swell } else { swell })
-                    })
-                    .collect();
-                p.add(egui::Shape::line(pts, s));
-            }
-        }
-        Kind::Manual => {
-            let pts = [
-                at(0.05, 0.75),
-                at(0.3, 0.2),
-                at(0.55, 0.65),
-                at(0.8, 0.15),
-                at(0.95, 0.5),
-            ];
-            p.add(egui::Shape::line(
-                pts.to_vec(),
-                Stroke::new(1.0, c.gamma_multiply(0.8)),
-            ));
-            for q in pts {
-                p.circle_filled(q, 2.2, c);
-            }
-        }
-    }
+    let mut o = zigzag::editor::overlay::Overlay::default();
+    zigzag::editor::icon::draw_kind(&mut o, r, k, c, p.pixels_per_point());
+    crate::canvas::paint_overlay(p, o);
 }
 
 /// What each stitch type is for, in a sentence.

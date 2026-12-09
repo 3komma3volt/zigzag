@@ -1103,9 +1103,13 @@ fn open_page(url: &str) {
 }
 
 /// Where to ask: GitHub, unless `ZIGZAG_UPDATE_FEED` names somewhere else
-/// (for trying the updater against a release that isn't out).
-fn feed() -> String {
-    std::env::var("ZIGZAG_UPDATE_FEED").unwrap_or_else(|_| LATEST.to_string())
+/// (for trying the updater against a release that isn't out). A copy built
+/// from source asks nowhere: ZigZag's releases would replace it, a fork
+/// included, with ZigZag.
+fn feed() -> Option<String> {
+    std::env::var("ZIGZAG_UPDATE_FEED")
+        .ok()
+        .or_else(|| crate::about::OFFICIAL.then(|| LATEST.to_string()))
 }
 
 impl Updater {
@@ -1167,7 +1171,16 @@ impl Updater {
     /// installed. `asked`: the person asked (the answer is shown either
     /// way); otherwise only a newer release is.
     pub fn check(&mut self, ctx: &eframe::egui::Context, asked: bool) {
-        self.check_with(ctx, asked, || fetch(&feed()));
+        let Some(feed) = feed() else {
+            self.checked = Some(std::time::Instant::now());
+            if asked {
+                self.open = true;
+                let why = tr("This copy of ZigZag was built from source, so it doesn't look for updates. Build it again from newer source, or download ZigZag's own release.").to_string();
+                Self::set(&self.status, Status::Failed { release: None, why }, ctx);
+            }
+            return;
+        };
+        self.check_with(ctx, asked, move || fetch(&feed));
     }
 
     /// [`Updater::check`], with what asks for the latest release.
@@ -2436,6 +2449,24 @@ fn notes(ui: &mut eframe::egui::Ui, markdown: &str) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Only ZigZag's own releases talk to zigzag.diy or ask GitHub for
+    /// ZigZag's releases; a copy built from source asks nothing of either.
+    #[test]
+    fn only_official_builds_have_a_server_and_an_update_feed() {
+        if std::env::var_os("ZIGZAG_SERVER").is_some()
+            || std::env::var_os("ZIGZAG_UPDATE_FEED").is_some()
+        {
+            return;
+        }
+        let official = crate::about::OFFICIAL;
+        assert_eq!(feed().is_some(), official);
+        assert_eq!(crate::share::server().is_some(), official);
+        if official {
+            assert_eq!(feed().as_deref(), Some(LATEST));
+            assert_eq!(crate::share::server().as_deref(), Some(crate::share::SERVER));
+        }
+    }
 
     #[test]
     fn cleanup_keeps_the_old_app_when_rollback_cannot_restore_it() {

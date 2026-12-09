@@ -35,7 +35,7 @@ pub struct ToolEntry {
 
 /// The tool strip's tools, top to bottom, each group's in its flyout's
 /// order.
-pub const TOOLS: [Tool; 26] = [
+pub const TOOLS: [Tool; 27] = [
     Tool::Select,
     Tool::Direct,
     Tool::Lasso,
@@ -47,6 +47,7 @@ pub const TOOLS: [Tool; 26] = [
     Tool::DeleteAnchor,
     Tool::Anchor,
     Tool::Brush,
+    Tool::Pencil,
     Tool::Blob,
     Tool::Smooth,
     Tool::PathEraser,
@@ -203,6 +204,17 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "Hold {alt} as you start for a straight line; add {Shift} to keep it straight across, straight up or at 45°.",
                 "Set the line's width and its stitch in the bar above the canvas.",
                 "End where you began to close the shape.",
+            ],
+        ),
+        Tool::Pencil => (
+            "Pencil",
+            "",
+            BRUSH,
+            "Draw a shape freehand; it comes out smooth and filled.",
+            &[
+                "Drag to draw. The wobble of your hand is smoothed out; sharp turns stay sharp.",
+                "With Fill (the bar above the canvas) what you draw is a filled shape, closed for you if you don't close it; with Line, a running stitch.",
+                "Hold {alt} as you start for a straight line.",
             ],
         ),
         Tool::Blob => (
@@ -390,6 +402,7 @@ pub fn icon(t: Tool) -> Icon {
         Tool::DeleteAnchor => Icon::PenDelete,
         Tool::Anchor => Icon::AnchorPoint,
         Tool::Brush => Icon::Brush,
+        Tool::Pencil => Icon::Pencil,
         Tool::Blob => Icon::BlobBrush,
         Tool::Smooth => Icon::Smooth,
         Tool::PathEraser => Icon::PathEraser,

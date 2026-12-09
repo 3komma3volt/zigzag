@@ -104,7 +104,8 @@ fn bare_inside(rings: &[Polyline], columns: &[Rails]) -> usize {
     if w.checked_mul(h).is_none_or(|n| n > BARE_MOST) {
         return usize::MAX;
     }
-    let shape = raster(rings, lo, w, h);
+    let mut shape = vec![false; w * h];
+    raster_into(rings, lo, w, h, &mut shape);
     let mut sewn = vec![false; w * h];
     for r in columns {
         let band: Vec<Polyline> = if r.closed {
@@ -115,9 +116,7 @@ fn bare_inside(rings: &[Polyline], columns: &[Rails]) -> usize {
             ring.push(r.a[0]);
             vec![ring]
         };
-        for (c, on) in raster(&band, lo, w, h).into_iter().enumerate() {
-            sewn[c] |= on;
-        }
+        raster_into(&band, lo, w, h, &mut sewn);
     }
     let at = |g: &[bool], x: i64, y: i64| {
         x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && g[y as usize * w + x as usize]
@@ -144,12 +143,23 @@ fn bare_inside(rings: &[Polyline], columns: &[Rails]) -> usize {
     bare
 }
 
-/// Which unit squares (from `lo`, `w` by `h`) have their centres inside
-/// `rings`, even-odd.
-fn raster(rings: &[Polyline], lo: P, w: usize, h: usize) -> Vec<bool> {
-    let mut grid = vec![false; w * h];
+/// Mark unit squares (from `lo`, `w` by `h`) whose centres are inside
+/// `rings` (even-odd) directly into `grid`.
+fn raster_into(rings: &[Polyline], lo: P, w: usize, h: usize, grid: &mut [bool]) {
+    let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+    for ring in rings {
+        for p in ring {
+            min_y = min_y.min(p.y);
+            max_y = max_y.max(p.y);
+        }
+    }
+    if !min_y.is_finite() {
+        return;
+    }
+    let row0 = ((min_y - lo.y - 0.5).floor().max(0.0) as usize).min(h);
+    let row1 = ((max_y - lo.y - 0.5).ceil().max(0.0) as usize + 1).min(h);
     let mut xs: Vec<f64> = Vec::new();
-    for row in 0..h {
+    for row in row0..row1 {
         let y = lo.y + row as f64 + 0.5;
         xs.clear();
         for ring in rings {
@@ -177,7 +187,6 @@ fn raster(rings: &[Polyline], lo: P, w: usize, h: usize) -> Vec<bool> {
             }
         }
     }
-    grid
 }
 
 /// A stroke turns a corner where its centreline turns more than this
@@ -259,16 +268,12 @@ fn at_bends(outline: &Outline, stroke: &Stroke) -> Vec<Stroke> {
             let mut gone = 0.0;
             for w in line.windows(2) {
                 let d = w[0].dist(w[1]);
-                if gone + d > from && gone < c {
+                let end = gone + d;
+                if end > from + 1e-9 && end < c - 1e-9 {
                     v.push(w[1]);
                 }
-                gone += d;
+                gone = end;
             }
-            v.retain(|p| {
-                let s = nearest_arc(line, *p);
-                s > from && s < c
-            });
-            v.insert(0, at(from));
             v.push(at(c));
             v
         };
@@ -304,21 +309,6 @@ fn at_bends(outline: &Outline, stroke: &Stroke) -> Vec<Stroke> {
         first_end = Fate::Tip;
     }
     out
-}
-
-/// How far along `line` the point of it nearest `p` is.
-fn nearest_arc(line: &[P], p: P) -> f64 {
-    let (mut best, mut at, mut gone) = (f64::INFINITY, 0.0, 0.0);
-    for w in line.windows(2) {
-        let (t, q) = nearest_on(w[0], w[1], p);
-        let d = q.dist(p);
-        if d < best {
-            best = d;
-            at = gone + t * w[0].dist(w[1]);
-        }
-        gone += w[0].dist(w[1]);
-    }
-    at
 }
 
 /// How far apart along a stroke's centreline [`stroke_rails`] sets its

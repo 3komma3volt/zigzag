@@ -3,7 +3,6 @@
 
 use crate::app::{History, Studio, Tool};
 use crate::dock::PanelId;
-use crate::shapes::ShapeKind;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use zigzag::document::Pathfinder;
 use zigzag::geom::{rotate_about, scale_about, translation};
@@ -44,9 +43,14 @@ pub enum Action {
     Share,
     /// File › Open from Cloud…: your designs kept online, in your zigzag.diy account.
     OpenFromCloud,
+    /// File › Browse…: the embroidery files on this computer, as pictures.
+    Browse,
     /// File › Save to Cloud: the design in front, into it.
     SaveToCloud,
     SendToMachine,
+    /// File › Export's first row: the file the document's machine reads
+    /// (see `machine_export`).
+    ExportForMachine,
     Undo,
     Redo,
     Copy,
@@ -77,6 +81,7 @@ pub enum Action {
     Group,
     Ungroup,
     GroupColors,
+    RecolorArtwork,
     AddText,
     Tool(Tool),
     ToggleGrid,
@@ -169,6 +174,8 @@ pub enum Action {
     /// comparing the two, or a GL driver that gets the shader wrong).
     /// ZigZag › Settings… (in Edit where there's no app menu).
     Settings,
+    /// Edit › Keyboard Shortcuts…
+    KeyboardShortcuts,
     /// Object › Lock, Unlock All, Hide, Show All (Illustrator's, with
     /// its ⌘2 and ⌘3): what's locked can't be selected on the canvas;
     /// what's hidden isn't shown or sewn.
@@ -218,6 +225,7 @@ pub struct Sc {
     pub key: Key,
     pub cmd: bool,
     pub shift: bool,
+    pub alt: bool,
 }
 
 const fn cmd(key: Key) -> Option<Sc> {
@@ -225,6 +233,7 @@ const fn cmd(key: Key) -> Option<Sc> {
         key,
         cmd: true,
         shift: false,
+        alt: false,
     })
 }
 const fn cmd_shift(key: Key) -> Option<Sc> {
@@ -232,6 +241,7 @@ const fn cmd_shift(key: Key) -> Option<Sc> {
         key,
         cmd: true,
         shift: true,
+        alt: false,
     })
 }
 const fn shift(key: Key) -> Option<Sc> {
@@ -239,6 +249,7 @@ const fn shift(key: Key) -> Option<Sc> {
         key,
         cmd: false,
         shift: true,
+        alt: false,
     })
 }
 const fn plain(key: Key) -> Option<Sc> {
@@ -246,6 +257,7 @@ const fn plain(key: Key) -> Option<Sc> {
         key,
         cmd: false,
         shift: false,
+        alt: false,
     })
 }
 
@@ -258,6 +270,9 @@ impl Sc {
         if self.shift {
             m |= Modifiers::SHIFT;
         }
+        if self.alt {
+            m |= Modifiers::ALT;
+        }
         KeyboardShortcut::new(m, self.key)
     }
 }
@@ -269,7 +284,18 @@ pub enum Entry {
     /// File › Open Recent: a submenu of the files in `Studio::recent`,
     /// filled in when it's shown (its labels aren't known here).
     Recent,
+    /// File › Export's first row: the document's machine, with its file
+    /// ("JEF (Janome Memory Craft 550E)…", ⌘E), and a line under it; not
+    /// there with no machine whose file is known (see
+    /// `Studio::machine_export_label`).
+    Machine,
 }
+
+/// The machine row's action and shortcut (its label is the machine's).
+pub const MACHINE_ITEM: (Action, Option<Sc>) = (Action::ExportForMachine, cmd(Key::E));
+/// The machine row's name where one is needed with no machine to name
+/// (the menu search, the list of every command).
+pub const MACHINE_LABEL: &str = "Your Machine…";
 
 /// The Open Recent submenu's title, and the item that empties it.
 pub const RECENT_TITLE: &str = "Open Recent";
@@ -277,12 +303,15 @@ pub const CLEAR_RECENT: &str = "Clear Menu";
 
 use Entry::{Item, Sep, Sub};
 use Entry::Recent as RecentMenu;
+use Entry::Machine as MachineRow;
 
 pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
-    let mut export: Vec<Entry> = zigzag::formats::MACHINE_FORMATS
-        .iter()
-        .map(|&(ext, label)| Item(Action::Export(ext), label, None))
-        .collect();
+    let mut export: Vec<Entry> = vec![MachineRow];
+    export.extend(
+        zigzag::formats::MACHINE_FORMATS
+            .iter()
+            .map(|&(ext, label)| Item(Action::Export(ext), label, None)),
+    );
     export.push(Sep);
     export.push(Item(
         Action::Export("html"),
@@ -314,6 +343,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::New, "New", cmd(Key::N)),
                 Item(Action::Open, "Open…", cmd(Key::O)),
                 RecentMenu,
+                Item(Action::Browse, "Browse…", None),
                 Item(Action::Place, "Place…", cmd_shift(Key::P)),
                 Item(Action::ImportReference, "Import Reference Image…", None),
                 Sep,
@@ -358,6 +388,13 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::SelectAll, "Select All", cmd(Key::A)),
                 Item(Action::Deselect, "Deselect All", cmd_shift(Key::A)),
                 Item(Action::SelectSameKind, "Select Same Stitch Type", None),
+                Sep,
+                Sub(
+                    "Edit Colors",
+                    vec![Item(Action::RecolorArtwork, "Recolor Artwork…", None)],
+                ),
+                Sep,
+                Item(Action::KeyboardShortcuts, "Keyboard Shortcuts…", None),
             ]
             .into_iter()
             // (On a Mac, Settings is in the ZigZag menu: see `native_menu`.)
@@ -702,25 +739,35 @@ fn walk(entries: &[Entry], out: &mut Vec<(Action, &'static str, Option<Sc>)>) {
         match e {
             Item(a, l, s) => out.push((*a, *l, *s)),
             Sub(_, v) => walk(v, out),
+            MachineRow => out.push((MACHINE_ITEM.0, MACHINE_LABEL, MACHINE_ITEM.1)),
             Sep | RecentMenu => {}
         }
     }
 }
 
-/// Every action with its label and shortcut, flattened.
-pub fn all_actions() -> Vec<(Action, &'static str, Option<Sc>)> {
-    let mut out = Vec::new();
-    for (_, v) in &menus() {
-        walk(v, &mut out);
-    }
-    // (In the app menu on a Mac, not in the menus above.)
+/// Actions grouped by their existing menus, including the app menu on a Mac.
+pub fn action_groups() -> Vec<(&'static str, Vec<(Action, &'static str, Option<Sc>)>)> {
+    let mut groups: Vec<_> = menus()
+        .into_iter()
+        .map(|(name, entries)| {
+            let mut actions = Vec::new();
+            walk(&entries, &mut actions);
+            (name, actions)
+        })
+        .collect();
     if cfg!(target_os = "macos") {
-        walk(
-            &[ABOUT_ITEM, UPDATES_ITEM, SETTINGS_ITEM, QUIT_ITEM],
-            &mut out,
-        );
+        let mut actions = Vec::new();
+        walk(&[ABOUT_ITEM, UPDATES_ITEM, SETTINGS_ITEM, QUIT_ITEM], &mut actions);
+        groups.push(("ZigZag", actions));
     }
-    out
+    groups
+}
+
+/// Every action with its label and shortcut, flattened (cached once).
+pub fn all_actions() -> &'static [(Action, &'static str, Option<Sc>)] {
+    static ALL: std::sync::OnceLock<Vec<(Action, &'static str, Option<Sc>)>> =
+        std::sync::OnceLock::new();
+    ALL.get_or_init(|| action_groups().into_iter().flat_map(|(_, actions)| actions).collect())
 }
 
 /// About ZigZag: the app menu's on a Mac, the foot of Help elsewhere.
@@ -747,7 +794,7 @@ impl Studio {
     /// hidden isn't selected any more: it can't be on the canvas.
     pub(crate) fn set_flag(&mut self, of: &[usize], flag: Flag, on: bool) {
         for &i in of {
-            if let Some(s) = self.doc.shapes.get_mut(i) {
+            if let Some(s) = self.ed.doc.shapes.get_mut(i) {
                 let to = on.then_some(true);
                 match flag {
                     Flag::Lock => s.params.lock = to,
@@ -761,9 +808,9 @@ impl Studio {
                 .into_iter()
                 .filter(|&i| self.free(i))
                 .collect();
-            let images = std::mem::take(&mut self.layout.images);
+            let images = std::mem::take(&mut self.ed.images);
             self.set_selection(&keep);
-            self.layout.images = images;
+            self.ed.images = images;
         }
     }
 
@@ -784,7 +831,7 @@ impl Studio {
             d.image_flag(images, flag == Flag::Lock, on)
         });
         if let Err(e) = result {
-            self.status = tr!("Couldn't change it: {error}", error = e);
+            self.ws.status = tr!("Couldn't change it: {error}", error = e);
         } else if on {
             self.set_selection(&[]);
         }
@@ -794,7 +841,7 @@ impl Studio {
     pub(crate) fn flagged(&self, of: &[usize], flag: Flag) -> bool {
         !of.is_empty()
             && of.iter().all(|&i| {
-                self.doc.shapes.get(i).is_some_and(|s| match flag {
+                self.ed.doc.shapes.get(i).is_some_and(|s| match flag {
                     Flag::Lock => s.params.locked(),
                     Flag::Hide => s.params.hidden(),
                 })
@@ -822,6 +869,7 @@ pub struct MenuState {
     has_motif_pair: bool,
     has_sel_fill: bool,
     has_sel_stroke: bool,
+    has_sel_photo: bool,
 }
 
 impl Studio {
@@ -829,12 +877,12 @@ impl Studio {
         let sel = self.sel_indices();
         let has_sel = !sel.is_empty();
         let has_objects = self.has_selection();
-        let has_design = !self.design.blocks.is_empty();
+        let has_design = !self.ed.design.blocks.is_empty();
         let images = self.image_placements();
         let mut has_locked = images.iter().any(|i| i.locked);
         let mut has_hidden = images.iter().any(|i| i.hidden);
         let mut stroke_ids: std::collections::HashSet<&str> = std::collections::HashSet::new();
-        for s in &self.doc.shapes {
+        for s in &self.ed.doc.shapes {
             has_locked |= s.params.locked();
             has_hidden |= s.params.hidden();
             if s.part == zigzag::svg::Part::Stroke
@@ -848,24 +896,28 @@ impl Studio {
         let mut has_via = false;
         let mut has_sel_fill = false;
         let mut has_sel_stroke = false;
+        let mut has_sel_photo = false;
         for &i in &sel {
-            let s = &self.doc.shapes[i];
-            if !has_records_text && self.doc.records_text(i) {
+            let s = &self.ed.doc.shapes[i];
+            if !has_records_text && self.ed.doc.records_text(i) {
                 has_records_text = true;
             }
-            if self.doc.lettering(i).is_some() {
+            if self.ed.doc.is_lettering(i) {
                 lettering_count += 1;
             }
             has_via |= s.params.via.is_some();
             match s.geometry {
-                zigzag::svg::Geometry::Fill { .. } => has_sel_fill = true,
+                zigzag::svg::Geometry::Fill { .. } => {
+                    has_sel_fill = true;
+                    has_sel_photo |= s.photo.is_some();
+                }
                 zigzag::svg::Geometry::Stroke { .. } => has_sel_stroke = true,
             }
         }
         let subjects = if has_sel { self.subjects() } else { Vec::new() };
         let has_removable_outline = subjects
             .iter()
-            .any(|&i| self.takes_outline(i) && stroke_ids.contains(self.doc.shapes[i].id.as_str()));
+            .any(|&i| self.takes_outline(i) && stroke_ids.contains(self.ed.doc.shapes[i].id.as_str()));
         let any_grouped = has_sel && self.any_grouped(&sel);
         let has_route_pair = sel.len() == 2 && self.route_pair().is_some();
         let has_motif_pair = sel.len() >= 2 && self.motif_pair().is_some();
@@ -886,6 +938,7 @@ impl Studio {
             has_motif_pair,
             has_sel_fill,
             has_sel_stroke,
+            has_sel_photo,
         }
     }
 
@@ -904,8 +957,8 @@ impl Studio {
             Action::ShowAll => ms.has_hidden,
             Action::OpenRecent(i) => i < self.recent.files().len(),
             Action::ClearRecent => !self.recent.files().is_empty(),
-            Action::Undo => !self.undo.is_empty(),
-            Action::Redo => !self.redo.is_empty(),
+            Action::Undo => !self.ed.undo.is_empty(),
+            Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
             Action::Delete | Action::Deselect => has_objects,
             Action::CopySettings
@@ -927,18 +980,19 @@ impl Studio {
             Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
                 !self.layout.clipboard.is_empty()
             }
-            Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
-            Action::FitToHoop => has_objects || !self.doc.shapes.is_empty(),
-            Action::GroupColors | Action::CleanUp | Action::SimplifyDesign => {
-                !self.doc.shapes.is_empty()
+            Action::SelectAll => !self.ed.doc.shapes.is_empty() || !self.image_placements().is_empty(),
+            Action::FitToHoop => has_objects || !self.ed.doc.shapes.is_empty(),
+            Action::GroupColors | Action::RecolorArtwork | Action::CleanUp | Action::SimplifyDesign => {
+                !self.ed.doc.shapes.is_empty()
             }
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
-            Action::ExportNames => !self.doc.text_objects().is_empty(),
+            Action::ExportNames => !self.ed.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
             Action::NextStop => has_design && self.player.is_some(),
-            Action::Share | Action::SaveToCloud => !self.doc.shapes.is_empty(),
+            Action::Share | Action::SaveToCloud => !self.ed.doc.shapes.is_empty(),
             // (Only for a machine ZigZag sends to.)
             Action::SendToMachine => has_design && self.sends_direct(),
+            Action::ExportForMachine => has_design && self.machine_format().is_some(),
             Action::FlipH
             | Action::FlipV
             | Action::RotateLeft
@@ -963,7 +1017,7 @@ impl Studio {
             | Action::BringForward
             | Action::SendBackward
             | Action::SendToBack => has_sel,
-            Action::RemoveEffect => has_sel && self.doc.has_effects(),
+            Action::RemoveEffect => has_sel && self.ed.doc.has_effects(),
             Action::Pathfinder(op) => ms.subjects_len >= op.min_objects(),
             Action::RepeatPathfinder => self
                 .layout
@@ -974,6 +1028,7 @@ impl Studio {
             Action::Ungroup => ms.any_grouped,
             Action::RemoveOutline => ms.has_removable_outline,
             Action::NextTab | Action::PreviousTab => self.tab_count() > 1,
+            Action::Kind(Kind::Photo) => ms.has_sel_photo,
             Action::Kind(k) => {
                 ms.has_sel_fill
                     || (ms.has_sel_stroke
@@ -989,7 +1044,7 @@ impl Studio {
     /// Whether the stitches can be drawn as realistic thread: on the GPU,
     /// where its shader built.
     pub(crate) fn realistic_thread_possible(&self) -> bool {
-        self.view_tools.gpu_stitches
+        self.ws.view_tools.gpu_stitches
             && self.gpu.as_ref().is_some_and(|g| g.borrow().realistic())
     }
 
@@ -999,23 +1054,23 @@ impl Studio {
         }
         let has_sel = !self.sel_indices().is_empty();
         let has_objects = self.has_selection();
-        let has_design = !self.design.blocks.is_empty();
+        let has_design = !self.ed.design.blocks.is_empty();
         match a {
             Action::ImportReference => !self.images.import_busy(),
             Action::ToggleRealisticThread => self.realistic_thread_possible(),
             Action::Lock | Action::Hide => has_objects,
             Action::UnlockAll => {
-                self.doc.shapes.iter().any(|s| s.params.locked())
+                self.ed.doc.shapes.iter().any(|s| s.params.locked())
                     || self.image_placements().iter().any(|i| i.locked)
             }
             Action::ShowAll => {
-                self.doc.shapes.iter().any(|s| s.params.hidden())
+                self.ed.doc.shapes.iter().any(|s| s.params.hidden())
                     || self.image_placements().iter().any(|i| i.hidden)
             }
             Action::OpenRecent(i) => i < self.recent.files().len(),
             Action::ClearRecent => !self.recent.files().is_empty(),
-            Action::Undo => !self.undo.is_empty(),
-            Action::Redo => !self.redo.is_empty(),
+            Action::Undo => !self.ed.undo.is_empty(),
+            Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
             Action::Delete | Action::Deselect => has_objects,
             Action::CopySettings
@@ -1023,17 +1078,17 @@ impl Studio {
             | Action::ReversePath
             | Action::TestSwatches => has_sel,
             Action::PasteSettings => has_sel && self.layout.settings_clip.is_some(),
-            Action::ConvertToText => self.sel_indices().iter().any(|&i| self.doc.records_text(i)),
+            Action::ConvertToText => self.sel_indices().iter().any(|&i| self.ed.doc.records_text(i)),
             Action::CreateOutlines | Action::ChangeCase(_) | Action::AlignText(_) => self
                 .sel_indices()
                 .iter()
-                .any(|&i| self.doc.lettering(i).is_some()),
+                .any(|&i| self.ed.doc.lettering(i).is_some()),
             Action::TypeOnPath => {
                 let sel = self.sel_indices();
                 sel.len() == 2
                     && sel
                         .iter()
-                        .filter(|&&i| self.doc.lettering(i).is_some())
+                        .filter(|&&i| self.ed.doc.lettering(i).is_some())
                         .count()
                         == 1
             }
@@ -1042,25 +1097,26 @@ impl Studio {
             Action::EditRoute | Action::ClearRoute => self
                 .sel_indices()
                 .iter()
-                .any(|&i| self.doc.shapes[i].params.via.is_some()),
+                .any(|&i| self.ed.doc.shapes[i].params.via.is_some()),
             // Plain Paste stays enabled so clipboard images from other apps
             // can always be pasted via Edit › Paste and macOS ⌘V.
             Action::Paste => true,
             Action::PasteInFront | Action::PasteInBack | Action::PasteInPlace => {
                 !self.layout.clipboard.is_empty()
             }
-            Action::SelectAll => !self.doc.shapes.is_empty() || !self.image_placements().is_empty(),
-            Action::FitToHoop => has_objects || !self.doc.shapes.is_empty(),
-            Action::GroupColors | Action::CleanUp | Action::SimplifyDesign => {
-                !self.doc.shapes.is_empty()
+            Action::SelectAll => !self.ed.doc.shapes.is_empty() || !self.image_placements().is_empty(),
+            Action::FitToHoop => has_objects || !self.ed.doc.shapes.is_empty(),
+            Action::GroupColors | Action::RecolorArtwork | Action::CleanUp | Action::SimplifyDesign => {
+                !self.ed.doc.shapes.is_empty()
             }
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
-            Action::ExportNames => !self.doc.text_objects().is_empty(),
+            Action::ExportNames => !self.ed.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
             Action::NextStop => has_design && self.player.is_some(),
-            Action::Share | Action::SaveToCloud => !self.doc.shapes.is_empty(),
+            Action::Share | Action::SaveToCloud => !self.ed.doc.shapes.is_empty(),
             // (Only for a machine ZigZag sends to.)
             Action::SendToMachine => has_design && self.sends_direct(),
+            Action::ExportForMachine => has_design && self.machine_format().is_some(),
             Action::FlipH
             | Action::FlipV
             | Action::RotateLeft
@@ -1085,7 +1141,7 @@ impl Studio {
             | Action::BringForward
             | Action::SendBackward
             | Action::SendToBack => has_sel,
-            Action::RemoveEffect => has_sel && self.doc.has_effects(),
+            Action::RemoveEffect => has_sel && self.ed.doc.has_effects(),
             Action::Pathfinder(op) => self.pathfinder_ready(op),
             Action::RepeatPathfinder => self
                 .layout
@@ -1100,7 +1156,7 @@ impl Studio {
                     false
                 } else {
                     let stroke_ids: std::collections::HashSet<&str> = self
-                        .doc
+                        .ed.doc
                         .shapes
                         .iter()
                         .filter(|o| {
@@ -1111,53 +1167,53 @@ impl Studio {
                         .collect();
                     subjects
                         .iter()
-                        .any(|&i| self.takes_outline(i) && stroke_ids.contains(self.doc.shapes[i].id.as_str()))
+                        .any(|&i| self.takes_outline(i) && stroke_ids.contains(self.ed.doc.shapes[i].id.as_str()))
                 }
             }
             Action::NextTab | Action::PreviousTab => self.tab_count() > 1,
             Action::Kind(k) => self
                 .sel_indices()
                 .iter()
-                .any(|&i| crate::widgets::allowed_kinds(&self.doc.shapes[i]).contains(&k)),
+                .any(|&i| crate::widgets::allowed_kinds(&self.ed.doc.shapes[i]).contains(&k)),
             _ => true,
         }
     }
 
     pub fn action_checked(&self, a: Action) -> Option<bool> {
         Some(match a {
-            Action::ToggleGrid => self.view_tools.grid,
+            Action::ToggleGrid => self.ws.view_tools.grid,
             Action::ToggleSmartGuides => self.prefs.smart_guides,
             Action::Units(u) => self.dock.units == u,
             Action::ChangeCase(c) => {
                 let i = self.sel_index()?;
-                self.doc.lettering(i)?.case == c
+                self.ed.doc.lettering(i)?.case == c
             }
             Action::AlignText(a) => {
                 let i = self.sel_index()?;
-                self.doc.lettering(i)?.align == a
+                self.ed.doc.lettering(i)?.align == a
             }
             Action::ToggleTaskBar => self.dock.task_bar,
             Action::IconicPanels => self.dock.iconic[1],
             Action::ToggleShapes => {
-                self.view_tools.stitch_view == crate::canvas::StitchView::Shapes
+                self.ws.view_tools.stitch_view == crate::canvas::StitchView::Shapes
             }
             Action::ToggleStitchLines => {
-                self.view_tools.stitch_view == crate::canvas::StitchView::Lines
+                self.ws.view_tools.stitch_view == crate::canvas::StitchView::Lines
             }
-            Action::TogglePoints => self.view_tools.points,
+            Action::TogglePoints => self.ws.view_tools.points,
             Action::ToggleJumps => self.prefs.show_jumps,
             Action::ToggleRealisticThread => self.prefs.realistic_thread && self.realistic_thread_possible(),
             Action::ToggleEditConnections => self.prefs.edit_connections,
             Action::ToggleEditDirection => self.prefs.edit_direction,
-            Action::ToggleDensity => self.view_tools.density,
-            Action::ToggleOrder => self.view_tools.order_labels,
+            Action::ToggleDensity => self.ws.view_tools.density,
+            Action::ToggleOrder => self.ws.view_tools.order_labels,
             Action::Panel(p) => self.dock.visible(p),
             Action::ToggleLeftDock => self.dock.left,
             Action::ToggleRightDock => self.dock.right,
-            Action::Tool(t) => self.tool == t,
+            Action::Tool(t) => self.ws.tool == t,
             Action::Kind(k) => self
                 .sel_index()
-                .is_some_and(|i| self.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == k),
+                .is_some_and(|i| self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == k),
             _ => return None,
         })
     }
@@ -1179,7 +1235,7 @@ impl Studio {
         match a {
             Action::New => {
                 self.new_tab();
-                self.status = tr("New document.").into();
+                self.ws.status = tr("New document.").into();
             }
             Action::CloseTab => {
                 // The last, empty tab: ⌘W closes the window, as on macOS.
@@ -1204,11 +1260,13 @@ impl Studio {
                 let mut exts = vec!["svg"];
                 exts.extend(zigzag::formats::READABLE_FORMATS);
                 exts.extend(zigzag::trace::IMAGE_FORMATS);
+                exts.extend(crate::fonts::ADDABLE);
                 let req = crate::file_dialog::Request::open()
                     .filter(tr("Designs"), &exts)
                     .filter(tr("SVG artwork"), &["svg"])
                     .filter(tr("Images to trace"), &zigzag::trace::IMAGE_FORMATS)
-                    .filter(tr("Machine files"), &zigzag::formats::READABLE_FORMATS);
+                    .filter(tr("Machine files"), &zigzag::formats::READABLE_FORMATS)
+                    .filter(tr("Fonts"), &crate::fonts::ADDABLE);
                 self.file_dialog(req, crate::file_dialog::Then::Open);
             }
             Action::OpenRecent(i) => {
@@ -1220,7 +1278,7 @@ impl Studio {
                 } else {
                     // Moved or deleted since: not offered again.
                     self.recent.forget(&path);
-                    self.status = tr!("{file} isn't there any more.", file = path.display());
+                    self.ws.status = tr!("{file} isn't there any more.", file = path.display());
                 }
             }
             Action::ClearRecent => self.recent.clear(),
@@ -1241,7 +1299,7 @@ impl Studio {
                 self.file_dialog(req, crate::file_dialog::Then::ImportReference);
             }
             Action::Save => {
-                if self.doc.path.is_some() {
+                if self.ed.doc.path.is_some() {
                     self.save(None);
                 } else {
                     self.save_as_dialog()
@@ -1253,10 +1311,16 @@ impl Studio {
             Action::ExportNames => self.open_names_window(),
             Action::Share => self.open_share(),
             Action::OpenFromCloud => self.open_library(),
+            Action::Browse => self.open_browse(),
             Action::SaveToCloud => self.save_to_library(),
             Action::SendToMachine => self.send_action(),
-            Action::Undo => self.pending_history = Some(History::Undo),
-            Action::Redo => self.pending_history = Some(History::Redo),
+            Action::ExportForMachine => {
+                if let Some(ext) = self.machine_format() {
+                    self.export_dialog(ext);
+                }
+            }
+            Action::Undo => self.ed.pending_history = Some(History::Undo),
+            Action::Redo => self.ed.pending_history = Some(History::Redo),
             Action::Copy => self.copy_selected(),
             Action::Paste => {
                 // Ask the OS clipboard first when running in a window so images
@@ -1280,11 +1344,11 @@ impl Studio {
             Action::SelectAll => {
                 // Inside a group, Select All means everything in it.
                 // (Not what's locked or hidden.)
-                let idx: Vec<usize> = (0..self.doc.shapes.len())
+                let idx: Vec<usize> = (0..self.ed.doc.shapes.len())
                     .filter(|&i| self.in_scope(i) && self.free(i))
                     .collect();
                 self.set_selection(&idx);
-                self.layout.images = self
+                self.ed.images = self
                     .image_placements()
                     .iter()
                     .filter(|i| !i.hidden && !i.locked)
@@ -1318,13 +1382,14 @@ impl Studio {
             Action::BringForward => self.move_selected(1),
             Action::SendBackward => self.move_selected(-1),
             Action::GroupColors => self.group_colors(),
+            Action::RecolorArtwork => self.open_recolor(),
             Action::RouteThread => self.route_along_selected(),
             Action::UseAsMotif => self.use_as_motif(),
             Action::EditRoute => self.edit_route_as_path(),
             Action::ClearRoute => self.clear_routes(),
             Action::AddText => self.open_text_window(),
             Action::Tool(t) => self.set_tool(t),
-            Action::ToggleGrid => self.view_tools.grid = !self.view_tools.grid,
+            Action::ToggleGrid => self.ws.view_tools.grid = !self.ws.view_tools.grid,
             Action::Units(u) => self.set_units(u),
             Action::ToggleSmartGuides => {
                 self.prefs.smart_guides = !self.prefs.smart_guides;
@@ -1374,8 +1439,8 @@ impl Studio {
             Action::SimplifyDesign => self.open_design_dialog(),
             Action::CopySettings => {
                 if let Some(i) = self.sel_index() {
-                    self.layout.settings_clip = Some(self.doc.shapes[i].params.clone());
-                    self.status = tr(
+                    self.layout.settings_clip = Some(self.ed.doc.shapes[i].params.clone());
+                    self.ws.status = tr(
                         "Stitch settings copied. Select other objects and Paste Stitch Settings.",
                     )
                     .into();
@@ -1394,19 +1459,19 @@ impl Studio {
             Action::ToggleStitchLines => {
                 use crate::canvas::StitchView;
                 // (Off: back to the view it was turned on in.)
-                self.set_stitch_view(match self.view_tools.stitch_view {
-                    StitchView::Lines => self.view_tools.before_lines,
+                self.set_stitch_view(match self.ws.view_tools.stitch_view {
+                    StitchView::Lines => self.ws.view_tools.before_lines,
                     _ => StitchView::Lines,
                 });
             }
             Action::ToggleShapes => {
                 use crate::canvas::StitchView;
-                self.set_stitch_view(match self.view_tools.stitch_view {
+                self.set_stitch_view(match self.ws.view_tools.stitch_view {
                     StitchView::Shapes => StitchView::Thread,
                     _ => StitchView::Shapes,
                 });
             }
-            Action::TogglePoints => self.view_tools.points = !self.view_tools.points,
+            Action::TogglePoints => self.ws.view_tools.points = !self.ws.view_tools.points,
             Action::ToggleJumps => {
                 self.prefs.show_jumps = !self.prefs.show_jumps;
                 self.prefs.save();
@@ -1426,6 +1491,7 @@ impl Studio {
                 self.prefs.save();
             }
             Action::Settings => self.open_settings(self.settings_ui.section),
+            Action::KeyboardShortcuts => self.open_keys_dialog(),
             Action::ReportIssue => crate::sew::open_url(&issue_url()),
             Action::ContactSupport => self.open_support(),
             Action::GettingStarted => crate::sew::open_url(crate::about::GETTING_STARTED_URL),
@@ -1446,12 +1512,12 @@ impl Studio {
                 self.flag_objects(&sel, &images, Flag::Hide, true);
             }
             Action::UnlockAll => {
-                let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
+                let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
                 let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
                 self.flag_objects(&all, &images, Flag::Lock, false);
             }
             Action::ShowAll => {
-                let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
+                let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
                 let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
                 self.flag_objects(&all, &images, Flag::Hide, false);
             }
@@ -1460,11 +1526,11 @@ impl Studio {
                 self.updater.check(&ctx, true);
             }
             Action::ToggleDensity => {
-                self.view_tools.density = !self.view_tools.density;
-                if self.view_tools.density {
+                self.ws.view_tools.density = !self.ws.view_tools.density;
+                if self.ws.view_tools.density {
                     let m = self.density_map();
                     let peak = format!("{:.1}", m.peak());
-                    self.status = if m.heavy_cells() == 0 {
+                    self.ws.status = if m.heavy_cells() == 0 {
                         tr!("No heavy spots: at most {peak} stitches per mm².", peak = peak)
                     } else {
                         tr!(
@@ -1476,7 +1542,7 @@ impl Studio {
                     };
                 }
             }
-            Action::ToggleOrder => self.view_tools.order_labels = !self.view_tools.order_labels,
+            Action::ToggleOrder => self.ws.view_tools.order_labels = !self.ws.view_tools.order_labels,
             Action::ZoomIn => self.zoom_by(1.25),
             Action::ZoomOut => self.zoom_by(0.8),
             Action::ZoomFit => self.request_fit(),
@@ -1491,47 +1557,21 @@ impl Studio {
     }
 
     pub fn set_tool(&mut self, t: Tool) {
-        if t != self.tool {
+        // The window's part: the Agent panel put away, typing ended, the
+        // tool strip's slot showing the tool chosen.
+        if t != self.ws.tool {
             self.auto_hide_agent();
         }
-        if self.tool.types() && t != self.tool {
+        if self.ws.tool.types() && t != self.ws.tool {
             self.finish_typing();
         }
-        // Another tool ends the path being drawn, keeping it (Illustrator).
-        if self.tool == Tool::Pen && t != Tool::Pen && !self.view_tools.pen.is_empty() {
-            self.finish_pen(false);
-        }
-        if self.tool == Tool::Curvature && t != Tool::Curvature {
-            self.finish_curvature(false);
-        }
-        if self.tool == Tool::Column && t != Tool::Column {
-            self.finish_column();
-        }
-        if let Some(slot) = crate::flyout::Group::of(t).and_then(|g| self.view_tools.slot(g)) {
+        if let Some(slot) = crate::flyout::Group::of(t).and_then(|g| crate::flyout::slot(&mut self.ws.view_tools, g)) {
             *slot = t;
         }
-        // (The points the Lasso selected are Direct Selection's to move,
-        // and the other way round.)
-        let keep_points = matches!(
-            (self.tool, t),
-            (Tool::Lasso, Tool::Direct) | (Tool::Direct, Tool::Lasso)
-        );
-        self.tool = t;
-        // (A tool chosen is kept: not handed back for the Selection tool
-        // when the drag it lent Direct Selection for is over.)
-        self.borrowed = None;
-        self.view_tools.pen.clear();
-        self.view_tools.measuring = false;
-        self.brush.call_off();
-        self.shapes.cancel();
-        self.gesture = Default::default();
-        self.angle_drag = None;
-        if !keep_points {
-            self.path_edit.selected.clear();
-        }
-        self.cancel_point_drag();
-        self.call_off_bracket();
-        self.path_edit.show_all = false;
+        // The rest is the workspace's (see `Workspace::change_tool`).
+        self.tell_ws();
+        self.ws.change_tool(&mut self.ed, t);
+        self.after_ws();
     }
 
     /// Keyboard shortcuts for every action. With the macOS menu bar active,
@@ -1544,54 +1584,13 @@ impl Studio {
         let typing = ctx.egui_wants_keyboard_input();
         let native = self.native_menu_active();
         let mut todo = Vec::new();
-        let mut shape = None;
-        // Shift+C is the Anchor Point tool: taken before the plain C (Contour)
-        // shortcut, which would match it too.
-        if !ctx.egui_wants_keyboard_input()
-            && ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::C))
-        {
-            self.set_tool(Tool::Anchor);
+        // No registry construction on frames without keyboard input.
+        if !ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        }) {
             return;
-        }
-        // Shift+M, Shift+B, Shift+` and Shift+E are the Shape Builder, the
-        // Blob Brush, Curvature and the Eraser, as in Illustrator, and
-        // Shift+P the Satin Column: taken before M, B, E and P alone.
-        if !ctx.egui_wants_keyboard_input() {
-            let t = ctx.input_mut(|i| {
-                [
-                    (Key::M, Tool::ShapeBuilder),
-                    (Key::B, Tool::Blob),
-                    (Key::Backtick, Tool::Curvature),
-                    (Key::P, Tool::Column),
-                    (Key::E, Tool::Eraser),
-                ]
-                .into_iter()
-                .find(|(k, _)| i.consume_key(Modifiers::SHIFT, *k))
-                .map(|(_, t)| t)
-            });
-            if let Some(t) = t {
-                self.set_tool(t);
-                return;
-            }
-        }
-        // + (or =) and - : Add and Delete Anchor Point, as in Illustrator.
-        if !ctx.egui_wants_keyboard_input() {
-            let (add, del) = ctx.input_mut(|i| {
-                let add = i.consume_key(Modifiers::NONE, Key::Plus)
-                    || i.consume_key(Modifiers::SHIFT, Key::Plus)
-                    || i.consume_key(Modifiers::NONE, Key::Equals)
-                    || i.consume_key(Modifiers::SHIFT, Key::Equals);
-                let del = i.consume_key(Modifiers::NONE, Key::Minus);
-                (add, del)
-            });
-            if add {
-                self.set_tool(Tool::AddAnchor);
-                return;
-            }
-            if del {
-                self.set_tool(Tool::DeleteAnchor);
-                return;
-            }
         }
         // 1, 2 and 3: the real size and the two zooms set in Settings ›
         // General, as Wilcom's 1 is Zoom 1:1. The same key again goes back.
@@ -1607,68 +1606,52 @@ impl Studio {
                 return;
             }
         }
-        let mut all = all_actions();
-        // ⇧ variants first: egui matches ⌘Z inside ⌘⇧Z otherwise.
-        all.sort_by_key(|(_, _, s)| std::cmp::Reverse(s.is_some_and(|s| s.shift)));
+        let bindings = crate::shortcuts::bindings();
         ctx.input_mut(|i| {
-            for (a, _, sc) in &all {
-                let Some(sc) = sc else { continue };
-                // Space is handled by the canvas: hold to pan, tap to play.
-                if *a == Action::PlayPause {
+            for binding in &bindings {
+                let Some(sc) = binding.effective(&self.prefs.shortcuts) else {
+                    continue;
+                };
+                let action = binding.target.action();
+                // Space still pans; the canvas handles its tap-to-play default.
+                if action == Some(Action::PlayPause) && Some(sc) == binding.default {
                     continue;
                 }
-                if (native && sc.cmd)
+                if (native && binding.menu && sc.cmd)
                     || (typing
-                        && !matches!(
-                            a,
-                            Action::Save
-                                | Action::SaveAs
-                                | Action::Open
-                                | Action::New
-                                | Action::CloseTab
-                        ))
+                        && (!sc.cmd
+                            || !matches!(
+                                action,
+                                Some(
+                                    Action::Save
+                                        | Action::SaveAs
+                                        | Action::Open
+                                        | Action::New
+                                        | Action::CloseTab
+                                )
+                            )))
                 {
                     continue;
                 }
-                if !sc.cmd && (i.modifiers.command || i.modifiers.alt) {
-                    continue;
-                }
-                if i.consume_shortcut(&sc.egui()) {
-                    todo.push(*a);
-                }
-            }
-            // (Copy / paste arrive as clipboard events on most platforms:
-            // `layout_shortcuts` takes those. Taking them here as well
-            // pasted twice.)
-            if !typing {
-                for (t, _, key) in TOOLS {
-                    if !i.modifiers.command && i.key_pressed(key) {
-                        todo.push(Action::Tool(t));
-                    }
-                }
-                // Shape tools, as in Illustrator: M rectangle, L ellipse, \ line.
-                for (k, key) in [
-                    (ShapeKind::Rect, Key::M),
-                    (ShapeKind::Ellipse, Key::L),
-                    (ShapeKind::Line, Key::Backslash),
-                ] {
-                    if !i.modifiers.command && i.key_pressed(key) {
-                        shape = Some(k);
-                    }
-                }
-                if i.key_pressed(Key::Delete) && !i.modifiers.command {
-                    todo.push(Action::Delete);
+                let mut pressed = false;
+                i.events.retain(|e| {
+                    let hit = binding.matches(e, sc);
+                    pressed |= hit;
+                    !hit
+                });
+                if pressed {
+                    todo.push(binding.target);
                 }
             }
         });
-        todo.dedup();
-        if let Some(k) = shape {
-            self.shapes.kind = k;
-            todo.retain(|a| *a != Action::Tool(Tool::Shape));
-            self.set_tool(Tool::Shape);
-        }
-        for a in todo {
-            self.run_action(a);
+        for target in todo {
+            match target {
+                crate::shortcuts::Target::Action(a) => self.run_action(a),
+                crate::shortcuts::Target::Shape(kind) => {
+                    self.ws.shapes.kind = kind;
+                    self.set_tool(Tool::Shape);
+                }
+            }
         }
     }
 
@@ -1734,7 +1717,7 @@ impl Studio {
         let checks = entries
             .iter()
             .any(|e| matches!(e, Item(a, _, _) if self.action_checked(*a).is_some()));
-        let row = |checked: bool, label: &'static str| -> egui::Atoms<'static> {
+        let row = |checked: bool, label: egui::Atom<'static>| -> egui::Atoms<'static> {
             let mut atoms = egui::Atoms::default();
             if checks {
                 atoms.push_right(egui::Atom::paint(
@@ -1761,7 +1744,7 @@ impl Studio {
                 }
                 Sub(title, v) => {
                     let sub = ui
-                        .menu_button(row(false, tr(*title)), |ui| {
+                        .menu_button(row(false, tr(*title).into()), |ui| {
                             menu_scrolled(ui, submenu_max_height(ui), |ui| {
                                 self.menu_entries_with(ui, ctx, v, ms);
                             });
@@ -1769,8 +1752,24 @@ impl Studio {
                         .response;
                     self.menu_reveal(&sub, tr(*title));
                 }
+                MachineRow => {
+                    if let Some(label) = self.machine_export_label() {
+                        let (a, sc) = MACHINE_ITEM;
+                        let mut b = egui::Button::new(row(false, label.clone().into()));
+                        if let Some(sc) = self.shortcut_for_action(a, sc) {
+                            b = b.shortcut_text(ctx.format_shortcut(&sc.egui()));
+                        }
+                        let resp = ui.add_enabled(self.action_enabled_with(a, ms), b);
+                        self.menu_reveal(&resp, &label);
+                        if resp.clicked() {
+                            self.run_action(a);
+                            ui.close();
+                        }
+                        ui.separator();
+                    }
+                }
                 RecentMenu => {
-                    ui.menu_button(row(false, tr(RECENT_TITLE)), |ui| {
+                    ui.menu_button(row(false, tr(RECENT_TITLE).into()), |ui| {
                         menu_scrolled(ui, submenu_max_height(ui), |ui| {
                             ui.set_min_width(220.0);
                             for (i, label) in self.recent.labels().into_iter().enumerate() {
@@ -1801,8 +1800,8 @@ impl Studio {
                     // The check is drawn, not typed: the fallback UI fonts
                     // (Arial on Windows) have no ✓ and show a box instead.
                     let checked = self.action_checked(*a).unwrap_or(false);
-                    let mut b = egui::Button::new(row(checked, tr(*label)));
-                    if let Some(sc) = sc {
+                    let mut b = egui::Button::new(row(checked, tr(*label).into()));
+                    if let Some(sc) = self.shortcut_for_action(*a, *sc) {
                         b = b.shortcut_text(ctx.format_shortcut(&sc.egui()));
                     }
                     let resp = ui.add_enabled(self.action_enabled_with(*a, ms), b);
@@ -1831,9 +1830,9 @@ impl Studio {
     }
 
     pub fn zoom_by(&mut self, f: f32) {
-        let rect = self.canvas_rect;
+        let rect = self.ws.canvas_rect;
         if rect.width() > 0.0 {
-            self.view.zoom_at(rect, rect.center(), f);
+            self.ws.view.zoom_at(rect, rect.center(), f);
         }
     }
 
@@ -2003,13 +2002,13 @@ mod tests {
         h.run_steps(4);
         // Its tab is in front, and it's the newest on the list now.
         let s = h.state_mut();
-        assert_eq!(s.doc.path.as_deref(), Some(one.as_path()));
+        assert_eq!(s.ed.doc.path.as_deref(), Some(one.as_path()));
         assert_eq!(s.recent.labels(), ["one.svg", "two.svg"]);
         // A file that's gone is taken off the list, not opened.
         std::fs::remove_file(&two).unwrap();
         s.run_action(Action::OpenRecent(1));
         assert_eq!(s.recent.labels(), ["one.svg"]);
-        assert!(s.status.contains("isn't there any more"), "{}", s.status);
+        assert!(s.ws.status.contains("isn't there any more"), "{}", s.ws.status);
         s.run_action(Action::ClearRecent);
         assert!(s.recent.files().is_empty());
         let _ = std::fs::remove_dir_all(dir);

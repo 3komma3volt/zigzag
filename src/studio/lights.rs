@@ -22,7 +22,7 @@ const LEFT: f64 = 18.0;
 const GAP: f32 = 16.0;
 
 #[cfg(target_os = "macos")]
-mod imp {
+pub(crate) mod imp {
     use super::{GAP, LEFT};
     use objc2::encode::{Encode, Encoding};
     use objc2::rc::Retained;
@@ -109,7 +109,7 @@ mod imp {
     }
 
     /// The app's document window: the one with a title bar's buttons.
-    unsafe fn main_window() -> Option<Retained<AnyObject>> {
+    pub(crate) unsafe fn main_window() -> Option<Retained<AnyObject>> {
         unsafe {
             let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
             let windows: *mut AnyObject = msg_send![app, windows];
@@ -287,6 +287,9 @@ mod imp {
         (after > 0.0).then_some(after)
     }
 }
+
+#[cfg(target_os = "macos")]
+pub(crate) use imp::main_window;
 
 /// Keeps the window's buttons centred in a toolbar `strip` points tall.
 /// Called every frame; a no-op off the Mac and off the main thread.

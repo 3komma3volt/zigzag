@@ -1,0 +1,584 @@
+//! Edits, undo and redo, and making the plan: the editor's part of each.
+//!
+//! What the window does around them (ending a drag the edit cuts short,
+//! saying what happened, the stitch-out player keeping up) is the
+//! window's: these say what they did, and leave that to it.
+
+use super::{Editor, History};
+use crate::checks;
+use crate::document::Document;
+
+/// How many edits the history keeps (each is a whole document: half a
+/// megabyte for a traced logo).
+pub const UNDO_STEPS: usize = 200;
+
+/// Whether `a` and `b` would be planned differently. (Native image
+/// edits change the SVG revision, but leave the stitch inputs alone.)
+pub fn plan_changed(a: &Document, b: &Document) -> bool {
+    a.plan_rev() != b.plan_rev()
+        || a.offset != b.offset
+        || a.name != b.name
+        || !docs_snap_eq(a, b)
+        || (a.shapes.iter().zip(&b.shapes).any(|(x, y)| x.label != y.label)
+            && a.object_names() != b.object_names())
+}
+
+/// Zero-allocation snapshot-level equality between two `Document`s.
+pub fn docs_snap_eq(a: &Document, b: &Document) -> bool {
+    a.settings == b.settings
+        && a.shapes.len() == b.shapes.len()
+        && a.shapes
+            .iter()
+            .zip(&b.shapes)
+            .all(|(x, y)| x.uid == y.uid && x.color == y.color && x.params == y.params)
+}
+
+/// Snapshot of the document's in-place editable fields (shape params, color,
+/// and document settings), for coalescing direct edits (slider drags, start/end
+/// markers, fill angle drag) into one undo step per burst.
+pub type DocSnap = (
+    Vec<(usize, crate::params::Params, [u8; 3])>,
+    crate::document::Settings,
+);
+
+pub fn snapshot_of(d: &Document) -> DocSnap {
+    (
+        d.shapes
+            .iter()
+            .map(|s| (s.uid, s.params.clone(), s.color))
+            .collect(),
+        d.settings.clone(),
+    )
+}
+
+/// Zero-allocation comparison between a live `Document` and a previously captured [`DocSnap`].
+pub fn snap_matches(d: &Document, snap: &DocSnap) -> bool {
+    d.settings == snap.1
+        && d.shapes.len() == snap.0.len()
+        && d.shapes
+            .iter()
+            .zip(&snap.0)
+            .all(|(s, (uid, params, color))| {
+                s.uid == *uid && s.color == *color && s.params == *params
+            })
+}
+
+/// A plan made here: the stitches there were before it (for what follows
+/// them, a player's place say), or what went wrong (the last plan stays).
+pub type Planned = Result<usize, String>;
+
+/// What asking for a plan came to.
+pub enum Asked {
+    /// Made here and now.
+    Here(Planned),
+    /// With the worker: it wakes the window when it's done.
+    Sent,
+}
+
+impl Editor {
+    /// Keep `doc` (the document before an edit) as an undo step. The
+    /// history keeps the last [`UNDO_STEPS`]. An object whose outline or
+    /// stitch settings the edit touched has its stitches made again: how
+    /// many lost the stitches edited into them by hand.
+    pub fn push_undo(&mut self, doc: Document) -> usize {
+        let lost = self.doc.drop_stale_stitches(&doc).len();
+        self.undo.push(doc);
+        // (A batch counts on its steps' places in the history: trimmed after.)
+        if !self.batching && self.undo.len() > UNDO_STEPS {
+            let extra = self.undo.len() - UNDO_STEPS;
+            self.undo.drain(..extra);
+        }
+        lost
+    }
+
+    pub fn clear_redo(&mut self) {
+        self.redo.clear();
+        self.redo_cleared = self.redo_cleared.wrapping_add(1);
+    }
+
+    /// Apply a structural change (add, delete, replace…) as one undo step:
+    /// how many objects lost their stitch edits (see [`Editor::push_undo`]).
+    /// A change that fails leaves the document as it was.
+    pub fn edit(&mut self, f: impl FnOnce(&mut Document) -> anyhow::Result<()>) -> anyhow::Result<usize> {
+        let before = self.doc.clone();
+        match f(&mut self.doc) {
+            Ok(()) => {
+                let stitches_changed = plan_changed(&self.doc, &before);
+                if stitches_changed {
+                    self.drop_planned_gone(&before);
+                }
+                let lost = self.push_undo(before);
+                self.clear_redo();
+                self.stable = self.doc.clone();
+                self.dirty |= stitches_changed;
+                self.modified = true;
+                Ok(lost)
+            }
+            Err(e) => {
+                self.doc = before;
+                Err(e)
+            }
+        }
+    }
+
+    /// Undo or redo one step: false if there's none to take.
+    pub fn step(&mut self, h: History) -> bool {
+        let from = match h {
+            History::Undo => &mut self.undo,
+            History::Redo => &mut self.redo,
+        };
+        let Some(doc) = from.pop() else { return false };
+        let before = std::mem::replace(&mut self.doc, doc);
+        let stitches_changed = plan_changed(&self.doc, &before);
+        // (What the step takes away is off the canvas at once.)
+        if stitches_changed {
+            self.drop_planned_gone(&before);
+        }
+        match h {
+            History::Undo => self.redo.push(before),
+            History::Redo => self.undo.push(before),
+        }
+        self.stable = self.doc.clone();
+        self.multi
+            .retain(|uid| self.doc.shapes.iter().any(|s| s.uid == *uid));
+        if self.sel_index().is_none() {
+            self.selected = (!self.multi.is_empty()).then(|| self.multi.remove(0));
+        }
+        if !self.images.is_empty() {
+            let live = self.image_placements();
+            self.images.retain(|id| live.iter().any(|p| p.id == *id));
+        }
+        self.dirty |= stitches_changed;
+        self.modified = true;
+        true
+    }
+
+    /// Take the stitches of objects `indices` out of the plan on show (it
+    /// stays good to look at until the next plan, not to sew).
+    pub fn drop_planned(&mut self, indices: &[usize]) {
+        if self.design.drop_shapes(indices) {
+            self.replans += 1;
+            self.plan_cut = true;
+        }
+    }
+
+    /// [`Editor::drop_planned`] for the objects of `before` (the document
+    /// the plan on show was made of) that the document no longer has.
+    pub fn drop_planned_gone(&mut self, before: &Document) {
+        if before.shapes.len() != self.design.per_shape.len() {
+            return;
+        }
+        let still: std::collections::HashSet<usize> = self.doc.shapes.iter().map(|s| s.uid).collect();
+        let gone: Vec<usize> = (0..before.shapes.len())
+            .filter(|&i| !still.contains(&before.shapes[i].uid))
+            .collect();
+        self.drop_planned(&gone);
+    }
+
+    /// Clear every memo derived from the document or its plan (when switching
+    /// tabs or replacing the document).
+    pub fn clear_memos(&mut self) {
+        self.bounds_memo.set(None);
+        *self.satin_memo.borrow_mut() = None;
+        *self.connections_memo.borrow_mut() = None;
+        *self.stops_memo.borrow_mut() = None;
+        *self.sel_memo.borrow_mut() = None;
+        *self.placements.borrow_mut() = None;
+        *self.what_ifs.borrow_mut() = None;
+    }
+
+    /// Refresh `snap` before a frame's tools and controls run so
+    /// [`finish_in_place`](Self::finish_in_place) can tell whether this frame
+    /// edited the document in place.
+    pub fn note_in_place_snap(&self, snap: &mut Option<DocSnap>) {
+        if !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m)) {
+            *snap = Some(snapshot_of(&self.doc));
+        }
+    }
+
+    /// Coalesce direct in-place edits (`doc.shapes[i].params` / `color` /
+    /// `doc.settings`) into one undo step per burst (a slider, marker, or
+    /// fill-angle drag). Returns `(edited_this_frame, differs_stable, lost_stitch_edits)`.
+    pub fn finish_in_place(
+        &mut self,
+        snap: &mut Option<DocSnap>,
+        pointer_down: bool,
+        allow_commit: bool,
+        check_stable: bool,
+    ) -> (bool, bool, usize) {
+        let changed_this_frame = !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m));
+        if changed_this_frame {
+            *snap = Some(snapshot_of(&self.doc));
+        }
+        let differs_stable =
+            (changed_this_frame || check_stable) && !docs_snap_eq(&self.doc, &self.stable);
+        let edited = changed_this_frame && differs_stable && allow_commit;
+        let returned_to_stable = changed_this_frame && !differs_stable && self.editing && allow_commit;
+        let mut lost = 0;
+        if edited {
+            if !self.editing {
+                lost = self.push_undo(self.stable.clone());
+                self.clear_redo();
+                self.editing = true;
+            } else {
+                // (A later frame of the same burst may be the one that
+                // changes a stitch setting.)
+                lost = self.doc.drop_stale_stitches(&self.stable).len();
+            }
+            self.dirty = true;
+            self.modified = true;
+        } else if returned_to_stable {
+            // Dragged back to the pre-burst value while still holding: replan
+            // so rendered stitches return to match `self.doc`.
+            self.dirty = true;
+        }
+        if !edited && self.editing && !pointer_down {
+            self.editing = false;
+            self.stable = self.doc.clone();
+        }
+        (edited || returned_to_stable, differs_stable, lost)
+    }
+
+    /// Put `doc` in the place of the document (open, new): its history
+    /// starts afresh, nothing is selected, and nothing's planned of it
+    /// yet. A design with a lot to plan is planned on the worker from the
+    /// start.
+    pub fn replace(&mut self, doc: Document) {
+        self.doc = doc;
+        self.stable = self.doc.clone();
+        self.selected = None;
+        self.multi.clear();
+        self.images.clear();
+        self.isolated.clear();
+        self.deleted_names.clear();
+        self.undo.clear();
+        self.clear_redo();
+        self.editing = false;
+        self.pending_history = None;
+        self.dirty = true;
+        self.modified = false;
+        self.plan_cut = false;
+        self.plan_cache = Default::default();
+        self.names = self.doc.object_names();
+        // (What's on show till its first plan mustn't be the last
+        // document's stitches.)
+        self.planner.superseded();
+        self.design = crate::design::Design::default();
+        self.issues.clear();
+        self.replans += 1;
+        self.clear_memos();
+        if self.heavy_to_plan() {
+            self.planner.expect_slow();
+        } else {
+            self.planner.entered(false);
+        }
+    }
+
+    /// Whether the document is one whose plan may well take longer than a
+    /// frame, going by what's in it (it hasn't been planned yet to know):
+    /// any lettering (its letters are split the first time, which can
+    /// take seconds), a photo, or more artwork than a few plain shapes.
+    pub fn heavy_to_plan(&self) -> bool {
+        const SHAPES: usize = 20;
+        const POINTS: usize = 400;
+        let shapes = &self.doc.shapes;
+        if shapes.len() >= SHAPES || self.has_photo() || (0..shapes.len()).any(|i| self.doc.is_lettering(i)) {
+            return true;
+        }
+        let mut points = 0;
+        for s in shapes {
+            points += match &s.geometry {
+                crate::svg::Geometry::Fill { rings, .. } => rings.iter().map(Vec::len).sum::<usize>(),
+                crate::svg::Geometry::Stroke { lines, .. } => lines.iter().map(|(l, _)| l.len()).sum::<usize>(),
+            };
+            if points >= POINTS {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The plan shown is of the document as it is now.
+    pub fn plan_is_current(&self) -> bool {
+        !self.dirty && !self.planner.pending && !self.plan_cut
+    }
+
+    /// Whether a photo's rows are in the document (sewn anew on the worker,
+    /// whatever the last plan took).
+    pub fn has_photo(&self) -> bool {
+        self.doc
+            .shapes
+            .iter()
+            .any(|s| s.photo.is_some() && s.params.kind == Some(crate::params::Kind::Photo))
+    }
+
+    /// Plan the stitches here and now. An internal error planning (a panic
+    /// on some odd geometry) keeps the last plan and says what it was,
+    /// rather than ending the app.
+    pub fn plan(&mut self) -> Planned {
+        let t = std::time::Instant::now();
+        let planned = crate::design::caught(|| {
+            let design = self.doc.plan_cached(&mut self.plan_cache);
+            let issues = checks::check(
+                &self.doc.shapes,
+                &design,
+                &self.doc.plan_options(),
+                Some(self.doc.settings.hoop),
+                self.doc.settings.cloth,
+            );
+            (design, issues)
+        });
+        let was = self.design.stitch_count();
+        match planned {
+            Ok((design, issues)) => {
+                self.design = design;
+                self.issues = issues;
+                // (Whatever the worker's last one came to.)
+                self.planner.failed = false;
+            }
+            Err(e) => {
+                self.planner.failed = true;
+                self.names = self.doc.object_names();
+                self.dirty = false;
+                self.planner.superseded();
+                return Err(super::planner::panic_text(&e));
+            }
+        }
+        self.plan_ms = t.elapsed().as_secs_f64() * 1000.0;
+        self.replans += 1;
+        self.plan_cut = false;
+        // A slow plan sends the next ones to the worker; one made here
+        // supersedes any still out.
+        self.planner.took(self.plan_ms);
+        if self.has_photo() {
+            self.planner.expect_slow();
+        }
+        self.planner.superseded();
+        self.names = self.doc.object_names();
+        self.dirty = false;
+        Ok(was)
+    }
+
+    /// Ask for the plan: made here if plans are quick, else sent to the
+    /// worker (woken by `wake`), the current plan staying until it's back.
+    pub fn ask_for_plan(&mut self, wake: impl FnOnce() -> super::planner::Wake) -> Asked {
+        self.planner.unhold();
+        if !self.planner.slow {
+            return Asked::Here(self.plan());
+        }
+        let job = super::planner::Job {
+            name: self.doc.name.clone(),
+            shapes: self.doc.shapes.clone(),
+            opt: self.doc.plan_options(),
+            hoop: self.doc.settings.hoop,
+            cloth: self.doc.settings.cloth,
+        };
+        if !self.planner.send(job, wake) {
+            // No worker after all: plan here.
+            return Asked::Here(self.plan());
+        }
+        // Names are cheap, and the lists show them straight away.
+        self.names = self.doc.object_names();
+        self.dirty = false;
+        Asked::Sent
+    }
+
+    /// Take in a plan the worker finished, if it's still the newest and
+    /// the document hasn't changed since it was asked for: None if there's
+    /// none to take.
+    pub fn take_plan(&mut self) -> Option<Planned> {
+        let d = match self.planner.take() {
+            super::planner::Taken::Nothing => return None,
+            super::planner::Taken::Plan(d) => d,
+            // The worker ended (it can't have, short of running out of
+            // memory): what it was asked for is planned again, by a new
+            // one or here, rather than waited for for good.
+            super::planner::Taken::WorkerGone { was_pending } => {
+                if was_pending {
+                    self.dirty = true;
+                }
+                return None;
+            }
+        };
+        // Edited since it was asked for: it's the plan of a document that's
+        // gone, its objects numbered as that one's were. The plan asked for
+        // next takes its place.
+        if self.dirty {
+            return None;
+        }
+        self.planner.failed = d.result.is_err();
+        let (design, issues) = match d.result {
+            Ok(x) => x,
+            Err(e) => return Some(Err(e)),
+        };
+        let was = self.design.stitch_count();
+        self.design = design;
+        self.issues = issues;
+        self.plan_ms = d.ms;
+        self.planner.took(d.ms);
+        if self.has_photo() {
+            self.planner.expect_slow();
+        }
+        self.replans += 1;
+        self.plan_cut = false;
+        Some(Ok(was))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn editor() -> Editor {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><rect x="5" y="5" width="30" height="30" fill="#c03030"/></svg>"##;
+        let mut e = Editor::new(Document::from_svg(svg, "t", None).unwrap());
+        e.planner.timed = false;
+        e
+    }
+
+    #[test]
+    fn an_edit_is_one_step_back_and_forward() {
+        let mut e = editor();
+        e.plan().unwrap();
+        let stitches = e.design.stitch_count();
+        assert!(stitches > 0);
+        let was = e.doc.shapes[0].color;
+        e.edit(|d| {
+            d.shapes[0].color = [0, 0, 0];
+            Ok(())
+        })
+        .unwrap();
+        assert!(e.dirty && e.modified && !e.plan_is_current());
+        assert_eq!(e.undo.len(), 1);
+        assert!(e.step(History::Undo));
+        assert_eq!(e.doc.shapes[0].color, was);
+        assert!(e.step(History::Redo));
+        assert_eq!(e.doc.shapes[0].color, [0, 0, 0]);
+        assert!(!e.step(History::Redo));
+        assert_eq!(e.plan(), Ok(stitches));
+        assert!(e.plan_is_current());
+    }
+
+    #[test]
+    fn a_failed_edit_leaves_the_document_as_it_was() {
+        let mut e = editor();
+        let before = e.doc.shapes.len();
+        assert!(e.edit(|d| {
+            d.shapes.clear();
+            anyhow::bail!("no")
+        })
+        .is_err());
+        assert_eq!(e.doc.shapes.len(), before);
+        assert!(e.undo.is_empty() && !e.modified);
+    }
+
+    #[test]
+    fn a_deleted_objects_stitches_go_from_the_plan_at_once() {
+        let mut e = editor();
+        e.plan().unwrap();
+        e.edit(|d| {
+            d.shapes.clear();
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(e.design.stitch_count(), 0);
+        assert!(e.plan_cut);
+    }
+
+    #[test]
+    fn replace_clears_isolation_deleted_names_and_memos() {
+        let mut e = editor();
+        e.plan().unwrap();
+        e.bounds_memo.set(Some((e.replans, e.design.bounds())));
+        e.isolated.push("g".into());
+        e.deleted_names.push("old".into());
+        e.plan_cut = true;
+        e.editing = true;
+        e.pending_history = Some(History::Undo);
+        let fresh = Document::from_svg(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40"><circle id="dot" cx="20" cy="20" r="8" fill="#102030"/></svg>"##,
+            "fresh",
+            None,
+        )
+        .unwrap();
+        e.replace(fresh);
+        assert!(e.isolated.is_empty());
+        assert!(e.deleted_names.is_empty());
+        assert!(!e.plan_cut);
+        assert!(!e.editing);
+        assert!(e.pending_history.is_none());
+        assert!(e.bounds_memo.get().is_none());
+        assert_eq!(e.names.len(), 1);
+    }
+
+    #[test]
+    fn finish_in_place_coalesces_burst_and_clears_redo() {
+        let mut e = editor();
+        e.plan().unwrap();
+        e.edit(|d| {
+            d.shapes[0].color = [10, 20, 30];
+            Ok(())
+        })
+        .unwrap();
+        assert!(e.step(History::Undo));
+        assert_eq!(e.redo.len(), 1);
+        let cleared0 = e.redo_cleared;
+        let mut snap = None;
+        e.note_in_place_snap(&mut snap);
+        // Two frames of dragging a fill angle in place coalesce into one undo step.
+        e.doc.shapes[0].params.angle = Some(30.0);
+        let (edited1, _, _) = e.finish_in_place(&mut snap, true, true, false);
+        assert!(edited1 && e.editing && e.redo.is_empty() && e.redo_cleared != cleared0);
+        e.doc.shapes[0].params.angle = Some(45.0);
+        let (edited2, _, _) = e.finish_in_place(&mut snap, true, true, false);
+        assert!(edited2 && e.undo.len() == 1);
+        // Releasing the pointer ends the burst and updates `stable`.
+        let (edited3, _, _) = e.finish_in_place(&mut snap, false, true, false);
+        assert!(!edited3 && !e.editing);
+        assert_eq!(e.stable.shapes[0].params.angle, Some(45.0));
+    }
+
+    #[test]
+    fn finish_in_place_returning_to_initial_repaints() {
+        let mut e = editor();
+        e.plan().unwrap();
+        let mut snap = None;
+        e.note_in_place_snap(&mut snap);
+        e.dirty = false;
+        e.doc.shapes[0].params.angle = Some(35.0);
+        let (edited1, _, _) = e.finish_in_place(&mut snap, true, true, false);
+        assert!(edited1 && e.editing && e.undo.len() == 1);
+        // Drag slider back to initial value and release.
+        e.note_in_place_snap(&mut snap);
+        e.dirty = false;
+        e.doc.shapes[0].params.angle = None;
+        let (edited2, _, _) = e.finish_in_place(&mut snap, false, true, false);
+        assert!(edited2, "returning to initial value must trigger replan");
+        assert!(!e.editing);
+        assert!(e.dirty);
+        // (The burst's undo step stays: it may hold hand-edited stitches the
+        // first frame of the burst took away.)
+        assert_eq!(e.undo.len(), 1);
+    }
+
+    #[test]
+    fn undo_prunes_multi_selection_and_promotes_survivor() {
+        let mut e = editor();
+        let first_uid = e.doc.shapes[0].uid;
+        e.edit(|d| {
+            d.add_svg(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><rect id="b" x="25" y="5" width="10" height="10" fill="#3030c0"/></svg>"##,
+                crate::document::Placement::default(),
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let added_uid = e.doc.shapes[1].uid;
+        // Primary selection is the added shape; `multi` holds both.
+        e.selected = Some(added_uid);
+        e.multi = vec![first_uid, added_uid];
+        assert!(e.step(History::Undo));
+        assert_eq!(e.selected, Some(first_uid), "surviving multi UID promoted to primary");
+        assert!(e.multi.is_empty(), "single survivor collapses multi");
+    }
+}

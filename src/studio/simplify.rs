@@ -4,40 +4,15 @@
 //! Path › Simplify…); OK keeps it as one undo step, Cancel puts the design
 //! back.
 
-use crate::app::{SPM, Studio};
+use crate::app::Studio;
 use crate::theme::{caption, pal_ui, space};
 use crate::widgets::fmt_int;
 use eframe::egui::{self, Key};
-use zigzag::design::Design;
 use zigzag::document::{Document, SimplifyDesign, SimplifyReport, Unite};
 use zigzag::{i18n::tr, tr, trn};
+pub use zigzag::editor::objects::Figures;
 
-/// What a design costs to sew.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Figures {
-    pub threads: usize,
-    /// Times the thread is changed (one fewer than its color blocks).
-    pub changes: usize,
-    pub stitches: usize,
-    pub trims: usize,
-    pub minutes: usize,
-}
 
-impl Figures {
-    pub fn of(d: &Design) -> Figures {
-        let mut threads: Vec<[u8; 3]> = d.blocks.iter().map(|b| b.color).collect();
-        threads.sort_unstable();
-        threads.dedup();
-        let stitches = d.stitch_count();
-        Figures {
-            threads: threads.len(),
-            changes: d.blocks.len().saturating_sub(1),
-            stitches,
-            trims: d.trim_count(),
-            minutes: (stitches as f64 / SPM).ceil() as usize,
-        }
-    }
-}
 
 /// How far the Connect bar goes (mm), and the field beside it.
 const CONNECT_BAR_MM: f64 = 20.0;
@@ -75,7 +50,7 @@ impl DesignDialog {
 impl Studio {
     /// Open Object › Simplify Design….
     pub fn open_design_dialog(&mut self) {
-        if self.doc.shapes.is_empty() || self.previewing() {
+        if self.ed.doc.shapes.is_empty() || self.previewing() {
             return;
         }
         if self.dirty_needs_plan() {
@@ -88,21 +63,21 @@ impl Studio {
         let selected = self
             .sel_indices()
             .iter()
-            .filter_map(|&i| self.doc.shapes.get(i).map(|s| s.uid))
+            .filter_map(|&i| self.ed.doc.shapes.get(i).map(|s| s.uid))
             .collect();
         self.layout.design_dialog = Some(DesignDialog {
             // Opens having done the one thing that costs the design
             // nothing: each thread together, where the layering allows.
             opt: SimplifyDesign {
                 group: true,
-                connect_mm: self.doc.settings.connect_mm,
+                connect_mm: self.ed.doc.settings.connect_mm,
                 ..SimplifyDesign::default()
             },
-            blend_mm: self.doc.settings.blend_mm,
-            base: self.doc.clone(),
+            blend_mm: self.ed.doc.settings.blend_mm,
+            base: self.ed.doc.clone(),
             shown: None,
-            before: Figures::of(&self.design),
-            threads: self.doc.threads().len(),
+            before: Figures::of(&self.ed.design),
+            threads: self.ed.doc.threads().len(),
             report: SimplifyReport::default(),
             selected,
         });
@@ -114,12 +89,12 @@ impl Studio {
             return;
         };
         let (mut ok, mut cancel, mut reset) = (false, false, false);
-        let now = Figures::of(&self.design);
+        let now = Figures::of(&self.ed.design);
         // The cuts there are and the gaps sewn across, for under the
         // Connect and Blend bars; and one of those in hand (what it sews
         // is lit up on the canvas).
-        let (cuts, bridged) = (self.design.trim_count(), self.design.bridges.len());
-        let blended = self.design.blends.len();
+        let (cuts, bridged) = (self.ed.design.trim_count(), self.ed.design.bridges.len());
+        let blended = self.ed.design.blends.len();
         // (In hand: pointed at, dragged or changed. Not just holding the
         // keyboard's focus, which a field keeps after it's typed in: the
         // window would be drawn over and over for as long.)
@@ -325,37 +300,37 @@ impl Studio {
                     doc.settings.blend_mm =
                         d.blend_mm.clamp(0.0, zigzag::document::BLEND_MM_MOST);
                     d.report = report;
-                    self.doc = doc;
+                    self.ed.doc = doc;
                 }
                 Err(e) => {
-                    self.doc = d.base.clone();
+                    self.ed.doc = d.base.clone();
                     d.report = SimplifyReport::default();
-                    self.status = tr!("Couldn't simplify: {error}", error = format!("{e:#}"));
+                    self.ws.status = tr!("Couldn't simplify: {error}", error = format!("{e:#}"));
                 }
             }
-            self.dirty = true;
+            self.ed.dirty = true;
             d.shown = Some((d.opt, d.blend_mm));
         }
         if ok {
-            let (now, was) = (&self.doc.settings, &d.base.settings);
+            let (now, was) = (&self.ed.doc.settings, &d.base.settings);
             let changed = d.report.changed()
                 || now.connect_mm != was.connect_mm
                 || now.blend_mm != was.blend_mm;
-            let after = std::mem::replace(&mut self.doc, d.base.clone());
+            let after = std::mem::replace(&mut self.ed.doc, d.base.clone());
             if changed {
                 let _ = self.structural(|doc| {
                     *doc = after;
                     Ok(())
                 });
                 self.replan();
-                self.status = simplified(&d.before, &Figures::of(&self.design), &d.report);
+                self.ws.status = simplified(&d.before, &Figures::of(&self.ed.design), &d.report);
             }
             self.restore_selection(&d.selected);
-            self.dirty = true;
+            self.ed.dirty = true;
         } else if cancel {
-            self.doc = d.base;
+            self.ed.doc = d.base;
             self.restore_selection(&d.selected);
-            self.dirty = true;
+            self.ed.dirty = true;
         } else {
             self.layout.design_dialog = Some(d);
         }
@@ -488,7 +463,7 @@ mod tests {
                 Studio::with_file(Some(badge), None),
             );
         h.run_steps(4);
-        let ring = h.state().names.iter().position(|n| n == "ring").unwrap();
+        let ring = h.state().ed.names.iter().position(|n| n == "ring").unwrap();
         h.state_mut()
             .structural(|d| {
                 d.shapes[ring].color = [50, 76, 96];
@@ -508,9 +483,9 @@ mod tests {
     #[test]
     fn simplify_design_previews_then_keeps_or_puts_back() {
         let mut h = studio();
-        let before = Figures::of(&h.state().design);
+        let before = Figures::of(&h.state().ed.design);
         assert_eq!(before.threads, 5);
-        let shapes = h.state().doc.shapes.len();
+        let shapes = h.state().ed.doc.shapes.len();
         h.state_mut().run_action(Action::SimplifyDesign);
         h.run_steps(3);
         assert!(h.state().previewing());
@@ -525,16 +500,16 @@ mod tests {
         let d = h.state().layout.design_dialog.clone().unwrap();
         assert_eq!(d.report().threads, (5, 3));
         assert_eq!(d.report().removed, 1);
-        assert_eq!(h.state().doc.shapes.len(), shapes - 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), shapes - 1);
         assert!(h.query_by_label("Threads: 5 to 3").is_some());
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         // Cancel: the design as it was.
         h.get_by_label("Cancel").click();
         h.run_steps(4);
         assert!(h.state().layout.design_dialog.is_none());
-        assert_eq!(h.state().doc.shapes.len(), shapes);
-        assert_eq!(Figures::of(&h.state().design), before);
-        assert_eq!(h.state().undo.len(), undo);
+        assert_eq!(h.state().ed.doc.shapes.len(), shapes);
+        assert_eq!(Figures::of(&h.state().ed.design), before);
+        assert_eq!(h.state().ed.undo.len(), undo);
         // Again, and OK: kept, as one step to undo.
         h.state_mut().run_action(Action::SimplifyDesign);
         h.run_steps(3);
@@ -547,17 +522,17 @@ mod tests {
         h.get_by_label("OK").click();
         h.run_steps(4);
         assert!(h.state().layout.design_dialog.is_none());
-        let after = Figures::of(&h.state().design);
+        let after = Figures::of(&h.state().ed.design);
         assert_eq!(after.threads, 3);
         assert!(after.changes < before.changes, "{after:?} {before:?}");
-        assert_eq!(h.state().undo.len(), undo + 1);
-        let said = h.state().status.clone();
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
+        let said = h.state().ws.status.clone();
         assert!(said.starts_with("Simplified: threads 5 to 3"), "{said}");
         assert!(said.ends_with("1 small layer taken out."), "{said}");
         h.state_mut().run_action(Action::Undo);
         h.run_steps(4);
-        assert_eq!(h.state().doc.shapes.len(), shapes);
-        assert_eq!(Figures::of(&h.state().design).threads, 5);
+        assert_eq!(h.state().ed.doc.shapes.len(), shapes);
+        assert_eq!(Figures::of(&h.state().ed.design).threads, 5);
     }
 
     #[test]
@@ -574,7 +549,7 @@ mod tests {
         let doc = zigzag::document::Document::from_svg(svg, "pair", None).unwrap();
         h.state_mut().set_document(doc);
         h.run_steps(3);
-        assert_eq!(h.state().design.trim_count(), 1);
+        assert_eq!(h.state().ed.design.trim_count(), 1);
         // Not in the Document panel: in this window, with what they save.
         assert!(h.query_by_label("Connect gaps").is_none());
         assert!(h.query_by_label("Blend gaps").is_none());
@@ -608,21 +583,21 @@ mod tests {
         h.run_steps(3);
         h.state_mut().plan_now();
         h.run_steps(1);
-        assert!(h.state().doc.settings.connect_mm > 15.0);
-        assert_eq!(h.state().design.trim_count(), 0);
-        assert_eq!(h.state().design.bridges.len(), 1);
+        assert!(h.state().ed.doc.settings.connect_mm > 15.0);
+        assert_eq!(h.state().ed.design.trim_count(), 0);
+        assert_eq!(h.state().ed.design.bridges.len(), 1);
         assert!(h.query_by_label("1 cut down to 0").is_some());
         // Blend too, and OK keeps both: in the file, as one step to undo.
         h.state_mut().layout.design_dialog.as_mut().unwrap().blend_mm = 5.0;
         h.run_steps(3);
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         h.get_by_label("OK").click();
         h.run_steps(4);
         assert!(h.state().layout.design_dialog.is_none());
-        assert!(h.state().doc.settings.connect_mm > 15.0);
-        assert_eq!(h.state().doc.settings.blend_mm, 5.0);
-        assert_eq!(h.state().undo.len(), undo + 1);
-        let svg = h.state().doc.to_svg().unwrap();
+        assert!(h.state().ed.doc.settings.connect_mm > 15.0);
+        assert_eq!(h.state().ed.doc.settings.blend_mm, 5.0);
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
+        let svg = h.state().ed.doc.to_svg().unwrap();
         assert!(svg.contains("connect=") && svg.contains("blend=5"), "{svg}");
         // It opens on what the design has, and takes it down again (the
         // only place it's set): the cut is back.
@@ -639,12 +614,12 @@ mod tests {
         h.run_steps(4);
         h.state_mut().plan_now();
         h.run_steps(1);
-        assert_eq!(h.state().doc.settings.connect_mm, 0.0);
-        assert_eq!(h.state().doc.settings.blend_mm, 0.0);
-        assert_eq!(h.state().design.trim_count(), 1);
+        assert_eq!(h.state().ed.doc.settings.connect_mm, 0.0);
+        assert_eq!(h.state().ed.doc.settings.blend_mm, 0.0);
+        assert_eq!(h.state().ed.design.trim_count(), 1);
         // Undo: sewn across again.
         h.state_mut().run_action(Action::Undo);
         h.run_steps(4);
-        assert!(h.state().doc.settings.connect_mm > 15.0);
+        assert!(h.state().ed.doc.settings.connect_mm > 15.0);
     }
 }

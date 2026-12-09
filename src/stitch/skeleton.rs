@@ -378,11 +378,28 @@ impl Grid {
         let w = (b.width() / px).ceil() as usize + 5;
         let h = (b.height() / px).ceil() as usize + 5;
         let mut on = vec![false; w * h];
+        // Bucket edges by the scanline rows they span so each row only
+        // intersects crossing edges instead of the entire outline.
+        let mut by_row: Vec<Vec<(P, P)>> = vec![Vec::new(); h];
+        for (_, _, p, q) in outline.edges() {
+            if (p.y - q.y).abs() == 0.0 {
+                continue;
+            }
+            let (y0, y1) = (p.y.min(q.y), p.y.max(q.y));
+            let r0 = ((y0 - origin.y) / px - 0.5).floor().max(0.0) as usize;
+            let r1 = (((y1 - origin.y) / px - 0.5).ceil() as isize).min(h as isize - 1);
+            if r1 < r0 as isize {
+                continue;
+            }
+            for row in by_row.iter_mut().take(r1 as usize + 1).skip(r0) {
+                row.push((p, q));
+            }
+        }
         let mut xs: Vec<f64> = Vec::new();
-        for j in 0..h {
+        for (j, edges) in by_row.iter().enumerate() {
             let y = origin.y + (j as f64 + 0.5) * px;
             xs.clear();
-            for (_, _, p, q) in outline.edges() {
+            for &(p, q) in edges {
                 if (p.y <= y) != (q.y <= y) {
                     xs.push(p.x + (y - p.y) / (q.y - p.y) * (q.x - p.x));
                 }

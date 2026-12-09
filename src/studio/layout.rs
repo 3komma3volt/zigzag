@@ -2,140 +2,36 @@
 //! handles, numeric position and size, mirror, duplicate, copy/paste, nudge.
 //! Every finished gesture is one undo step written into the SVG.
 //!
+//! The Selection tool's dragging, scaling, turning and copying are the
+//! editor's (`zigzag::editor::tools::layout`); what's here is the rest,
+//! and the studio's calls into those.
+//!
 //! The gestures follow Illustrator: corner handles scale freely and Shift
 //! keeps proportions, Option scales from the center, Shift constrains moves
 //! to 45°, Option-drag moves a copy, just outside a corner rotates, smart
 //! guides snap to other objects and the hoop, and ⌘D repeats the last
 //! transform (Transform Again).
 
-use crate::app::{Studio, shape_bounds};
+use crate::app::Studio;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
 use zigzag::document::{Document, Fragment};
 use zigzag::geom::{
-    Affine, Bounds, IDENTITY, P, affine_mul, rotate_about, scale_about, translation,
+    Affine, Bounds, P, affine_mul, rotate_about, scale_about, translation,
 };
 use zigzag::i18n::tr;
 use zigzag::{tr, trn};
 
-/// Stable object identity. Stitch-only tools continue to ask for shape indices;
-/// layout tools carry both kinds without inventing stitch shapes for images.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum SelectionId {
-    Shape(usize),
-    Image(String),
-}
-
-/// Grab handles on the selection box. Scale handles carry which sides move.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Handle {
-    /// (-1, 0, 1) per axis: the side being dragged.
-    Scale(i8, i8),
-    Rotate,
-}
-
-#[derive(Clone, Debug)]
-pub enum DragMode {
-    Move,
-    Scale { handle: (i8, i8), bounds: Bounds },
-    Rotate { center: P },
-}
-
-/// A canvas gesture in progress, previewed live and committed on release.
-pub struct Drag {
-    pub mode: DragMode,
-    /// Pointer position where the drag started (design units).
-    pub start: P,
-    /// The document before the gesture.
-    pub base: Document,
-    pub indices: Vec<usize>,
-    pub images: Vec<String>,
-    /// Every object the gesture carries: those, and the other half of
-    /// each one's element (a shape's outline goes where the shape goes,
-    /// selected with it or not).
-    pub carried: Vec<usize>,
-    /// The plan on show has been split so that what's carried is in
-    /// blocks of its own (see `update_drag`).
-    pub split: bool,
-    pub m: Affine,
-    /// The selection's bounds when the gesture started.
-    pub bounds: Bounds,
-    /// What smart guides snap to: other objects' bounds, and the hoop.
-    pub targets: Vec<Bounds>,
-    /// Smart guide lines to draw (design units).
-    pub guides: Vec<(P, P)>,
-    /// Option is held during a move (or the Rotate tool's turn): release
-    /// drops a copy.
-    pub copy: bool,
-    /// The Rotate tool's gesture, not the selection box's rotate corner:
-    /// Option leaves a turned copy, and Transform Again repeats it about
-    /// the same point.
-    pub tool: bool,
-}
-
-/// Modifier keys during a canvas gesture.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DragMods {
-    /// Keep proportions (scale), 45° steps (move, rotate).
-    pub shift: bool,
-    /// Scale from the center; move a copy.
-    pub alt: bool,
-    /// Snap to smart guides.
-    pub snap: bool,
-    /// Snap distance (design units).
-    pub tol: f64,
-}
-
-/// The last transform, for Transform Again (⌘D).
-#[derive(Clone, Debug)]
-pub struct LastTransform {
-    pub m: Affine,
-    /// Selection bounds it was applied to; replays follow the selection.
-    pub from: Bounds,
-    /// It made a copy (Option-drag, Duplicate).
-    pub copy: bool,
-    /// A turn about the Rotate tool's reference point: replays keep that
-    /// point (as VectorCraft's Transform Again repeats the matrix) rather
-    /// than following the selection, so copies go round it.
-    pub fixed: bool,
-}
+pub use zigzag::editor::selection::SelectionId;
 
 /// Paste offset so a duplicate doesn't land exactly on its original (units).
-pub const DUPLICATE_OFFSET: f64 = 30.0;
 
-/// Where a paste puts what it pastes (see [`Studio::paste_at`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PasteAt {
-    /// A step down and right of where it was copied, and of the last paste.
-    Offset,
-    /// Where it was copied, sewn last.
-    InPlace,
-    /// Where it was copied, sewn just after the selection.
-    Front,
-    /// Where it was copied, sewn just before the selection.
-    Back,
-}
+pub use zigzag::editor::tools::layout::{DUPLICATE_OFFSET, PasteAt};
 
 /// Room left on each side when fitting artwork to the hoop (mm).
 pub const HOOP_MARGIN_MM: f64 = 2.0;
 
-/// Cached selection indices and bounds, invalidated whenever selection,
-/// document revision, shape count, or any `(index, uid)` pair changes.
-pub(crate) struct SelMemo {
-    selected: Option<usize>,
-    multi: Vec<usize>,
-    shapes_len: usize,
-    doc_rev: u64,
-    pairs: Vec<(usize, usize)>,
-    indices: Vec<usize>,
-    bounds: Option<Bounds>,
-}
-
 #[derive(Default, Clone)]
 pub struct LayoutState {
-    pub multi: Vec<usize>,
-    /// SVG image identities in the ordinary object selection. Shape identities
-    /// remain stable uids; image identities are stable SVG element ids.
-    pub images: Vec<String>,
     /// The Pathfinder operation applied last, for Repeat Pathfinder.
     pub last_pathfinder: Option<zigzag::document::Pathfinder>,
     /// The task bar's outline row is tucked away (the outline itself is
@@ -165,18 +61,17 @@ pub struct LayoutState {
     /// its layers is here, so it stays open as they're reordered, and a
     /// layer that joins it is in an open run.
     pub open_runs: std::collections::HashMap<String, std::collections::HashSet<usize>>,
-    /// Groups entered by double-clicking (Illustrator's isolation mode),
-    /// outermost first. Clicks select inside the innermost one.
-    pub isolated: Vec<String>,
     /// The status line saying which group is entered, as it was set (so
     /// leaving clears it, and not a newer one, in any language).
     pub group_status: Option<String>,
-    /// For Transform Again.
-    pub last: Option<LastTransform>,
     /// The Offset Path window, when open: the distance (mm).
     pub offset_dialog: Option<f64>,
     /// The Round Corners window, when open.
     pub corner_dialog: Option<CornerDialog>,
+    /// The Convert Threads window, when open.
+    pub convert_dialog: Option<crate::thread_match::ConvertDialog>,
+    /// The Recolor Artwork window, when open.
+    pub recolor_dialog: Option<crate::recolor_artwork::RecolorDialog>,
     /// The Simplify window, when open.
     pub simplify_dialog: Option<crate::path_tools::SimplifyDialog>,
     /// A Distort & Transform window, when open.
@@ -205,57 +100,6 @@ pub struct CornerDialog {
     pub only: Vec<zigzag::bezier::AnchorRef>,
     pub shown: Option<(f64, zigzag::bezier::CornerKind)>,
     pub cut: usize,
-}
-
-/// Snap `vals` (positions on one axis that move together) to the nearest
-/// target line within `tol`: (shift to apply, the line snapped to, target).
-fn snap_axis(
-    vals: [f64; 3],
-    targets: &[Bounds],
-    x_axis: bool,
-    tol: f64,
-) -> Option<(f64, f64, usize)> {
-    let mut best: Option<(f64, f64, usize)> = None;
-    for (k, t) in targets.iter().enumerate() {
-        let lines = if x_axis {
-            [t.min.x, t.center().x, t.max.x]
-        } else {
-            [t.min.y, t.center().y, t.max.y]
-        };
-        for l in lines {
-            for v in vals {
-                let d = l - v;
-                if d.abs() <= tol && best.is_none_or(|(b, _, _)| d.abs() < b.abs()) {
-                    best = Some((d, l, k));
-                }
-            }
-        }
-    }
-    best
-}
-
-/// A guide line through `at` on one axis, spanning `a` and `b`.
-fn guide(at: f64, x_axis: bool, a: &Bounds, b: &Bounds) -> (P, P) {
-    if x_axis {
-        let (lo, hi) = (a.min.y.min(b.min.y), a.max.y.max(b.max.y));
-        (P::new(at, lo), P::new(at, hi))
-    } else {
-        let (lo, hi) = (a.min.x.min(b.min.x), a.max.x.max(b.max.x));
-        (P::new(lo, at), P::new(hi, at))
-    }
-}
-
-fn moved(b: &Bounds, m: Affine) -> Bounds {
-    let mut out = Bounds::empty();
-    for p in [
-        b.min,
-        b.max,
-        P::new(b.min.x, b.max.y),
-        P::new(b.max.x, b.min.y),
-    ] {
-        out.add(zigzag::geom::affine_apply(m, p));
-    }
-    out
 }
 
 /// The Transform panel's reference point of `b`.
@@ -396,18 +240,9 @@ pub fn panel_transform(b: &Bounds, r: (i8, i8), at: P, w: f64, h: f64) -> Affine
     affine_mul(translation(at - rp), scale_about(rp, sx, sy))
 }
 
-/// Whether the objects at `members` are one thing drawn: a single object,
-/// or a shape and its outline (one element of the artwork, sewn as two).
-/// A group holding only that is "a group of one".
-pub fn one_thing(shapes: &[zigzag::svg::Shape], members: &[usize]) -> bool {
-    match members {
-        [] | [_] => true,
-        [first, rest @ ..] => {
-            let id = &shapes[*first].id;
-            !id.is_empty() && rest.iter().all(|&i| shapes[i].id == *id)
-        }
-    }
-}
+pub use zigzag::editor::selection::one_thing;
+#[allow(unused_imports)]
+pub use zigzag::editor::tools::layout::*;
 
 impl Studio {
     /// Open the groups that a document just opened would show in Layers as
@@ -415,7 +250,7 @@ impl Studio {
     /// while a group holds nothing but another. (A design that is one group
     /// is otherwise a list of one row, with every layer a click away.)
     pub fn open_lone_groups(&mut self) {
-        let shapes = &self.doc.shapes;
+        let shapes = &self.ed.doc.shapes;
         let mut members: std::collections::HashMap<&str, Vec<usize>> =
             std::collections::HashMap::new();
         for (i, s) in shapes.iter().enumerate() {
@@ -458,44 +293,17 @@ impl Studio {
 
     /// Objects in group `g`, in sewing order.
     pub fn group_members(&self, g: &str) -> Vec<usize> {
-        (0..self.doc.shapes.len())
-            .filter(|&i| self.doc.shapes[i].groups.iter().any(|x| x == g))
-            .collect()
+        self.ed.group_members(g)
     }
 
-    /// The objects of group `g` sewn one after another with object `i`
-    /// among them: all of the group, unless other objects are sewn between
-    /// its own. Then it's listed in Layers as a group for each such run,
-    /// and a run is what a click selects, as it's what the list shows: a
-    /// background sewn first doesn't take with it waves sewn last, for
-    /// having been added to the design together.
+    /// The run of group `g` that object `i` is sewn in (see `Editor::group_run`).
     pub fn group_run(&self, g: &str, i: usize) -> Vec<usize> {
-        let shapes = &self.doc.shapes;
-        let within = |j: usize| shapes[j].groups.iter().any(|x| x == g);
-        if i >= shapes.len() || !within(i) {
-            return Vec::new();
-        }
-        let (mut lo, mut hi) = (i, i);
-        while lo > 0 && within(lo - 1) {
-            lo -= 1;
-        }
-        while hi + 1 < shapes.len() && within(hi + 1) {
-            hi += 1;
-        }
-        (lo..=hi).collect()
+        self.ed.group_run(g, i)
     }
 
-    /// The group object `i` shows in, in Layers: the innermost it's in that
-    /// isn't a group of one (which is listed as its object).
+    /// The group object `i` shows in, in Layers (see `Editor::shown_group`).
     pub fn shown_group(&self, i: usize) -> Option<String> {
-        self.doc
-            .shapes
-            .get(i)?
-            .groups
-            .iter()
-            .rev()
-            .find(|g| !one_thing(&self.doc.shapes, &self.group_members(g)))
-            .cloned()
+        self.ed.shown_group(i)
     }
 
     /// Whether the Layers row of group `g` over object `i` is open: the
@@ -510,7 +318,7 @@ impl Studio {
         };
         self.group_run(g, i)
             .iter()
-            .any(|&m| open.contains(&self.doc.shapes[m].uid))
+            .any(|&m| open.contains(&self.ed.doc.shapes[m].uid))
     }
 
     /// Open or close the Layers row of group `g` over object `i`: that
@@ -518,7 +326,7 @@ impl Studio {
     pub fn toggle_run(&mut self, g: &str, i: usize) {
         let was = self.run_open(g, i);
         let uids = |s: &Studio, of: Vec<usize>| -> Vec<usize> {
-            of.into_iter().map(|m| s.doc.shapes[m].uid).collect()
+            of.into_iter().map(|m| s.ed.doc.shapes[m].uid).collect()
         };
         // Open as a whole till now: each run on its own from here.
         if self.layout.expanded.remove(g) {
@@ -540,13 +348,13 @@ impl Studio {
         // Each group's first element, and whether it has another.
         let mut seen: std::collections::HashMap<&str, (&str, bool)> =
             std::collections::HashMap::new();
-        for s in &self.doc.shapes {
+        for s in &self.ed.doc.shapes {
             for g in &s.groups {
                 let e = seen.entry(g.as_str()).or_insert((s.id.as_str(), false));
                 e.1 |= e.0 != s.id || s.id.is_empty();
             }
         }
-        of.iter().filter_map(|&i| self.doc.shapes.get(i)).any(|s| {
+        of.iter().filter_map(|&i| self.ed.doc.shapes.get(i)).any(|s| {
             s.groups
                 .iter()
                 .any(|g| seen.get(g.as_str()).is_some_and(|e| e.1))
@@ -555,173 +363,57 @@ impl Studio {
 
     /// The entered group, if any.
     pub fn scope(&self) -> Option<&str> {
-        self.layout.isolated.last().map(String::as_str)
+        self.ed.scope()
     }
 
     /// Whether object `i` is inside the entered group (always, if none).
     pub fn in_scope(&self, i: usize) -> bool {
-        match self.scope() {
-            None => i < self.doc.shapes.len(),
-            Some(g) => self
-                .doc
-                .shapes
-                .get(i)
-                .is_some_and(|s| s.groups.iter().any(|x| x == g)),
-        }
+        self.ed.in_scope(i)
     }
 
-    /// The group a click on object `i` selects: its outermost group inside
-    /// the entered group (or at the top level). None: the object stands alone.
+    /// The group a click on object `i` selects (see `Editor::click_group`).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn click_group(&self, i: usize) -> Option<String> {
-        let groups = &self.doc.shapes.get(i)?.groups;
-        let start = match self.scope() {
-            None => 0,
-            Some(g) => groups.iter().position(|x| x == g)? + 1,
-        };
-        // A group of one (Illustrator often wraps each object, and names it
-        // with stitch settings) is just the object.
-        groups[start..]
-            .iter()
-            .find(|g| !one_thing(&self.doc.shapes, &self.group_members(g)))
-            .cloned()
+        self.ed.click_group(i)
     }
 
-    /// [`Studio::click_group`] for each of `idx`, the groups looked through
-    /// once for them all (a Select All is hundreds of objects, asked about
-    /// whenever the menus are brought up to date).
+    /// [`Studio::click_group`] for each of `idx` (see `Editor::click_groups`).
     pub fn click_groups(&self, idx: &[usize]) -> Vec<Option<String>> {
-        let shapes = &self.doc.shapes;
-        // Each group: its first member's id, how many members, and whether
-        // they're one thing (see `one_thing`).
-        let mut seen: std::collections::HashMap<&str, (&str, usize, bool)> = Default::default();
-        for s in shapes {
-            for g in &s.groups {
-                let e = seen.entry(g.as_str()).or_insert((s.id.as_str(), 0, true));
-                e.1 += 1;
-                if e.1 > 1 && (e.0.is_empty() || e.0 != s.id) {
-                    e.2 = false;
-                }
-            }
-        }
-        let scope = self.scope();
-        idx.iter()
-            .map(|&i| {
-                let groups = &shapes.get(i)?.groups;
-                let start = match scope {
-                    None => 0,
-                    Some(g) => groups.iter().position(|x| x == g)? + 1,
-                };
-                groups[start..]
-                    .iter()
-                    .find(|g| seen.get(g.as_str()).is_some_and(|e| !e.2))
-                    .cloned()
-            })
-            .collect()
+        self.ed.click_groups(idx)
     }
 
-    /// The selection as what its settings are for: every selected object
-    /// but an outline whose own shape is selected too (clicked as one
-    /// group, or caught in one selection box). Such an outline goes where
-    /// its shape goes, but the stitch type and thread shown and set are the
-    /// shape's; the outline's are its own, in the task bar's second row.
+    /// The selection as what its settings are for (see `Editor::subjects`).
     pub fn subjects(&self) -> Vec<usize> {
-        let sel = self.sel_indices();
-        if sel.len() < 2 {
-            return sel;
-        }
-        // (One pass, whatever is selected: a Select All is hundreds.)
-        let shapes = &self.doc.shapes;
-        let filled: std::collections::HashSet<&str> = sel
-            .iter()
-            .filter(|&&i| self.takes_outline(i))
-            .map(|&i| shapes[i].id.as_str())
-            .collect();
-        sel.iter()
-            .copied()
-            .filter(|&i| {
-                !(shapes[i].part == zigzag::svg::Part::Stroke
-                    && filled.contains(shapes[i].id.as_str()))
-            })
-            .collect()
+        self.ed.subjects()
     }
 
-    /// Select object `i` the way a click does: its whole group (the run of
-    /// it that `i` is sewn in: see `group_run`), unless `direct`
-    /// (⌘-click). `add` (Shift) adds to or removes from the selection.
+    /// Select object `i` the way a click does (see `Editor::click_select`).
     /// Clicking outside the entered group leaves it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn click_select(&mut self, i: usize, add: bool, direct: bool) {
-        if !self.in_scope(i) {
-            self.exit_isolation();
+        if self.ed.click_select(i, add, direct) {
+            self.clear_group_status();
         }
-        let pick = match (direct, self.click_group(i)) {
-            (false, Some(g)) => self.group_run(&g, i),
-            _ => vec![i],
-        };
-        if !add {
-            self.set_selection(&pick);
-            return;
-        }
-        let mut sel = self.sel_indices();
-        if pick.iter().all(|j| sel.contains(j)) {
-            sel.retain(|j| !pick.contains(j));
-        } else {
-            sel.extend(
-                pick.into_iter()
-                    .filter(|j| !sel.contains(j))
-                    .collect::<Vec<_>>(),
-            );
-        }
-        let images = std::mem::take(&mut self.layout.images);
-        self.set_selection(&sel);
-        self.layout.images = images;
-    }
-
-    /// Double-click on object `i`: go one level into its group, so clicks
-    /// and drags work on the pieces inside, and select the piece clicked.
-    pub fn enter_group(&mut self, i: usize) {
-        if !self.in_scope(i) {
-            self.exit_isolation();
-        }
-        if let Some(g) = self.click_group(i) {
-            self.layout.expanded.insert(g.clone());
-            self.status = tr!(
-                "Editing group \"{group}\". Press Esc or double-click empty canvas to leave it.",
-                group = self.group_label(&g)
-            );
-            self.layout.group_status = Some(self.status.clone());
-            self.layout.isolated.push(g);
-        }
-        self.click_select(i, false, false);
     }
 
     /// Leave the innermost entered group, selecting it. False if none.
     pub fn exit_group(&mut self) -> bool {
-        let Some(g) = self.layout.isolated.pop() else {
+        if self.ed.exit_group().is_none() {
             return false;
-        };
-        let members = self.group_members(&g);
-        self.set_selection(&members);
+        }
         match self.scope() {
             Some(outer) => {
-                self.status = tr!("Editing group \"{group}\".", group = self.group_label(outer));
-                self.layout.group_status = Some(self.status.clone());
+                self.ws.status = tr!("Editing group \"{group}\".", group = self.group_label(outer));
+                self.layout.group_status = Some(self.ws.status.clone());
             }
             None => self.clear_group_status(),
         }
         true
     }
 
-    /// Leave every entered group.
-    pub fn exit_isolation(&mut self) {
-        if !self.layout.isolated.is_empty() {
-            self.layout.isolated.clear();
-            self.clear_group_status();
-        }
-    }
-
-    fn clear_group_status(&mut self) {
-        if self.layout.group_status.take().as_ref() == Some(&self.status) {
-            self.status.clear();
+    pub(crate) fn clear_group_status(&mut self) {
+        if self.layout.group_status.take().as_ref() == Some(&self.ws.status) {
+            self.ws.status.clear();
         }
     }
 
@@ -729,244 +421,47 @@ impl Studio {
     /// isolation when the selection moved outside it (e.g. from the Objects
     /// panel).
     pub fn tidy_isolation(&mut self) {
-        if self.layout.isolated.is_empty() {
-            return;
-        }
-        if let Some(k) = self
-            .layout
-            .isolated
-            .iter()
-            .position(|g| !self.doc.shapes.iter().any(|s| s.groups.contains(g)))
-        {
-            self.layout.isolated.truncate(k);
-        }
-        if self.sel_indices().iter().any(|&i| !self.in_scope(i)) {
-            self.exit_isolation();
+        if self.ed.tidy_isolation() {
+            self.clear_group_status();
         }
     }
 
-    /// Readable name for a group id.
+    /// Readable name for a group id (see `Editor::group_label`).
     pub fn group_label(&self, g: &str) -> String {
-        if let Some(name) = self.doc.group_name(g) {
-            return name.to_string();
-        }
-        let words = zigzag::svg::name_words(g);
-        if words.is_empty() {
-            "Group".into()
-        } else {
-            words.join(" ")
-        }
+        self.ed.group_label(g)
     }
 
-    fn sel_memo_valid(&self, m: &SelMemo) -> bool {
-        m.selected == self.selected
-            && m.shapes_len == self.doc.shapes.len()
-            && m.doc_rev == self.doc.rev()
-            && m.multi == self.layout.multi
-            && m.pairs
-                .iter()
-                .all(|&(i, uid)| self.doc.shapes.get(i).is_some_and(|s| s.uid == uid))
-    }
-
-    /// Whether at least one object is selected (fast check without allocating
-    /// the full index list when a primary selection exists).
+    /// Whether at least one object or image is selected.
     pub fn has_selection(&self) -> bool {
-        if !self.selected_images().is_empty() {
-            return true;
-        }
-        if let Some(m) = self.sel_memo.borrow().as_ref()
-            && self.sel_memo_valid(m)
-        {
-            return !m.indices.is_empty();
-        }
-        if self.sel_index().is_some() {
-            return true;
-        }
-        if self.layout.multi.is_empty() {
-            return false;
-        }
-        !self.sel_indices().is_empty()
+        !self.selected_images().is_empty() || self.ed.has_selected_objects()
     }
 
     /// Every selected object (primary first, then the rest), as indices.
     pub fn sel_indices(&self) -> Vec<usize> {
-        if let Some(m) = self.sel_memo.borrow().as_ref()
-            && self.sel_memo_valid(m)
-        {
-            return m.indices.clone();
-        }
-        let mut out: Vec<usize> = self.sel_index().into_iter().collect();
-        if !self.layout.multi.is_empty() {
-            // One pass over the objects (a Select All of a traced design is
-            // hundreds of them), not one per selected object.
-            let at: std::collections::HashMap<usize, usize> = self
-                .doc
-                .shapes
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (s.uid, i))
-                .collect();
-            let mut seen: std::collections::HashSet<usize> = out.iter().copied().collect();
-            for uid in &self.layout.multi {
-                if let Some(&i) = at.get(uid)
-                    && seen.insert(i)
-                {
-                    out.push(i);
-                }
-            }
-        }
-        let pairs: Vec<(usize, usize)> = out
-            .iter()
-            .map(|&i| (i, self.doc.shapes[i].uid))
-            .collect();
-        *self.sel_memo.borrow_mut() = Some(SelMemo {
-            selected: self.selected,
-            multi: self.layout.multi.clone(),
-            shapes_len: self.doc.shapes.len(),
-            doc_rev: self.doc.rev(),
-            pairs,
-            indices: out.clone(),
-            bounds: None,
-        });
-        out
+        self.ed.sel_indices()
     }
 
     pub fn set_selection(&mut self, indices: &[usize]) {
-        self.select_index(indices.first().copied());
-        self.layout.multi = indices
-            .iter()
-            .skip(1)
-            .filter_map(|&i| self.doc.shapes.get(i))
-            .map(|s| s.uid)
-            .collect();
+        self.ed.set_selection(indices);
     }
 
     /// Shift-click: add or remove an object from the selection.
     pub fn toggle_selected(&mut self, i: usize) {
-        let mut sel = self.sel_indices();
-        if let Some(k) = sel.iter().position(|&j| j == i) {
-            sel.remove(k);
-        } else {
-            sel.push(i);
-        }
-        let images = std::mem::take(&mut self.layout.images);
-        self.set_selection(&sel);
-        self.layout.images = images;
+        self.ed.toggle_selected(i);
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn selection_ids(&self) -> Vec<SelectionId> {
-        let mut ids: Vec<_> = self
-            .sel_indices()
-            .into_iter()
-            .map(|i| SelectionId::Shape(self.doc.shapes[i].uid))
-            .collect();
-        ids.extend(
-            self.image_placements()
-                .iter()
-                .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
-                .map(|i| SelectionId::Image(i.id.clone())),
-        );
-        ids
+        self.ed.selection_ids()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_selection_ids(&mut self, ids: &[SelectionId]) {
-        let indices: Vec<_> = ids
-            .iter()
-            .filter_map(|id| match id {
-                SelectionId::Shape(uid) => self.doc.shapes.iter().position(|s| s.uid == *uid),
-                SelectionId::Image(_) => None,
-            })
-            .collect();
-        self.set_selection(&indices);
-        self.layout.images = ids
-            .iter()
-            .filter_map(|id| match id {
-                SelectionId::Image(id) => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
+        self.ed.set_selection_ids(ids)
     }
 
     pub fn selected_images(&self) -> Vec<String> {
-        if self.layout.images.is_empty() {
-            return Vec::new();
-        }
-        self.image_placements()
-            .iter()
-            .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
-            .map(|i| i.id.clone())
-            .collect()
-    }
-
-    pub fn selection_bounds(&self) -> Bounds {
-        if !self.layout.images.is_empty() {
-            let mut b = Bounds::empty();
-            for i in self.sel_indices() {
-                let sb = shape_bounds(&self.doc.shapes[i]);
-                if !sb.is_empty() {
-                    b.add(sb.min);
-                    b.add(sb.max);
-                }
-            }
-            for image in self
-                .image_placements()
-                .iter()
-                .filter(|i| !i.hidden && !i.locked && self.layout.images.contains(&i.id))
-            {
-                for mut p in image.corners {
-                    if let Some(drag) = &self.drag
-                        && drag.images.contains(&image.id)
-                    {
-                        p = zigzag::geom::affine_apply(drag.m, p);
-                    }
-                    b.add(p);
-                }
-            }
-            return b;
-        }
-        // (A preview that's drawn into the shapes alone leaves the
-        // document's revision as it was: a corner being dragged, a
-        // Distort & Transform window.)
-        let bypass = self.drag.is_some()
-            || self.dirty
-            || self.path_edit.drag.is_some()
-            || self.layout.distort_dialog.is_some();
-        if !bypass
-            && let Some(m) = self.sel_memo.borrow().as_ref()
-            && self.sel_memo_valid(m)
-            && let Some(b) = m.bounds
-        {
-            return b;
-        }
-        let indices = self.sel_indices();
-        let mut b = Bounds::empty();
-        for i in indices {
-            let sb = shape_bounds(&self.doc.shapes[i]);
-            if !sb.is_empty() {
-                b.add(sb.min);
-                b.add(sb.max);
-            }
-        }
-        if let Some(m) = self.sel_memo.borrow_mut().as_mut() {
-            m.bounds = if bypass { None } else { Some(b) };
-        }
-        b
-    }
-
-    /// Bounds of objects as sewn: stroke widths included.
-    pub fn art_bounds(&self, idx: &[usize]) -> Bounds {
-        let mut b = Bounds::empty();
-        for &i in idx {
-            let s = &self.doc.shapes[i];
-            let sb = shape_bounds(s);
-            if sb.is_empty() {
-                continue;
-            }
-            let r = zigzag::design::line_reach(s);
-            b.add(sb.min - P::new(r, r));
-            b.add(sb.max + P::new(r, r));
-        }
-        b
+        self.ed.selected_images()
     }
 
     /// Scale the selection (everything, if nothing is selected) to fill the
@@ -975,7 +470,7 @@ impl Studio {
     pub fn fit_to_hoop(&mut self, only_shrink: bool) -> Option<f64> {
         let had_sel = self.has_selection();
         if !had_sel {
-            let all: Vec<usize> = (0..self.doc.shapes.len()).collect();
+            let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
             self.set_selection(&all);
         }
         let idx = self.sel_indices();
@@ -1028,7 +523,7 @@ impl Studio {
             }) {
                 Ok(()) => true,
                 Err(e) => {
-                    self.status = tr!("Couldn't change it: {error}", error = format!("{e:#}"));
+                    self.ws.status = tr!("Couldn't change it: {error}", error = format!("{e:#}"));
                     false
                 }
             }
@@ -1042,7 +537,7 @@ impl Studio {
             crate::units::fmt_size(b.width() * s, b.height() * s),
             crate::units::fmt_size(hw * 10.0, hh * 10.0),
         );
-        self.status = if had_sel {
+        self.ws.status = if had_sel {
             tr!(
                 "Scaled the selection to {percent}% ({size}) to fit the {hoop} hoop.",
                 percent = percent,
@@ -1060,143 +555,12 @@ impl Studio {
         Some(s)
     }
 
-    /// Transform the selection by `m` (design units) as one undo step.
-    pub fn transform_selected(&mut self, m: Affine, what: &str) -> bool {
-        let idx = self.sel_indices();
-        let images = self.selected_images();
-        if (idx.is_empty() && images.is_empty()) || m == IDENTITY {
-            return false;
-        }
-        let selection = self.selection_ids();
-        let from = self.selection_bounds();
-        match self.structural(|d| {
-            if !idx.is_empty() {
-                d.transform(&idx, m)?;
-            }
-            if !images.is_empty() {
-                d.transform_images(&images, m)?;
-            }
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.status = did(what, &self.selection_label(idx.len() + images.len()));
-                self.set_selection_ids(&selection);
-                self.layout.last = Some(LastTransform {
-                    m,
-                    from,
-                    copy: false,
-                    fixed: false,
-                });
-                true
-            }
-            Err(e) => {
-                self.status = tr!("Couldn't change it: {error}", error = format!("{e:#}"));
-                false
-            }
-        }
-    }
-
     pub(crate) fn restore_selection(&mut self, uids: &[usize]) {
-        let idx: Vec<usize> = uids
-            .iter()
-            .filter_map(|u| self.doc.shapes.iter().position(|s| s.uid == *u))
-            .collect();
-        self.set_selection(&idx);
-    }
-
-    fn selection_label(&self, n: usize) -> String {
-        match (n, self.sel_index()) {
-            (1, Some(i)) => self
-                .names
-                .get(i)
-                .cloned()
-                .unwrap_or_else(|| tr("object").into()),
-            _ => trn!("{n} object", "{n} objects", n = n),
-        }
+        self.ed.restore_selection(uids);
     }
 
     pub fn duplicate_selected(&mut self) {
         self.copy_selection_by(P::new(DUPLICATE_OFFSET, DUPLICATE_OFFSET), "Duplicated");
-    }
-
-    /// Copy the selection, shifted by `d` (design units), and select the copy.
-    pub fn copy_selection_by(&mut self, d: P, what: &str) -> bool {
-        let idx = self.sel_indices();
-        if idx.is_empty() {
-            return false;
-        }
-        let from = self.selection_bounds();
-        let label = self.selection_label(idx.len());
-        let mut new = Vec::new();
-        match self.structural(|doc| {
-            new = doc.duplicate(&idx, d)?;
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.status = did(what, &label);
-                self.set_selection(&new);
-                self.layout.last = Some(LastTransform {
-                    m: translation(d),
-                    from,
-                    copy: true,
-                    fixed: false,
-                });
-                true
-            }
-            Err(e) => {
-                self.status = tr!("Couldn't duplicate: {error}", error = format!("{e:#}"));
-                false
-            }
-        }
-    }
-
-    /// Leave the selection where it is and add a copy of it transformed by
-    /// `m` (design units), selected: one undo step. (A rotated copy; a
-    /// copy that only moves is [`Self::copy_selection_by`].)
-    pub fn copy_selection_with(&mut self, m: Affine, what: &str) -> bool {
-        let idx = self.sel_indices();
-        if idx.is_empty() {
-            return false;
-        }
-        let from = self.selection_bounds();
-        let label = self.selection_label(idx.len());
-        let mut new = Vec::new();
-        match self.structural(|doc| {
-            let made = doc.duplicate(&idx, P::default())?;
-            let uids: Vec<usize> = made.iter().map(|&i| doc.shapes[i].uid).collect();
-            // (Lettering, live corners and fill angles turn as they do
-            // for any transform.)
-            doc.transform(&made, m)?;
-            new = uids
-                .iter()
-                .filter_map(|u| doc.shapes.iter().position(|s| s.uid == *u))
-                .collect();
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.status = did(what, &label);
-                self.set_selection(&new);
-                self.layout.last = Some(LastTransform {
-                    m,
-                    from,
-                    copy: true,
-                    fixed: false,
-                });
-                true
-            }
-            Err(e) => {
-                self.status = tr!("Couldn't copy: {error}", error = format!("{e:#}"));
-                false
-            }
-        }
-    }
-
-    /// The transform just made was a turn about the Rotate tool's
-    /// reference point: Transform Again repeats it about that point.
-    pub(crate) fn keep_last_fixed(&mut self) {
-        if let Some(l) = &mut self.layout.last {
-            l.fixed = true;
-        }
     }
 
     /// What a Pathfinder operation takes from the selection: each object,
@@ -1254,7 +618,7 @@ impl Studio {
                 let objects = |k: usize| trn!("{n} object", "{n} objects", n = k);
                 // (`Pathfinder::label` is a key too: translated here.)
                 let name = tr(op.label());
-                self.status = match op.shape_op() {
+                self.ws.status = match op.shape_op() {
                     Some(_) => tr!(
                         "{operation}: {objects} into one shape.",
                         operation = name,
@@ -1276,7 +640,7 @@ impl Studio {
                 } else {
                     name.to_string()
                 };
-                self.status =
+                self.ws.status =
                     tr!("Couldn't {operation}: {error}", operation = name, error = format!("{e:#}"))
             }
         }
@@ -1292,12 +656,12 @@ impl Studio {
         }) {
             Ok(()) => {
                 self.set_selection(&new);
-                self.status = tr!(
+                self.ws.status = tr!(
                     "Offset by {distance} mm (the new shape is behind).",
                     distance = format!("{mm:+.1}")
                 );
             }
-            Err(e) => self.status = tr!("Couldn't offset: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't offset: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1316,13 +680,13 @@ impl Studio {
                     self.layout.expanded.insert(g);
                 }
                 self.set_selection(&new);
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Released into {n} object, grouped. Each one has its own stitch settings now.",
                     "Released into {n} objects, grouped. Each one has its own stitch settings now.",
                     n = new.len()
                 );
             }
-            Err(e) => self.status = tr!("Couldn't release: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't release: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1335,13 +699,13 @@ impl Studio {
             Ok(())
         }) {
             Ok(()) => {
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Narrowed {n} stroke to what satin sews: a stitch right across it now.",
                     "Narrowed {n} strokes to what satin sews: a stitch right across them now.",
                     n = n
                 );
             }
-            Err(e) => self.status = tr!("Couldn't narrow: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't narrow: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1355,13 +719,13 @@ impl Studio {
             Ok(())
         }) {
             Ok(()) => {
-                self.status = trn!(
+                self.ws.status = trn!(
                     "{n} fill's rows follow its shape now. Its line is a path: the Fill Angle tool (G) and the path tools edit it.",
                     "{n} fills' rows follow their shapes now. Each line is a path: the Fill Angle tool (G) and the path tools edit it.",
                     n = n
                 );
             }
-            Err(e) => self.status = tr!("Couldn't follow the shape: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't follow the shape: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1380,13 +744,13 @@ impl Studio {
             Ok(())
         }) {
             Ok(()) => {
-                self.status = trn!(
+                self.ws.status = trn!(
                     "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it.",
                     "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them.",
                     n = n
                 );
             }
-            Err(e) => self.status = tr!("Couldn't lay the line: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't lay the line: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1399,13 +763,13 @@ impl Studio {
         }) {
             Ok(()) => {
                 self.set_selection(&new);
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Outlined {n} line into shapes.",
                     "Outlined {n} lines into shapes.",
                     n = new.len()
                 );
             }
-            Err(e) => self.status = tr!("Couldn't outline: {error}", error = format!("{e:#}")),
+            Err(e) => self.ws.status = tr!("Couldn't outline: {error}", error = format!("{e:#}")),
         }
     }
 
@@ -1419,46 +783,33 @@ impl Studio {
         }) {
             Ok(()) => {
                 self.set_selection(&new);
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Broke it into {n} satin column, sewn as before. Reorder them in Layers or reshape their rails; they stay one piece of thread while they're in one group with the same settings.",
                     "Broke it into {n} satin columns, sewn as before. Reorder them in Layers or reshape their rails; they stay one piece of thread while they're in one group with the same settings.",
                     n = new.len()
                 );
             }
             Err(e) => {
-                self.status =
+                self.ws.status =
                     tr!("Couldn't break into columns: {error}", error = format!("{e:#}"))
             }
         }
     }
 
-    /// Whether object `i` is a shape that can have an outline: a filled
-    /// shape, not a line (one already) and not text.
+    /// Whether object `i` is a shape that can have an outline.
     pub fn takes_outline(&self, i: usize) -> bool {
-        use zigzag::svg::{Geometry, Part};
-        self.doc.shapes.get(i).is_some_and(|s| {
-            s.part == Part::Fill && !s.id.is_empty() && matches!(s.geometry, Geometry::Fill { .. })
-        }) && self.doc.lettering(i).is_none()
+        self.ed.takes_outline(i)
     }
 
-    /// Shape `i`'s outline (its index among the objects), if it has one:
-    /// sewn, or switched off for now (hidden, keeping its settings).
+    /// Shape `i`'s outline (its index among the objects), if it has one.
     pub fn outline_index(&self, i: usize) -> Option<usize> {
-        if !self.takes_outline(i) {
-            return None;
-        }
-        let id = &self.doc.shapes[i].id;
-        self.doc.shapes.iter().position(|o| {
-            o.id == *id
-                && o.part == zigzag::svg::Part::Stroke
-                && o.params.kind != Some(zigzag::params::Kind::Skip)
-        })
+        self.ed.outline_index(i)
     }
 
     /// Whether shape `i` has an outline that's sewn.
     pub fn outline_on(&self, i: usize) -> bool {
         self.outline_index(i)
-            .is_some_and(|o| !self.doc.shapes[o].params.hidden())
+            .is_some_and(|o| !self.ed.doc.shapes[o].params.hidden())
     }
 
     /// Of the objects at `indices`, whether any is a shape that can have an
@@ -1474,7 +825,7 @@ impl Studio {
             return (false, false);
         }
         let sewn: std::collections::HashSet<&str> = self
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .filter(|o| {
@@ -1486,7 +837,7 @@ impl Studio {
             .collect();
         let all = shapes
             .iter()
-            .all(|&i| sewn.contains(self.doc.shapes[i].id.as_str()));
+            .all(|&i| sewn.contains(self.ed.doc.shapes[i].id.as_str()));
         (true, all)
     }
 
@@ -1506,13 +857,13 @@ impl Studio {
         let selected: Vec<usize> = self
             .sel_indices()
             .iter()
-            .filter_map(|&i| self.doc.shapes.get(i).map(|s| s.uid))
+            .filter_map(|&i| self.ed.doc.shapes.get(i).map(|s| s.uid))
             .collect();
         let (mut show, mut gone, mut add) = (Vec::new(), Vec::new(), Vec::new());
         for &i in indices.iter().filter(|&&i| self.takes_outline(i)) {
             match (on, self.outline_index(i)) {
                 (true, None) => add.push(i),
-                (true, Some(o)) if self.doc.shapes[o].params.hidden() => show.push(o),
+                (true, Some(o)) if self.ed.doc.shapes[o].params.hidden() => show.push(o),
                 (false, Some(o)) => gone.push(o),
                 _ => {}
             }
@@ -1537,7 +888,7 @@ impl Studio {
             Ok(())
         })?;
         let back: Vec<usize> = self
-            .doc
+            .ed.doc
             .shapes
             .iter()
             .enumerate()
@@ -1557,11 +908,11 @@ impl Studio {
     pub fn remove_outline_selected(&mut self) {
         let idx = self.subjects();
         match self.set_outline(&idx, false) {
-            Ok(0) => self.status = tr("No outline to remove.").into(),
-            Ok(1) => self.status = tr("Removed the outline.").into(),
-            Ok(n) => self.status = trn!("Removed {n} outline.", "Removed {n} outlines.", n = n),
+            Ok(0) => self.ws.status = tr("No outline to remove.").into(),
+            Ok(1) => self.ws.status = tr("Removed the outline.").into(),
+            Ok(n) => self.ws.status = trn!("Removed {n} outline.", "Removed {n} outlines.", n = n),
             Err(e) => {
-                self.status =
+                self.ws.status =
                     tr!("Couldn't remove the outline: {error}", error = format!("{e:#}"))
             }
         }
@@ -1572,17 +923,17 @@ impl Studio {
         let idx = self.sel_indices();
         match self.set_outline(&idx, true) {
             Ok(1) => {
-                self.status = tr("Added an outline: a running stitch round the edge. Its stitch, thread and width are in the task bar's second row.").into();
+                self.ws.status = tr("Added an outline: a running stitch round the edge. Its stitch, thread and width are in the task bar's second row.").into();
             }
             Ok(n) => {
-                self.status = trn!(
+                self.ws.status = trn!(
                     "Added {n} outline: a running stitch round the edge. Its stitch, thread and width are in the task bar's second row.",
                     "Added {n} outlines: a running stitch round the edge. Its stitch, thread and width are in the task bar's second row.",
                     n = n
                 );
             }
             Err(e) => {
-                self.status = tr!("Couldn't add an outline: {error}", error = format!("{e:#}"))
+                self.ws.status = tr!("Couldn't add an outline: {error}", error = format!("{e:#}"))
             }
         }
     }
@@ -1594,14 +945,14 @@ impl Studio {
         if indices.is_empty() {
             return;
         }
-        let only = if self.tool == crate::app::Tool::Direct && indices.len() == 1 {
-            self.path_edit.selected.clone()
+        let only = if self.ws.tool == crate::app::Tool::Direct && indices.len() == 1 {
+            self.ws.path_edit.selected.clone()
         } else {
             Vec::new()
         };
         // The radius the corners have (from their handles, or from here
         // last time), to a tenth of a millimetre; 2 mm for sharp ones.
-        let has = self.doc.corner_radius(&indices);
+        let has = self.ed.doc.corner_radius(&indices);
         let radius = has.map_or(2.0, |r| (r / 10.0 * 100.0).round() / 100.0);
         // Corners rounded already are shown as they are until the radius
         // (or the kind) is changed: opening the window and OK is no edit.
@@ -1610,7 +961,7 @@ impl Studio {
             Some(_) => {
                 let kind = zigzag::bezier::CornerKind::default();
                 let n = self
-                    .doc
+                    .ed.doc
                     .clone()
                     .round_corners(&indices, radius * 10.0, kind, &only)
                     .unwrap_or(0);
@@ -1621,7 +972,7 @@ impl Studio {
         self.layout.corner_dialog = Some(CornerDialog {
             radius,
             kind: Default::default(),
-            base: self.doc.clone(),
+            base: self.ed.doc.clone(),
             indices,
             only,
             shown,
@@ -1635,7 +986,6 @@ impl Studio {
         let Some(mut d) = self.layout.corner_dialog.take() else {
             return;
         };
-        let open = true;
         let (mut ok, mut cancel) = (false, false);
         // Modal: the preview lives in the document, so nothing else may edit
         // it until OK or Cancel (the canvas, shortcuts, menus and agent calls
@@ -1691,8 +1041,8 @@ impl Studio {
             d.cut = doc
                 .round_corners(&d.indices, d.radius * 10.0, d.kind, &d.only)
                 .unwrap_or(0);
-            self.doc = doc;
-            self.dirty = true;
+            self.ed.doc = doc;
+            self.ed.dirty = true;
             d.shown = Some((d.radius, d.kind));
         }
         let uids: Vec<usize> = d
@@ -1702,7 +1052,7 @@ impl Studio {
             .map(|s| s.uid)
             .collect();
         if ok {
-            let after = std::mem::replace(&mut self.doc, d.base.clone());
+            let after = std::mem::replace(&mut self.ed.doc, d.base.clone());
             // (Nothing changed, the radius the corners had: no undo step.)
             let changed = d.cut > 0 && after.to_svg_without_references().ok() != d.base.to_svg_without_references().ok();
             if changed {
@@ -1710,19 +1060,19 @@ impl Studio {
                     *doc = after;
                     Ok(())
                 });
-                self.status = if d.radius > 0.0 {
+                self.ws.status = if d.radius > 0.0 {
                     trn!("Rounded {n} corner.", "Rounded {n} corners.", n = d.cut)
                 } else {
                     trn!("Made {n} corner sharp.", "Made {n} corners sharp.", n = d.cut)
                 };
             }
-            self.path_edit.selected.clear();
+            self.ws.path_edit.selected.clear();
             self.restore_selection(&uids);
-            self.dirty = true;
-        } else if cancel || !open {
-            self.doc = d.base;
+            self.ed.dirty = true;
+        } else if cancel {
+            self.ed.doc = d.base;
             self.restore_selection(&uids);
-            self.dirty = true;
+            self.ed.dirty = true;
         } else {
             self.layout.corner_dialog = Some(d);
         }
@@ -1788,7 +1138,7 @@ impl Studio {
         if !self.has_selection() {
             return;
         }
-        let Some(last) = self.layout.last.clone() else {
+        let Some(last) = self.ws.last_transform.clone() else {
             self.duplicate_selected();
             return;
         };
@@ -1819,19 +1169,10 @@ impl Studio {
     }
 
     pub fn copy_selected(&mut self) {
-        let idx = self.sel_indices();
-        if idx.is_empty() {
-            return;
-        }
-        let mut doc = self.doc.clone();
-        match doc.copy(&idx) {
-            Ok(frags) => {
-                self.status = did("Copied", &self.selection_label(idx.len()));
-                self.layout.system_clipboard = Some(doc.fragments_svg(&frags));
-                self.layout.clipboard = frags;
-                self.layout.pastes = 0;
-            }
-            Err(e) => self.status = tr!("Couldn't copy: {error}", error = format!("{e:#}")),
+        if let Some((frags, svg)) = self.ws.copy_selection(&mut self.ed) {
+            self.layout.system_clipboard = Some(svg);
+            self.layout.clipboard = frags;
+            self.layout.pastes = 0;
         }
     }
 
@@ -1857,116 +1198,11 @@ impl Studio {
         if self.layout.clipboard.is_empty() {
             return;
         }
+        if at == PasteAt::Offset {
+            self.layout.pastes += 1;
+        }
         let frags = self.layout.clipboard.clone();
-        let off = match at {
-            PasteAt::Offset => {
-                self.layout.pastes += 1;
-                DUPLICATE_OFFSET * self.layout.pastes as f64
-            }
-            _ => 0.0,
-        };
-        let beside = match at {
-            PasteAt::Front | PasteAt::Back => Some(self.paste_beside(at == PasteAt::Front, &frags)),
-            _ => None,
-        };
-        let mut new = Vec::new();
-        match self.structural(|d| {
-            new = d.paste(&frags, P::new(off, off))?;
-            if let Some((before, group)) = &beside {
-                let uids: Vec<usize> = new.iter().map(|&i| d.shapes[i].uid).collect();
-                if let Some(g) = group {
-                    d.regroup(&new, Some(g))?;
-                }
-                Self::reorder(d, &uids, *before);
-                new = (0..d.shapes.len())
-                    .filter(|&i| uids.contains(&d.shapes[i].uid))
-                    .collect();
-            }
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.status =
-                    trn!("Pasted {n} object.", "Pasted {n} objects.", n = new.len());
-                self.set_selection(&new);
-            }
-            Err(e) => self.status = tr!("Couldn't paste: {error}", error = format!("{e:#}")),
-        }
-    }
-
-    /// Where Paste in Front (`front`) or in Back puts `frags`: the object
-    /// (its uid) they're sewn just before (none: last), and the group
-    /// they join.
-    ///
-    /// That's beside the last (first) of the selection, in the innermost
-    /// group it's in that isn't selected whole. What can't be put into a
-    /// group as it is (a copied group, text on a path) goes beside that
-    /// object's outermost such group instead, not into the middle of it.
-    fn paste_beside(&self, front: bool, frags: &[Fragment]) -> (Option<usize>, Option<String>) {
-        Self::paste_beside_of(&self.doc, &self.sel_indices(), front, frags)
-    }
-
-    /// [`Studio::paste_beside`] for objects `sel` of `doc`, selected or
-    /// not (an agent's copies go beside what they're copies of).
-    pub(crate) fn paste_beside_of(
-        doc: &Document,
-        sel: &[usize],
-        front: bool,
-        frags: &[Fragment],
-    ) -> (Option<usize>, Option<String>) {
-        let shapes = &doc.shapes;
-        let uid = |i: usize| shapes.get(i).map(|s| s.uid);
-        let anchor = if front { sel.iter().max() } else { sel.iter().min() };
-        let Some(&anchor) = anchor.filter(|&&i| i < shapes.len()) else {
-            return (if front { None } else { uid(0) }, None);
-        };
-        let whole = |g: &String| {
-            (0..shapes.len())
-                .filter(|&i| shapes[i].groups.contains(g))
-                .all(|i| sel.contains(&i))
-        };
-        // (A group selected whole has every group inside it selected
-        // whole: the ones that aren't come first.)
-        let open: Vec<&String> = shapes[anchor].groups.iter().take_while(|g| !whole(g)).collect();
-        let (mut first, mut last) = (anchor, anchor);
-        let mut group = open.last().map(|g| g.to_string());
-        if let Some(outer) = open.first().filter(|_| !frags.iter().all(Fragment::alone)) {
-            let members = || (0..shapes.len()).filter(|&i| shapes[i].groups.contains(outer));
-            first = members().min().unwrap_or(anchor);
-            last = members().max().unwrap_or(anchor);
-            group = None;
-        }
-        (if front { uid(last + 1) } else { uid(first) }, group)
-    }
-
-    pub fn delete_selection(&mut self) {
-        let idx = self.sel_indices();
-        let images = self.selected_images();
-        if idx.is_empty() && images.is_empty() {
-            return;
-        }
-        // (A shape's outline goes with it: named for the shapes alone.)
-        let count = self.subjects().len() + images.len();
-        let label = self.selection_label(count);
-        let mut idx = self.doc.with_outlines(&idx);
-        // (And the paths its text was on, left with nothing on them.)
-        let paths = self.doc.paths_left_by(&idx);
-        idx.extend(&paths);
-        match self.structural(|d| {
-            if !idx.is_empty() {
-                d.delete_many(&idx)?;
-            }
-            if !images.is_empty() {
-                d.delete_images(&images)?;
-            }
-            Ok(())
-        }) {
-            Ok(()) if count == 1 && !paths.is_empty() => {
-                self.status = tr!("Deleted {object}, with the path it was on.", object = label)
-            }
-            Ok(()) => self.status = tr!("Deleted {object}.", object = label),
-            Err(e) => self.status = tr!("Couldn't delete: {error}", error = format!("{e:#}")),
-        }
-        self.set_selection(&[]);
+        self.ws.paste_fragments(&mut self.ed, &frags, at, self.layout.pastes);
     }
 
     /// Keyboard layout shortcuts. Call before panels draw.
@@ -2044,103 +1280,6 @@ impl Studio {
 
     // ------------------------------------------------------------ canvas
 
-    /// Screen rect of the selection box (with a little margin).
-    pub fn selection_screen_rect(&self, rect: Rect) -> Option<Rect> {
-        let b = self.selection_bounds();
-        if b.is_empty() {
-            return None;
-        }
-        let a = self.view.to_screen(rect, b.min);
-        let c = self.view.to_screen(rect, b.max);
-        Some(Rect::from_two_pos(a, c).expand(4.0))
-    }
-
-    fn handle_positions(r: Rect) -> Vec<(Handle, Pos2)> {
-        let mut v = Vec::new();
-        for sx in [-1i8, 0, 1] {
-            for sy in [-1i8, 0, 1] {
-                if sx == 0 && sy == 0 {
-                    continue;
-                }
-                let x = match sx {
-                    -1 => r.left(),
-                    0 => r.center().x,
-                    _ => r.right(),
-                };
-                let y = match sy {
-                    -1 => r.top(),
-                    0 => r.center().y,
-                    _ => r.bottom(),
-                };
-                v.push((Handle::Scale(sx, sy), Pos2::new(x, y)));
-            }
-        }
-        v
-    }
-
-    /// The handle under `pos`: a scale handle, or (as in Illustrator) the
-    /// rotate zone just outside a corner of the selection box.
-    pub fn handle_at(&self, rect: Rect, pos: Pos2) -> Option<Handle> {
-        let r = self.selection_screen_rect(rect)?;
-        if r.width() < 6.0 && r.height() < 6.0 {
-            return None;
-        }
-        if let Some(h) = Self::handle_positions(r)
-            .into_iter()
-            .find(|(_, p)| p.distance(pos) <= 7.0)
-            .map(|(h, _)| h)
-        {
-            return Some(h);
-        }
-        let near_corner = [
-            r.left_top(),
-            r.right_top(),
-            r.left_bottom(),
-            r.right_bottom(),
-        ]
-        .iter()
-        .any(|c| c.distance(pos) <= 22.0);
-        (near_corner && !r.contains(pos)).then_some(Handle::Rotate)
-    }
-
-    pub fn draw_selection_box(&self, painter: &egui::Painter, rect: Rect) {
-        let Some(r) = self.selection_screen_rect(rect) else {
-            return;
-        };
-        let accent = Color32::from_rgb(40, 140, 255);
-        painter.rect_stroke(
-            r,
-            0.0,
-            Stroke::new(1.0, accent.gamma_multiply(0.7)),
-            egui::StrokeKind::Middle,
-        );
-        for (_, p) in Self::handle_positions(r) {
-            let sq = Rect::from_center_size(p, Vec2::splat(8.0));
-            painter.rect_filled(sq, 1.0, Color32::WHITE);
-            painter.rect_stroke(sq, 1.0, Stroke::new(1.2, accent), egui::StrokeKind::Middle);
-        }
-    }
-
-    /// Smart guides for the gesture in progress.
-    pub fn draw_guides(&self, painter: &egui::Painter, rect: Rect) {
-        let Some(d) = &self.drag else { return };
-        let magenta = Color32::from_rgb(236, 0, 140);
-        for (a, b) in &d.guides {
-            let (a, b) = (self.view.to_screen(rect, *a), self.view.to_screen(rect, *b));
-            painter.line_segment([a, b], Stroke::new(1.0, magenta));
-            for q in [a, b] {
-                painter.line_segment(
-                    [q - Vec2::new(3.0, 3.0), q + Vec2::new(3.0, 3.0)],
-                    Stroke::new(1.0, magenta),
-                );
-                painter.line_segment(
-                    [q + Vec2::new(-3.0, 3.0), q + Vec2::new(3.0, -3.0)],
-                    Stroke::new(1.0, magenta),
-                );
-            }
-        }
-    }
-
     pub fn handle_cursor(h: Handle) -> egui::CursorIcon {
         match h {
             Handle::Rotate => egui::CursorIcon::Alias,
@@ -2149,400 +1288,6 @@ impl Studio {
             Handle::Scale(x, y) if x == y => egui::CursorIcon::ResizeNwSe,
             Handle::Scale(..) => egui::CursorIcon::ResizeNeSw,
         }
-    }
-
-    /// Start a move/scale/rotate gesture at design point `p`.
-    pub fn begin_drag(&mut self, handle: Option<Handle>, p: P) {
-        let indices = self.sel_indices();
-        let images = self.selected_images();
-        if indices.is_empty() && images.is_empty() {
-            return;
-        }
-        let b = self.selection_bounds();
-        let mode = match handle {
-            Some(Handle::Rotate) => DragMode::Rotate { center: b.center() },
-            Some(Handle::Scale(x, y)) => DragMode::Scale {
-                handle: (x, y),
-                bounds: b,
-            },
-            None => DragMode::Move,
-        };
-        // Smart guide targets: every other object, and the hoop (its edges
-        // and center lines).
-        let (hw, hh) = self.hoop_dims();
-        let mut targets = vec![Bounds {
-            min: P::new(-hw * 5.0, -hh * 5.0),
-            max: P::new(hw * 5.0, hh * 5.0),
-        }];
-        let mut in_sel = vec![false; self.doc.shapes.len()];
-        for &i in &indices {
-            if let Some(slot) = in_sel.get_mut(i) {
-                *slot = true;
-            }
-        }
-        targets.extend(
-            (0..self.doc.shapes.len())
-                .filter(|&i| !in_sel[i])
-                .map(|i| self.art_bounds(&[i]))
-                .filter(|t| !t.is_empty()),
-        );
-        let mut carried = indices.clone();
-        let mut in_carried = in_sel;
-        let ids: std::collections::HashSet<&str> = indices
-            .iter()
-            .map(|&i| self.doc.shapes[i].id.as_str())
-            .filter(|id| !id.is_empty())
-            .collect();
-        if !ids.is_empty() {
-            for (j, s) in self.doc.shapes.iter().enumerate() {
-                if !in_carried[j] && !s.id.is_empty() && ids.contains(s.id.as_str()) {
-                    in_carried[j] = true;
-                    carried.push(j);
-                }
-            }
-        }
-        self.drag = Some(Drag {
-            mode,
-            start: p,
-            base: self.doc.clone(),
-            indices,
-            images,
-            carried,
-            split: false,
-            m: IDENTITY,
-            bounds: b,
-            targets,
-            guides: Vec::new(),
-            copy: false,
-            tool: false,
-        });
-    }
-
-    /// Start the Rotate tool's gesture at design point `p`: a turn about
-    /// `center` (the selection's center, or a point placed by hand).
-    pub fn begin_rotate(&mut self, center: P, p: P) {
-        self.begin_drag(Some(Handle::Rotate), p);
-        if let Some(d) = &mut self.drag {
-            d.mode = DragMode::Rotate { center };
-            d.tool = true;
-        }
-    }
-
-    /// Update the live preview for pointer at `p`.
-    pub fn update_drag(&mut self, p: P, mods: DragMods) {
-        let lock = self.layout.lock_aspect;
-        let shapes = self.shows_shapes();
-        let Some(drag) = &mut self.drag else { return };
-        let mut guides = Vec::new();
-        let b0 = drag.bounds;
-        let m = match &drag.mode {
-            DragMode::Move => {
-                let mut d = p - drag.start;
-                // Shift: the nearest 45° direction.
-                let (mut free_x, mut free_y) = (true, true);
-                if mods.shift && d.len() > 0.0 {
-                    let a = (d.y.atan2(d.x) / std::f64::consts::FRAC_PI_4).round()
-                        * std::f64::consts::FRAC_PI_4;
-                    let u = P::new(a.cos(), a.sin());
-                    d = u * d.dot(u);
-                    if u.x.abs() < 1e-9 {
-                        d.x = 0.0;
-                        free_x = false;
-                    } else if u.y.abs() < 1e-9 {
-                        d.y = 0.0;
-                        free_y = false;
-                    } else {
-                        (free_x, free_y) = (false, false);
-                    }
-                }
-                if mods.snap {
-                    let c = b0.center();
-                    if free_x
-                        && let Some((dx, _, _)) = snap_axis(
-                            [b0.min.x + d.x, c.x + d.x, b0.max.x + d.x],
-                            &drag.targets,
-                            true,
-                            mods.tol,
-                        )
-                    {
-                        d.x += dx;
-                    }
-                    if free_y
-                        && let Some((dy, _, _)) = snap_axis(
-                            [b0.min.y + d.y, c.y + d.y, b0.max.y + d.y],
-                            &drag.targets,
-                            false,
-                            mods.tol,
-                        )
-                    {
-                        d.y += dy;
-                    }
-                }
-                translation(d)
-            }
-            DragMode::Scale {
-                handle: (hx, hy),
-                bounds: b,
-            } => {
-                let side = |h: i8, lo: f64, hi: f64, far: bool| match (h, far) {
-                    (-1, false) | (1, true) => hi,
-                    (1, false) | (-1, true) => lo,
-                    _ => (lo + hi) / 2.0,
-                };
-                let c = b.center();
-                // Option: from the center. Otherwise the opposite side stays put.
-                let anchor = if mods.alt {
-                    c
-                } else {
-                    P::new(
-                        side(*hx, b.min.x, b.max.x, false),
-                        side(*hy, b.min.y, b.max.y, false),
-                    )
-                };
-                let grab = P::new(
-                    side(*hx, b.min.x, b.max.x, true),
-                    side(*hy, b.min.y, b.max.y, true),
-                );
-                let mut q = p;
-                if mods.snap {
-                    if *hx != 0
-                        && let Some((dx, _, _)) = snap_axis([q.x; 3], &drag.targets, true, mods.tol)
-                    {
-                        q.x += dx;
-                    }
-                    if *hy != 0
-                        && let Some((dy, _, _)) =
-                            snap_axis([q.y; 3], &drag.targets, false, mods.tol)
-                    {
-                        q.y += dy;
-                    }
-                }
-                // Dragging past the far side flips, as in Illustrator.
-                let keep = |r: f64| {
-                    if r.abs() < 0.02 {
-                        0.02 * if r < 0.0 { -1.0 } else { 1.0 }
-                    } else {
-                        r
-                    }
-                };
-                let ratio = |a: f64, g: f64, v: f64| {
-                    if (g - a).abs() > 1e-6 {
-                        keep((v - a) / (g - a))
-                    } else {
-                        1.0
-                    }
-                };
-                let mut sx = if *hx == 0 {
-                    1.0
-                } else {
-                    ratio(anchor.x, grab.x, q.x)
-                };
-                let mut sy = if *hy == 0 {
-                    1.0
-                } else {
-                    ratio(anchor.y, grab.y, q.y)
-                };
-                if mods.shift || lock {
-                    // Keep proportions.
-                    if *hx != 0 && *hy != 0 {
-                        let g = grab - anchor;
-                        let s = keep((q - anchor).dot(g) / g.dot(g));
-                        (sx, sy) = (s, s);
-                    } else if *hx != 0 {
-                        sy = sx.abs();
-                    } else {
-                        sx = sy.abs();
-                    }
-                }
-                scale_about(anchor, sx, sy)
-            }
-            DragMode::Rotate { center } => {
-                let a0 = (drag.start - *center).y.atan2((drag.start - *center).x);
-                let a1 = (p - *center).y.atan2((p - *center).x);
-                let mut deg = (a1 - a0).to_degrees();
-                deg = if mods.shift {
-                    (deg / 45.0).round() * 45.0
-                } else {
-                    deg.round()
-                };
-                rotate_about(*center, deg)
-            }
-        };
-        // Guides: every line the moved selection now sits on.
-        if mods.snap && !matches!(drag.mode, DragMode::Rotate { .. }) {
-            let nb = moved(&b0, m);
-            let nc = nb.center();
-            for t in &drag.targets {
-                let tc = t.center();
-                for (lines, mine) in [([t.min.x, tc.x, t.max.x], [nb.min.x, nc.x, nb.max.x])] {
-                    for l in lines {
-                        if mine.iter().any(|v| (v - l).abs() < 0.05) {
-                            guides.push(guide(l, true, &nb, t));
-                        }
-                    }
-                }
-                for l in [t.min.y, tc.y, t.max.y] {
-                    if [nb.min.y, nc.y, nb.max.y]
-                        .iter()
-                        .any(|v| (v - l).abs() < 0.05)
-                    {
-                        guides.push(guide(l, false, &nb, t));
-                    }
-                }
-            }
-        }
-        drag.m = m;
-        drag.guides = guides;
-        drag.copy = drag.images.is_empty()
-            && mods.alt
-            && (matches!(drag.mode, DragMode::Move) || drag.tool);
-        // The outlines follow the pointer (only the moved shapes' points
-        // are rewritten, from the document as it was when the gesture
-        // began); the stitches are drawn through the transform (see
-        // `DrawOptions::moving`) and planned once, when the gesture ends.
-        self.doc
-            .preview_transform_from(&drag.base, &drag.indices, m);
-        // The stitches of what's carried are drawn through the transform a
-        // block at a time: any that share a block with stitches staying
-        // put (one thread, sewn one after another) get blocks of their own
-        // on show, or they'd stay where they were until the drop. (In the
-        // Shapes view no stitches show.)
-        if !drag.indices.is_empty() && !drag.split && m != IDENTITY && !shapes {
-            drag.split = true;
-            if self.design.per_shape.len() == self.doc.shapes.len() {
-                let removed = !self.plan_cut && !self.planner.pending && !self.dirty
-                    && self.design.hide_crossing_travel(&drag.carried);
-                let split = self.design.split_shapes(&drag.carried);
-                if removed || split {
-                    self.replans += 1;
-                    self.plan_cut = true;
-                }
-            }
-        }
-    }
-
-    /// The blocks of the plan on show that the gesture under way carries
-    /// (a flag for each), and its transform so far: their stitches are
-    /// drawn through it.
-    pub(crate) fn moving_blocks(&self) -> Option<(Vec<bool>, Affine)> {
-        let d = self.drag.as_ref()?;
-        let mut in_carried = vec![false; self.doc.shapes.len()];
-        for &i in &d.carried {
-            if let Some(slot) = in_carried.get_mut(i) {
-                *slot = true;
-            }
-        }
-        let on = self
-            .design
-            .block_shapes
-            .iter()
-            .map(|v| {
-                !v.is_empty()
-                    && v.iter()
-                        .all(|&i| in_carried.get(i).copied().unwrap_or(false))
-            })
-            .collect();
-        Some((on, d.m))
-    }
-
-    /// Finish the gesture: one undo step with the transform written to the SVG.
-    pub fn end_drag(&mut self) {
-        let Some(drag) = self.drag.take() else { return };
-        // (A plan split for show is planned again, whatever comes of this.)
-        if drag.split {
-            self.dirty = true;
-        }
-        let tiny = (drag.m[4].abs() + drag.m[5].abs()) < 0.5
-            && (drag.m[0] - 1.0).abs() < 1e-3
-            && (drag.m[3] - 1.0).abs() < 1e-3
-            && drag.m[1].abs() < 1e-3
-            && drag.m[2].abs() < 1e-3;
-        if drag.copy && drag.tool {
-            // The Rotate tool with Option held: the original stays, a
-            // turned copy lands.
-            self.doc = drag.base;
-            if !tiny {
-                if self.copy_selection_with(drag.m, "Copied") {
-                    self.keep_last_fixed();
-                }
-                self.plan_after_gesture();
-            }
-            return;
-        }
-        if drag.copy {
-            // Option-drag: the original stays, a copy lands where you let go.
-            self.doc = drag.base;
-            if drag.m[4].abs() + drag.m[5].abs() >= 0.5 {
-                self.copy_selection_by(P::new(drag.m[4], drag.m[5]), "Copied");
-                self.plan_after_gesture();
-            }
-            return;
-        }
-        self.doc = drag.base;
-        if tiny {
-            return;
-        }
-        let what = match drag.mode {
-            DragMode::Move => "Moved",
-            DragMode::Scale { .. } => "Resized",
-            DragMode::Rotate { .. } => "Rotated",
-        };
-        if self.transform_selected(drag.m, what) {
-            if drag.tool {
-                self.keep_last_fixed();
-            }
-            if self.planner.slow || self.stitches_can_wait() {
-                // A big design's new plan comes from the worker a moment
-                // later: until then the stitches as planned follow the
-                // objects, rather than jumping back to where they were.
-                self.shift_planned(&drag.carried, drag.m);
-            } else {
-                self.plan_after_gesture();
-            }
-        }
-    }
-
-    /// The stitches for the document as a gesture left it, planned before
-    /// the frame it ended in is drawn. While the gesture lasted the
-    /// stitches were drawn through its transform; left to the next frame's
-    /// plan, the one frame between would draw them back where they
-    /// started (a flicker each time something is let go of). Only where
-    /// planning is quick: a big design's plan is the worker's to make.
-    pub(crate) fn plan_after_gesture(&mut self) {
-        // (Nor in the Shapes view, where no stitches show.)
-        if self.dirty && !self.planner.slow && !self.stitches_can_wait() {
-            self.replan();
-        }
-    }
-
-    pub fn drag_label(&self) -> Option<String> {
-        let d = self.drag.as_ref()?;
-        Some(match &d.mode {
-            DragMode::Move => {
-                let u = crate::units::current();
-                let sign = |v: f64| {
-                    let n = u.number(u.amount(v));
-                    if n.starts_with('-') {
-                        n
-                    } else {
-                        format!("+{n}")
-                    }
-                };
-                format!("{}, {} {}", sign(d.m[4]), sign(d.m[5]), u.suffix())
-            }
-            DragMode::Scale { bounds, .. } => crate::units::fmt_size(
-                bounds.width() * d.m[0].abs(),
-                bounds.height() * d.m[3].abs(),
-            ),
-            DragMode::Rotate { .. } => {
-                let angle = format!("{:.0}", d.m[1].atan2(d.m[0]).to_degrees());
-                if d.copy {
-                    tr!("{angle}° copy", angle = angle)
-                } else {
-                    format!("{angle}°")
-                }
-            }
-        })
     }
 
     // ------------------------------------------------------------ panel
@@ -2558,7 +1303,7 @@ impl Studio {
             return false;
         }
         let uids: Vec<usize> =
-            self.sel_indices().into_iter().map(|i| self.doc.shapes[i].uid).collect();
+            self.sel_indices().into_iter().map(|i| self.ed.doc.shapes[i].uid).collect();
         let of = (self.active_tab(), uids);
         let refp = self.layout.reference;
         let rp = reference_point(&b, refp);
@@ -2862,28 +1607,121 @@ impl Studio {
     }
 }
 
-/// The status line for `what` (as `transform_selected` and the copies are
-/// told it: "Moved") done to `object` ("Moved Rectangle 1."), in the
-/// language in use. (`what` stays English: it's in the agents' errors.)
-fn did(what: &str, object: &str) -> String {
-    match what {
-        "Moved" => tr!("Moved {object}.", object = object),
-        "Nudged" => tr!("Nudged {object}.", object = object),
-        "Resized" => tr!("Resized {object}.", object = object),
-        "Rotated" => tr!("Rotated {object}.", object = object),
-        "Flipped" => tr!("Flipped {object}.", object = object),
-        "Centered" => tr!("Centered {object}.", object = object),
-        "Fitted" => tr!("Fitted {object}.", object = object),
-        "Transformed" => tr!("Transformed {object}.", object = object),
-        "Transformed again:" => tr!("Transformed again: {object}.", object = object),
-        "Copied" => tr!("Copied {object}.", object = object),
-        "Duplicated" => tr!("Duplicated {object}.", object = object),
-        _ => format!("{what} {object}."),
+impl Studio {
+    /// `Workspace::selection_bounds` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn selection_bounds(&self) -> Bounds {
+        self.tell_ws();
+        let r = self.ws.selection_bounds(&self.ed);
+        r
+    }
+
+    /// `Workspace::art_bounds` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn art_bounds(&self, idx: &[usize]) -> Bounds {
+        self.tell_ws();
+        let r = self.ws.art_bounds(&self.ed, idx);
+        r
+    }
+
+    /// `Workspace::transform_selected` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn transform_selected(&mut self, m: Affine, what: &str) -> bool {
+        self.tell_ws();
+        let r = self.ws.transform_selected(&mut self.ed, m, what);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::copy_selection_by` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn copy_selection_by(&mut self, d: P, what: &str) -> bool {
+        self.tell_ws();
+        let r = self.ws.copy_selection_by(&mut self.ed, d, what);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::copy_selection_with` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn copy_selection_with(&mut self, m: Affine, what: &str) -> bool {
+        self.tell_ws();
+        let r = self.ws.copy_selection_with(&mut self.ed, m, what);
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::keep_last_fixed` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub(crate) fn keep_last_fixed(&mut self) {
+        self.tell_ws();
+        self.ws.keep_last_fixed();
+        self.after_ws();
+    }
+
+    /// `Workspace::delete_selection` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    pub fn delete_selection(&mut self) {
+        self.tell_ws();
+        self.ws.delete_selection(&mut self.ed);
+        self.after_ws();
+    }
+
+    /// `Workspace::begin_drag` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn begin_drag(&mut self, handle: Option<Handle>, p: P) {
+        self.tell_ws();
+        self.ws.begin_drag(&mut self.ed, handle, p);
+        self.after_ws();
+    }
+
+    /// `Workspace::update_drag` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn update_drag(&mut self, p: P, mods: DragMods) {
+        self.tell_ws();
+        self.ws.update_drag(&mut self.ed, p, mods);
+        self.after_ws();
+    }
+
+    /// `Workspace::end_drag` (in `zigzag::editor::tools::layout`), with the window told and answered.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn end_drag(&mut self) {
+        self.tell_ws();
+        self.ws.end_drag(&mut self.ed);
+        self.after_ws();
+    }
+}
+
+impl Studio {
+    /// `Workspace::selection_screen_rect` (in `zigzag::editor::tools::select`), with the window told and answered.
+    pub fn selection_screen_rect(&self, rect: Rect) -> Option<Rect> {
+        self.tell_ws();
+        self.ws.selection_screen_rect(&self.ed, rect)
+    }
+
+    /// `Workspace::handle_at` (in `zigzag::editor::tools::select`), with the window told and answered.
+    pub fn handle_at(&self, rect: Rect, pos: Pos2) -> Option<Handle> {
+        self.tell_ws();
+        self.ws.handle_at(&self.ed, rect, pos)
+    }
+}
+
+impl Studio {
+    /// `Workspace::moving_blocks` (in `zigzag::editor::tools::select`).
+    pub(crate) fn moving_blocks(&self) -> Option<(Vec<bool>, Affine)> {
+        self.ws.moving_blocks(&self.ed)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use eframe::egui::{self, Color32, Key, Pos2, Rect, Stroke, Vec2};
+    #[allow(unused_imports)]
+    use zigzag::document::{Document, Fragment};
+    #[allow(unused_imports)]
+    use zigzag::i18n::tr;
+    #[allow(unused_imports)]
+    use zigzag::{tr, trn};
+    #[allow(unused_imports)]
+    use crate::app::{Studio, shape_bounds};
+    #[allow(unused_imports)]
+    use zigzag::geom::{
+    Affine, Bounds, IDENTITY, P, affine_mul, rotate_about, scale_about, translation,
+};
     use super::*;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
@@ -2902,7 +1740,7 @@ mod tests {
     }
 
     fn index_of(h: &Harness<'_, Studio>, name: &str) -> usize {
-        h.state().names.iter().position(|n| n == name).unwrap()
+        h.state().ed.names.iter().position(|n| n == name).unwrap()
     }
 
     fn drag(h: &mut Harness<'_, Studio>, from: Pos2, to: Pos2) {
@@ -2926,21 +1764,21 @@ mod tests {
         // (A startup plan slow enough for the worker, on a busy machine,
         // would answer in the middle of this and reset `slow`: let it.)
         for _ in 0..400 {
-            if !h.state().planner.pending {
+            if !h.state().ed.planner.pending {
                 break;
             }
             h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let sun = index_of(&h, "sun");
-        let c = shape_bounds(&h.state().doc.shapes[sun]).center();
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, c);
-        let scale = h.state().view.scale;
+        let c = shape_bounds(&h.state().ed.doc.shapes[sun]).center();
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, c);
+        let scale = h.state().ws.view.scale;
         // The sun's stitches before.
         let block_of = |h: &Harness<'_, Studio>, i: usize| {
             h.state()
-                .design
+                .ed.design
                 .block_shapes
                 .iter()
                 .position(|v| v == &[i])
@@ -2949,7 +1787,7 @@ mod tests {
         // (Its center: a fresh plan may well start at another stitch.)
         let first_pt = |h: &Harness<'_, Studio>, i: usize| {
             let mut b = Bounds::empty();
-            for r in &h.state().design.blocks[block_of(h, i)].runs {
+            for r in &h.state().ed.design.blocks[block_of(h, i)].runs {
                 r.pts.iter().for_each(|&p| b.add(p));
             }
             b.center()
@@ -2962,8 +1800,8 @@ mod tests {
         h.hover_at(at + Vec2::new(10.0 * scale, 0.0));
         h.run_steps(1);
         // A big design: the drop's plan goes to the worker.
-        h.state_mut().planner.slow = true;
-        let planned = h.state().replans;
+        h.state_mut().ed.planner.slow = true;
+        let planned = h.state().ed.replans;
         h.drop_at(at + Vec2::new(10.0 * scale, 0.0));
         // From the drop on, frame after frame, the stitches are where
         // the object is: the old plan's, moved along, while the worker
@@ -2976,11 +1814,11 @@ mod tests {
             assert!(
                 (p1.x - p0.x - 100.0).abs() < 2.0 && (p1.y - p0.y).abs() < 2.0,
                 "stitches 10 mm right with the object (worker pending: {}): {p0:?} → {p1:?}",
-                h.state().planner.pending
+                h.state().ed.planner.pending
             );
             // Planned again (on the worker, or here if it turned out quick).
             let st = h.state();
-            if st.replans > planned && !st.dirty && !st.planner.pending {
+            if st.ed.replans > planned && !st.ed.dirty && !st.ed.planner.pending {
                 answered = true;
                 break;
             }
@@ -2993,13 +1831,13 @@ mod tests {
     fn dragging_an_object_moves_it_as_one_undo_step() {
         let mut h = studio();
         let sun = index_of(&h, "sun");
-        let c = shape_bounds(&h.state().doc.shapes[sun]).center();
-        let rect = h.state().canvas_rect;
-        let at = h.state().view.to_screen(rect, c);
-        let scale = h.state().view.scale;
+        let c = shape_bounds(&h.state().ed.doc.shapes[sun]).center();
+        let rect = h.state().ws.canvas_rect;
+        let at = h.state().ws.view.to_screen(rect, c);
+        let scale = h.state().ws.view.scale;
         drag(&mut h, at, at + Vec2::new(10.0 * scale, 0.0));
         let sun = index_of(&h, "sun");
-        let c2 = shape_bounds(&h.state().doc.shapes[sun]).center();
+        let c2 = shape_bounds(&h.state().ed.doc.shapes[sun]).center();
         assert!(
             (c2.x - c.x - 100.0).abs() < 2.0,
             "moved 10 mm right: {} → {}",
@@ -3007,17 +1845,17 @@ mod tests {
             c2.x
         );
         assert!((c2.y - c.y).abs() < 2.0);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         assert!(
             h.state()
-                .doc
+                .ed.doc
                 .to_svg()
                 .unwrap()
                 .contains("transform=\"matrix(")
         );
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
         h.run_steps(3);
-        let c3 = shape_bounds(&h.state().doc.shapes[index_of(&h, "sun")]).center();
+        let c3 = shape_bounds(&h.state().ed.doc.shapes[index_of(&h, "sun")]).center();
         assert!((c3.x - c.x).abs() < 0.5);
     }
 
@@ -3050,7 +1888,7 @@ mod tests {
     /// Where the planned stitches are: their bounds.
     fn stitched(h: &Harness<'_, Studio>) -> Bounds {
         let mut b = Bounds::empty();
-        for blk in &h.state().design.blocks {
+        for blk in &h.state().ed.design.blocks {
             for r in &blk.runs {
                 r.pts.iter().for_each(|&p| b.add(p));
             }
@@ -3066,7 +1904,7 @@ mod tests {
         // (which showed for a frame, back where the object started).
         for alt in [false, true] {
             let mut h = studio();
-            let all: Vec<usize> = (0..h.state().doc.shapes.len()).collect();
+            let all: Vec<usize> = (0..h.state().ed.doc.shapes.len()).collect();
             h.state_mut().set_selection(&all);
             h.run_steps(2);
             let was = stitched(&h);
@@ -3076,7 +1914,7 @@ mod tests {
                 .update_drag(from + P::new(150.0, 0.0), mods(false, alt, false));
             h.state_mut().end_drag();
             // (No frame has run since.)
-            assert!(!h.state().dirty, "planned already (alt: {alt})");
+            assert!(!h.state().ed.dirty, "planned already (alt: {alt})");
             let now = stitched(&h);
             assert!(
                 (now.max.x - was.max.x - 150.0).abs() < 1.0,
@@ -3090,7 +1928,7 @@ mod tests {
             } else {
                 assert!((now.min.x - was.min.x - 150.0).abs() < 1.0);
             }
-            assert_eq!(h.state().design.per_shape.len(), h.state().doc.shapes.len());
+            assert_eq!(h.state().ed.design.per_shape.len(), h.state().ed.doc.shapes.len());
         }
     }
 
@@ -3108,7 +1946,7 @@ mod tests {
         );
         let b2 = h.state().selection_bounds();
         assert_eq!(
-            h.state().undo.len(),
+            h.state().ed.undo.len(),
             1,
             "one step, even though the fill angle shears"
         );
@@ -3173,20 +2011,20 @@ mod tests {
                 .with_size(egui::Vec2::new(1400.0, 1000.0))
                 .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
             h.run_steps(3);
-            let g = h.state().doc.shapes[0].groups[0].clone();
-            h.state_mut().layout.isolated = vec![g];
+            let g = h.state().ed.doc.shapes[0].groups[0].clone();
+            h.state_mut().ed.isolated = vec![g];
             h.state_mut().set_selection(&[0]);
             h.run_steps(4);
             let boxes = |h: &Harness<'_, Studio>| -> Vec<_> {
                 h.state()
-                    .doc
+                    .ed.doc
                     .shapes
                     .iter()
                     .map(|s| crate::app::shape_bounds(s))
                     .map(|b| [b.min.x, b.min.y, b.max.x, b.max.y].map(f64::round))
                     .collect()
             };
-            let (was, steps) = (boxes(&h), h.state().undo.len());
+            let (was, steps) = (boxes(&h), h.state().ed.undo.len());
             // (It may be under the fold: in view first.)
             h.get_by_label(label).scroll_to_me();
             h.run_steps(20);
@@ -3199,10 +2037,10 @@ mod tests {
             assert_eq!(h.state().sel_indices(), [0], "{label}: the keys are the field's");
             h.key_press(if enter { egui::Key::Enter } else { egui::Key::Escape });
             h.run_steps(4);
-            assert_eq!(h.state().undo.len(), steps + usize::from(enter), "{label}");
+            assert_eq!(h.state().ed.undo.len(), steps + usize::from(enter), "{label}");
             assert_eq!(boxes(&h) != was, enter, "{label}");
             if !enter {
-                assert!(h.state().layout.isolated.is_empty(), "out of the group");
+                assert!(h.state().ed.isolated.is_empty(), "out of the group");
                 assert_eq!(h.state().sel_indices().len(), 2, "with all of it selected");
             }
         }
@@ -3211,7 +2049,7 @@ mod tests {
     #[test]
     fn option_drag_leaves_a_copy_and_transform_again_repeats_it() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let b = select(&mut h, "sun");
         let c = b.center();
         gesture(
@@ -3221,24 +2059,24 @@ mod tests {
             c + P::new(120.0, 0.0),
             mods(false, true, false),
         );
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "a copy");
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "a copy");
         let orig = index_of(&h, "sun");
-        let ob = shape_bounds(&h.state().doc.shapes[orig]);
+        let ob = shape_bounds(&h.state().ed.doc.shapes[orig]);
         assert!(
             (ob.center().x - c.x).abs() < 0.5,
             "the original didn't move"
         );
         let copy = h.state().sel_index().unwrap();
         assert_ne!(copy, orig);
-        let cb = shape_bounds(&h.state().doc.shapes[copy]);
+        let cb = shape_bounds(&h.state().ed.doc.shapes[copy]);
         assert!((cb.center().x - c.x - 120.0).abs() < 0.5);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
 
         // ⌘D: another copy, the same distance on.
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::D);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 2);
-        let third = shape_bounds(&h.state().doc.shapes[h.state().sel_index().unwrap()]);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2);
+        let third = shape_bounds(&h.state().ed.doc.shapes[h.state().sel_index().unwrap()]);
         assert!(
             (third.center().x - c.x - 240.0).abs() < 0.5,
             "{}",
@@ -3250,12 +2088,12 @@ mod tests {
             .transform_selected(zigzag::geom::rotate_about(third.center(), 30.0), "Rotated");
         h.run_steps(1);
         let before = h.state().selection_bounds();
-        let steps = h.state().undo.len();
+        let steps = h.state().ed.undo.len();
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::D);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 2, "no new copy");
-        assert_eq!(h.state().undo.len(), steps + 1, "{}", h.state().status);
-        assert!(h.state().status.starts_with("Transformed again"));
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2, "no new copy");
+        assert_eq!(h.state().ed.undo.len(), steps + 1, "{}", h.state().ws.status);
+        assert!(h.state().ws.status.starts_with("Transformed again"));
         let after = h.state().selection_bounds();
         assert!(
             (after.center() - before.center()).len() < 0.5,
@@ -3299,7 +2137,7 @@ mod tests {
         h.state_mut().begin_drag(None, c);
         h.state_mut().update_drag(target, mods(false, false, true));
         assert!(
-            !h.state().drag.as_ref().unwrap().guides.is_empty(),
+            !h.state().ws.drag.as_ref().unwrap().guides.is_empty(),
             "a guide shows"
         );
         h.state_mut().end_drag();
@@ -3326,7 +2164,7 @@ mod tests {
     fn rotate_zone_sits_just_outside_the_corners() {
         let mut h = studio();
         select(&mut h, "sun");
-        let rect = h.state().canvas_rect;
+        let rect = h.state().ws.canvas_rect;
         let r = h.state().selection_screen_rect(rect).unwrap();
         assert_eq!(
             h.state()
@@ -3345,7 +2183,7 @@ mod tests {
         let to = c + P::new(100.0, 80.0); // ~38.7°
         h.state_mut().begin_drag(Some(Handle::Rotate), from);
         h.state_mut().update_drag(to, mods(true, false, false));
-        let m = h.state().drag.as_ref().unwrap().m;
+        let m = h.state().ws.drag.as_ref().unwrap().m;
         assert!((m[1].atan2(m[0]).to_degrees() - 45.0).abs() < 1e-6);
         h.state_mut().end_drag();
     }
@@ -3353,7 +2191,7 @@ mod tests {
     #[test]
     fn pathfinder_buttons_and_offset_path() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let sun = index_of(&h, "sun");
         let disc = index_of(&h, "disc");
         // (Layers in front, as this is about its list.)
@@ -3362,12 +2200,12 @@ mod tests {
         h.run_steps(2);
         h.get_by_label("Minus Front").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n - 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1, "{}", h.state().ws.status);
         assert_eq!(h.state().sel_indices().len(), 1);
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
 
         // Offset Path: a window for the distance, then a new shape.
         let sun = index_of(&h, "sun");
@@ -3385,7 +2223,7 @@ mod tests {
         assert!(h.state().layout.offset_dialog.is_some());
         h.get_by_label("OK").click();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1, "{}", h.state().ws.status);
         assert!(h.state().layout.offset_dialog.is_none());
     }
 
@@ -3411,16 +2249,16 @@ mod tests {
     #[test]
     fn space_drag_pans_and_a_tap_plays() {
         let mut h = studio();
-        let c0 = h.state().view.center;
-        let mid = h.state().canvas_rect.center();
+        let c0 = h.state().ws.view.center;
+        let mid = h.state().ws.canvas_rect.center();
         h.key_down(Key::Space);
         h.run_steps(1);
         drag(&mut h, mid, mid + Vec2::new(80.0, 0.0));
         h.key_up(Key::Space);
         h.run_steps(2);
-        assert!((h.state().view.center - c0).len() > 1.0, "panned");
+        assert!((h.state().ws.view.center - c0).len() > 1.0, "panned");
         assert!(!h.state().playing, "a pan doesn't play");
-        assert_eq!(h.state().undo.len(), 0, "nothing moved");
+        assert_eq!(h.state().ed.undo.len(), 0, "nothing moved");
         h.key_down(Key::Space);
         h.run_steps(1);
         h.key_up(Key::Space);
@@ -3434,10 +2272,10 @@ mod tests {
         let sun = index_of(&h, "sun");
         h.state_mut().select_index(Some(sun));
         h.run_steps(2);
-        let b = shape_bounds(&h.state().doc.shapes[sun]);
+        let b = shape_bounds(&h.state().ed.doc.shapes[sun]);
         let r = h
             .state()
-            .selection_screen_rect(h.state().canvas_rect)
+            .selection_screen_rect(h.state().ws.canvas_rect)
             .unwrap();
         drag(
             &mut h,
@@ -3445,7 +2283,7 @@ mod tests {
             r.right_bottom() + (r.right_bottom() - r.left_top()) * 0.5,
         );
         let sun = index_of(&h, "sun");
-        let b2 = shape_bounds(&h.state().doc.shapes[sun]);
+        let b2 = shape_bounds(&h.state().ed.doc.shapes[sun]);
         let (kx, ky) = (b2.width() / b.width(), b2.height() / b.height());
         assert!(kx > 1.3 && ky > 1.3, "{kx} {ky}");
         assert!(
@@ -3465,22 +2303,22 @@ mod tests {
         h.state_mut().set_document(doc);
         h.run_steps(5);
         let s = h.state_mut();
-        assert_eq!(s.design.routes.len(), 1);
-        let before = s.design.stitch_count();
-        let route = s.design.travels.iter().find(|t| t.how == zigzag::design::TravelHow::Routed).unwrap();
+        assert_eq!(s.ed.design.routes.len(), 1);
+        let before = s.ed.design.stitch_count();
+        let route = s.ed.design.travels.iter().find(|t| t.how == zigzag::design::TravelHow::Routed).unwrap();
         let travel_points = route.to - route.from - 1;
         assert!(travel_points > 0);
         s.set_selection(&[1]);
-        let at = shape_bounds(&s.doc.shapes[1]).center();
+        let at = shape_bounds(&s.ed.doc.shapes[1]).center();
         s.begin_drag(None, at);
         s.update_drag(at + P::new(0.0, 50.0), DragMods::default());
-        assert!(s.plan_cut);
-        assert_eq!(s.design.stitch_count(), before - travel_points);
+        assert!(s.ed.plan_cut);
+        assert_eq!(s.ed.design.stitch_count(), before - travel_points);
         s.end_drag();
-        assert!(!s.plan_cut);
-        assert_eq!(s.design.routes.len(), 1);
-        assert_eq!(s.design.trim_count(), 0);
-        assert_eq!(s.undo.len(), 1);
+        assert!(!s.ed.plan_cut);
+        assert_eq!(s.ed.design.routes.len(), 1);
+        assert_eq!(s.ed.design.trim_count(), 0);
+        assert_eq!(s.ed.undo.len(), 1);
     }
 
     #[test]
@@ -3500,7 +2338,7 @@ mod tests {
         h.run_steps(3);
         let at = |h: &Harness<'_, Studio>, id: &str| {
             h.state()
-                .doc
+                .ed.doc
                 .shapes
                 .iter()
                 .position(|s| s.id == id || s.id.starts_with(&format!("{id}_")))
@@ -3508,7 +2346,7 @@ mod tests {
                     panic!(
                         "{id}: {:?}",
                         h.state()
-                            .doc
+                            .ed.doc
                             .shapes
                             .iter()
                             .map(|s| &s.id)
@@ -3541,7 +2379,7 @@ mod tests {
             .run_action(Action::Pathfinder(Pathfinder::MinusFront));
         h.run_steps(3);
         let made = h.state().sel_index().expect("the result is selected");
-        let area: f64 = match &h.state().doc.shapes[made].geometry {
+        let area: f64 = match &h.state().ed.doc.shapes[made].geometry {
             zigzag::svg::Geometry::Fill { rings, .. } => {
                 rings.iter().map(|r| zigzag::boolean::ring_area(r)).sum()
             }
@@ -3551,18 +2389,18 @@ mod tests {
         assert!(
             (area - 10_000.0).abs() < 50.0,
             "{area} ({})",
-            h.state().status
+            h.state().ws.status
         );
-        assert_eq!(h.state().doc.shapes[made].color, [0xcc, 0, 0]);
+        assert_eq!(h.state().ed.doc.shapes[made].color, [0xcc, 0, 0]);
 
         // Repeat Pathfinder (⌘4) does it again, to what's selected now.
         let (d, e) = (at(&h, "d"), at(&h, "e"));
         h.state_mut().set_selection(&[d, e]);
         assert!(h.state().action_enabled(Action::RepeatPathfinder));
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         h.state_mut().run_action(Action::RepeatPathfinder);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n - 1, "{}", h.state().status);
+        assert_eq!(h.state().ed.doc.shapes.len(), n - 1, "{}", h.state().ws.status);
 
         h.state_mut().set_selection(&[]);
         assert!(
@@ -3586,7 +2424,7 @@ mod tests {
         h.run_steps(3);
         let s = h.state_mut();
         let find = |s: &Studio, id: &str, outline: bool| {
-            s.doc
+            s.ed.doc
                 .shapes
                 .iter()
                 .position(|x| x.id == id && x.outline == outline)
@@ -3599,24 +2437,24 @@ mod tests {
             find(s, "c", false),
         );
         assert!(
-            s.design
+            s.ed.design
                 .block_shapes
                 .iter()
                 .any(|v| v.contains(&b) && v.contains(&c)),
             "{:?}",
-            s.design.block_shapes
+            s.ed.design.block_shapes
         );
-        let (blocks, stitches) = (s.design.blocks.len(), s.design.stitch_count());
+        let (blocks, stitches) = (s.ed.design.blocks.len(), s.ed.design.stitch_count());
 
         // The shape alone is selected (a click on it selects just that):
         // its outline's stitches are drawn moving with its own.
         s.set_selection(&[a]);
-        let at = shape_bounds(&s.doc.shapes[a]).center();
+        let at = shape_bounds(&s.ed.doc.shapes[a]).center();
         s.begin_drag(None, at);
         s.update_drag(at + P::new(40.0, 25.0), DragMods::default());
         let (on, m) = s.moving_blocks().unwrap();
         assert_eq!((m[4], m[5]), (40.0, 25.0));
-        for (k, shapes) in s.design.block_shapes.iter().enumerate() {
+        for (k, shapes) in s.ed.design.block_shapes.iter().enumerate() {
             let carried = shapes.contains(&a) || shapes.contains(&edge);
             assert_eq!(on[k], carried, "block {k}: {shapes:?}");
         }
@@ -3626,33 +2464,33 @@ mod tests {
             "the shape, its outline"
         );
         s.end_drag();
-        assert!(!s.dirty && !s.plan_cut);
-        assert_eq!(s.undo.len(), 1);
+        assert!(!s.ed.dirty && !s.ed.plan_cut);
+        assert_eq!(s.ed.undo.len(), 1);
 
         // One of the two that share a block: its stitches are apart from
         // the other's while it's dragged, and the only ones moving.
         s.set_selection(&[b]);
-        let at = shape_bounds(&s.doc.shapes[b]).center();
+        let at = shape_bounds(&s.ed.doc.shapes[b]).center();
         s.begin_drag(None, at);
-        assert_eq!(s.design.blocks.len(), blocks, "a press changes nothing");
+        assert_eq!(s.ed.design.blocks.len(), blocks, "a press changes nothing");
         s.update_drag(at + P::new(0.0, 60.0), DragMods::default());
-        assert_eq!(s.design.blocks.len(), blocks + 1);
-        assert_eq!(s.design.stitch_count(), stitches);
+        assert_eq!(s.ed.design.blocks.len(), blocks + 1);
+        assert_eq!(s.ed.design.stitch_count(), stitches);
         let (on, _) = s.moving_blocks().unwrap();
-        for (k, shapes) in s.design.block_shapes.iter().enumerate() {
+        for (k, shapes) in s.ed.design.block_shapes.iter().enumerate() {
             assert_eq!(on[k], shapes.as_slice() == [b], "block {k}: {shapes:?}");
         }
         assert_eq!(on.iter().filter(|x| **x).count(), 1);
-        assert!(s.plan_cut, "a plan for show");
+        assert!(s.ed.plan_cut, "a plan for show");
         // Dropped: planned afresh.
         s.end_drag();
-        assert!(!s.dirty && !s.plan_cut);
-        assert_eq!(s.undo.len(), 2);
+        assert!(!s.ed.dirty && !s.ed.plan_cut);
+        assert_eq!(s.ed.undo.len(), 2);
         // A press and release without a move leaves the plan as it is.
-        let plans = s.replans;
+        let plans = s.ed.replans;
         s.begin_drag(None, at);
         s.end_drag();
-        assert_eq!(s.replans, plans);
+        assert_eq!(s.ed.replans, plans);
         let _ = c;
     }
 
@@ -3671,7 +2509,7 @@ mod tests {
         s.set_selection(&[0]);
         let was = s.satin_info_shown(0).expect("planned");
         assert_eq!(was.rails.len(), 2);
-        let at = shape_bounds(&s.doc.shapes[0]).center();
+        let at = shape_bounds(&s.ed.doc.shapes[0]).center();
         s.begin_drag(None, at);
         for k in 1..=3 {
             let by = P::new(40.0 * k as f64, 25.0);
@@ -3683,14 +2521,14 @@ mod tests {
                 assert!(a.1.iter().zip(&b.1).all(|(p, q)| (*p + by).dist(*q) < 1e-9));
             }
             assert_eq!(was.rungs.len(), now.rungs.len());
-            let kept = s.satin_memo.borrow();
-            assert!(std::rc::Rc::ptr_eq(&kept.as_ref().unwrap().1, &was));
+            let kept = s.ed.satin_memo.borrow();
+            assert!(std::sync::Arc::ptr_eq(&kept.as_ref().unwrap().1, &was));
         }
         // Twice the size: columns twice as wide.
         s.end_drag();
         h.run_steps(3);
         let s = h.state_mut();
-        let b = shape_bounds(&s.doc.shapes[0]);
+        let b = shape_bounds(&s.ed.doc.shapes[0]);
         let was = s.satin_info_shown(0).expect("planned where it landed");
         s.begin_drag(Some(Handle::Scale(1, 1)), b.max);
         s.update_drag(
@@ -3708,26 +2546,26 @@ mod tests {
     #[test]
     fn duplicate_copy_paste_and_nudge() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let sun = index_of(&h, "sun");
         h.state_mut().select_index(Some(sun));
         h.run_steps(1);
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::D);
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         let copy = h.state().sel_index().unwrap();
-        assert_eq!(h.state().names[copy], "sun (2)");
-        let before = shape_bounds(&h.state().doc.shapes[copy]).center();
+        assert_eq!(h.state().ed.names[copy], "sun (2)");
+        let before = shape_bounds(&h.state().ed.doc.shapes[copy]).center();
         h.key_press(Key::ArrowRight);
         h.run_steps(3);
         let copy = h.state().sel_index().unwrap();
-        let after = shape_bounds(&h.state().doc.shapes[copy]).center();
+        let after = shape_bounds(&h.state().ed.doc.shapes[copy]).center();
         assert!((after.x - before.x - 5.0).abs() < 0.2, "nudged 0.5 mm");
 
         h.state_mut().copy_selected();
         h.state_mut().paste();
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 2);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 2);
     }
 
     #[test]
@@ -3746,9 +2584,9 @@ mod tests {
         h.run_steps(3);
         // (Ids without the stitch type the document writes into them.)
         let bare = |id: &str| id.replace("_fill", "");
-        let ids = |s: &Studio| -> Vec<String> { s.doc.shapes.iter().map(|x| bare(&x.id)).collect() };
-        let at = |s: &Studio, id: &str| s.doc.shapes.iter().position(|x| bare(&x.id) == id).unwrap();
-        let centre = |s: &Studio, id: &str| shape_bounds(&s.doc.shapes[at(s, id)]).center();
+        let ids = |s: &Studio| -> Vec<String> { s.ed.doc.shapes.iter().map(|x| bare(&x.id)).collect() };
+        let at = |s: &Studio, id: &str| s.ed.doc.shapes.iter().position(|x| bare(&x.id) == id).unwrap();
+        let centre = |s: &Studio, id: &str| shape_bounds(&s.ed.doc.shapes[at(s, id)]).center();
         let s = h.state_mut();
         assert_eq!(ids(s), ["a", "b", "c", "d"]);
 
@@ -3763,7 +2601,7 @@ mod tests {
         for copy in ["a_#2", "a_#3"] {
             assert!(centre(s, copy).dist(centre(s, "a")) < 1e-6, "{copy}");
         }
-        assert!(s.doc.shapes[5].groups.is_empty());
+        assert!(s.ed.doc.shapes[5].groups.is_empty());
         s.apply_history(crate::app::History::Undo);
         s.apply_history(crate::app::History::Undo);
         assert_eq!(ids(s), ["a", "b", "c", "d"]);
@@ -3772,7 +2610,7 @@ mod tests {
         s.set_selection(&[at(s, "b")]);
         s.paste_at(PasteAt::Front);
         assert_eq!(ids(s), ["a", "b", "a_#2", "c", "d"]);
-        assert_eq!(s.doc.shapes[2].groups, ["set"]);
+        assert_eq!(s.ed.doc.shapes[2].groups, ["set"]);
         assert!(centre(s, "a_#2").dist(centre(s, "a")) < 1e-6, "into the group, and not moved");
         assert_eq!(s.sel_indices(), [2]);
         s.apply_history(crate::app::History::Undo);
@@ -3782,7 +2620,7 @@ mod tests {
         s.set_selection(&set);
         s.paste_at(PasteAt::Back);
         assert_eq!(ids(s), ["a", "a_#2", "b", "c", "d"]);
-        assert!(s.doc.shapes[1].groups.is_empty());
+        assert!(s.ed.doc.shapes[1].groups.is_empty());
         s.apply_history(crate::app::History::Undo);
 
         // With nothing selected: last, and first.
@@ -3803,10 +2641,10 @@ mod tests {
         s.set_selection(&[at(s, "b")]);
         s.paste_at(PasteAt::Front);
         assert_eq!(ids(s), ["a", "b", "c", "b_#2", "c_#2", "d"]);
-        let copied = s.doc.shapes[3].groups.clone();
+        let copied = s.ed.doc.shapes[3].groups.clone();
         assert_eq!(copied.len(), 1);
         assert_ne!(copied, ["set"]);
-        assert_eq!(s.doc.shapes[4].groups, copied);
+        assert_eq!(s.ed.doc.shapes[4].groups, copied);
         assert!(centre(s, "b_#2").dist(centre(s, "b")) < 1e-6);
         s.apply_history(crate::app::History::Undo);
         s.set_selection(&[at(s, "c")]);
@@ -3820,7 +2658,7 @@ mod tests {
         s.set_selection(&[at(s, "c")]);
         s.paste_at(PasteAt::Back);
         assert_eq!(ids(s), ["a", "b", "a_#2", "c", "d"]);
-        let saved = s.doc.to_svg().unwrap();
+        let saved = s.ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&saved, "t", None).unwrap();
         // (Its ids say the order then: the copy is the third of five, where
         // the first is.)
@@ -3829,15 +2667,15 @@ mod tests {
         assert!(mid(2).dist(mid(0)) < 1e-6 && mid(1).dist(mid(0)) > 1.0);
 
         // ⌘⇧V is Paste in Place, once, and not a Paste as well.
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let was = centre(h.state(), "a");
         h.state_mut().set_selection(&[]);
         h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::V);
         h.run_steps(3);
         let s = h.state();
-        assert_eq!(s.doc.shapes.len(), n + 1);
+        assert_eq!(s.ed.doc.shapes.len(), n + 1);
         assert_eq!(s.sel_index(), Some(n), "sewn last");
-        assert!(shape_bounds(&s.doc.shapes[n]).center().dist(was) < 1e-6);
+        assert!(shape_bounds(&s.ed.doc.shapes[n]).center().dist(was) < 1e-6);
     }
 
     #[test]
@@ -3846,7 +2684,7 @@ mod tests {
         let planned = |h: &mut Harness<'_, Studio>| {
             for _ in 0..400 {
                 h.run_steps(1);
-                if !h.state().dirty && !h.state().planner.pending {
+                if !h.state().ed.dirty && !h.state().ed.planner.pending {
                     return;
                 }
             }
@@ -3858,13 +2696,13 @@ mod tests {
         h.run_steps(3);
         assert!(!h.state().playing);
         assert_eq!(h.state().player, None);
-        let before = h.state().design.stitch_count();
+        let before = h.state().ed.design.stitch_count();
         // A duplicate's stitches are past the old end, and show.
         let sun = index_of(&h, "sun");
         h.state_mut().select_index(Some(sun));
         h.state_mut().duplicate_selected();
         planned(&mut h);
-        let after = h.state().design.stitch_count();
+        let after = h.state().ed.design.stitch_count();
         assert!(after > before);
         assert_eq!(h.state().player, None);
         // Left at the end of the old plan (as playing to the end used to):
@@ -3873,7 +2711,7 @@ mod tests {
         h.state_mut().copy_selected();
         h.state_mut().paste();
         planned(&mut h);
-        assert!(h.state().design.stitch_count() > after);
+        assert!(h.state().ed.design.stitch_count() > after);
         assert_eq!(h.state().player, None);
         // Scrubbed part way: it stays there.
         h.state_mut().player = Some(100);
@@ -3885,7 +2723,7 @@ mod tests {
     #[test]
     fn a_copy_goes_on_the_system_clipboard_so_the_os_sends_a_paste() {
         let mut h = studio();
-        let n = h.state().doc.shapes.len();
+        let n = h.state().ed.doc.shapes.len();
         let sun = index_of(&h, "sun");
         h.state_mut().select_index(Some(sun));
         h.run_steps(1);
@@ -3901,14 +2739,14 @@ mod tests {
         // Cmd+V then arrives as that text pasted: the copy.
         h.event(egui::Event::Paste(svg));
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         // With a picture on the OS clipboard (copied in another app), it
         // arrives as an image paste: the Trace Image window, to place it,
         // and not the copy again.
         let image = egui::ColorImage::new([40, 30], vec![egui::Color32::from_gray(60); 40 * 30]);
         h.event(egui::Event::PasteImage(std::sync::Arc::new(image)));
         h.run_steps(3);
-        assert_eq!(h.state().doc.shapes.len(), n + 1);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
         let t = h.state().trace.as_ref().expect("the Trace Image window");
         assert!(matches!(t.target, crate::trace_ui::Target::Place));
         assert_eq!(t.name, "Pasted image");
@@ -3934,7 +2772,7 @@ mod tests {
             2,
             "selection survives the edit"
         );
-        assert_eq!(h.state().undo.len(), 1);
+        assert_eq!(h.state().ed.undo.len(), 1);
     }
 }
 

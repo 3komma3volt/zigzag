@@ -118,7 +118,9 @@ pub(crate) fn make(base: &str, device: &str, args: &Value, dir: &std::path::Path
 impl Studio {
     /// The account to make pictures as, or what to tell the agent.
     fn picture_account(&mut self) -> Result<(String, String), String> {
-        let base = self.share.base.clone().unwrap_or_else(crate::share::server);
+        let Some(base) = self.share.base.clone().or_else(crate::share::server) else {
+            return Err("This copy of ZigZag was built from source and doesn't connect to zigzag.diy, which makes the pictures. Draw the subject from simple shapes, without a picture.".into());
+        };
         match self.account.signed_in() {
             Some(a) => Ok((base, a.device)),
             None => Err("This computer isn't signed in to zigzag.diy, which makes the pictures: the person can sign in in Settings › Account (it's free). Until then, draw the subject from simple shapes without a picture.".into()),
@@ -339,6 +341,7 @@ mod tests {
             reply: tx,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(60),
             panel: false,
+            remote: None,
         };
         s.picture_start(call, std::time::Instant::now());
         // Not answered on the spot: the window goes on.

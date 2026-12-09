@@ -267,6 +267,19 @@
     {
       "group": "Brush Tools",
       "how": [
+        "Drag to draw. The wobble of your hand is smoothed out; sharp turns stay sharp.",
+        "With Fill (the bar above the canvas) what you draw is a filled shape, closed for you if you don't close it; with Line, a running stitch.",
+        "Hold {alt} as you start for a straight line."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"15.84,3.84 20.16,8.16 8.16,20.16 3.36,20.64 3.84,15.84 15.84,3.84\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"13.44,6.24 17.76,10.56\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
+      "id": "pencil",
+      "key": "",
+      "name": "Pencil",
+      "summary": "Draw a shape freehand; it comes out smooth and filled."
+    },
+    {
+      "group": "Brush Tools",
+      "how": [
         "Drag to paint a filled shape in the selection's thread.",
         "Paint over a fill in the same thread and the two become one shape.",
         "{[} and {]} make the brush smaller and bigger."
@@ -460,5 +473,5 @@
       "summary": "Add lettering along a path."
     }
   ],
-  "version": "0.1.19"
+  "version": "0.1.20"
 }

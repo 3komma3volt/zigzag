@@ -389,8 +389,9 @@ impl Document {
         let mut doc = self.clone();
         let mut new = spec.clone();
         new.text = name.to_string();
-        // (Kerning set between the original's letters is theirs.)
+        // (Kerning and per-letter cut overrides set on the original's letters are theirs.)
         new.kern.clear();
+        doc.shapes[index].params.letters = None;
         doc.set_lettering(index, &new)?;
         let find = |d: &Document| {
             d.shapes

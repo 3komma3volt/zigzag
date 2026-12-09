@@ -15,6 +15,9 @@ accepted = [
     "Unicode-3.0",
     "OFL-1.1",
     "Ubuntu-font-1.0",
+    # bzip2's own (BSD-like: keep the notice), for libbz2-rs-sys, which
+    # unpacks BX fonts.
+    "bzip2-1.0.6",
 ]
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]
 # Only what ships in the app: not the tools that build it, nor the tests.

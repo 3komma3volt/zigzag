@@ -25,6 +25,8 @@ for binary in zigzag-studio zigzag zigzag-mcp; do
 done
 cp "$source_dir/LICENSE" "$source_dir/NOTICE" "$source_dir/THIRD-PARTY-NOTICES.md" "$work/$name/"
 cp "$packaging_dir/README.txt" "$work/$name/README.txt"
+# ZigZag's icon, for a launcher of your own (zigzag-studio installs it too).
+cp "$source_dir/src/studio/AppIcon-256.png" "$work/$name/zigzag-studio.png"
 # The lettering fonts that come with ZigZag, beside the programs.
 mkdir "$work/$name/fonts"
 cp "$source_dir/fonts/fonts.json" "$source_dir"/fonts/*.ttf "$work/$name/fonts/"
@@ -50,6 +52,7 @@ for binary in zigzag-studio zigzag zigzag-mcp; do
         exit 1
     fi
 done
+test -s "$app/zigzag-studio.png"
 [[ $("$app/zigzag" --version) == "zigzag $version" ]]
 "$app/zigzag-studio" --help > "$evidence/studio-help.txt"
 grep -q 'usage: zigzag-studio' "$evidence/studio-help.txt"

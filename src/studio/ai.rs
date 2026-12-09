@@ -33,7 +33,7 @@ impl Studio {
         self.prefs.ai = false;
         self.prefs.save();
         self.apply_ai(ctx);
-        self.status = tr("AI features are off. Turn them on in Settings › General.").into();
+        self.ws.status = tr("AI features are off. Turn them on in Settings › General.").into();
     }
 
     /// Start the server agents connect to, if there's to be one.
@@ -47,15 +47,15 @@ impl Studio {
         // status bar.)
         match crate::mcp::start(
             port,
-            crate::tools::tool_specs(),
+            crate::tools::cached_tool_specs().clone(),
             crate::tools::INSTRUCTIONS.into(),
             move || ctx.request_repaint(),
         ) {
             Ok(server) => self.mcp = Some(server),
             Err(e) => {
-                self.status = format!(
+                self.ws.status = format!(
                     "{} · {}",
-                    self.status,
+                    self.ws.status,
                     tr!(
                         "MCP server couldn't start on port {port}: {error}",
                         port = port,
@@ -101,6 +101,7 @@ impl Studio {
         // No more calls first: one waiting for its answer is told it
         // failed as what it would be sent on goes.
         self.mcp = None;
+        self.remote = None;
         self.mcp_waiting = None;
         self.mcp_ui.start_error = None;
         self.agent.stop();
@@ -124,6 +125,9 @@ impl Studio {
         self.agent.follow = None;
         self.agent.unread = false;
         self.agent.panel_rect = None;
+        self.agent.drop_over = false;
+        self.agent.drop_icons.clear();
+        self.agent.drop_icon = None;
         self.agent.setup.cancel();
         self.review.queued = None;
         self.set_annotating(false);
@@ -256,7 +260,7 @@ mod tests {
             h.run_steps(8);
             assert!(!h.state().prefs.ai, "setup {setup}, {place:?}");
             assert_eq!(h.query_all_by_label("Agent panel").count(), 0);
-            assert!(h.state().status.contains("Settings › General"));
+            assert!(h.state().ws.status.contains("Settings › General"));
             assert!(h.state().agent.panel_rect.is_none());
             // As Settings has it.
             h.state_mut().open_settings(crate::settings::Section::General);
@@ -274,11 +278,11 @@ mod tests {
         let mut h = studio();
         h.state_mut().dock.move_panel(PanelId::Agent, Place::Left, None);
         h.run_steps(6);
-        let was = h.state().canvas_rect.left();
+        let was = h.state().ws.canvas_rect.left();
         set(&mut h, false);
-        assert!(h.state().canvas_rect.left() < was - 100.0);
+        assert!(h.state().ws.canvas_rect.left() < was - 100.0);
         set(&mut h, true);
-        assert_eq!(h.state().canvas_rect.left(), was);
+        assert_eq!(h.state().ws.canvas_rect.left(), was);
     }
 
     #[test]

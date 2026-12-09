@@ -8,7 +8,7 @@
 //! there's room, so a stitch doesn't peek out from under the cover.
 
 use crate::geom::{Bounds, FillRule, P, Polyline};
-use std::cell::RefCell;
+use std::sync::Mutex;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -42,9 +42,16 @@ pub struct Zone {
     /// ends with no way between them are known without searching for one.
     piece: Vec<u32>,
     /// The search's working arrays, kept between routes.
-    search: RefCell<Search>,
+    search: Mutex<Search>,
     /// Where two pieces of the zone come nearest each other, as asked.
-    gaps: RefCell<Gaps>,
+    gaps: Mutex<Gaps>,
+}
+
+/// One of a zone's working stores, to use. (A plan that panicked part way
+/// through, and was caught, leaves it as it was: it's only a cache, and
+/// the next search starts its own.)
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// By the two pieces and hop limit: a cell of each, if they come within a hop.
@@ -220,8 +227,8 @@ impl Zone {
             h,
             clear,
             piece,
-            search: RefCell::default(),
-            gaps: RefCell::default(),
+            search: Mutex::default(),
+            gaps: Mutex::default(),
         })
     }
 
@@ -322,8 +329,8 @@ impl Zone {
             h,
             piece: Vec::new(),
             clear,
-            search: RefCell::default(),
-            gaps: RefCell::default(),
+            search: Mutex::default(),
+            gaps: Mutex::default(),
         };
         let mut piece = vec![0; zone.clear.len()];
         let mut pieces = 0;
@@ -336,7 +343,7 @@ impl Zone {
             piece[k] = pieces;
             stack.push(k);
             while let Some(k) = stack.pop() {
-                for n in zone.steps(k) {
+                for (n, _) in zone.steps(k) {
                     if piece[n] == 0 {
                         piece[n] = pieces;
                         stack.push(n);
@@ -350,7 +357,7 @@ impl Zone {
 
     /// The cells a step from cell `k`: beside it, or diagonally (without
     /// cutting a corner of what's outside).
-    fn steps(&self, k: usize) -> impl Iterator<Item = usize> + '_ {
+    fn steps(&self, k: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
         let (r, c) = ((k / self.w) as i32, (k % self.w) as i32);
         [
             (-1, 0),
@@ -370,7 +377,8 @@ impl Zone {
             }
             let n = rr as usize * self.w + cc as usize;
             let open = |r: i32, c: i32| self.clear[r as usize * self.w + c as usize] > 0;
-            (self.clear[n] > 0 && (dr == 0 || dc == 0 || (open(r, cc) && open(rr, c)))).then_some(n)
+            let diagonal = dr != 0 && dc != 0;
+            (self.clear[n] > 0 && (!diagonal || (open(r, cc) && open(rr, c)))).then_some((n, diagonal))
         })
     }
 
@@ -471,6 +479,11 @@ impl Zone {
     /// zone that come that near each other: two columns of a letter still
     /// to sew, the tip of one already sewn between them.
     pub fn route_from(&self, from: P, to: P, max_len: f64, hop: f64) -> Option<Polyline> {
+        // (No way is shorter than the straight line: one longer than
+        // `max_len` would be searched for only to be turned down.)
+        if from.dist(to) > max_len * (1.0 + 1e-9) {
+            return None;
+        }
         if let Some(way) = self.route_on(from, to, max_len, hop) {
             return Some(way);
         }
@@ -483,9 +496,7 @@ impl Zone {
         if here == there {
             return None;
         }
-        let (a, b) = *self
-            .gaps
-            .borrow_mut()
+        let (a, b) = *lock(&self.gaps)
             .entry((here, there, hop.to_bits()))
             .or_insert_with(|| self.gap(here, there, hop))
             .as_ref()?;
@@ -538,7 +549,7 @@ impl Zone {
         let goal_at = self.center(goal);
         // A*: steps cost their length, more along the zone's edge.
         let budget = max_len * NEAR_EDGE;
-        let mut search = self.search.borrow_mut();
+        let mut search = lock(&self.search);
         let Search {
             number,
             seen,
@@ -573,20 +584,20 @@ impl Zone {
                 found = true;
                 break;
             }
-            for n in self.steps(k) {
-                let step = if n / self.w != k / self.w && n % self.w != k % self.w {
-                    std::f64::consts::SQRT_2
-                } else {
-                    1.0
-                } * self.cell;
-                let g = cost[k] + step * self.weight(n);
-                if (seen[n] != number || g < cost[n]) && g + self.center(n).dist(goal_at) <= budget
-                {
+            let at = cost[k];
+            for (n, diagonal) in self.steps(k) {
+                let step = if diagonal { std::f64::consts::SQRT_2 } else { 1.0 } * self.cell;
+                let g = at + step * self.weight(n);
+                if seen[n] == number && g >= cost[n] {
+                    continue;
+                }
+                let h = self.center(n).dist(goal_at);
+                if g + h <= budget {
                     seen[n] = number;
                     cost[n] = g;
                     came[n] = k as u32;
                     open.push((
-                        key(g + GREED * self.center(n).dist(goal_at)),
+                        key(g + GREED * h),
                         n as u32,
                         Reverse(g.to_bits()),
                     ));

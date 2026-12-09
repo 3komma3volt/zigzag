@@ -2,6 +2,10 @@
 //! one by one, with everything else on the canvas dimmed (an isolation
 //! mode, as a group entered by a double-click is, for a single object).
 //!
+//! The mode's code is the editor's (`zigzag::editor::tools::stitch_edit`);
+//! what's here is its right-click menu and bar (egui's), the studio's calls
+//! into it, and its tests through the window.
+//!
 //! The points are edited with the point tools as any path's are (Direct
 //! Selection, Add and Delete Anchor Point, the Lasso): while the mode is
 //! on, the path those tools are handed is the object's stitches, each run
@@ -24,696 +28,16 @@
 //! outline: they're edited as they always were, the mode only dims the
 //! rest.
 
-use crate::app::{Studio, Tool};
+use crate::app::Studio;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
-use std::rc::Rc;
-use zigzag::bezier::{Anchor, BezPath, SubPath};
-use zigzag::document::NoStitchEdit;
-use zigzag::edited::{Layer, Stitches};
 use zigzag::geom::P;
-use zigzag::params::Kind;
-use zigzag::{i18n::tr, tr};
-
-const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
-
-/// More needle points in view than are drawn one by one: zoomed that far
-/// out they'd be a blot, and the thread is drawn alone.
-const MAX_DOTS: usize = 4000;
-
-/// The object whose stitches are being edited.
-pub struct StitchEdit {
-    /// Which (its uid).
-    pub uid: usize,
-    /// The tool that was in hand, to go back to.
-    back_to: Tool,
-    /// Whether its underlay and the thread carried under it are edited
-    /// with its top stitching.
-    all: bool,
-    /// Its stitches as a path, as last put together, and what from.
-    path: Option<(PathKey, Rc<Shown>)>,
-}
-
-/// What a stitch path was made from: the document's revision for stitches
-/// read from the plan, or the fingerprint of the edited ones, where the
-/// object's origin is, and whether all of them were asked for.
-type PathKey = (bool, u64, [u64; 2], bool);
-
-/// An object's stitches as the point tools are handed them: all of them,
-/// or the stretches of them that are its top stitching.
-struct Shown {
-    /// Every needle point, run by run, and what each is of.
-    runs: Vec<Vec<P>>,
-    layers: Vec<Vec<Layer>>,
-    /// The runs the machine stops before (an appliqué's steps).
-    stops: Vec<bool>,
-    /// The stretches that are the path's subpaths, in their order: (run,
-    /// from, to).
-    sections: Vec<(usize, usize, usize)>,
-    path: Rc<BezPath>,
-    /// Whether there's underlay or carried thread among them at all.
-    under: bool,
-}
-
-impl Shown {
-    fn new(runs: Vec<Vec<P>>, mut layers: Vec<Vec<Layer>>, mut stops: Vec<bool>, all: bool) -> Self {
-        stops.resize(runs.len(), false);
-        layers.resize(runs.len(), Vec::new());
-        for (of, run) in layers.iter_mut().zip(&runs) {
-            of.resize(run.len(), Layer::Top);
-        }
-        let under = layers.iter().flatten().any(|&l| l != Layer::Top);
-        let mut sections = Vec::new();
-        if under && !all {
-            for (r, of) in layers.iter().enumerate() {
-                let mut k = 0;
-                while k < of.len() {
-                    let from = k;
-                    while k < of.len() && of[k] == Layer::Top {
-                        k += 1;
-                    }
-                    // (A lone top stitch point among the rest is no line
-                    // to edit: it stays with them.)
-                    if k - from >= 2 {
-                        sections.push((r, from, k));
-                    }
-                    k += (k == from) as usize;
-                }
-            }
-        }
-        // (All of them asked for, or nothing on top to show instead.)
-        if sections.is_empty() {
-            sections = runs.iter().enumerate().map(|(r, run)| (r, 0, run.len())).collect();
-        }
-        let path: BezPath = sections
-            .iter()
-            .map(|&(r, from, to)| SubPath {
-                anchors: runs[r][from..to].iter().copied().map(Anchor::corner).collect(),
-                closed: false,
-            })
-            .collect();
-        Shown { runs, layers, stops, sections, path: Rc::new(path), under }
-    }
-
-    /// What point `k` of subpath `s` is of, for a path that's this one
-    /// with points moved.
-    fn layer(&self, s: usize, k: usize) -> Layer {
-        self.sections
-            .get(s)
-            .and_then(|&(r, from, to)| (from + k < to).then(|| self.layers[r][from + k]))
-            .unwrap_or_default()
-    }
-
-    /// Whether `path` is this one with no more than points moved.
-    fn same_points(&self, path: &BezPath) -> bool {
-        path.len() == self.sections.len()
-            && path.iter().zip(&self.sections).all(|(sp, &(_, from, to))| sp.anchors.len() == to - from)
-    }
-
-    /// All the stitches, with what a point tool made of the path put in
-    /// place of what was handed out: points moved, added and taken out,
-    /// whole subpaths taken out. What wasn't handed out stays where it
-    /// was among them. `None` when `path` isn't this one edited.
-    fn with(&self, path: &BezPath) -> Option<(Vec<Vec<P>>, Vec<Vec<Layer>>)> {
-        // (Needle points have no curves between them: whatever a tool
-        // made of a point's handles, it's where the point is that counts.)
-        let new: Vec<Vec<P>> = path
-            .iter()
-            .map(|sp| sp.anchors.iter().map(|a| a.p).collect())
-            .collect();
-        let old = |t: usize| {
-            let (r, from, to) = self.sections[t];
-            &self.runs[r][from..to]
-        };
-        // Which stretch each subpath is. The tools add and take out points
-        // and drop a subpath left with one, no more: as many as there
-        // were are the same ones, and fewer are what's left of some, each
-        // with points taken out only.
-        let mut of: Vec<usize> = Vec::with_capacity(new.len());
-        if new.len() == self.sections.len() {
-            of.extend(0..new.len());
-        } else {
-            let mut t = 0;
-            for sub in &new {
-                while t < self.sections.len() && !within(sub, old(t)) {
-                    t += 1;
-                }
-                if t == self.sections.len() {
-                    return None;
-                }
-                of.push(t);
-                t += 1;
-            }
-        }
-        let mut runs: Vec<Vec<P>> = vec![Vec::new(); self.runs.len()];
-        let mut layers: Vec<Vec<Layer>> = vec![Vec::new(); self.runs.len()];
-        let mut done = vec![0usize; self.runs.len()];
-        let mut next = 0;
-        for (t, &(r, from, to)) in self.sections.iter().enumerate() {
-            runs[r].extend_from_slice(&self.runs[r][done[r]..from]);
-            layers[r].extend_from_slice(&self.layers[r][done[r]..from]);
-            done[r] = to;
-            if of.get(next) == Some(&t) {
-                let sub = &new[next];
-                next += 1;
-                layers[r].extend(like(old(t), sub).into_iter().map(|k| self.layers[r][from + k]));
-                runs[r].extend_from_slice(sub);
-            }
-        }
-        for r in 0..self.runs.len() {
-            runs[r].extend_from_slice(&self.runs[r][done[r]..]);
-            layers[r].extend_from_slice(&self.layers[r][done[r]..]);
-        }
-        Some((runs, layers))
-    }
-}
-
-/// Whether `sub` is `all` with points taken out.
-fn within(sub: &[P], all: &[P]) -> bool {
-    let mut rest = all.iter();
-    sub.iter().all(|q| rest.any(|o| o == q))
-}
-
-/// For each point of `new` (a line of `old`'s points, some moved, added
-/// or taken out), the point of `old` it is, or for one added, the one
-/// before it.
-fn like(old: &[P], new: &[P]) -> Vec<usize> {
-    let last = old.len().saturating_sub(1);
-    let mut o = 0;
-    let mut out = Vec::with_capacity(new.len());
-    for (k, q) in new.iter().enumerate() {
-        let (left_new, left_old) = (new.len() - k, old.len().saturating_sub(o));
-        if old.get(o) == Some(q) || left_new == left_old {
-            // Itself, where it was or moved.
-            out.push(o.min(last));
-            o += 1;
-        } else if left_new > left_old {
-            // Added.
-            out.push(o.saturating_sub(1).min(last));
-        } else {
-            // Points before it were taken out.
-            while old.len() - o > left_new && old.get(o) != Some(q) {
-                o += 1;
-            }
-            out.push(o.min(last));
-            o += 1;
-        }
-    }
-    out
-}
-
-/// Whether `tool` edits needle points while an object's stitches are
-/// being edited (another tool in hand leaves the mode).
-fn point_tool(tool: Tool) -> bool {
-    matches!(tool, Tool::Direct | Tool::AddAnchor | Tool::DeleteAnchor | Tool::Lasso)
-}
+use zigzag::i18n::tr;
+#[allow(unused_imports)]
+pub use zigzag::editor::tools::stitch_edit::*;
 
 impl Studio {
-    /// The object whose stitches are being edited (its index), while it's
-    /// still the one object selected.
-    pub(crate) fn stitch_edit_index(&self) -> Option<usize> {
-        let e = self.view_tools.stitch_edit.as_ref()?;
-        if !self.layout.multi.is_empty() || !self.layout.images.is_empty() {
-            return None;
-        }
-        let i = self.sel_index()?;
-        (self.doc.shapes[i].uid == e.uid).then_some(i)
-    }
-
-    /// Whether the one object selected can have its stitches edited.
-    pub fn can_edit_stitches(&self) -> bool {
-        self.layout.multi.is_empty()
-            && self.layout.images.is_empty()
-            && self.sel_index().is_some_and(|i| self.doc.stitches_editable(i).is_ok())
-    }
-
-    /// Whether any selected object has stitches edited by hand.
-    pub fn has_stitch_edits(&self) -> bool {
-        self.sel_indices().iter().any(|&i| self.doc.shapes[i].stitches.is_some())
-    }
-
-    /// Go into the selected object's stitches: its needle points are the
-    /// point tools' to edit, and the rest of the design is dimmed.
-    pub fn enter_stitch_edit(&mut self) {
-        let Some(i) = (self.layout.multi.is_empty() && self.layout.images.is_empty())
-            .then(|| self.sel_index())
-            .flatten()
-        else {
-            self.status = tr("Select one object to edit its stitches.").to_string();
-            return;
-        };
-        if let Err(why) = self.doc.stitches_editable(i) {
-            self.status = match why {
-                NoStitchEdit::Text => tr("Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."),
-                NoStitchEdit::NotSewn => tr("This object isn't sewn: it has no stitches to edit."),
-                NoStitchEdit::ManyThreads => tr("This object is sewn in several threads or steps: its stitches can't be edited one by one."),
-                NoStitchEdit::Unnamed => tr("This object's stitches can't be edited one by one."),
-            }
-            .to_string();
-            return;
-        }
-        let uid = self.doc.shapes[i].uid;
-        if self.view_tools.stitch_edit.as_ref().is_some_and(|e| e.uid == uid) {
-            return;
-        }
-        let back_to = match &self.view_tools.stitch_edit {
-            Some(e) => e.back_to,
-            None => self.tool,
-        };
-        if !point_tool(self.tool) {
-            self.set_tool(Tool::Direct);
-        }
-        // (The tool's change may have let the selection's points go; the
-        // object stays selected.)
-        self.path_edit.selected.clear();
-        self.view_tools.stitch_edit = Some(StitchEdit { uid, back_to, all: false, path: None });
-        let name = self.names.get(i).cloned().unwrap_or_default();
-        // (An appliqué's stitching on top is its cover: the two steps
-        // sewn before it are with its underlay.)
-        let applique = self.doc.shapes[i].params.kind == Some(Kind::Applique)
-            && self.doc.shapes[i].params.step.is_none()
-            && self.doc.shapes[i].stitches.as_ref().is_none_or(|e| e.stops().contains(&true));
-        self.status = if applique {
-            tr!(
-                "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done.",
-                name = name
-            )
-        } else {
-            tr!(
-                "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done.",
-                name = name
-            )
-        };
-    }
-
-    /// Hand the point tools the underlay and the thread carried under the
-    /// object with the stitching on top, or the stitching on top alone.
-    pub(crate) fn show_stitch_underlay(&mut self, all: bool) {
-        if let Some(e) = &mut self.view_tools.stitch_edit
-            && e.all != all
-        {
-            e.all = all;
-            // (The points picked were points of the other path.)
-            self.path_edit.selected.clear();
-        }
-    }
-
-    /// Leave the stitches being edited, back to the tool that was in
-    /// hand. False if none were.
-    pub fn exit_stitch_edit(&mut self) -> bool {
-        let Some(e) = self.view_tools.stitch_edit.take() else {
-            return false;
-        };
-        self.path_edit.selected.clear();
-        if point_tool(self.tool) && self.tool != e.back_to {
-            self.set_tool(e.back_to);
-        }
-        self.status.clear();
-        true
-    }
-
-    /// Leave the mode when what it was on is no longer there to edit: the
-    /// object gone or no longer the one selected, another tool in hand.
-    pub(crate) fn tidy_stitch_edit(&mut self) {
-        if self.view_tools.stitch_edit.is_none() {
-            return;
-        }
-        let still = self
-            .stitch_edit_index()
-            .is_some_and(|i| self.doc.stitches_editable(i).is_ok());
-        if !still || !point_tool(self.tool) {
-            // (Whatever tool is in hand by now stays in hand.)
-            self.view_tools.stitch_edit = None;
-        }
-    }
-
-    /// The path the point tools edit while an object's stitches are being
-    /// edited: the needle points of its top stitching (or all of them,
-    /// with its underlay asked for), each line of them a line of corners.
-    /// `None` when the mode is off, or the object is manual stitches (its
-    /// outline is its needle points: the tools edit that, as ever).
-    /// `Some(None)` while its stitches aren't known yet (being planned).
-    pub(crate) fn stitch_edit_path(&mut self) -> Option<Option<Rc<BezPath>>> {
-        let i = self.stitch_edit_index()?;
-        let s = &self.doc.shapes[i];
-        if s.stitches.is_none() && s.params.kind == Some(Kind::Manual) {
-            return None;
-        }
-        let uid = s.uid;
-        if self.path_edit.points_of != Some(uid) {
-            self.path_edit.selected.clear();
-            self.path_edit.points_of = Some(uid);
-        }
-        let origin = [s.origin.x.to_bits(), s.origin.y.to_bits()];
-        let all = self.view_tools.stitch_edit.as_ref().is_some_and(|e| e.all);
-        let key: PathKey = match &s.stitches {
-            Some(e) => (true, e.key(), origin, all),
-            None => (false, self.doc.plan_rev(), origin, all),
-        };
-        let cached = self.view_tools.stitch_edit.as_ref().and_then(|e| e.path.clone());
-        let path = match cached {
-            Some((k, shown)) if k == key => Some(shown.path.clone()),
-            // (Being planned: the stitches as they were, to look at.)
-            Some((k, shown)) if s.stitches.is_none() && !self.plan_is_current() && k.3 == all => {
-                Some(shown.path.clone())
-            }
-            _ if s.stitches.is_none() && !self.plan_is_current() => None,
-            _ => {
-                let (runs, layers): (Vec<Vec<P>>, Vec<Vec<Layer>>) = match &s.stitches {
-                    Some(e) => (e.placed(s.origin), e.layers().to_vec()),
-                    None => self.design.shape_stitches_marked(i).into_iter().unzip(),
-                };
-                let stops = match &s.stitches {
-                    Some(e) => e.stops().to_vec(),
-                    None => self.design.shape_stitch_stops(i),
-                };
-                let shown = Rc::new(Shown::new(runs, layers, stops, all));
-                let path = shown.path.clone();
-                if let Some(e) = &mut self.view_tools.stitch_edit {
-                    e.path = Some((key, shown));
-                }
-                Some(path)
-            }
-        };
-        if let Some(p) = &path {
-            self.path_edit
-                .selected
-                .retain(|&(s, k)| p.get(s).is_some_and(|sp| k < sp.anchors.len()));
-        }
-        Some(path)
-    }
-
-    /// Keep what a point tool made of the stitches being edited: they're
-    /// the object's from now on, sewn as they are. Hands the path back
-    /// when it isn't stitches (the mode is off, or the object is manual
-    /// stitches, whose outline it is).
-    pub(crate) fn keep_stitch_edit(&mut self, path: BezPath, what: &str) -> Option<BezPath> {
-        let Some(i) = self.stitch_edit_index() else {
-            return Some(path);
-        };
-        let s = &self.doc.shapes[i];
-        if s.stitches.is_none() && s.params.kind == Some(Kind::Manual) {
-            return Some(path);
-        }
-        // (Stitches read from a plan that's being made again aren't the
-        // object's any more: nothing to keep until the new ones are in.)
-        if s.stitches.is_none() && !self.plan_is_current() {
-            self.status = tr("The stitches are still being worked out. Try again in a moment.").to_string();
-            return None;
-        }
-        // The path is the stitches that were handed out, edited: the ones
-        // that weren't (underlay, thread carried under the object) go back
-        // in among them as they were.
-        let shown = self.view_tools.stitch_edit.as_ref().and_then(|e| e.path.as_ref()).map(|(_, p)| p.clone());
-        let Some((runs, layers)) = shown.as_ref().and_then(|shown| shown.with(&path)) else {
-            // (Not this path edited: lines of stitches joined or cut in
-            // two, say. The plan is as current as it gets: trying again
-            // would do the same.)
-            self.status = tr("That edit wasn't kept: needle points can be moved, added and taken out here.").to_string();
-            self.path_edit.selected.clear();
-            return None;
-        };
-        // (No needle point moved, added or taken out: a stitch bent, or a
-        // handle pulled out of a point, which stitches don't have. Nothing
-        // to keep, and the object isn't one edited by hand for it.)
-        if shown.as_ref().is_some_and(|shown| shown.runs == runs && shown.layers == layers) {
-            return None;
-        }
-        // (The stops between an appliqué's steps stay between them.)
-        let stops = shown.map(|shown| shown.stops.clone()).unwrap_or_default();
-        let Some(stitches) = Stitches::stepped_at_origin(&runs, &layers, &stops, s.origin) else {
-            self.status = tr("An object keeps at least two needle points. To leave it out, set it to Don't Stitch.").to_string();
-            self.path_edit.selected.clear();
-            return None;
-        };
-        let first = s.stitches.is_none();
-        match self.structural(|d| {
-            d.set_stitches(i, Some(stitches));
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.status = if first {
-                    tr!(
-                        "{what} This object is now sewn as edited: changing its shape or a stitch setting makes its stitches again.",
-                        what = what
-                    )
-                } else {
-                    what.to_string()
-                };
-            }
-            Err(e) => self.status = tr!("Couldn't edit: {error}", error = format!("{e:#}")),
-        }
-        None
-    }
-
-    /// Give the selected objects' stitches back to their outlines and
-    /// settings: the edits made by hand are let go of (one undo step).
-    pub fn discard_stitch_edits(&mut self) {
-        let which: Vec<usize> = self
-            .sel_indices()
-            .into_iter()
-            .filter(|&i| self.doc.shapes[i].stitches.is_some())
-            .collect();
-        if which.is_empty() {
-            return;
-        }
-        let n = which.len();
-        match self.structural(|d| {
-            for &i in &which {
-                d.set_stitches(i, None);
-            }
-            Ok(())
-        }) {
-            Ok(()) => {
-                self.path_edit.selected.clear();
-                self.status = zigzag::trn!(
-                    "Discarded the stitch edits of {n} object: its stitches are made again.",
-                    "Discarded the stitch edits of {n} objects: their stitches are made again.",
-                    n = n
-                );
-            }
-            Err(e) => self.status = tr!("Couldn't edit: {error}", error = format!("{e:#}")),
-        }
-    }
-
-    /// Before a change is kept as an undo step: objects whose outline or
-    /// stitch settings it changed lose their stitch edits (their stitches
-    /// are made again), and the status line says so.
-    pub(crate) fn settle_stitch_edits(&mut self, before: &zigzag::document::Document) {
-        let lost = self.doc.drop_stale_stitches(before);
-        self.say_stitch_edits_lost(lost.len());
-    }
-
     pub(crate) fn say_stitch_edits_lost(&mut self, n: usize) {
-        if n == 0 {
-            return;
-        }
-        self.status = zigzag::trn!(
-            "The stitch edits of {n} object are gone: its stitches were made again. Undo brings them back.",
-            "The stitch edits of {n} objects are gone: their stitches were made again. Undo brings them back.",
-            n = n
-        );
-    }
-
-    /// Dim the canvas under the stitches being edited.
-    pub(crate) fn draw_stitch_edit_wash(&self, painter: &egui::Painter, rect: Rect) {
-        if self.stitch_edit_index().is_none() {
-            return;
-        }
-        let desk = crate::theme::pal(painter.ctx()).desk;
-        painter.rect_filled(
-            rect,
-            0.0,
-            Color32::from_rgba_unmultiplied(desk.r(), desk.g(), desk.b(), 170),
-        );
-    }
-
-    /// The stitches being edited: the thread from needle point to needle
-    /// point in the object's own color, and the points (the picked ones
-    /// filled in). Underlay and carried thread, when they're shown, are
-    /// fainter, so the top stitching still reads as what it is.
-    pub(crate) fn draw_stitch_edit(&self, painter: &egui::Painter, rect: Rect, path: &BezPath) {
-        let Some(i) = self.stitch_edit_index() else {
-            return;
-        };
-        let [r, g, b] = self.doc.shapes[i].color;
-        let thread = Color32::from_rgb(r, g, b);
-        // (A thread near the desk's own shade still shows: an edge under it.)
-        let desk = crate::theme::pal(painter.ctx()).desk;
-        let edge = if desk.r() as u16 + desk.g() as u16 + desk.b() as u16 > 380 {
-            Color32::from_black_alpha(70)
-        } else {
-            Color32::from_white_alpha(70)
-        };
-        let faint = Color32::from_rgba_unmultiplied(r, g, b, 110);
-        // What each point is of, while the path is the one handed out
-        // with no more than points moved (it is, but for the moment a
-        // point is added or taken out).
-        let shown = self
-            .view_tools
-            .stitch_edit
-            .as_ref()
-            .and_then(|e| e.path.as_ref())
-            .map(|(_, shown)| shown)
-            .filter(|shown| shown.under && shown.same_points(path));
-        let view = self.view;
-        let seen = rect.expand(6.0);
-        let mut dots: Vec<(Pos2, bool)> = Vec::new();
-        let mut crowded = false;
-        for (s, sp) in path.iter().enumerate() {
-            // The thread, in stretches that are in view and of one kind.
-            let mut line: Vec<Pos2> = Vec::new();
-            let mut line_top = true;
-            let flush = |line: &mut Vec<Pos2>, top: bool| {
-                if line.len() < 2 {
-                    line.clear();
-                } else if top {
-                    painter.add(egui::Shape::line(line.clone(), Stroke::new(2.5, edge)));
-                    painter.add(egui::Shape::line(std::mem::take(line), Stroke::new(1.2, thread)));
-                } else {
-                    painter.add(egui::Shape::line(std::mem::take(line), Stroke::new(1.0, faint)));
-                }
-            };
-            let mut before: Option<(Pos2, bool, bool)> = None;
-            for (k, a) in sp.anchors.iter().enumerate() {
-                let at = view.to_screen(rect, a.p);
-                let inside = seen.contains(at);
-                let top = shown.is_none_or(|shown| shown.layer(s, k) == Layer::Top);
-                match before {
-                    Some((prev, was, prev_top))
-                        if inside || was || Rect::from_two_pos(prev, at).intersects(seen) =>
-                    {
-                        // (A stitch to or from a point that isn't the top
-                        // stitching's isn't the top stitching's either.)
-                        let stitch_top = top && prev_top;
-                        if stitch_top != line_top {
-                            flush(&mut line, line_top);
-                        }
-                        line_top = stitch_top;
-                        if line.is_empty() {
-                            line.push(prev);
-                        }
-                        line.push(at);
-                    }
-                    _ => flush(&mut line, line_top),
-                }
-                if inside && !crowded {
-                    dots.push((at, top));
-                    crowded = dots.len() > MAX_DOTS;
-                }
-                before = Some((at, inside, top));
-            }
-            flush(&mut line, line_top);
-        }
-        if !crowded {
-            // (Bigger as they come apart: a dot at a glance, a point to
-            // take hold of close up.)
-            let radius = (view.scale * 0.12).clamp(1.6, 3.0);
-            let grey = Color32::from_gray(140);
-            for (at, top) in dots {
-                if top {
-                    painter.circle_filled(at, radius + 1.0, BLUE);
-                    painter.circle_filled(at, radius, Color32::WHITE);
-                } else {
-                    painter.circle_filled(at, radius + 0.2, grey);
-                    painter.circle_filled(at, radius - 0.8, Color32::WHITE);
-                }
-            }
-        }
-        for &(s, k) in &self.path_edit.selected {
-            let Some(a) = path.get(s).and_then(|sp| sp.anchors.get(k)) else {
-                continue;
-            };
-            let at = view.to_screen(rect, a.p);
-            if seen.contains(at) {
-                let r = Rect::from_center_size(at, Vec2::splat(7.0));
-                painter.rect_filled(r, 0.0, BLUE);
-                painter.rect_stroke(r, 0.0, Stroke::new(1.0, Color32::WHITE), egui::StrokeKind::Inside);
-            }
-        }
-    }
-
-    /// Whether the needle points picked have a stitch before them and one
-    /// after them, within what's shown, to put a point in on.
-    pub(crate) fn stitch_points_beside(&mut self) -> (bool, bool) {
-        // (`editable_path`: a manual object's needle points are its
-        // outline, which `stitch_edit_path` leaves to the tools.)
-        let Some(path) = self.editable_path() else {
-            return (false, false);
-        };
-        let picked = &self.path_edit.selected;
-        let before = picked.iter().any(|&(_, k)| k > 0);
-        let after = picked
-            .iter()
-            .any(|&(s, k)| path.get(s).is_some_and(|sp| k + 1 < sp.anchors.len()));
-        (before, after)
-    }
-
-    /// Put a needle point in halfway along the stitch before (or after)
-    /// each one picked, and pick the new ones instead, to be dragged where
-    /// they're wanted. A point at the end of its line of stitches has none
-    /// on that side: it's left as it is.
-    pub(crate) fn add_stitch_beside(&mut self, after: bool) {
-        let Some(path) = self.editable_path() else {
-            return;
-        };
-        let mut path = (*path).clone();
-        // The stitches to split, each by the point it starts from.
-        let mut at: Vec<(usize, usize)> = self
-            .path_edit
-            .selected
-            .iter()
-            .filter_map(|&(s, k)| {
-                let n = path.get(s)?.anchors.len();
-                if after {
-                    (k + 1 < n).then_some((s, k))
-                } else {
-                    (k > 0 && k < n).then(|| (s, k - 1))
-                }
-            })
-            .collect();
-        at.sort_unstable();
-        at.dedup();
-        if at.is_empty() {
-            self.status = if self.path_edit.selected.is_empty() {
-                tr("Pick a needle point first.").to_string()
-            } else if after {
-                tr("That's the last needle point of its line: add one before it, then drag it.").to_string()
-            } else {
-                tr("That's the first needle point of its line: add one after it, then drag it.").to_string()
-            };
-            return;
-        }
-        // (From the last, so the stitches still to split keep their
-        // numbers; the points already added move up one.)
-        let mut added: Vec<(usize, usize)> = Vec::with_capacity(at.len());
-        for &(s, a) in at.iter().rev() {
-            let r = self.add_point(&mut path, s, a, 0.5);
-            for x in &mut added {
-                if x.0 == s && x.1 >= r.1 {
-                    x.1 += 1;
-                }
-            }
-            added.push(r);
-        }
-        let n = added.len();
-        self.path_edit.selected = added;
-        self.commit_path(
-            path,
-            &zigzag::trn!("Added {n} needle point.", "Added {n} needle points.", n = n),
-        );
-    }
-
-    /// A right-click on a needle point that isn't picked picks it alone,
-    /// so the menu that opens is about that one.
-    pub(crate) fn stitch_right_click(&mut self, q: P, tol: f64) {
-        let Some(path) = self.editable_path() else {
-            return;
-        };
-        if let Some(r) = zigzag::bezier::hit_anchor(&path, q, tol)
-            && !self.path_edit.selected.contains(&r)
-        {
-            self.path_edit.selected = vec![r];
-        }
+        self.ws.say_stitch_edits_lost(n);
     }
 
     /// The canvas's right-click menu while an object's stitches are being
@@ -725,7 +49,7 @@ impl Studio {
         let Some(i) = self.stitch_edit_index() else {
             return;
         };
-        let n = self.path_edit.selected.len();
+        let n = self.ws.path_edit.selected.len();
         let (before, after) = self.stitch_points_beside();
         if menu_row(ui, RowIcon::Icon(Icon::Plus), tr("Add Point Before"), "", false, before)
             .on_hover_text(tr("A needle point halfway along the stitch before the one picked"))
@@ -753,7 +77,7 @@ impl Studio {
             ui.close();
         }
         menu_separator(ui);
-        let (under, all) = match &self.view_tools.stitch_edit {
+        let (under, all) = match &self.ws.view_tools.stitch_edit {
             Some(e) => (e.path.as_ref().is_some_and(|(_, shown)| shown.under), e.all),
             None => (false, false),
         };
@@ -761,7 +85,7 @@ impl Studio {
             self.show_stitch_underlay(!all);
             ui.close();
         }
-        if self.doc.shapes[i].stitches.is_some()
+        if self.ed.doc.shapes[i].stitches.is_some()
             && menu_row(ui, RowIcon::None, tr("Discard Edits"), "", false, true).clicked()
         {
             self.discard_stitch_edits();
@@ -780,11 +104,11 @@ impl Studio {
         let Some(i) = self.stitch_edit_index() else {
             return false;
         };
-        let name = self.names.get(i).cloned().unwrap_or_default();
-        let edited = self.doc.shapes[i].stitches.is_some();
+        let name = self.ed.names.get(i).cloned().unwrap_or_default();
+        let edited = self.ed.doc.shapes[i].stitches.is_some();
         // (Something beneath the top stitching to ask for, and whether
         // it's asked for.)
-        let (under, mut all) = match &self.view_tools.stitch_edit {
+        let (under, mut all) = match &self.ws.view_tools.stitch_edit {
             Some(e) => (e.path.as_ref().is_some_and(|(_, shown)| shown.under), e.all),
             None => (false, false),
         };
@@ -820,7 +144,7 @@ impl Studio {
                             }
                             ui.add_space(crate::theme::space::XS);
                             let crumbs: Vec<String> = std::iter::once(tr("Document").to_string())
-                                .chain(self.layout.isolated.iter().map(|g| self.group_label(g)))
+                                .chain(self.ed.isolated.iter().map(|g| self.group_label(g)))
                                 .collect();
                             let chevron = |ui: &mut egui::Ui| {
                                 let (r, _) = ui.allocate_exact_size(Vec2::splat(12.0), Sense::hover());
@@ -883,18 +207,105 @@ impl Studio {
             self.exit_stitch_edit();
         }
         if let Some(k) = go_to {
-            while self.layout.isolated.len() > k {
+            while self.ed.isolated.len() > k {
                 self.exit_group();
             }
         }
         true
+    }
+
+    /// `Workspace::stitch_edit_index` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn stitch_edit_index(&self) -> Option<usize> {
+        self.tell_ws();
+        let r = self.ws.stitch_edit_index(&self.ed);
+        r
+    }
+
+    /// `Workspace::can_edit_stitches` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub fn can_edit_stitches(&self) -> bool {
+        self.tell_ws();
+        let r = self.ws.can_edit_stitches(&self.ed);
+        r
+    }
+
+    /// `Workspace::has_stitch_edits` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub fn has_stitch_edits(&self) -> bool {
+        self.tell_ws();
+        let r = self.ws.has_stitch_edits(&self.ed);
+        r
+    }
+
+    /// `Workspace::enter_stitch_edit` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub fn enter_stitch_edit(&mut self) {
+        self.tell_ws();
+        self.ws.enter_stitch_edit(&mut self.ed);
+        self.after_ws();
+    }
+
+    /// `Workspace::show_stitch_underlay` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn show_stitch_underlay(&mut self, all: bool) {
+        self.tell_ws();
+        self.ws.show_stitch_underlay(all);
+        self.after_ws();
+    }
+
+    /// `Workspace::exit_stitch_edit` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub fn exit_stitch_edit(&mut self) -> bool {
+        self.tell_ws();
+        let r = self.ws.exit_stitch_edit();
+        self.after_ws();
+        r
+    }
+
+    /// `Workspace::tidy_stitch_edit` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn tidy_stitch_edit(&mut self) {
+        self.tell_ws();
+        self.ws.tidy_stitch_edit(&mut self.ed);
+        self.after_ws();
+    }
+
+    /// `Workspace::discard_stitch_edits` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub fn discard_stitch_edits(&mut self) {
+        self.tell_ws();
+        self.ws.discard_stitch_edits(&mut self.ed);
+        self.after_ws();
+    }
+
+    /// `Workspace::draw_stitch_edit_wash` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn draw_stitch_edit_wash(&self, painter: &egui::Painter, rect: Rect) {
+        self.tell_ws();
+        let mut overlay = zigzag::editor::overlay::Overlay::default();
+        let r = self.ws.draw_stitch_edit_wash(&self.ed, &mut overlay, rect);
+        crate::canvas::paint_overlay(painter, overlay);
+        r
+    }
+
+    /// `Workspace::stitch_points_beside` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn stitch_points_beside(&mut self) -> (bool, bool) {
+        self.tell_ws();
+        self.ws.stitch_points_beside(&mut self.ed)
+    }
+
+    /// `Workspace::add_stitch_beside` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    pub(crate) fn add_stitch_beside(&mut self, after: bool) {
+        self.tell_ws();
+        self.ws.add_stitch_beside(&mut self.ed, after);
+        self.after_ws();
+    }
+
+    /// `Workspace::stitch_right_click` (in `zigzag::editor::tools::stitch_edit`), with the window told and answered.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn stitch_right_click(&mut self, q: P, tol: f64) {
+        self.tell_ws();
+        self.ws.stitch_right_click(&mut self.ed, q, tol);
+        self.after_ws();
     }
 }
 
 /// The mark of an object whose stitches were edited by hand: a stitch
 /// line with two of its needle points picked out, where its stitch type's
 /// picture is otherwise.
-pub fn draw_edited_icon(p: &egui::Painter, r: Rect, c: Color32) {
+pub(crate) fn draw_edited_icon(p: &egui::Painter, r: Rect, c: Color32) {
     let at = |x: f32, y: f32| Pos2::new(r.left() + x * r.width(), r.top() + y * r.height());
     let pts = [at(0.0, 0.8), at(0.3, 0.25), at(0.68, 0.75), at(1.0, 0.2)];
     p.add(egui::Shape::line(pts.to_vec(), Stroke::new(1.2, c)));
@@ -903,12 +314,24 @@ pub fn draw_edited_icon(p: &egui::Painter, r: Rect, c: Color32) {
     }
 }
 
-/// The blue an edited object's mark is drawn in.
-pub const EDITED_BLUE: Color32 = BLUE;
-
 #[cfg(test)]
 mod tests {
+    #[allow(unused_imports)]
+    use crate::app::{Studio, Tool};
+    #[allow(unused_imports)]
+    use std::rc::Rc;
+    #[allow(unused_imports)]
+    use zigzag::bezier::BezPath;
+    #[allow(unused_imports)]
+    use zigzag::document::NoStitchEdit;
+    #[allow(unused_imports)]
+    use zigzag::edited::{Layer, Stitches};
+    #[allow(unused_imports)]
+    use zigzag::params::Kind;
+    #[allow(unused_imports)]
+    use zigzag::{i18n::tr, tr};
     use super::*;
+    use zigzag::bezier::{Anchor, SubPath};
     use crate::commands::Action;
     use eframe::egui::Key;
     use egui_kittest::Harness;
@@ -931,7 +354,7 @@ mod tests {
         assert!(!s.run_tool("set_document", &json!({ "connect_mm": 20 })).is_error);
         s.prefs.smart_guides = false;
         s.request_fit();
-        let right = s.names.iter().position(|n| n == "right").unwrap();
+        let right = s.ed.names.iter().position(|n| n == "right").unwrap();
         s.set_selection(&[right]);
         planned(&mut h);
         (h, right)
@@ -950,7 +373,7 @@ mod tests {
     }
 
     fn on_screen(h: &Harness<'_, Studio>, p: P) -> Pos2 {
-        h.state().view.to_screen(h.state().canvas_rect, p)
+        h.state().ws.view.to_screen(h.state().ws.canvas_rect, p)
     }
 
     fn click(h: &mut Harness<'_, Studio>, at: Pos2) {
@@ -982,14 +405,14 @@ mod tests {
     }
 
     fn sewn(h: &Harness<'_, Studio>, i: usize) -> Vec<Vec<P>> {
-        h.state().design.shape_stitches(i)
+        h.state().ed.design.shape_stitches(i)
     }
 
     /// The object's stitching on top as planned, stretch by stretch, and
     /// how many of its needle points are of something else.
     fn on_top(h: &Harness<'_, Studio>, i: usize) -> (Vec<Vec<P>>, usize) {
         let (mut out, mut rest) = (Vec::new(), 0);
-        for (run, of) in h.state().design.shape_stitches_marked(i) {
+        for (run, of) in h.state().ed.design.shape_stitches_marked(i) {
             let mut line = Vec::new();
             for (q, l) in run.into_iter().zip(of) {
                 if l == Layer::Top {
@@ -1010,7 +433,7 @@ mod tests {
 
     /// The needle points of the object's kept stitches that are `layer`'s.
     fn kept(h: &Harness<'_, Studio>, i: usize, layer: Layer) -> Vec<P> {
-        let s = &h.state().doc.shapes[i];
+        let s = &h.state().ed.doc.shapes[i];
         let e = s.stitches.as_ref().expect("stitches edited by hand");
         e.placed(s.origin)
             .into_iter()
@@ -1042,17 +465,17 @@ mod tests {
         let (mut h, i) = studio();
         let own = sewn(&h, i);
         assert!(own.iter().map(Vec::len).sum::<usize>() > 50);
-        let (undo, tool) = (h.state().undo.len(), h.state().tool);
+        let (undo, tool) = (h.state().ed.undo.len(), h.state().ws.tool);
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
         // Its needle points are the path the point tools edit.
-        assert_eq!(h.state().tool, Tool::Direct);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         let (top, under) = on_top(&h, i);
         assert!(under > 10, "a fill has underlay: {under}");
         assert_eq!(points(&mut h), top, "its stitching on top");
-        assert!(h.state().doc.shapes[i].stitches.is_none(), "looking changes nothing");
-        assert_eq!(h.state().undo.len(), undo);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none(), "looking changes nothing");
+        assert_eq!(h.state().ed.undo.len(), undo);
         let left = sewn(&h, 1 - i);
 
         // One dragged: the object is sewn as edited, the rest as it was.
@@ -1060,8 +483,8 @@ mod tests {
         let to = q + P::new(3.0, -4.0);
         let (from, onto) = (on_screen(&h, q), on_screen(&h, to));
         drag(&mut h, from, onto);
-        assert_eq!(h.state().undo.len(), undo + 1, "one undo step");
-        assert!(h.state().doc.shapes[i].stitches.is_some());
+        assert_eq!(h.state().ed.undo.len(), undo + 1, "one undo step");
+        assert!(h.state().ed.doc.shapes[i].stitches.is_some());
         assert_eq!(h.state().stitch_edit_index(), Some(i), "still in its stitches");
         planned(&mut h);
         let now = sewn(&h, i);
@@ -1078,20 +501,20 @@ mod tests {
         // Undone: its stitches are made from its shape again.
         h.state_mut().apply_history(crate::app::History::Undo);
         planned(&mut h);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
         assert_eq!(sewn(&h, i), own);
 
         // Esc lets go of the picked point, then leaves, back to the tool
         // that was in hand.
-        assert!(!h.state().path_edit.selected.is_empty());
+        assert!(!h.state().ws.path_edit.selected.is_empty());
         h.key_press(Key::Escape);
         h.run_steps(3);
-        assert!(h.state().path_edit.selected.is_empty());
+        assert!(h.state().ws.path_edit.selected.is_empty());
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         h.key_press(Key::Escape);
         h.run_steps(3);
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert_eq!(h.state().tool, tool);
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert_eq!(h.state().ws.tool, tool);
         assert_eq!(h.state().sel_index(), Some(i), "the object is still selected");
     }
 
@@ -1103,7 +526,7 @@ mod tests {
         let (mut h, i) = studio();
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
         let own = sewn(&h, i);
         let (s, k, q) = lone_point(&mut h);
 
@@ -1113,8 +536,8 @@ mod tests {
         bent[s].anchors[k].h_out = q + P::new(12.0, 7.0);
         h.state_mut().commit_path(bent, "Moved a handle.");
         h.run_steps(3);
-        assert!(h.state().doc.shapes[i].stitches.is_none(), "not edited by hand");
-        assert_eq!(h.state().undo.len(), undo, "nor an undo step");
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none(), "not edited by hand");
+        assert_eq!(h.state().ed.undo.len(), undo, "nor an undo step");
         assert!(
             h.state_mut().editable_path().unwrap().iter().flat_map(|sp| &sp.anchors).all(|a| !a.has_handles()),
             "its needle points are corners still"
@@ -1130,8 +553,8 @@ mod tests {
         h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
         h.run_steps(2);
         assert_eq!(h.state().stitch_edit_index(), Some(i), "still in its stitches");
-        assert!(h.state().doc.shapes[i].stitches.is_none(), "not edited by hand");
-        assert_eq!(h.state().undo.len(), undo);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none(), "not edited by hand");
+        assert_eq!(h.state().ed.undo.len(), undo);
         planned(&mut h);
         assert_eq!(sewn(&h, i), own);
 
@@ -1141,8 +564,8 @@ mod tests {
         let to = on_screen(&h, q + P::new(3.0, -4.0));
         drag(&mut h, from, to);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
-        assert!(h.state().doc.shapes[i].stitches.is_some());
-        assert_eq!(h.state().undo.len(), undo + 1);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_some());
+        assert_eq!(h.state().ed.undo.len(), undo + 1);
     }
 
     /// As it was reported: a rectangle made an appliqué, then a
@@ -1152,19 +575,19 @@ mod tests {
         let (mut h, i) = studio();
         h.state_mut().run_action(Action::Kind(Kind::Applique));
         planned(&mut h);
-        assert_eq!(h.state().doc.shapes[i].params.kind, Some(Kind::Applique));
+        assert_eq!(h.state().ed.doc.shapes[i].params.kind, Some(Kind::Applique));
         // (The square beside it and its placement line, a stop, its
         // tack-down, a stop, its cover.)
-        assert_eq!(h.state().design.blocks.len(), 3);
-        assert_eq!(h.state().design.shape_stitch_stops(i), [false, true, true]);
+        assert_eq!(h.state().ed.design.blocks.len(), 3);
+        assert_eq!(h.state().ed.design.shape_stitch_stops(i), [false, true, true]);
         assert!(h.state().can_edit_stitches(), "Object › Edit Stitches is there for it");
         let own = sewn(&h, i);
-        let undo = h.state().undo.len();
+        let undo = h.state().ed.undo.len();
 
         h.state_mut().set_tool(Tool::Select);
         h.state_mut().set_selection(&[]);
         h.run_steps(3);
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let at = on_screen(&h, b.min.lerp(b.max, 0.3));
         h.hover_at(at);
         h.run_steps(30);
@@ -1175,32 +598,32 @@ mod tests {
             h.run_steps(1);
         }
         h.run_steps(2);
-        assert_eq!(h.state().stitch_edit_index(), Some(i), "{}", h.state().status);
-        assert!(h.state().status.contains("satin cover"), "{}", h.state().status);
+        assert_eq!(h.state().stitch_edit_index(), Some(i), "{}", h.state().ws.status);
+        assert!(h.state().ws.status.contains("satin cover"), "{}", h.state().ws.status);
         // What's handed over is its cover; the steps under it wait for
         // the Underlay switch.
         let (top, under) = on_top(&h, i);
         assert_eq!(points(&mut h), top);
         assert!(top.iter().flatten().all(|q| own[2].contains(q)), "all of the cover's");
         assert!(under >= own[0].len() + own[1].len());
-        assert!(h.state().doc.shapes[i].stitches.is_none(), "looking changes nothing");
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none(), "looking changes nothing");
 
         // A point of the cover moved: sewn as edited, in its three steps.
         let (_, _, q) = lone_point(&mut h);
         let to = q + P::new(3.0, -4.0);
         let (from, onto) = (on_screen(&h, q), on_screen(&h, to));
         drag(&mut h, from, onto);
-        assert_eq!(h.state().undo.len(), undo + 1, "{}", h.state().status);
-        let kept = h.state().doc.shapes[i].stitches.clone().expect("kept as edited");
+        assert_eq!(h.state().ed.undo.len(), undo + 1, "{}", h.state().ws.status);
+        let kept = h.state().ed.doc.shapes[i].stitches.clone().expect("kept as edited");
         assert_eq!(kept.stops(), [false, true, true]);
         planned(&mut h);
-        assert_eq!(h.state().design.blocks.len(), 3, "the machine still stops twice");
+        assert_eq!(h.state().ed.design.blocks.len(), 3, "the machine still stops twice");
         let now = sewn(&h, i);
         assert_eq!(now.len(), 3);
         assert_eq!((now[0].len(), now[1].len(), now[2].len()), (own[0].len(), own[1].len(), own[2].len()));
         assert!(now[2].iter().any(|p| p.dist(to) < 0.1) && !now[2].iter().any(|p| p.dist(q) < 0.1));
         // Saved and opened again, the stops are still between them.
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
         let j = again.shapes.iter().position(|s| s.stitches.is_some()).expect("its stitches");
         assert_eq!(again.shapes[j].stitches.as_ref().unwrap().stops(), [false, true, true]);
@@ -1216,18 +639,18 @@ mod tests {
         let to = q + P::new(0.0, -6.0);
         let (from, onto) = (on_screen(&h, q), on_screen(&h, to));
         drag(&mut h, from, onto);
-        assert_eq!(h.state().undo.len(), undo + 2, "{}", h.state().status);
-        let kept = h.state().doc.shapes[i].stitches.clone().unwrap();
+        assert_eq!(h.state().ed.undo.len(), undo + 2, "{}", h.state().ws.status);
+        let kept = h.state().ed.doc.shapes[i].stitches.clone().unwrap();
         assert_eq!(kept.stops(), [false, true, true]);
         planned(&mut h);
-        assert_eq!(h.state().design.blocks.len(), 3);
+        assert_eq!(h.state().ed.design.blocks.len(), 3);
         assert!(sewn(&h, i)[0].iter().any(|p| p.dist(to) < 0.1));
 
         // Discarded: an appliqué as its shape and settings make it.
         h.state_mut().discard_stitch_edits();
         planned(&mut h);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
-        assert_eq!(h.state().design.blocks.len(), 3);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
+        assert_eq!(h.state().ed.design.blocks.len(), 3);
         assert_eq!(sewn(&h, i), own);
     }
 
@@ -1239,7 +662,7 @@ mod tests {
         h.run_steps(3);
         // (Off its middle: a selected fill's direction line runs through
         // that, and a double-click on the line takes up the Fill Angle tool.)
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let at = on_screen(&h, b.min.lerp(b.max, 0.3));
         h.hover_at(at);
         h.run_steps(30);
@@ -1252,20 +675,20 @@ mod tests {
         h.run_steps(2);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         assert_eq!(h.state().sel_index(), Some(i));
-        assert_eq!(h.state().tool, Tool::Direct);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert_eq!(h.state().ws.tool, Tool::Direct);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
         // Out again by Esc, with the Selection tool back in hand; and what
         // has no stitches of its own to edit says why instead.
         h.key_press(Key::Escape);
         h.run_steps(3);
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert_eq!(h.state().tool, Tool::Select);
-        h.state_mut().doc.shapes[i].params.kind = Some(zigzag::params::Kind::Skip);
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert_eq!(h.state().ws.tool, Tool::Select);
+        h.state_mut().ed.doc.shapes[i].params.kind = Some(zigzag::params::Kind::Skip);
         assert!(!h.state().can_edit_stitches(), "the command is greyed out");
         h.state_mut().enter_stitch_edit();
         h.run_steps(2);
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert!(h.state().status.contains("isn't sewn"), "{}", h.state().status);
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert!(h.state().ws.status.contains("isn't sewn"), "{}", h.state().ws.status);
     }
 
     #[test]
@@ -1286,24 +709,24 @@ mod tests {
             h.run_steps(2);
         };
         // On a point of its outline: the point is picked, and that's all.
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let corner = on_screen(&h, b.min);
         twice(&mut h, corner);
         assert_eq!(h.state().sel_index(), Some(i));
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert_eq!(h.state().path_edit.selected.len(), 1);
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert_eq!(h.state().ws.path_edit.selected.len(), 1);
         // On its fill (off the direction line through its middle).
         let at = on_screen(&h, b.min.lerp(b.max, 0.3));
         twice(&mut h, at);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
-        assert_eq!(h.state().tool, Tool::Direct);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
-        assert!(b.center().dist(crate::app::shape_bounds(&h.state().doc.shapes[i]).center()) < 1e-6);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
+        assert!(b.center().dist(crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center()) < 1e-6);
         // Esc leaves, the tool still in hand.
         h.key_press(Key::Escape);
         h.run_steps(3);
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert_eq!(h.state().tool, Tool::Direct);
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert_eq!(h.state().ws.tool, Tool::Direct);
         // On its outline between two points, with it selected.
         let edge = on_screen(&h, P::new((b.min.x + b.max.x) / 2.0, b.min.y));
         twice(&mut h, edge);
@@ -1311,7 +734,7 @@ mod tests {
         // In its stitches, one click clear of them picks nothing up and
         // stays in; a double-click among them stays in too.
         let other = on_screen(&h, {
-            let o = crate::app::shape_bounds(&h.state().doc.shapes[1 - i]);
+            let o = crate::app::shape_bounds(&h.state().ed.doc.shapes[1 - i]);
             o.min.lerp(o.max, 0.3)
         });
         click(&mut h, other);
@@ -1326,9 +749,9 @@ mod tests {
         // still selected, the other one not gone into.
         h.run_steps(40);
         twice(&mut h, other);
-        assert!(h.state().view_tools.stitch_edit.is_none());
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
         assert_eq!(h.state().sel_index(), Some(i));
-        assert_eq!(h.state().tool, Tool::Direct);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
     }
 
     #[test]
@@ -1340,7 +763,7 @@ mod tests {
         let s = h.state_mut();
         assert!(!s.run_tool("add_svg", &json!({ "svg": svg, "replace": true })).is_error);
         s.request_fit();
-        let i = s.names.iter().position(|n| n == "ell").unwrap();
+        let i = s.ed.names.iter().position(|n| n == "ell").unwrap();
         s.set_selection(&[i]);
         planned(&mut h);
         h.state_mut().run_action(Action::EditStitches);
@@ -1357,7 +780,7 @@ mod tests {
             }
             h.run_steps(2);
         };
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let at = |x: f64, y: f64| P::new(b.min.x + (b.max.x - b.min.x) * x, b.min.y + (b.max.y - b.min.y) * y);
         // In the foot of the L, between two rows of stitches: still in.
         let inside = on_screen(&h, at(0.7, 0.84));
@@ -1367,7 +790,7 @@ mod tests {
         h.run_steps(40);
         let beside = on_screen(&h, at(0.7, 0.3));
         twice(&mut h, beside);
-        assert!(h.state().view_tools.stitch_edit.is_none());
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
         assert_eq!(h.state().sel_index(), Some(i));
     }
 
@@ -1390,20 +813,20 @@ mod tests {
             }
             h.run_steps(2);
         };
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let on = on_screen(&h, b.min.lerp(b.max, 0.3));
         twice(&mut h, on);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
-        assert_eq!(h.state().tool, Tool::Direct);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
         h.run_steps(40);
         let other = on_screen(&h, {
-            let o = crate::app::shape_bounds(&h.state().doc.shapes[1 - i]);
+            let o = crate::app::shape_bounds(&h.state().ed.doc.shapes[1 - i]);
             o.min.lerp(o.max, 0.3)
         });
         twice(&mut h, other);
-        assert!(h.state().view_tools.stitch_edit.is_none());
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
         assert_eq!(h.state().sel_index(), Some(i));
-        assert_eq!(h.state().tool, Tool::Select);
+        assert_eq!(h.state().ws.tool, Tool::Select);
     }
 
     #[test]
@@ -1418,14 +841,14 @@ mod tests {
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
-        let uid = h.state().doc.shapes[right].uid;
+        let uid = h.state().ed.doc.shapes[right].uid;
         let ways = h.state().connections();
         let way = &ways.iter().find(|c| c.uid == uid).expect("a connection to the second").way;
         // Where it crosses the gap between the two, in the open.
         let gap = {
             let (l, r) = (
-                crate::app::shape_bounds(&h.state().doc.shapes[i]),
-                crate::app::shape_bounds(&h.state().doc.shapes[right]),
+                crate::app::shape_bounds(&h.state().ed.doc.shapes[i]),
+                crate::app::shape_bounds(&h.state().ed.doc.shapes[right]),
             );
             (l.max.x + r.min.x) / 2.0
         };
@@ -1472,7 +895,7 @@ mod tests {
     #[test]
     fn a_right_click_on_a_needle_point_adds_one_before_or_after_it_or_takes_it_out() {
         let (mut h, i) = studio();
-        let objects = h.state().doc.shapes.len();
+        let objects = h.state().ed.doc.shapes.len();
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
         let before: usize = points(&mut h).iter().map(Vec::len).sum();
@@ -1488,7 +911,7 @@ mod tests {
         let (prev, q, next) = (runs[s][k - 1], runs[s][k], runs[s][k + 1]);
         // The right-click picks it, and the menu is about needle points.
         { let at = on_screen(&h, q); right_click(&mut h, at); }
-        assert_eq!(h.state().path_edit.selected, vec![(s, k)]);
+        assert_eq!(h.state().ws.path_edit.selected, vec![(s, k)]);
         assert!(h.query_by_role_and_label(egui::accesskit::Role::MenuItem, "Duplicate").is_none(), "not the object's menu");
         assert!(h.query_by_role_and_label(egui::accesskit::Role::MenuItem, "Add Point After").is_some());
         h.get_by_label("Add Point After").click();
@@ -1498,10 +921,10 @@ mod tests {
         assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), before + 1);
         let (s1, k1) = found(&mut h, q);
         assert!(points(&mut h)[s1][k1 + 1].dist(q.lerp(next, 0.5)) < 0.11, "halfway to the next");
-        assert_eq!(h.state().path_edit.selected, vec![(s1, k1 + 1)], "the new one picked");
+        assert_eq!(h.state().ws.path_edit.selected, vec![(s1, k1 + 1)], "the new one picked");
         // Before it.
         { let at = on_screen(&h, q); right_click(&mut h, at); }
-        assert_eq!(h.state().path_edit.selected, vec![(s1, k1)]);
+        assert_eq!(h.state().ws.path_edit.selected, vec![(s1, k1)]);
         h.get_by_label("Add Point Before").click();
         h.run_steps(3);
         planned(&mut h);
@@ -1514,13 +937,13 @@ mod tests {
         h.run_steps(3);
         planned(&mut h);
         assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), before + 1);
-        assert_eq!(h.state().doc.shapes.len(), objects, "the object stays");
+        assert_eq!(h.state().ed.doc.shapes.len(), objects, "the object stays");
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         // Done leaves.
         { let at = on_screen(&h, prev); right_click(&mut h, at); }
         h.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Done").click();
         h.run_steps(3);
-        assert!(h.state().view_tools.stitch_edit.is_none());
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
     }
 
     /// An object that's manual stitches (a machine file's, opened) has
@@ -1532,22 +955,22 @@ mod tests {
         let (mut h, i) = studio();
         h.state_mut().run_action(Action::Kind(Kind::Manual));
         planned(&mut h);
-        assert_eq!(h.state().doc.shapes[i].params.kind, Some(Kind::Manual));
-        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert_eq!(h.state().ed.doc.shapes[i].params.kind, Some(Kind::Manual));
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
         assert_eq!(h.state().stitch_edit_index(), Some(i));
         let (s, k, q) = lone_point(&mut h);
         let last = points(&mut h)[s].len() - 1;
-        h.state_mut().path_edit.selected = vec![(s, if k == 0 { last } else { 0 })];
+        h.state_mut().ws.path_edit.selected = vec![(s, if k == 0 { last } else { 0 })];
         h.state_mut().stitch_right_click(q, 0.5);
-        assert_eq!(h.state().path_edit.selected, vec![(s, k)], "the point clicked, picked alone");
+        assert_eq!(h.state().ws.path_edit.selected, vec![(s, k)], "the point clicked, picked alone");
         let (b, a) = h.state_mut().stitch_points_beside();
         assert_eq!((b, a), (k > 0, k < last));
         let before = points(&mut h)[s].len();
         h.state_mut().add_stitch_beside(k == 0);
         planned(&mut h);
-        assert_eq!(points(&mut h)[s].len(), before + 1, "{}", h.state().status);
+        assert_eq!(points(&mut h)[s].len(), before + 1, "{}", h.state().ws.status);
     }
 
     #[test]
@@ -1557,12 +980,12 @@ mod tests {
         h.run_steps(3);
         let runs = points(&mut h);
         let (s, k) = (0, runs[0].len() - 1);
-        h.state_mut().path_edit.selected = vec![(s, k)];
+        h.state_mut().ws.path_edit.selected = vec![(s, k)];
         assert_eq!(h.state_mut().stitch_points_beside(), (true, false));
         h.state_mut().add_stitch_beside(true);
-        assert!(h.state().status.contains("last needle point"), "{}", h.state().status);
+        assert!(h.state().ws.status.contains("last needle point"), "{}", h.state().ws.status);
         assert_eq!(points(&mut h), runs, "nothing added");
-        h.state_mut().path_edit.selected.clear();
+        h.state_mut().ws.path_edit.selected.clear();
         assert_eq!(h.state_mut().stitch_points_beside(), (false, false));
     }
 
@@ -1577,7 +1000,7 @@ mod tests {
         let (s, k, q) = lone_point(&mut h);
         let at = on_screen(&h, q);
         click(&mut h, at);
-        assert_eq!(h.state().path_edit.selected, vec![(s, k)]);
+        assert_eq!(h.state().ws.path_edit.selected, vec![(s, k)]);
         h.key_press(Key::ArrowRight);
         h.run_steps(3);
         planned(&mut h);
@@ -1605,9 +1028,9 @@ mod tests {
         // Another tool leaves the stitches, and stays in hand.
         h.state_mut().set_tool(Tool::Select);
         h.run_steps(2);
-        assert!(h.state().view_tools.stitch_edit.is_none());
-        assert_eq!(h.state().tool, Tool::Select);
-        assert!(h.state().doc.shapes[i].stitches.is_some(), "the edits are the object's");
+        assert!(h.state().ws.view_tools.stitch_edit.is_none());
+        assert_eq!(h.state().ws.tool, Tool::Select);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_some(), "the edits are the object's");
     }
 
     #[test]
@@ -1621,7 +1044,7 @@ mod tests {
         assert_eq!(top_count + under, all.len());
         assert_eq!(points(&mut h), top);
         let under_as_planned: Vec<P> = {
-            let marked = h.state().design.shape_stitches_marked(i);
+            let marked = h.state().ed.design.shape_stitches_marked(i);
             marked
                 .iter()
                 .flat_map(|(run, of)| run.iter().zip(of))
@@ -1636,7 +1059,7 @@ mod tests {
         let (from, onto) = (on_screen(&h, q), on_screen(&h, q + P::new(2.0, 3.0)));
         drag(&mut h, from, onto);
         planned(&mut h);
-        let text = h.state().doc.shapes[i].stitches.as_ref().unwrap().text().to_string();
+        let text = h.state().ed.doc.shapes[i].stitches.as_ref().unwrap().text().to_string();
         assert!(text.starts_with("u ") && text.contains(" s "), "{}", &text[..40.min(text.len())]);
         let under_kept = kept(&h, i, Layer::Underlay);
         assert_eq!(under_kept.len(), under_as_planned.len());
@@ -1650,14 +1073,14 @@ mod tests {
         // underlay's nudged is still the underlay's.
         h.state_mut().show_stitch_underlay(true);
         h.run_steps(2);
-        assert!(h.state().path_edit.selected.is_empty());
+        assert!(h.state().ws.path_edit.selected.is_empty());
         let shown = points(&mut h);
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].len(), all.len());
         let k = (0..shown[0].len())
             .find(|&k| shown[0][k].dist(under_kept[3]) < 1e-9)
             .expect("the underlay's points are the path's now");
-        h.state_mut().path_edit.selected = vec![(0, k)];
+        h.state_mut().ws.path_edit.selected = vec![(0, k)];
         h.key_press(Key::ArrowRight);
         h.run_steps(3);
         planned(&mut h);
@@ -1676,7 +1099,7 @@ mod tests {
         h.run_steps(2);
         assert_eq!(points(&mut h).iter().map(Vec::len).sum::<usize>(), top_count);
         // Saved and read back, each point is still what it was.
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         let again = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
         let j = again.shapes.iter().position(|s| s.id.starts_with("right")).unwrap();
         let e = again.shapes[j].stitches.as_ref().expect("read back");
@@ -1764,12 +1187,12 @@ mod tests {
         h.state_mut().run_action(Action::EditStitches);
         h.run_steps(3);
         // A click on the other object, and one on the open canvas.
-        let other = crate::app::shape_bounds(&h.state().doc.shapes[1 - i]).center();
+        let other = crate::app::shape_bounds(&h.state().ed.doc.shapes[1 - i]).center();
         let at = on_screen(&h, other);
         click(&mut h, at);
         assert_eq!(h.state().sel_index(), Some(i));
         assert_eq!(h.state().stitch_edit_index(), Some(i));
-        let b = crate::app::shape_bounds(&h.state().doc.shapes[i]);
+        let b = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]);
         let off = on_screen(&h, P::new(b.max.x + 30.0, b.max.y + 30.0));
         h.run_steps(30);
         click(&mut h, off);
@@ -1779,7 +1202,7 @@ mod tests {
         let inside = on_screen(&h, was);
         h.run_steps(30);
         drag(&mut h, inside, inside + Vec2::new(40.0, 25.0));
-        let now = crate::app::shape_bounds(&h.state().doc.shapes[i]).center();
+        let now = crate::app::shape_bounds(&h.state().ed.doc.shapes[i]).center();
         assert!(now.dist(was) < 1e-6, "{now:?}");
         // The Lasso picks among its needle points.
         h.state_mut().set_tool(Tool::Lasso);
@@ -1803,7 +1226,7 @@ mod tests {
         h.drop_at(ring[3]);
         h.run_steps(3);
         let all: usize = points(&mut h).iter().map(Vec::len).sum();
-        let picked = h.state().path_edit.selected.len();
+        let picked = h.state().ws.path_edit.selected.len();
         assert!(picked > all / 4 && picked < all * 3 / 4, "{picked} of {all}");
         assert_eq!(h.state().sel_index(), Some(i));
         assert_eq!(h.state().stitch_edit_index(), Some(i));
@@ -1821,22 +1244,22 @@ mod tests {
             h.run_steps(30);
             drag(h, from, onto);
             planned(h);
-            assert!(h.state().doc.shapes[i].stitches.is_some());
+            assert!(h.state().ed.doc.shapes[i].stitches.is_some());
             h.key_press(Key::Escape);
             h.run_steps(2);
             h.key_press(Key::Escape);
             h.run_steps(2);
-            assert!(h.state().view_tools.stitch_edit.is_none());
+            assert!(h.state().ws.view_tools.stitch_edit.is_none());
             h.state_mut().set_selection(&[i]);
             h.run_steps(2);
         };
         // Moved: its edits go with it.
         edit(&mut h);
-        let kept = h.state().doc.shapes[i].stitches.clone();
+        let kept = h.state().ed.doc.shapes[i].stitches.clone();
         h.state_mut()
             .structural(|d| d.transform(&[i], [1.0, 0.0, 0.0, 1.0, 0.0, 30.0]))
             .unwrap();
-        assert_eq!(h.state().doc.shapes[i].stitches, kept);
+        assert_eq!(h.state().ed.doc.shapes[i].stitches, kept);
         // Its thread: no stitch of it changes.
         let set = |h: &mut Harness<'_, Studio>, what: serde_json::Value| {
             let mut args = json!({ "object": "right" });
@@ -1846,8 +1269,8 @@ mod tests {
             h.run_steps(3);
         };
         set(&mut h, json!({ "color": "#0000c8" }));
-        assert_eq!(h.state().doc.shapes[i].color, [0, 0, 200]);
-        assert_eq!(h.state().doc.shapes[i].stitches, kept);
+        assert_eq!(h.state().ed.doc.shapes[i].color, [0, 0, 200]);
+        assert_eq!(h.state().ed.doc.shapes[i].stitches, kept);
         // (An agent is told they're there before it changes anything.)
         let listed = h.state_mut().run_tool("get_design", &json!({}));
         assert!(
@@ -1856,26 +1279,26 @@ mod tests {
         );
         // A stitch setting: made again, and the status line says so.
         set(&mut h, json!({ "spacing_mm": 0.6 }));
-        assert!(h.state().doc.shapes[i].stitches.is_none());
-        assert!(h.state().status.contains("stitch edits"), "{}", h.state().status);
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
+        assert!(h.state().ws.status.contains("stitch edits"), "{}", h.state().ws.status);
         // Undo brings the edits back.
         h.state_mut().apply_history(crate::app::History::Undo);
         h.run_steps(2);
-        assert_eq!(h.state().doc.shapes[i].stitches, kept);
+        assert_eq!(h.state().ed.doc.shapes[i].stitches, kept);
         // Discard Stitch Edits: the same, asked for.
         h.state_mut().run_action(Action::DiscardStitchEdits);
         h.run_steps(2);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
         planned(&mut h);
         let again = sewn(&h, i);
         assert_eq!(again.iter().map(Vec::len).sum::<usize>(), own.iter().map(Vec::len).sum::<usize>());
         // Its outline, with a point tool outside the mode.
         edit(&mut h);
-        let mut path = h.state().doc.edit_path(i).unwrap();
+        let mut path = h.state().ed.doc.edit_path(i).unwrap();
         path[0].anchors[0].p = path[0].anchors[0].p + P::new(-10.0, -10.0);
         h.state_mut().commit_path(path, "Moved points.");
         h.run_steps(2);
-        assert!(h.state().doc.shapes[i].stitches.is_none());
+        assert!(h.state().ed.doc.shapes[i].stitches.is_none());
     }
 
     #[test]
@@ -1888,13 +1311,13 @@ mod tests {
         drag(&mut h, from, onto);
         planned(&mut h);
         let now = sewn(&h, i);
-        let svg = h.state().doc.to_svg().unwrap();
+        let svg = h.state().ed.doc.to_svg().unwrap();
         assert!(svg.contains(zigzag::edited::ATTR));
         let again = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
         let j = again.shapes.iter().position(|s| s.id.starts_with("right")).unwrap();
         assert!(again.shapes[j].stitches.is_some());
         let d = again.plan();
-        let offset = again.shapes[j].origin - h.state().doc.shapes[i].origin;
+        let offset = again.shapes[j].origin - h.state().ed.doc.shapes[i].origin;
         for (a, b) in d.shape_stitches(j).iter().flatten().zip(now.iter().flatten()) {
             assert!(a.dist(*b + offset) < 0.11, "{a:?} {b:?}");
         }

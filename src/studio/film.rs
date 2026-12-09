@@ -258,6 +258,7 @@ impl Recorder {
 
     /// The frame that's due, where there's no window to take it from:
     /// when in the video it is, and the part of the screen it shows.
+    #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
     pub fn wanted(&mut self) -> Option<(Duration, Option<egui::Rect>)> {
         self.want.take()
     }
@@ -309,6 +310,7 @@ impl Recorder {
     }
 
     /// A frame given outright: every one is kept, the encoder waited for.
+    #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
     pub fn give(&mut self, image: egui::ColorImage, at: Duration, scale: f32, part: Option<egui::Rect>) {
         if let Some(tx) = &self.tx {
             let _ = tx.send(Shot { image: Arc::new(image), at, scale, part });

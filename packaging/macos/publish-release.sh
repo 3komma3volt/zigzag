@@ -26,6 +26,9 @@ esac
 head=$(git rev-parse HEAD)
 remote_head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
 [[ "$head" == "$remote_head" ]] || { echo "Push main to origin first." >&2; exit 1; }
+# ZigZag's own release: it talks to zigzag.diy and looks for updates among
+# ZigZag's releases (a build without this leaves both alone).
+export ZIGZAG_OFFICIAL_BUILD=1
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a stable x.y.z version." >&2; exit 1; }

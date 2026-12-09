@@ -102,7 +102,7 @@ impl Studio {
             // The first frame at a new size. The design stays the size it
             // was on screen.
             let keep = was / now;
-            self.view.rescale(keep);
+            self.ws.view.rescale(keep);
             self.forget_zoom_back();
             for t in &mut self.tabs.list {
                 t.view.rescale(keep);
@@ -187,26 +187,26 @@ mod tests {
     fn the_interface_follows_the_setting_and_the_design_keeps_its_size() {
         let mut h = harness();
         assert_eq!(h.ctx.zoom_factor(), 1.0);
-        let before = h.state().view;
+        let before = h.state().ws.view;
         // A second tab, behind: its view is kept too.
         h.state_mut().new_tab();
         h.run_steps(3);
-        let behind = h.state().view;
+        let behind = h.state().ws.view;
         h.state_mut().prefs.ui_size = 125;
         h.run_steps(4);
         assert_eq!(h.ctx.zoom_factor(), 1.25);
         assert_eq!(h.state().ui_size_in_use(), 125);
         // A millimetre is as many pixels as it was: fewer points.
         let s = h.state();
-        assert!((s.view.scale * 1.25 - behind.scale).abs() < 1e-3);
-        assert_eq!(s.view.center, behind.center);
+        assert!((s.ws.view.scale * 1.25 - behind.scale).abs() < 1e-3);
+        assert_eq!(s.ws.view.center, behind.center);
         let other = &s.tabs.list[1 - s.tabs.active];
         assert!((other.view.scale * 1.25 - before.scale).abs() < 1e-3);
         // And back.
         h.state_mut().prefs.ui_size = 100;
         h.run_steps(4);
         assert_eq!(h.ctx.zoom_factor(), 1.0);
-        assert!((h.state().view.scale - behind.scale).abs() < 1e-3);
+        assert!((h.state().ws.view.scale - behind.scale).abs() < 1e-3);
     }
 
     #[test]

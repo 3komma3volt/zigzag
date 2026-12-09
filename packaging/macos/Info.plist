@@ -49,6 +49,16 @@
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>ZigZag uses Bluetooth to send designs to your Brother Skitch embroidery machine.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>ZigZag shows the embroidery files in your Desktop folder when you browse it in File › Browse.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>ZigZag shows the embroidery files in your Documents folder when you browse it in File › Browse.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>ZigZag shows the embroidery files in your Downloads folder when you browse it in File › Browse.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>ZigZag shows the embroidery files on a USB stick or a machine's card when you browse it in File › Browse.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>ZigZag shows the embroidery files on a network drive when you browse it in File › Browse.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>ZigZag finds embroidery machines with Wi-Fi on your network to send designs to them.</string>
 	<key>CFBundleDocumentTypes</key>
@@ -103,6 +113,18 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>dev.zigzag.cse</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Embrilliance BX font</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>dev.zigzag.bx</string>
 			</array>
 		</dict>
 		<dict>
@@ -241,6 +263,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>cse</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.zigzag.bx</string>
+			<key>UTTypeDescription</key>
+			<string>Embrilliance BX font</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>bx</string>
 				</array>
 			</dict>
 		</dict>

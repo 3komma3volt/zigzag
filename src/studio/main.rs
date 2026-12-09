@@ -16,10 +16,12 @@ mod app;
 mod app_icon;
 mod attach;
 mod brands;
+mod browse;
 mod backing;
 mod brush;
 mod build_tools;
 mod canvas;
+mod canvas_input;
 mod capture;
 mod chrome;
 mod cloth_view;
@@ -34,6 +36,7 @@ mod density;
 mod dialog;
 mod distort;
 mod dock;
+mod drop_point;
 mod eyedropper;
 mod export_all;
 mod file_dialog;
@@ -57,6 +60,7 @@ mod library;
 mod lights;
 mod link;
 mod machine;
+mod machine_export;
 mod machines;
 mod mcp;
 mod mcp_chip;
@@ -75,6 +79,7 @@ mod platform;
 mod popup_order;
 mod profile;
 mod recent;
+mod remote;
 mod reference_images;
 mod render_bench;
 mod review;
@@ -82,7 +87,9 @@ mod rotate;
 mod session;
 mod language;
 mod settings;
+mod shortcuts;
 mod sew;
+mod recolor_artwork;
 mod shapes;
 mod shapes_view;
 mod thumbs;
@@ -98,7 +105,9 @@ mod tabs;
 mod taskbar;
 mod teach;
 mod theme;
+mod thread_match;
 mod threads;
+mod tool_options;
 mod tools;
 mod touch;
 mod trace_ui;
@@ -316,7 +325,13 @@ fn main() -> eframe::Result {
                     .with_titlebar_shown(false)
                     .with_title_shown(false)
             } else {
-                v
+                // ZigZag's icon on the window and in the taskbar, not
+                // eframe's egui logo. (A Mac has its bundle's, which
+                // app_icon.rs turns with the theme.)
+                match eframe::icon_data::from_png_bytes(include_bytes!("AppIcon-256.png")) {
+                    Ok(icon) => v.with_icon(icon),
+                    Err(_) => v,
+                }
             }
         },
         ..Default::default()

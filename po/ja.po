@@ -27,6 +27,10 @@ msgstr "最近使った項目を開く"
 msgid "Clear Menu"
 msgstr "メニューを消去"
 
+#: src/studio/commands.rs
+msgid "Browse…"
+msgstr "ブラウズ…"
+
 #: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Place…"
 msgstr "配置…"
@@ -62,6 +66,10 @@ msgstr "共有…"
 #: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
 msgstr "書き出す"
+
+#: src/studio/commands.rs
+msgid "Your Machine…"
+msgstr "使用するミシン…"
 
 #: src/studio/commands.rs
 msgid "PES (Brother, Baby Lock: PE800, PE900, Skitch USB)"
@@ -115,7 +123,7 @@ msgstr "ミシンに送信…"
 msgid "Edit"
 msgstr "編集"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "取り消す"
 
@@ -172,6 +180,18 @@ msgid "Select Same Stitch Type"
 msgstr "同じステッチの種類を選択"
 
 #: src/studio/commands.rs
+msgid "Edit Colors"
+msgstr "カラーを編集"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Recolor Artwork…"
+msgstr "オブジェクトを再配色…"
+
+#: src/studio/commands.rs src/studio/settings.rs
+msgid "Keyboard Shortcuts…"
+msgstr "キーボードショートカット…"
+
+#: src/studio/commands.rs
 msgid "Object"
 msgstr "オブジェクト"
 
@@ -183,11 +203,11 @@ msgstr "ステッチの種類"
 msgid "Fill"
 msgstr "タタミ"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
 msgid "Satin"
 msgstr "サテン"
 
-#: src/studio/brush.rs src/studio/commands.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "ランニング"
 
@@ -223,7 +243,7 @@ msgstr "タータン"
 msgid "Motif Fill"
 msgstr "モチーフフィル"
 
-#: src/studio/commands.rs src/studio/view_tools.rs
+#: src/editor/tools/pen.rs src/studio/commands.rs
 msgid "Manual Stitches"
 msgstr "手動ステッチ"
 
@@ -703,7 +723,7 @@ msgstr "変形"
 msgid "Lettering"
 msgstr "文字"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/sew.rs src/studio/simplify.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui.rs
 msgid "Threads"
 msgstr "糸"
 
@@ -1119,7 +1139,7 @@ msgstr "モチーフ"
 msgid "Manual"
 msgstr "手動"
 
-#: src/studio/mcp_chip.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
+#: src/studio/mcp_chip.rs src/studio/remote.rs src/studio/settings.rs src/studio/simplify.rs src/studio/widgets.rs
 msgid "Off"
 msgstr "オフ"
 
@@ -1554,6 +1574,11 @@ msgstr "アンカーポイント"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Pencil"
+msgstr "鉛筆"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Blob Brush"
 msgstr "塗りブラシ"
 
@@ -1973,13 +1998,966 @@ msgstr "ミシン"
 msgid "Language"
 msgstr "言語"
 
+#: src/cloud/designs.rs
+msgid "Recent"
+msgstr "最近"
+
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+msgid "Name"
+msgstr "名前"
+
+#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+msgid "Size"
+msgstr "サイズ"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "just now"
+msgstr "たった今"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "{min} min ago"
+msgstr "{min} 分前"
+
+#: src/cloud/designs.rs src/studio/history.rs src/studio/mcp_chip.rs
+msgid "{h} h ago"
+msgstr "{h} 時間前"
+
+#: src/cloud/designs.rs src/cloud/share.rs src/studio/history.rs
+msgid "yesterday"
+msgstr "昨日"
+
+#: src/cloud/designs.rs src/cloud/share.rs src/studio/history.rs
+msgid "{n} day ago"
+msgid_plural "{n} days ago"
+msgstr[0] "{n} 日前"
+
+#: src/cloud/designs.rs
+msgid "“{name}” isn't in the cloud any more."
+msgstr "「{name}」はもうクラウドにありません。"
+
+#: src/cloud/fonts.rs
+msgid "the download of {font} didn't match the catalogue (it may have been cut short)"
+msgstr "{font} のダウンロードがカタログと一致しませんでした（途中で切れた可能性があります）"
+
+#: src/cloud/fonts.rs
+msgid "there's no settings folder to keep it in"
+msgstr "保存する設定フォルダがありません"
+
+#: src/cloud/fonts.rs
+msgid "{list} and {last}"
+msgstr "{list}と{last}"
+
+#: src/cloud/fonts.rs
+msgid "The lettering is in a font only this computer has ({names}). Elsewhere it's shown in a font like it until that one's installed. The machine files sew the same either way."
+msgid_plural "The lettering is in fonts only this computer has ({names}). Elsewhere it's shown in fonts like them until they're installed. The machine files sew the same either way."
+msgstr[0] "この文字はこのコンピュータにしかないフォント（{names}）を使っています。ほかの環境では、インストールされるまで似たフォントで表示されます。ミシン用ファイルはどちらでも同じように縫われます。"
+
+#: src/cloud/mod.rs
+msgid "no answer"
+msgstr "応答なし"
+
+#: src/cloud/mod.rs
+msgid "zigzag.diy answered {status}."
+msgstr "zigzag.diy が {status} を返しました。"
+
+#: src/cloud/mod.rs
+msgid "Couldn't reach zigzag.diy ({error})."
+msgstr "zigzag.diy に接続できませんでした（{error}）。"
+
+#: src/cloud/mod.rs
+msgid "zigzag.diy didn't sign this computer in."
+msgstr "zigzag.diy がこのコンピュータをサインインさせませんでした。"
+
+#: src/cloud/share.rs
+msgid "You've been signed out. Sign in again in Settings › Account to change your shares."
+msgstr "サインアウトしました。共有を変更するには、設定 › アカウント でもう一度サインインしてください。"
+
+#: src/cloud/share.rs
+msgid "This computer's shares aren't known to zigzag.diy any more, so they can't be changed. Delete shares.json in ZigZag's settings folder to share as someone new."
+msgstr "このコンピュータの共有は zigzag.diy で認識されなくなったため、変更できません。別人として共有するには、ZigZag の設定フォルダにある shares.json を削除してください。"
+
+#: src/cloud/share.rs
+msgid "zigzag.diy didn't make a file for it."
+msgstr "zigzag.diy がファイルを作成しませんでした。"
+
+#: src/cloud/share.rs
+msgid "nothing to upload"
+msgstr "アップロードするものがありません"
+
+#: src/cloud/share.rs
+msgid "Never expires"
+msgstr "無期限"
+
+#: src/cloud/share.rs
+msgid "Expired"
+msgstr "期限切れ"
+
+#: src/cloud/share.rs
+msgid "Expires in {n} day"
+msgid_plural "Expires in {n} days"
+msgstr[0] "あと {n} 日で期限切れ"
+
+#: src/cloud/share.rs
+msgid "Expires in {n} hour"
+msgid_plural "Expires in {n} hours"
+msgstr[0] "あと {n} 時間で期限切れ"
+
+#: src/cloud/share.rs
+msgid "Expires within the hour"
+msgstr "1 時間以内に期限切れ"
+
+#: src/cloud/share.rs
+msgid "today"
+msgstr "今日"
+
+#: src/cloud/share.rs
+msgid "Proof · Waiting for your customer"
+msgstr "校正 · お客様の返事待ち"
+
+#: src/cloud/share.rs
+msgid "Proof · Changed since they answered: waiting again"
+msgstr "返事の後に変更 · もう一度返事待ち"
+
+#: src/cloud/share.rs
+msgid "Proof · Approved {when}"
+msgstr "校正 · 承認済み（{when}）"
+
+#: src/cloud/share.rs
+msgid "Proof · Changes asked for {when}"
+msgstr "校正 · 修正依頼あり（{when}）"
+
+#: src/editor/machines.rs
+msgid "Custom"
+msgstr "カスタム"
+
+#: src/editor/objects.rs
+msgid "object"
+msgstr "オブジェクト"
+
+#: src/editor/objects.rs src/studio/dock.rs src/studio/layout.rs src/studio/trace_ui.rs
+msgid "{n} object"
+msgid_plural "{n} objects"
+msgstr[0] "{n} 個のオブジェクト"
+
+#: src/editor/sequence.rs src/studio/app.rs src/studio/dock.rs
+msgid "{n} layer"
+msgid_plural "{n} layers"
+msgstr[0] "{n} 個のレイヤー"
+
+#: src/editor/sequence.rs src/studio/app.rs
+msgid "Moved {what} in the sewing order."
+msgstr "{what}の縫製順を移動しました。"
+
+#: src/editor/tools/agent.rs
+msgid "Select a small drawing (a line) and the shapes to fill with it."
+msgstr "小さな描画（線）と、それで塗りつぶすシェイプを選択してください。"
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't use it as a motif: {error}"
+msgstr "モチーフとして使用できませんでした：{error}"
+
+#: src/editor/tools/agent.rs
+msgid "The drawing is the motif now: set its size and layout in the Stitch panel."
+msgstr "描画がモチーフになりました。サイズと配置は「ステッチ」パネルで設定します。"
+
+#: src/editor/tools/agent.rs
+msgid "Select the line to route along and the object the thread goes to."
+msgstr "沿わせる線と、糸が向かうオブジェクトを選択してください。"
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't route it: {error}"
+msgstr "糸を通せませんでした：{error}"
+
+#: src/editor/tools/agent.rs
+msgid "The thread is sewn to {name} along that line ({n} point)."
+msgid_plural "The thread is sewn to {name} along that line ({n} points)."
+msgstr[0] "糸はその線に沿って {name} まで縫われます（{n} 点）。"
+
+#: src/editor/tools/agent.rs
+msgid "Select an object the thread is routed to."
+msgstr "糸が通されているオブジェクトを選択してください。"
+
+#: src/editor/tools/agent.rs
+msgid "That route is straight: draw a line for it and use Route Thread Along Path."
+msgstr "その経路はまっすぐです。線を描いて「パスに沿って糸を通す」を使ってください。"
+
+#: src/editor/tools/agent.rs
+msgid "Reshape the green line, then Object › Route Thread Along Path."
+msgstr "緑の線の形を整えてから、オブジェクト › パスに沿って糸を通す を選んでください。"
+
+#: src/editor/tools/agent.rs
+msgid "Couldn't make its line: {error}"
+msgstr "線を作成できませんでした：{error}"
+
+#: src/editor/tools/brush.rs
+msgid "Draw a shape freehand: it's smoothed and filled, closed if you don't close it · Alt for a straight line"
+msgstr "フリーハンドで形を描く：滑らかにして塗りつぶします。閉じなくても閉じます · Alt で直線"
+
+#: src/editor/tools/brush.rs
+msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
+msgstr "線を描く：滑らかにしてサテン（またはランニング）で縫います · 始点で終えると閉じます · Alt で直線（Shift：45° 単位）"
+
+#: src/editor/tools/brush.rs
+msgid "Painted a satin line {width} mm wide ({n} points)."
+msgstr "幅 {width} mm のサテン線を描きました（{n} ポイント）。"
+
+#: src/editor/tools/brush.rs
+msgid "Painted a closed satin line {width} mm wide ({n} points)."
+msgstr "幅 {width} mm の閉じたサテン線を描きました（{n} ポイント）。"
+
+#: src/editor/tools/brush.rs
+msgid "Painted a running-stitch line ({n} points)."
+msgstr "ランニングステッチの線を描きました（{n} ポイント）。"
+
+#: src/editor/tools/brush.rs
+msgid "Painted a closed running-stitch line ({n} points)."
+msgstr "閉じたランニングステッチの線を描きました（{n} ポイント）。"
+
+#: src/editor/tools/brush.rs
+msgid "Couldn't add the line: {error}"
+msgstr "線を追加できませんでした：{error}"
+
+#: src/editor/tools/brush.rs
+msgid "Draw round a shape to fill it."
+msgstr "塗りつぶすには形を囲むように描きます。"
+
+#: src/editor/tools/brush.rs
+msgid "Drew a filled shape."
+msgstr "塗りつぶした形を描きました。"
+
+#: src/editor/tools/brush.rs
+msgid "Drew a running-stitch line."
+msgstr "ランニングステッチの線を描きました。"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Width"
+msgstr "幅"
+
+#: src/editor/tools/brush.rs
+msgid "Satin column width. Keep it under 7 mm."
+msgstr "サテンコラムの幅。7 mm 未満にしてください。"
+
+#: src/editor/tools/brush.rs src/editor/tools/build_tools.rs src/editor/tools/path_tools.rs
+msgid "Smoothness"
+msgstr "滑らかさ"
+
+#: src/editor/tools/brush.rs src/editor/tools/build_tools.rs
+msgid "How much of the hand's wobble is taken out"
+msgstr "手ぶれをどれだけ取り除くか"
+
+#: src/editor/tools/build_tools.rs
+msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
+msgstr "塗りつぶしたシェイプを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
+
+#: src/editor/tools/build_tools.rs
+msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
+msgstr "選択したシェイプを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
+
+#: src/editor/tools/build_tools.rs
+msgid "Cut into {n} piece."
+msgid_plural "Cut into {n} pieces."
+msgstr[0] "{n} 個に切り分けました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing cut: {error}."
+msgstr "切り分けませんでした：{error}。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "消したい所をドラッグ · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
+msgstr "選択したシェイプの上をドラッグして消去 · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing of the selected shapes under the eraser."
+msgstr "消しゴムの下に選択したシェイプはありません。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing under the eraser."
+msgstr "消しゴムの下に何もありません。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Erased part of {n} object."
+msgid_plural "Erased part of {n} objects."
+msgstr[0] "{n} 個のオブジェクトの一部を消去しました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Rubbed out {n} object entirely."
+msgid_plural "Rubbed out {n} objects entirely."
+msgstr[0] "{n} 個のオブジェクトをすべて消去しました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't erase that: {error}"
+msgstr "消去できませんでした：{error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "How wide the eraser rubs out. [ and ] change it too."
+msgstr "消しゴムの幅。[ と ] でも変更できます。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click on a path's outline to cut it there."
+msgstr "パスの輪郭をクリックすると、そこで切ります。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click a line to cut it in two, or a shape's outline to open it there"
+msgstr "線をクリックで 2 つに、シェイプの輪郭をクリックでそこを開きます"
+
+#: src/editor/tools/build_tools.rs
+msgid "Opened the outline there: it starts and ends at the cut."
+msgstr "そこで輪郭を開きました：切った所で始まり、終わります。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Cut the line in two."
+msgstr "線を 2 つに切りました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't cut there: {error}"
+msgstr "そこでは切れません：{error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
+msgstr "塗りつぶしたシェイプを描く：接する同じ糸のタタミと結合します · [ と ] でブラシサイズ"
+
+#: src/editor/tools/build_tools.rs
+msgid "Painted onto the fill it touched."
+msgstr "接していたタタミに描き足しました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Painted a new fill."
+msgstr "新しいタタミを描きました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Couldn't paint that: {error}"
+msgstr "描けませんでした：{error}"
+
+#: src/editor/tools/build_tools.rs
+msgid "How wide the brush paints. [ and ] change it too."
+msgstr "ブラシで描く幅。[ と ] でも変更できます。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Select overlapping shapes first (V), then drag across their parts here"
+msgstr "先に重なったシェイプを選択（V）してから、ここで各部分をドラッグ"
+
+#: src/editor/tools/build_tools.rs
+msgid "Drag across parts to make one shape of them · click a part to make it a shape of its own · Alt takes parts away"
+msgstr "部分をドラッグして 1 つのシェイプに · 部分をクリックして独立したシェイプに · Alt で部分を削除"
+
+#: src/editor/tools/build_tools.rs
+msgid "Took those parts away."
+msgstr "それらの部分を削除しました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Made one shape of those parts."
+msgstr "それらの部分を 1 つのシェイプにしました。"
+
+#: src/editor/tools/column.rs
+msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
+msgstr "コラムの片方の端をクリックし、次にもう片方をクリックします。1 組ごとに横切るステッチになります · クリックでコーナー、右クリックでカーブ"
+
+#: src/editor/tools/column.rs
+msgid "Click one edge of the column, then the other: each pair is a stitch across it"
+msgstr "コラムの片方の端をクリックし、次にもう片方をクリックします。1 組ごとに横切るステッチになります"
+
+#: src/editor/tools/column.rs
+msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
+msgstr "もう片方の端をクリックします。ここのステッチは点から点へ渡ります · Shift：真向かい、または 45° 単位"
+
+#: src/editor/tools/column.rs
+msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "先へ進んで次の組をクリック（クリック：コーナー、右クリック：カーブ、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
+
+#: src/editor/tools/column.rs
+msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
+msgstr "先へ進んで次の組をクリック（Alt クリック：コーナー、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
+
+#: src/editor/tools/column.rs
+msgid "A column needs two pairs of points: nothing drawn."
+msgstr "コラムには 2 組の点が必要です。何も描かれませんでした。"
+
+#: src/editor/tools/column.rs
+msgid "Drew a satin column with {n} rung."
+msgid_plural "Drew a satin column with {n} rungs."
+msgstr[0] "横木 {n} 本のサテンコラムを描きました。"
+
+#: src/editor/tools/column.rs
+msgid "Couldn't add the column: {error}"
+msgstr "コラムを追加できませんでした：{error}"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Added a point."
+msgstr "ポイントを追加しました。"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Moved points."
+msgstr "ポイントを移動しました。"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_tools.rs src/editor/tools/pen.rs
+msgid "Closed the path."
+msgstr "パスを閉じました。"
+
+#: src/editor/tools/curvature.rs src/editor/tools/pen.rs
+msgid "Extended the path ({n} point)."
+msgid_plural "Extended the path ({n} points)."
+msgstr[0] "パスを延長しました（{n} ポイント）。"
+
+#: src/editor/tools/curvature.rs
+msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
+msgstr "クリックでこの端から続けます（Alt クリック：コーナー、Shift：45° 単位）· 反対の端をクリックで閉じる · Enter で端を放す"
+
+#: src/editor/tools/curvature.rs
+msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
+msgstr "点をドラッグして移動 · ダブルクリックでスムーズとコーナーを切り替え · アウトラインをクリックで点を追加 · Backspace で選んだ点を削除 · 離れた場所をクリックで描画"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Made a corner point."
+msgstr "コーナーポイントにしました。"
+
+#: src/editor/tools/curvature.rs src/editor/tools/path_edit.rs
+msgid "Made a smooth point."
+msgstr "スムーズポイントにしました。"
+
+#: src/editor/tools/curvature.rs
+msgid "Drew a shape through {n} point."
+msgid_plural "Drew a shape through {n} points."
+msgstr[0] "{n} 個の点を通るシェイプを描きました。"
+
+#: src/editor/tools/curvature.rs
+msgid "Drew a line through {n} point."
+msgid_plural "Drew a line through {n} points."
+msgstr[0] "{n} 個の点を通る線を描きました。"
+
+#: src/editor/tools/curvature.rs src/editor/tools/pen.rs
+msgid "Couldn't add the drawing: {error}"
+msgstr "描画を追加できませんでした：{error}"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Click an object first, to read its thread and settings."
+msgstr "まずオブジェクトをクリックして、糸と設定を読み取ってください。"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Read {object}: Alt-click an object to give it this thread and these settings."
+msgstr "{object} を読み取りました。Alt キーを押しながらオブジェクトをクリックすると、この糸と設定を適用します。"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Nothing to change: it's sewn that way already."
+msgstr "変更はありません。すでにそのように縫われます。"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Eyedropper: {n} object given the thread."
+msgid_plural "Eyedropper: {n} objects given the thread."
+msgstr[0] "スポイト：{n} 個のオブジェクトに糸を適用しました。"
+
+#: src/editor/tools/eyedropper.rs
+msgid "Eyedropper: {n} object given the thread and stitch settings."
+msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
+msgstr[0] "スポイト：{n} 個のオブジェクトに糸とステッチ設定を適用しました。"
+
+#: src/editor/tools/lasso.rs
+msgid "{n} needle point selected."
+msgid_plural "{n} needle points selected."
+msgstr[0] "針落ち点を {n} 個選択しました。"
+
+#: src/editor/tools/lasso.rs
+msgid "{n} point of {object} selected."
+msgid_plural "{n} points of {object} selected."
+msgstr[0] "{object} の {n} 個の点を選択しました。"
+
+#: src/editor/tools/lasso.rs src/studio/dock.rs
+msgid "Nothing selected."
+msgstr "選択なし。"
+
+#: src/editor/tools/lasso.rs
+msgid "{n} object selected."
+msgid_plural "{n} objects selected."
+msgstr[0] "{n} 個のオブジェクトを選択しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't copy: {error}"
+msgstr "コピーできませんでした：{error}"
+
+#: src/editor/tools/layout.rs
+msgid "Pasted {n} object."
+msgid_plural "Pasted {n} objects."
+msgstr[0] "{n} 個のオブジェクトをペーストしました。"
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't paste: {error}"
+msgstr "ペーストできませんでした：{error}"
+
+#: src/editor/tools/layout.rs src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/reference_images.rs
+msgid "Couldn't change it: {error}"
+msgstr "変更できませんでした：{error}"
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't duplicate: {error}"
+msgstr "複製できませんでした：{error}"
+
+#: src/editor/tools/layout.rs
+msgid "Deleted {object}, with the path it was on."
+msgstr "{object}を、配置されていたパスと一緒に削除しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Deleted {object}."
+msgstr "{object}を削除しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Couldn't delete: {error}"
+msgstr "削除できませんでした：{error}"
+
+#: src/editor/tools/layout.rs
+msgid "Moved {object}."
+msgstr "{object}を移動しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Nudged {object}."
+msgstr "{object}を少し移動しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Resized {object}."
+msgstr "{object}のサイズを変更しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Rotated {object}."
+msgstr "{object}を回転しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Flipped {object}."
+msgstr "{object}を反転しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Centered {object}."
+msgstr "{object}を中央に配置しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Fitted {object}."
+msgstr "{object}を合わせました。"
+
+#: src/editor/tools/layout.rs
+msgid "Transformed {object}."
+msgstr "{object}を変形しました。"
+
+#: src/editor/tools/layout.rs
+msgid "Transformed again: {object}."
+msgstr "再変形しました：{object}。"
+
+#: src/editor/tools/layout.rs
+msgid "Copied {object}."
+msgstr "{object}をコピーしました。"
+
+#: src/editor/tools/layout.rs
+msgid "Duplicated {object}."
+msgstr "{object}を複製しました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "A connection's ends stay where the thread leaves one object and begins the next."
+msgstr "接続の両端は、糸がオブジェクトを離れる位置と次が始まる位置のままです。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Couldn't edit the path: {error}"
+msgstr "パスを編集できませんでした：{error}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Reshaped the curve."
+msgstr "曲線を変形しました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Rounded the corners."
+msgstr "角を丸めました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Made the corners sharp."
+msgstr "角を尖らせました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Couldn't round the corners: {error}"
+msgstr "角を丸められませんでした：{error}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag a corner's circle to round every corner."
+msgstr "角の円をドラッグするとすべての角を丸めます。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag to round just this corner. Shift-click picks more; click it again for all of them."
+msgstr "ドラッグでこの角だけを丸めます。Shift-クリックで追加選択、もう一度クリックですべての角。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Drag to round this {n} corner."
+msgid_plural "Drag to round these {n} corners."
+msgstr[0] "ドラッグでこの {n} 個の角を丸めます。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Already a corner: drag from it to pull out handles."
+msgstr "すでにコーナーです：ドラッグしてハンドルを引き出します。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Took the handle in."
+msgstr "ハンドルを格納しました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "This object has no points to edit."
+msgstr "このオブジェクトには編集できるポイントがありません。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Click a path's outline to add a point."
+msgstr "パスの輪郭をクリックしてポイントを追加します。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Click a path's point to delete it."
+msgstr "パスのポイントをクリックして削除します。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Click on the outline to add a point there."
+msgstr "輪郭上をクリックすると、そこにポイントを追加します。"
+
+#: src/editor/tools/path_edit.rs src/editor/tools/select.rs src/studio/curvature.rs
+msgid "Deleted a point."
+msgstr "ポイントを削除しました。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Click on a point to delete it."
+msgstr "ポイントをクリックすると削除します。"
+
+#: src/editor/tools/path_edit.rs
+msgid "Radius {radius}"
+msgstr "半径 {radius}"
+
+#: src/editor/tools/path_edit.rs
+msgid "Deleted {n} point."
+msgid_plural "Deleted {n} points."
+msgstr[0] "{n} 個のポイントを削除しました。"
+
+#: src/editor/tools/path_edit.rs src/editor/tools/pen.rs
+msgid "Converted the point."
+msgstr "ポイントを切り換えました。"
+
+#: src/editor/tools/path_text.rs
+msgid "Click a path, or a shape's edge, to put text along it."
+msgstr "パスまたは図形の縁をクリックすると、それに沿ってテキストを配置できます。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Drag along a selected path to smooth it: fewer points, smoother curves · drag again for more"
+msgstr "選択したパスに沿ってドラッグして滑らかに：ポイントを減らし曲線を滑らかにします · 繰り返しドラッグでさらに"
+
+#: src/editor/tools/path_tools.rs
+msgid "Drag across a selected path to erase that part of it"
+msgstr "選択したパスを横切るようにドラッグして、その部分を消去"
+
+#: src/editor/tools/path_tools.rs
+msgid "Scrub between two open ends to join them (selected paths, or any) · an open path's own ends close it"
+msgstr "2 つの開いた端の間をこすって連結（選択したパス、または任意）· 開いたパス自身の両端なら閉じます"
+
+#: src/editor/tools/path_tools.rs
+msgid "How far a stroke may move the path to smooth it: right for smoother, left to stay closer"
+msgstr "滑らかにするためにパスをどこまで動かせるか：右でより滑らかに、左で元に近く"
+
+#: src/editor/tools/path_tools.rs
+msgid "Select a path first (or start the drag on one)."
+msgstr "先にパスを選択してください（またはパスの上からドラッグを始めてください）。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Already smooth there."
+msgstr "そこはすでに滑らかです。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Nothing of the selected paths under the eraser."
+msgstr "消しゴムの下に選択したパスがありません。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Smoothed {n} path."
+msgid_plural "Smoothed {n} paths."
+msgstr[0] "{n} 本のパスを滑らかにしました。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Erased part of {n} path."
+msgid_plural "Erased part of {n} paths."
+msgstr[0] "{n} 本のパスの一部を消去しました。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Erased {n} path entirely."
+msgid_plural "Erased {n} paths entirely."
+msgstr[0] "{n} 本のパス全体を消去しました。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Couldn't change the path: {error}"
+msgstr "パスを変更できませんでした：{error}"
+
+#: src/editor/tools/path_tools.rs
+msgid "Scrub from one open end to another to join them."
+msgstr "開いた端から別の開いた端へこすって連結します。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Joined."
+msgstr "連結しました。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Couldn't join: {error}"
+msgstr "連結できませんでした：{error}"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} stray point"
+msgid_plural "{n} stray points"
+msgstr[0] "{n} 個の孤立点"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} tiny object"
+msgid_plural "{n} tiny objects"
+msgstr[0] "{n} 個の小さなオブジェクト"
+
+#: src/editor/tools/path_tools.rs
+msgid "{n} extra point"
+msgid_plural "{n} extra points"
+msgstr[0] "{n} 個の余分なポイント"
+
+#: src/editor/tools/path_tools.rs
+msgid "Nothing to clean up."
+msgstr "クリーンアップするものはありません。"
+
+#: src/editor/tools/path_tools.rs
+msgid "Removed {list}."
+msgstr "{list}を削除しました。"
+
+#: src/editor/tools/pen.rs
+msgid "Shape or Line"
+msgstr "シェイプまたは線"
+
+#: src/editor/tools/pen.rs
+msgid "Couldn't extend the path: {error}"
+msgstr "パスを延長できませんでした：{error}"
+
+#: src/editor/tools/pen.rs
+msgid "Drew a shape ({n} point)."
+msgid_plural "Drew a shape ({n} points)."
+msgstr[0] "シェイプを描きました（{n} ポイント）。"
+
+#: src/editor/tools/pen.rs
+msgid "Drew a line ({n} point)."
+msgid_plural "Drew a line ({n} points)."
+msgstr[0] "線を描きました（{n} ポイント）。"
+
+#: src/editor/tools/pen.rs
+msgid "Joined the paths ({n} point)."
+msgid_plural "Joined the paths ({n} points)."
+msgstr[0] "パスを連結しました（{n} ポイント）。"
+
+#: src/editor/tools/pen.rs
+msgid "Couldn't join the paths: {error}"
+msgstr "パスを連結できませんでした：{error}"
+
+#: src/editor/tools/rotate.rs
+msgid "Click an object to rotate it"
+msgstr "オブジェクトをクリックして回転"
+
+#: src/editor/tools/rotate.rs
+msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
+msgstr "クリックで基準点を設定 · ドラッグで回転 · Shift：45° 単位 · Option：コピー · Option-クリックで正確な角度"
+
+#: src/editor/tools/select.rs
+msgid "Drag a point of the line to bend it, or an end to turn it."
+msgstr "線のポイントをドラッグして曲げるか、端をドラッグして回転します。"
+
+#: src/editor/tools/select.rs
+msgid "Drag a point of the connection to move it, or a straight stretch to pull a point out of it."
+msgstr "接続のポイントをドラッグして移動するか、まっすぐな部分をドラッグしてポイントを引き出します。"
+
+#: src/editor/tools/select.rs
+msgid "{angle}° copy"
+msgstr "{angle}° のコピー"
+
+#: src/editor/tools/shapes.rs
+msgid "{size} across · {n} side"
+msgid_plural "{size} across · {n} sides"
+msgstr[0] "直径 {size} · {n} 辺"
+
+#: src/editor/tools/shapes.rs
+msgid "{size} across · {n} point"
+msgid_plural "{size} across · {n} points"
+msgstr[0] "直径 {size} · {n} 点"
+
+#: src/editor/tools/shapes.rs
+msgid "Drag to draw · Option: from the center · Shift: square, circle, upright or 45° · arrow keys while dragging: sides or points · click to type a size"
+msgstr "ドラッグで描画 · Option：中心から · Shift：正方形、正円、垂直、45° · ドラッグ中に矢印キー：辺または点の数 · クリックでサイズを入力"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a rectangle ({what})."
+msgstr "長方形を描きました（{what}）。"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew an ellipse ({what})."
+msgstr "楕円形を描きました（{what}）。"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a polygon ({what})."
+msgstr "多角形を描きました（{what}）。"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a star ({what})."
+msgstr "スターを描きました（{what}）。"
+
+#: src/editor/tools/shapes.rs
+msgid "Drew a line ({what})."
+msgstr "直線を描きました（{what}）。"
+
+#: src/editor/tools/shapes.rs
+msgid "Couldn't add the shape: {error}"
+msgstr "シェイプを追加できませんでした：{error}"
+
+#: src/editor/tools/shapes.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs
+msgid "Corners"
+msgstr "角"
+
+#: src/editor/tools/shapes.rs
+msgid "Sides"
+msgstr "辺の数"
+
+#: src/editor/tools/shapes.rs
+msgctxt "star"
+msgid "Points"
+msgstr "点の数"
+
+#: src/editor/tools/shapes.rs
+msgid "Inner"
+msgstr "内側"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Select one object to edit its stitches."
+msgstr "ステッチを編集するには、オブジェクトを 1 つ選択します。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
+msgstr "テキストはテキストとして編集します。「書式 › アウトラインを作成」で図形にすると、そのステッチを編集できます。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object isn't sewn: it has no stitches to edit."
+msgstr "このオブジェクトは縫われません。編集できるステッチがありません。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object is sewn in several threads or steps: its stitches can't be edited one by one."
+msgstr "このオブジェクトは複数の糸または工程で縫われます。ステッチを 1 つずつ編集することはできません。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "This object's stitches can't be edited one by one."
+msgstr "このオブジェクトのステッチは 1 つずつ編集できません。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
+msgstr "「{name}」のステッチを編集中です：縁のサテン。位置線と押さえ縫いは「下縫い」にチェックを入れると表示されます。終わったら Esc。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
+msgstr "「{name}」のステッチを編集中です。針落ち点をドラッグして移動します。+ で追加、- で削除。終わったら Esc。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "The stitches are still being worked out. Try again in a moment."
+msgstr "ステッチをまだ計算しています。少ししてからもう一度お試しください。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That edit wasn't kept: needle points can be moved, added and taken out here."
+msgstr "この編集は反映されませんでした。ここでは針落ち点の移動、追加、削除ができます。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "An object keeps at least two needle points. To leave it out, set it to Don't Stitch."
+msgstr "オブジェクトには針落ち点が 2 つ以上必要です。縫わない場合は「縫わない」に設定します。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "{what} This object is now sewn as edited: changing its shape or a stitch setting makes its stitches again."
+msgstr "{what} このオブジェクトは編集したとおりに縫われます。形またはステッチの設定を変更すると、ステッチは作り直されます。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Couldn't edit: {error}"
+msgstr "編集できませんでした：{error}"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Discarded the stitch edits of {n} object: its stitches are made again."
+msgid_plural "Discarded the stitch edits of {n} objects: their stitches are made again."
+msgstr[0] "{n} 個のオブジェクトのステッチの編集を破棄しました。ステッチは作り直されます。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Pick a needle point first."
+msgstr "先に針落ち点を選んでください。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That's the last needle point of its line: add one before it, then drag it."
+msgstr "その線の最後の針落ち点です。前に追加してからドラッグしてください。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "That's the first needle point of its line: add one after it, then drag it."
+msgstr "その線の最初の針落ち点です。後に追加してからドラッグしてください。"
+
+#: src/editor/tools/stitch_edit.rs
+msgid "Added {n} needle point."
+msgid_plural "Added {n} needle points."
+msgstr[0] "針落ち点を {n} 個追加しました。"
+
+#: src/editor/tools/strip.rs
+msgid "Direct Selection Tools"
+msgstr "ダイレクト選択ツール"
+
+#: src/editor/tools/strip.rs
+msgid "Pen Tools"
+msgstr "ペンツール"
+
+#: src/editor/tools/strip.rs
+msgid "Shape Tools"
+msgstr "シェイプツール"
+
+#: src/editor/tools/strip.rs
+msgid "Brush Tools"
+msgstr "ブラシツール"
+
+#: src/editor/tools/strip.rs
+msgid "Shape Builder Tools"
+msgstr "シェイプ形成ツール"
+
+#: src/editor/tools/strip.rs
+msgid "Eyedropper Tools"
+msgstr "スポイトツール"
+
+#: src/editor/tools/strip.rs
+msgid "Type Tools"
+msgstr "文字ツール"
+
+#: src/editor/tools/view_tools.rs
+msgid "Cancelled."
+msgstr "キャンセルしました。"
+
+#: src/editor/tools/view_tools.rs
+msgid "Sewing starts there. Drag the marker to move it."
+msgstr "ここから縫い始めます。マーカーをドラッグして移動できます。"
+
+#: src/editor/tools/view_tools.rs
+msgid "Sewing ends there. Drag the marker to move it."
+msgstr "ここで縫い終わります。マーカーをドラッグして移動できます。"
+
+#: src/editor/tools/view_tools.rs
+msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
+msgstr "距離  {distance}\n角度  {angle}°\nW  {width}    H  {height}"
+
+#: src/editor/workspace.rs
+msgid "Undone."
+msgstr "取り消しました。"
+
+#: src/editor/workspace.rs
+msgid "Redone."
+msgstr "やり直しました。"
+
+#: src/editor/workspace.rs
+msgid "The stitch edits of {n} object are gone: its stitches were made again. Undo brings them back."
+msgid_plural "The stitch edits of {n} objects are gone: their stitches were made again. Undo brings them back."
+msgstr[0] "{n} 個のオブジェクトのステッチの編集は失われました。ステッチが作り直されたためです。取り消すと元に戻ります。"
+
 #: src/studio/about.rs
 msgid "Version {version} · SVG to machine embroidery"
 msgstr "バージョン {version} · SVG からミシン刺しゅうへ"
 
-#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
+#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
 msgid "OK"
 msgstr "OK"
+
+#: src/studio/account.rs
+msgid "We sent a new code. Use the newest one."
+msgstr "新しいコードを送信しました。最新のものを使ってください。"
 
 #: src/studio/account.rs
 msgid "Signed in as {email}."
@@ -2001,7 +2979,7 @@ msgstr "サインイン中"
 msgid "Screen name"
 msgstr "表示名"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/recolor_artwork.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -2030,8 +3008,8 @@ msgid "Sign In"
 msgstr "サインイン"
 
 #: src/studio/account.rs
-msgid "Sign in to save designs to the cloud and open them on any computer or iPad, and to change the designs you've shared. We'll email you a code; no password."
-msgstr "サインインすると、デザインをクラウドに保存してどのコンピュータや iPad でも開けるようになり、共有したデザインも変更できます。パスワードは不要で、メールでコードをお送りします。"
+msgid "Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."
+msgstr "サインインすると、デザインをクラウドに保存してどのコンピュータでも開けるようになり、共有したデザインも変更できます。パスワードは不要で、メールでコードをお送りします。"
 
 #: src/studio/account.rs
 msgid "Code"
@@ -2045,9 +3023,21 @@ msgstr "続ける"
 msgid "Use Another Email"
 msgstr "別のメールを使用"
 
+#: src/studio/account.rs src/studio/sew.rs src/studio/wlan.rs
+msgid "Send Again"
+msgstr "再送信"
+
+#: src/studio/account.rs
+msgid "Another code can be sent a minute after the last."
+msgstr "次のコードは前回から1分後に送信できます。"
+
 #: src/studio/account.rs
 msgid "We sent a 6-digit code to {email}. It works for 10 minutes."
 msgstr "{email} に 6 桁のコードを送信しました。10 分間有効です。"
+
+#: src/studio/account.rs
+msgid "Nothing there? Check your spam folder and that the address is spelled right."
+msgstr "届きませんか？迷惑メールフォルダと、アドレスのつづりを確認してください。"
 
 #: src/studio/account.rs
 msgid "Talking to zigzag.diy…"
@@ -2114,7 +3104,7 @@ msgstr[0] "{n} ステップ"
 msgid "No longer kept"
 msgstr "保存されていません"
 
-#: src/studio/agent.rs src/studio/library.rs src/studio/trace_ui.rs
+#: src/studio/agent.rs src/studio/browse.rs src/studio/library.rs src/studio/trace_ui.rs
 msgid "Open"
 msgstr "開く"
 
@@ -2402,8 +3392,8 @@ msgid "Remove image"
 msgstr "画像を削除"
 
 #: src/studio/agent.rs
-msgid "Describe a design, or a change…"
-msgstr "デザインや変更内容を説明…"
+msgid "Describe a design…"
+msgstr "デザインを説明…"
 
 #: src/studio/agent.rs
 msgid "Prompt"
@@ -2570,20 +3560,12 @@ msgid "Checking the code…"
 msgstr "コードを確認中…"
 
 #: src/studio/agent.rs
-msgid "Waiting for you in the sign-in window…"
-msgstr "サインインウインドウで待っています…"
-
-#: src/studio/agent.rs
 msgid "Waiting for you in your browser…"
 msgstr "ブラウザで待っています…"
 
 #: src/studio/agent.rs
 msgid "Sign in to {agent}"
 msgstr "{agent} にサインイン"
-
-#: src/studio/agent.rs
-msgid "Sign in with your Google account in that window, within a minute."
-msgstr "1 分以内に、そのウインドウで Google アカウントでサインインしてください。"
 
 #: src/studio/agent.rs
 msgid "Sign in with your Google account, then paste the code here within a minute."
@@ -2710,25 +3692,13 @@ msgstr "{file} を開きました。枠より大きかったため {percent}% �
 msgid "Couldn't open {file}: {error}"
 msgstr "{file} を開けませんでした：{error}"
 
-#: src/studio/app.rs src/studio/planner.rs
+#: src/studio/app.rs
 msgid "Couldn't update the stitches ({error}); showing the last plan."
 msgstr "ステッチを更新できませんでした（{error}）。前回の計画を表示しています。"
 
 #: src/studio/app.rs
-msgid "Undone."
-msgstr "取り消しました。"
-
-#: src/studio/app.rs
-msgid "Redone."
-msgstr "やり直しました。"
-
-#: src/studio/app.rs
 msgid "Showing lengths in {unit}."
 msgstr "長さを {unit} で表示しています。"
-
-#: src/studio/app.rs
-msgid "Custom"
-msgstr "カスタム"
 
 #: src/studio/app.rs
 msgid "Saved {file} (settings are stored in the object names)"
@@ -2772,11 +3742,6 @@ msgstr "反転しました：反対側の端から縫います。"
 msgid "Couldn't reverse: {error}"
 msgstr "反転できませんでした：{error}"
 
-#: src/studio/app.rs src/studio/dock.rs
-msgid "{n} layer"
-msgid_plural "{n} layers"
-msgstr[0] "{n} 個のレイヤー"
-
 #: src/studio/app.rs
 msgid "Moved {what} into {group}."
 msgstr "{what}を{group}に移動しました。"
@@ -2814,10 +3779,6 @@ msgstr[0] "{n} 個のレイヤーをグループから出しました。"
 #: src/studio/app.rs
 msgid "Couldn't ungroup: {error}"
 msgstr "グループを解除できませんでした：{error}"
-
-#: src/studio/app.rs src/studio/dock.rs
-msgid "Moved {what} in the sewing order."
-msgstr "{what}の縫製順を移動しました。"
 
 #: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Couldn't read {file}: {error}"
@@ -2871,18 +3832,6 @@ msgstr "グループを終了"
 #: src/studio/app.rs
 msgid "Leave this group (Esc)"
 msgstr "このグループから出る（Esc）"
-
-#: src/studio/app.rs
-msgid "Drag a point of the line to bend it, or an end to turn it."
-msgstr "線のポイントをドラッグして曲げるか、端をドラッグして回転します。"
-
-#: src/studio/app.rs src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Deleted a point."
-msgstr "ポイントを削除しました。"
-
-#: src/studio/app.rs
-msgid "Drag a point of the connection to move it, or a straight stretch to pull a point out of it."
-msgstr "接続のポイントをドラッグして移動するか、まっすぐな部分をドラッグしてポイントを引き出します。"
 
 #: src/studio/app.rs
 msgid "Click a path's outline to add a point · Option deletes points instead"
@@ -2958,156 +3907,94 @@ msgstr "{file} を添付できませんでした：{error}"
 msgid "Couldn't attach that: {error}"
 msgstr "添付できませんでした：{error}"
 
-#: src/studio/brush.rs
-msgid "Paint a line: it's smoothed and sewn as satin (or a run) · end where you began to close it · Alt for a straight line (Shift: 45° steps)"
-msgstr "線を描く：滑らかにしてサテン（またはランニング）で縫います · 始点で終えると閉じます · Alt で直線（Shift：45° 単位）"
+#: src/studio/browse.rs
+msgid "couldn't be read"
+msgstr "読み込めませんでした"
 
-#: src/studio/brush.rs
-msgid "Painted a satin line {width} mm wide ({n} points)."
-msgstr "幅 {width} mm のサテン線を描きました（{n} ポイント）。"
+#: src/studio/browse.rs
+msgid "Too big to be a machine file."
+msgstr "ミシン用ファイルにしては大きすぎます。"
 
-#: src/studio/brush.rs
-msgid "Painted a closed satin line {width} mm wide ({n} points)."
-msgstr "幅 {width} mm の閉じたサテン線を描きました（{n} ポイント）。"
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan.rs
+msgid "Refresh"
+msgstr "更新"
 
-#: src/studio/brush.rs
-msgid "Painted a running-stitch line ({n} points)."
-msgstr "ランニングステッチの線を描きました（{n} ポイント）。"
+#: src/studio/browse.rs
+msgid "Enclosing Folder"
+msgstr "上のフォルダ"
 
-#: src/studio/brush.rs
-msgid "Painted a closed running-stitch line ({n} points)."
-msgstr "閉じたランニングステッチの線を描きました（{n} ポイント）。"
+#: src/studio/browse.rs
+msgid "Choose Folder…"
+msgstr "フォルダを選択…"
 
-#: src/studio/brush.rs
-msgid "Couldn't add the line: {error}"
-msgstr "線を追加できませんでした：{error}"
+#: src/studio/browse.rs
+msgid "Choose a folder to see the embroidery files in it."
+msgstr "フォルダを選ぶと、その中の刺しゅうファイルが表示されます。"
 
-#: src/studio/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Width"
-msgstr "幅"
+#: src/studio/browse.rs
+msgid "Looking in the folder…"
+msgstr "フォルダを読み込み中…"
 
-#: src/studio/brush.rs
-msgid "Satin column width. Keep it under 7 mm."
-msgstr "サテンコラムの幅。7 mm 未満にしてください。"
+#: src/studio/browse.rs
+msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
+msgstr "刺しゅうファイルがありません。ZigZag は PES、PEC、DST、EXP、JEF、VP3、CSE ファイルと、それらが入っているかもしれないフォルダを表示します。"
 
-#: src/studio/brush.rs src/studio/build_tools.rs src/studio/path_tools.rs
-msgid "Smoothness"
-msgstr "滑らかさ"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "変更日"
 
-#: src/studio/brush.rs src/studio/build_tools.rs
-msgid "How much of the hand's wobble is taken out"
-msgstr "手ぶれをどれだけ取り除くか"
+#: src/studio/browse.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} 件のデザイン"
 
-#: src/studio/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "塗りつぶしたシェイプを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
+#: src/studio/browse.rs
+msgid "{designs}, {folders}"
+msgstr "{designs}、{folders}"
 
-#: src/studio/build_tools.rs
-msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
-msgstr "選択したシェイプを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
+#: src/studio/browse.rs
+msgid "{n} folder"
+msgid_plural "{n} folders"
+msgstr[0] "{n} 個のフォルダ"
 
-#: src/studio/build_tools.rs
-msgid "Cut into {n} piece."
-msgid_plural "Cut into {n} pieces."
-msgstr[0] "{n} 個に切り分けました。"
+#: src/studio/browse.rs
+msgid "Place in This Design"
+msgstr "このデザインに配置"
 
-#: src/studio/build_tools.rs
-msgid "Nothing cut: {error}."
-msgstr "切り分けませんでした：{error}。"
+#: src/studio/browse.rs
+msgid "Show in Finder"
+msgstr "Finder で表示"
 
-#: src/studio/build_tools.rs
-msgid "Drag over what to rub out · Alt for a box (Shift: a square) · [ and ] size the eraser"
-msgstr "消したい所をドラッグ · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+#: src/studio/browse.rs
+msgid "Show in Explorer"
+msgstr "エクスプローラーで表示"
 
-#: src/studio/build_tools.rs
-msgid "Drag over the selected shapes to rub them out · Alt for a box (Shift: a square) · [ and ] size the eraser"
-msgstr "選択したシェイプの上をドラッグして消去 · Alt で長方形（Shift：正方形）· [ と ] でサイズ変更"
+#: src/studio/browse.rs
+msgid "Show in Folder"
+msgstr "フォルダで表示"
 
-#: src/studio/build_tools.rs
-msgid "Nothing of the selected shapes under the eraser."
-msgstr "消しゴムの下に選択したシェイプはありません。"
+#: src/studio/browse.rs src/studio/personalise.rs
+msgid "{n} stitch"
+msgid_plural "{n} stitches"
+msgstr[0] "{n} 針"
 
-#: src/studio/build_tools.rs
-msgid "Nothing under the eraser."
-msgstr "消しゴムの下に何もありません。"
+#: src/studio/browse.rs src/studio/chrome.rs src/studio/review.rs src/studio/trace_ui.rs src/studio/wlan.rs
+msgid "{n} color"
+msgid_plural "{n} colors"
+msgstr[0] "{n} 色"
 
-#: src/studio/build_tools.rs
-msgid "Erased part of {n} object."
-msgid_plural "Erased part of {n} objects."
-msgstr[0] "{n} 個のオブジェクトの一部を消去しました。"
+#: src/studio/browse.rs src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} trim"
+msgid_plural "{n} trims"
+msgstr[0] "糸切り {n} 回"
 
-#: src/studio/build_tools.rs
-msgid "Rubbed out {n} object entirely."
-msgid_plural "Rubbed out {n} objects entirely."
-msgstr[0] "{n} 個のオブジェクトをすべて消去しました。"
+#: src/studio/browse.rs
+msgid "Can't be read: {why}"
+msgstr "読み込めません: {why}"
 
-#: src/studio/build_tools.rs
-msgid "Couldn't erase that: {error}"
-msgstr "消去できませんでした：{error}"
-
-#: src/studio/build_tools.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
-msgid "Size"
-msgstr "サイズ"
-
-#: src/studio/build_tools.rs
-msgid "How wide the eraser rubs out. [ and ] change it too."
-msgstr "消しゴムの幅。[ と ] でも変更できます。"
-
-#: src/studio/build_tools.rs
-msgid "Click on a path's outline to cut it there."
-msgstr "パスの輪郭をクリックすると、そこで切ります。"
-
-#: src/studio/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "線をクリックで 2 つに、シェイプの輪郭をクリックでそこを開きます"
-
-#: src/studio/build_tools.rs
-msgid "Opened the outline there: it starts and ends at the cut."
-msgstr "そこで輪郭を開きました：切った所で始まり、終わります。"
-
-#: src/studio/build_tools.rs
-msgid "Cut the line in two."
-msgstr "線を 2 つに切りました。"
-
-#: src/studio/build_tools.rs
-msgid "Couldn't cut there: {error}"
-msgstr "そこでは切れません：{error}"
-
-#: src/studio/build_tools.rs
-msgid "Paint a filled shape: it joins the fills in the same thread that it touches · [ and ] size the brush"
-msgstr "塗りつぶしたシェイプを描く：接する同じ糸のタタミと結合します · [ と ] でブラシサイズ"
-
-#: src/studio/build_tools.rs
-msgid "Painted onto the fill it touched."
-msgstr "接していたタタミに描き足しました。"
-
-#: src/studio/build_tools.rs
-msgid "Painted a new fill."
-msgstr "新しいタタミを描きました。"
-
-#: src/studio/build_tools.rs
-msgid "Couldn't paint that: {error}"
-msgstr "描けませんでした：{error}"
-
-#: src/studio/build_tools.rs
-msgid "How wide the brush paints. [ and ] change it too."
-msgstr "ブラシで描く幅。[ と ] でも変更できます。"
-
-#: src/studio/build_tools.rs
-msgid "Select overlapping shapes first (V), then drag across their parts here"
-msgstr "先に重なったシェイプを選択（V）してから、ここで各部分をドラッグ"
-
-#: src/studio/build_tools.rs
-msgid "Drag across parts to make one shape of them · click a part to make it a shape of its own · Alt takes parts away"
-msgstr "部分をドラッグして 1 つのシェイプに · 部分をクリックして独立したシェイプに · Alt で部分を削除"
-
-#: src/studio/build_tools.rs
-msgid "Took those parts away."
-msgstr "それらの部分を削除しました。"
-
-#: src/studio/build_tools.rs
-msgid "Made one shape of those parts."
-msgstr "それらの部分を 1 つのシェイプにしました。"
+#: src/studio/browse.rs
+msgid "Can't be read"
+msgstr "読み込めません"
 
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
@@ -3190,7 +4077,7 @@ msgstr "回転"
 msgid "Thread Color: several"
 msgstr "糸の色：複数"
 
-#: src/studio/chrome.rs src/studio/threads.rs
+#: src/studio/chrome.rs
 msgid "Thread Color"
 msgstr "糸の色"
 
@@ -3237,16 +4124,6 @@ msgstr "再生速度"
 #: src/studio/chrome.rs
 msgid "Thread"
 msgstr "糸"
-
-#: src/studio/chrome.rs src/studio/review.rs src/studio/trace_ui.rs src/studio/wlan.rs
-msgid "{n} color"
-msgid_plural "{n} colors"
-msgstr[0] "{n} 色"
-
-#: src/studio/chrome.rs src/studio/dock.rs src/studio/trace_ui.rs
-msgid "{n} trim"
-msgid_plural "{n} trims"
-msgstr[0] "糸切り {n} 回"
 
 #: src/studio/chrome.rs
 msgid "~{minutes} min"
@@ -3305,43 +4182,6 @@ msgstr "プレビューの生地"
 msgid "The fabric to preview on, in that color (saved with the design; doesn't change the stitches)"
 msgstr "プレビューに使う生地（選んだ色で表示。デザインに保存され、ステッチは変わりません）"
 
-#: src/studio/column.rs
-msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
-msgstr "コラムの片方の端をクリックし、次にもう片方をクリックします。1 組ごとに横切るステッチになります · クリックでコーナー、右クリックでカーブ"
-
-#: src/studio/column.rs
-msgid "Click one edge of the column, then the other: each pair is a stitch across it"
-msgstr "コラムの片方の端をクリックし、次にもう片方をクリックします。1 組ごとに横切るステッチになります"
-
-#: src/studio/column.rs
-msgid "Click the other edge: the stitch here lies from point to point · Shift: square across, or 45° steps"
-msgstr "もう片方の端をクリックします。ここのステッチは点から点へ渡ります · Shift：真向かい、または 45° 単位"
-
-#: src/studio/column.rs
-msgid "Click the next pair, further along (click: a corner, right-click: a curve, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "先へ進んで次の組をクリック（クリック：コーナー、右クリック：カーブ、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
-
-#: src/studio/column.rs
-msgid "Click the next pair, further along (Alt-click: a corner, Shift: 45° steps) · drag a point to move it · Backspace takes the last one back · Enter ends the column"
-msgstr "先へ進んで次の組をクリック（Alt クリック：コーナー、Shift：45° 単位）· 点をドラッグして移動 · Backspace で最後の点を取り消し · Enter でコラムを終了"
-
-#: src/studio/column.rs
-msgid "A column needs two pairs of points: nothing drawn."
-msgstr "コラムには 2 組の点が必要です。何も描かれませんでした。"
-
-#: src/studio/column.rs
-msgid "Drew a satin column with {n} rung."
-msgid_plural "Drew a satin column with {n} rungs."
-msgstr[0] "横木 {n} 本のサテンコラムを描きました。"
-
-#: src/studio/column.rs
-msgid "Couldn't add the column: {error}"
-msgstr "コラムを追加できませんでした：{error}"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/reference_images.rs
-msgid "Couldn't change it: {error}"
-msgstr "変更できませんでした：{error}"
-
 #: src/studio/commands.rs src/studio/tabs.rs
 msgid "New document."
 msgstr "新しい書類。"
@@ -3357,6 +4197,10 @@ msgstr "SVG アートワーク"
 #: src/studio/commands.rs
 msgid "Images to trace"
 msgstr "トレースする画像"
+
+#: src/studio/commands.rs src/studio/fonts.rs
+msgid "Fonts"
+msgstr "フォント"
 
 #: src/studio/commands.rs
 msgid "{file} isn't there any more."
@@ -3414,53 +4258,6 @@ msgstr "今はしない"
 msgid "Show Log"
 msgstr "ログを表示"
 
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Added a point."
-msgstr "ポイントを追加しました。"
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Moved points."
-msgstr "ポイントを移動しました。"
-
-#: src/studio/curvature.rs src/studio/path_tools.rs src/studio/pen.rs
-msgid "Closed the path."
-msgstr "パスを閉じました。"
-
-#: src/studio/curvature.rs src/studio/pen.rs
-msgid "Extended the path ({n} point)."
-msgid_plural "Extended the path ({n} points)."
-msgstr[0] "パスを延長しました（{n} ポイント）。"
-
-#: src/studio/curvature.rs
-msgid "Click to go on from this end (Alt-click: a corner, Shift: 45° steps) · click the other end to close · Enter lets go of it"
-msgstr "クリックでこの端から続けます（Alt クリック：コーナー、Shift：45° 単位）· 反対の端をクリックで閉じる · Enter で端を放す"
-
-#: src/studio/curvature.rs
-msgid "Drag a point to move it · double-click one to turn it between smooth and corner · click the outline to add a point · Backspace takes the picked one out · click away to draw"
-msgstr "点をドラッグして移動 · ダブルクリックでスムーズとコーナーを切り替え · アウトラインをクリックで点を追加 · Backspace で選んだ点を削除 · 離れた場所をクリックで描画"
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Made a corner point."
-msgstr "コーナーポイントにしました。"
-
-#: src/studio/curvature.rs src/studio/path_edit.rs
-msgid "Made a smooth point."
-msgstr "スムーズポイントにしました。"
-
-#: src/studio/curvature.rs
-msgid "Drew a shape through {n} point."
-msgid_plural "Drew a shape through {n} points."
-msgstr[0] "{n} 個の点を通るシェイプを描きました。"
-
-#: src/studio/curvature.rs
-msgid "Drew a line through {n} point."
-msgid_plural "Drew a line through {n} points."
-msgstr[0] "{n} 個の点を通る線を描きました。"
-
-#: src/studio/curvature.rs src/studio/pen.rs
-msgid "Couldn't add the drawing: {error}"
-msgstr "描画を追加できませんでした：{error}"
-
 #: src/studio/distort.rs
 msgid "Relative"
 msgstr "パーセント"
@@ -3477,17 +4274,13 @@ msgstr "スムーズ"
 msgid "Corner"
 msgstr "コーナー"
 
-#: src/studio/distort.rs
+#: src/studio/distort.rs src/studio/recolor_artwork.rs
 msgid "Shuffle"
 msgstr "シャッフル"
 
 #: src/studio/distort.rs
 msgid "Another random arrangement"
 msgstr "別のランダムな配置にします"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/shapes.rs
-msgid "Corners"
-msgstr "角"
 
 #: src/studio/distort.rs
 msgid "Drag the corners."
@@ -3738,6 +4531,26 @@ msgid "Keep the stitch types to one row: those that don't fit are behind …. Of
 msgstr "ステッチの種類を1行に収めます。入りきらないものは … の中にあります。オフ：すべてを複数行で表示します。"
 
 #: src/studio/dock.rs
+msgid "Convert Threads…"
+msgstr "糸を変換…"
+
+#: src/studio/dock.rs
+msgid "Every thread in the design to its nearest in another maker's chart, each swap shown first"
+msgstr "デザインの各糸を他メーカーの色見本で最も近い糸に。入れ替えはすべて先に表示"
+
+#: src/studio/dock.rs
+msgid "New threads for the design, one by one or from a preset"
+msgstr "デザインの糸を1本ずつ、またはプリセットから新しくします"
+
+#: src/studio/dock.rs
+msgid "Restore Original Colors"
+msgstr "元の色に戻す"
+
+#: src/studio/dock.rs
+msgid "Put every object back in the thread its file gave it"
+msgstr "すべてのオブジェクトをファイル本来の糸に戻します"
+
+#: src/studio/dock.rs
 msgid "Show Palette"
 msgstr "パレットを表示"
 
@@ -3792,6 +4605,10 @@ msgstr "コンパクトではバーが細くなり、パネルが狭いドック
 #: src/studio/dock.rs
 msgid "Hide Panel"
 msgstr "パネルを隠す"
+
+#: src/studio/dock.rs
+msgid "Drop to attach"
+msgstr "ドロップして添付"
 
 #: src/studio/dock.rs
 msgid "Always Show Trims"
@@ -4086,11 +4903,6 @@ msgstr "問題：{name}"
 msgid "{group} · {n} object"
 msgid_plural "{group} · {n} objects"
 msgstr[0] "{group} · {n} 個のオブジェクト"
-
-#: src/studio/dock.rs src/studio/layout.rs src/studio/trace_ui.rs
-msgid "{n} object"
-msgid_plural "{n} objects"
-msgstr[0] "{n} 個のオブジェクト"
 
 #: src/studio/dock.rs src/studio/review.rs src/studio/sew.rs src/studio/trace_ui.rs src/studio/wlan.rs
 msgid "{count} stitch"
@@ -4656,6 +5468,14 @@ msgstr "重なりを削除"
 msgid "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)"
 msgstr "上に重なるオブジェクトで隠れる部分を塗りません（0.5 mm の重なりは残します）"
 
+#: src/studio/dock.rs
+msgid "Group threads"
+msgstr "糸をまとめる"
+
+#: src/studio/dock.rs
+msgid "Sew each thread in as few goes as the layering allows, so there are fewer thread changes. Off: sewn exactly in the order listed. Objects moved by hand in the Sequence view stay where they're put either way."
+msgstr "重なり順が許す限り、各糸をできるだけ少ない回数で縫い、糸替えを減らします。オフ：一覧の順にそのまま縫います。シーケンスで手で動かしたオブジェクトは、どちらでも置いた場所に残ります。"
+
 #: src/studio/dock.rs src/studio/simplify.rs
 msgid "Order"
 msgstr "順序"
@@ -4683,10 +5503,6 @@ msgstr "布の色"
 #: src/studio/dock.rs
 msgid "Your hat's color, for the preview (saved with the design; doesn't change the stitches)"
 msgstr "プレビュー用の帽子の色（デザインと一緒に保存。ステッチは変わりません）"
-
-#: src/studio/dock.rs src/studio/lasso.rs
-msgid "Nothing selected."
-msgstr "選択なし。"
 
 #: src/studio/dock.rs
 msgid "{n} cut down to {cuts}"
@@ -4788,28 +5604,6 @@ msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "{n} 個のファイルを {file} に書き出しました"
 
-#: src/studio/eyedropper.rs
-msgid "Click an object first, to read its thread and settings."
-msgstr "まずオブジェクトをクリックして、糸と設定を読み取ってください。"
-
-#: src/studio/eyedropper.rs
-msgid "Read {object}: Alt-click an object to give it this thread and these settings."
-msgstr "{object} を読み取りました。Alt キーを押しながらオブジェクトをクリックすると、この糸と設定を適用します。"
-
-#: src/studio/eyedropper.rs
-msgid "Nothing to change: it's sewn that way already."
-msgstr "変更はありません。すでにそのように縫われます。"
-
-#: src/studio/eyedropper.rs
-msgid "Eyedropper: {n} object given the thread."
-msgid_plural "Eyedropper: {n} objects given the thread."
-msgstr[0] "スポイト：{n} 個のオブジェクトに糸を適用しました。"
-
-#: src/studio/eyedropper.rs
-msgid "Eyedropper: {n} object given the thread and stitch settings."
-msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
-msgstr[0] "スポイト：{n} 個のオブジェクトに糸とステッチ設定を適用しました。"
-
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
 msgstr "ファイルダイアログが開いています。ここで Esc を押すとキャンセルします。"
@@ -4817,34 +5611,6 @@ msgstr "ファイルダイアログが開いています。ここで Esc を押�
 #: src/studio/file_dialog.rs
 msgid "Exported {file}"
 msgstr "{file} を書き出しました"
-
-#: src/studio/flyout.rs
-msgid "Direct Selection Tools"
-msgstr "ダイレクト選択ツール"
-
-#: src/studio/flyout.rs
-msgid "Pen Tools"
-msgstr "ペンツール"
-
-#: src/studio/flyout.rs
-msgid "Shape Tools"
-msgstr "シェイプツール"
-
-#: src/studio/flyout.rs
-msgid "Brush Tools"
-msgstr "ブラシツール"
-
-#: src/studio/flyout.rs
-msgid "Shape Builder Tools"
-msgstr "シェイプ形成ツール"
-
-#: src/studio/flyout.rs
-msgid "Eyedropper Tools"
-msgstr "スポイトツール"
-
-#: src/studio/flyout.rs
-msgid "Type Tools"
-msgstr "文字ツール"
 
 #: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
@@ -4871,21 +5637,16 @@ msgid "Close {group}"
 msgstr "{group} を閉じる"
 
 #: src/studio/fonts.rs
-msgid "the download of {font} didn't match the catalogue (it may have been cut short)"
-msgstr "{font} のダウンロードがカタログと一致しませんでした（途中で切れた可能性があります）"
+msgid "There's no folder to keep fonts in"
+msgstr "フォントを保存するフォルダーがありません"
 
 #: src/studio/fonts.rs
-msgid "there's no settings folder to keep it in"
-msgstr "保存する設定フォルダがありません"
+msgid "That isn't a font file"
+msgstr "フォントファイルではありません"
 
 #: src/studio/fonts.rs
-msgid "{list} and {last}"
-msgstr "{list}と{last}"
-
-#: src/studio/fonts.rs
-msgid "The lettering is in a font only this computer has ({names}). Elsewhere it's shown in a font like it until that one's installed. The machine files sew the same either way."
-msgid_plural "The lettering is in fonts only this computer has ({names}). Elsewhere it's shown in fonts like them until they're installed. The machine files sew the same either way."
-msgstr[0] "この文字はこのコンピュータにしかないフォント（{names}）を使っています。ほかの環境では、インストールされるまで似たフォントで表示されます。ミシン用ファイルはどちらでも同じように縫われます。"
+msgid "ZigZag can't read it as a font"
+msgstr "ZigZag はこれをフォントとして読み込めません"
 
 #: src/studio/fonts.rs
 msgid "Downloading the font {font}…"
@@ -4906,6 +5667,22 @@ msgstr "{font} はこのコンピュータにありません"
 #: src/studio/fonts.rs
 msgid "This design's lettering is set in {font}, which isn't installed here and isn't one ZigZag can download. It's shown, and would sew, in a stand-in font. Install {font} and open the design again to see it as it was made."
 msgstr "このデザインの文字は {font} で組まれていますが、ここにはインストールされておらず、ZigZag でダウンロードできるフォントでもありません。代替フォントで表示され、そのまま縫うと代替フォントで縫われます。作成時のとおりに見るには、{font} をインストールしてデザインを開き直してください。"
+
+#: src/studio/fonts.rs
+msgid "BX fonts"
+msgstr "BXフォント"
+
+#: src/studio/fonts.rs
+msgid "{file} is in the font menu already."
+msgstr "{file} はすでにフォントメニューにあります。"
+
+#: src/studio/fonts.rs
+msgid "Added the font “{name}”."
+msgstr "フォント「{name}」を追加しました。"
+
+#: src/studio/fonts.rs
+msgid "Couldn't add the font {file}: {error}"
+msgstr "フォント {file} を追加できませんでした: {error}"
 
 #: src/studio/fonts.rs
 msgid "Couldn't redraw the lettering: {error}"
@@ -4931,27 +5708,6 @@ msgstr "この文字は {font} で組まれていますが、ZigZag はダウン
 msgid "Try Again"
 msgstr "再試行"
 
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "just now"
-msgstr "たった今"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "{min} min ago"
-msgstr "{min} 分前"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/mcp_chip.rs
-msgid "{h} h ago"
-msgstr "{h} 時間前"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
-msgid "yesterday"
-msgstr "昨日"
-
-#: src/studio/history.rs src/studio/library.rs src/studio/share.rs
-msgid "{n} day ago"
-msgid_plural "{n} days ago"
-msgstr[0] "{n} 日前"
-
 #: src/studio/history.rs
 msgid "The agent is working: open an earlier chat once it's done."
 msgstr "エージェントが作業中です：終わってから以前のチャットを開いてください。"
@@ -4959,21 +5715,6 @@ msgstr "エージェントが作業中です：終わってから以前のチャ
 #: src/studio/history.rs
 msgid "This chat was with {agent}: {now} will start a new session from here."
 msgstr "このチャットは {agent} とのものでした：{now} でここから新しいセッションを始めます。"
-
-#: src/studio/lasso.rs
-msgid "{n} needle point selected."
-msgid_plural "{n} needle points selected."
-msgstr[0] "針落ち点を {n} 個選択しました。"
-
-#: src/studio/lasso.rs
-msgid "{n} point of {object} selected."
-msgid_plural "{n} points of {object} selected."
-msgstr[0] "{object} の {n} 個の点を選択しました。"
-
-#: src/studio/lasso.rs
-msgid "{n} object selected."
-msgid_plural "{n} objects selected."
-msgstr[0] "{n} 個のオブジェクトを選択しました。"
 
 #: src/studio/layout.rs
 msgid "W"
@@ -4988,10 +5729,6 @@ msgid "Reference point: X and Y show this point; resizing keeps it in place"
 msgstr "基準点：X と Y はこの点の位置を示し、サイズ変更してもこの点は動きません"
 
 #: src/studio/layout.rs
-msgid "Editing group \"{group}\". Press Esc or double-click empty canvas to leave it."
-msgstr "グループ「{group}」を編集中。Esc を押すか、カンバスの空いている所をダブルクリックすると終了します。"
-
-#: src/studio/layout.rs
 msgid "Editing group \"{group}\"."
 msgstr "グループ「{group}」を編集中。"
 
@@ -5002,18 +5739,6 @@ msgstr "{hoop} の枠に収まるよう、選択範囲を {percent}%（{size}）
 #: src/studio/layout.rs
 msgid "Scaled the design to {percent}% ({size}) to fit the {hoop} hoop."
 msgstr "{hoop} の枠に収まるよう、デザインを {percent}%（{size}）に拡大・縮小しました。"
-
-#: src/studio/layout.rs
-msgid "object"
-msgstr "オブジェクト"
-
-#: src/studio/layout.rs
-msgid "Couldn't duplicate: {error}"
-msgstr "複製できませんでした：{error}"
-
-#: src/studio/layout.rs
-msgid "Couldn't copy: {error}"
-msgstr "コピーできませんでした：{error}"
 
 #: src/studio/layout.rs
 msgid "{operation}: {objects} into one shape."
@@ -5180,31 +5905,6 @@ msgid "A new shape around each selected object (inside, if negative), sewn just 
 msgstr "選択した各オブジェクトの周りに新しいシェイプを作り（負の値なら内側）、その直前に縫います。"
 
 #: src/studio/layout.rs
-msgid "Pasted {n} object."
-msgid_plural "Pasted {n} objects."
-msgstr[0] "{n} 個のオブジェクトをペーストしました。"
-
-#: src/studio/layout.rs
-msgid "Couldn't paste: {error}"
-msgstr "ペーストできませんでした：{error}"
-
-#: src/studio/layout.rs
-msgid "Deleted {object}, with the path it was on."
-msgstr "{object}を、配置されていたパスと一緒に削除しました。"
-
-#: src/studio/layout.rs
-msgid "Deleted {object}."
-msgstr "{object}を削除しました。"
-
-#: src/studio/layout.rs
-msgid "Couldn't delete: {error}"
-msgstr "削除できませんでした：{error}"
-
-#: src/studio/layout.rs
-msgid "{angle}° copy"
-msgstr "{angle}° のコピー"
-
-#: src/studio/layout.rs
 msgid "Proportions locked"
 msgstr "縦横比を固定中"
 
@@ -5232,50 +5932,6 @@ msgstr "形状モード"
 msgid "Pathfinders"
 msgstr "パスファインダー"
 
-#: src/studio/layout.rs
-msgid "Moved {object}."
-msgstr "{object}を移動しました。"
-
-#: src/studio/layout.rs
-msgid "Nudged {object}."
-msgstr "{object}を少し移動しました。"
-
-#: src/studio/layout.rs
-msgid "Resized {object}."
-msgstr "{object}のサイズを変更しました。"
-
-#: src/studio/layout.rs
-msgid "Rotated {object}."
-msgstr "{object}を回転しました。"
-
-#: src/studio/layout.rs
-msgid "Flipped {object}."
-msgstr "{object}を反転しました。"
-
-#: src/studio/layout.rs
-msgid "Centered {object}."
-msgstr "{object}を中央に配置しました。"
-
-#: src/studio/layout.rs
-msgid "Fitted {object}."
-msgstr "{object}を合わせました。"
-
-#: src/studio/layout.rs
-msgid "Transformed {object}."
-msgstr "{object}を変形しました。"
-
-#: src/studio/layout.rs
-msgid "Transformed again: {object}."
-msgstr "再変形しました：{object}。"
-
-#: src/studio/layout.rs
-msgid "Copied {object}."
-msgstr "{object}をコピーしました。"
-
-#: src/studio/layout.rs
-msgid "Duplicated {object}."
-msgstr "{object}を複製しました。"
-
 #: src/studio/lettering.rs
 msgid "Space between the letters at the cursor, or those selected ({keys} at the cursor)"
 msgstr "カーソル位置または選択した文字の間隔（カーソル位置では{keys}）"
@@ -5283,6 +5939,10 @@ msgstr "カーソル位置または選択した文字の間隔（カーソル位
 #: src/studio/lettering.rs
 msgid "Search fonts"
 msgstr "フォントを検索"
+
+#: src/studio/lettering.rs
+msgid "BX font: its letters are stitched as they were digitized"
+msgstr "BXフォント：文字はデジタイズされたとおりに縫われます"
 
 #: src/studio/lettering.rs
 msgid "Made for embroidery"
@@ -5296,6 +5956,14 @@ msgstr "刺しゅう用。選択すると zigzag.diy からダウンロードし
 msgid "Downloads from zigzag.diy when picked"
 msgstr "選択すると zigzag.diy からダウンロードします"
 
+#: src/studio/lettering.rs
+msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
+msgstr "文字は高さ {size} でデジタイズされています。ここまで変えると、針目が伸びたり詰まったりします。"
+
+#: src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "文字を更新できませんでした：{error}"
+
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
 msgstr "テキスト"
@@ -5304,9 +5972,17 @@ msgstr "テキスト"
 msgid "Your text"
 msgstr "テキストを入力"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
+#: src/studio/lettering.rs src/studio/tool_options.rs
 msgid "Font"
 msgstr "フォント"
+
+#: src/studio/lettering.rs
+msgid "Add Fonts"
+msgstr "フォントを追加"
+
+#: src/studio/lettering.rs
+msgid "Add a font file: BX, TTF or OTF"
+msgstr "フォントファイルを追加：BX、TTF、OTF"
 
 #: src/studio/lettering.rs src/studio/taskbar.rs
 msgid "Bold"
@@ -5335,6 +6011,26 @@ msgstr "トラッキング"
 #: src/studio/lettering.rs
 msgid "Letter spacing"
 msgstr "文字間隔"
+
+#: src/studio/lettering.rs
+msgid "Link"
+msgstr "連結"
+
+#: src/studio/lettering.rs
+msgid "Jump"
+msgstr "ジャンプ"
+
+#: src/studio/lettering.rs
+msgid "Letters this near are joined by a jump, uncut: a loose thread to snip"
+msgstr "この距離内の文字はカットせずジャンプでつなぎます（あとで切る糸が残ります）"
+
+#: src/studio/lettering.rs
+msgid "Letters this near are joined by running stitches, uncut"
+msgstr "この距離内の文字はカットせずランニングステッチでつなぎます"
+
+#: src/studio/lettering.rs
+msgid "How far apart letters may be and still be joined"
+msgstr "つなぐ文字どうしの最大の間隔"
 
 #: src/studio/lettering.rs
 msgid "Kern"
@@ -5519,22 +6215,6 @@ msgstr "「{text}」を追加しました。"
 msgid "Lettering updated."
 msgstr "文字を更新しました。"
 
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "文字を更新できませんでした：{error}"
-
-#: src/studio/library.rs
-msgid "Recent"
-msgstr "最近"
-
-#: src/studio/library.rs src/studio/settings.rs src/studio/share.rs
-msgid "Name"
-msgstr "名前"
-
-#: src/studio/library.rs
-msgid "“{name}” isn't in the cloud any more."
-msgstr "「{name}」はもうクラウドにありません。"
-
 #: src/studio/library.rs
 msgid "Sort by {column}"
 msgstr "{column}で並べ替え"
@@ -5596,20 +6276,24 @@ msgid "This copy has changes that haven't gone up yet: save it to put them in th
 msgstr "このコピーにはまだアップロードされていない変更があります。保存するとクラウドに入ります。"
 
 #: src/studio/library.rs
+msgid "This Computer"
+msgstr "このコンピュータ"
+
+#: src/studio/library.rs
 msgid "Cloud Designs"
 msgstr "クラウドのデザイン"
-
-#: src/studio/library.rs src/studio/wlan.rs
-msgid "Refresh"
-msgstr "更新"
 
 #: src/studio/library.rs
 msgid "What the designs are sorted by"
 msgstr "デザインの並べ替え基準"
 
 #: src/studio/library.rs
-msgid "Sign in to keep designs in your zigzag.diy account and open them on any computer or iPad signed in to it."
-msgstr "サインインすると、zigzag.diy アカウントにデザインを保存し、同じアカウントでサインインしたどのコンピュータや iPad でも開けます。"
+msgid "Keep your designs in the cloud"
+msgstr "デザインをクラウドに保存"
+
+#: src/studio/library.rs
+msgid "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it."
+msgstr "zigzag.diy アカウントで無料: デザイン用に {size}。サインインしているどのコンピュータでも開けます。"
 
 #: src/studio/library.rs
 msgid "Sign In…"
@@ -5622,10 +6306,6 @@ msgstr "デザインを取得中…"
 #: src/studio/library.rs
 msgid "Nothing here yet. Save to Cloud puts the design in front here, to open anywhere you're signed in."
 msgstr "まだ何もありません。「クラウドに保存」を使うとデザインがここの先頭に入り、サインインしているどこでも開けます。"
-
-#: src/studio/library.rs
-msgid "Modified"
-msgstr "変更日"
 
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
@@ -5816,6 +6496,10 @@ msgstr "ジョブを終了"
 #: src/studio/machine.rs
 msgid "{doing} didn't work: {error}"
 msgstr "{doing}に失敗しました：{error}"
+
+#: src/studio/machine_export.rs
+msgid "{format} ({machine})…"
+msgstr "{format}（{machine}）…"
 
 #: src/studio/machines.rs
 msgid "Your machines"
@@ -6056,8 +6740,8 @@ msgid "Bring All to Front"
 msgstr "すべてを手前に移動"
 
 #: src/studio/palettes.rs
-msgid "All {brand} Colors"
-msgstr "{brand} の全色"
+msgid "{brand} Colors"
+msgstr "{brand} の色"
 
 #: src/studio/palettes.rs
 msgid "{hex} · near {name}"
@@ -6070,6 +6754,20 @@ msgstr "パレット {n}"
 #: src/studio/palettes.rs
 msgid "Palette"
 msgstr "パレット"
+
+#: src/studio/palettes.rs
+msgid "Find a thread by its name or number"
+msgstr "名前か番号で糸を検索"
+
+#: src/studio/palettes.rs
+msgctxt "palette view"
+msgid "Swatches"
+msgstr "スウォッチ"
+
+#: src/studio/palettes.rs
+msgctxt "palette view"
+msgid "List"
+msgstr "リスト"
 
 #: src/studio/palettes.rs
 msgid "Palette menu"
@@ -6087,6 +6785,10 @@ msgstr "糸セットから新規パレット"
 msgid "{about} ({n} thread)"
 msgid_plural "{about} ({n} threads)"
 msgstr[0] "{about}（{n} 色）"
+
+#: src/studio/palettes.rs
+msgid "All {brand} Colors"
+msgstr "{brand} の全色"
 
 #: src/studio/palettes.rs
 msgid "Every color in the {brand} chart ({n} thread)"
@@ -6134,149 +6836,8 @@ msgid "Empty. Select an object and click + to add its thread."
 msgstr "空です。オブジェクトを選択し、+ をクリックするとその糸を追加します。"
 
 #: src/studio/path_edit.rs
-msgid "A connection's ends stay where the thread leaves one object and begins the next."
-msgstr "接続の両端は、糸がオブジェクトを離れる位置と次が始まる位置のままです。"
-
-#: src/studio/path_edit.rs
-msgid "Couldn't edit the path: {error}"
-msgstr "パスを編集できませんでした：{error}"
-
-#: src/studio/path_edit.rs
-msgid "Reshaped the curve."
-msgstr "曲線を変形しました。"
-
-#: src/studio/path_edit.rs
-msgid "Rounded the corners."
-msgstr "角を丸めました。"
-
-#: src/studio/path_edit.rs
-msgid "Made the corners sharp."
-msgstr "角を尖らせました。"
-
-#: src/studio/path_edit.rs
-msgid "Couldn't round the corners: {error}"
-msgstr "角を丸められませんでした：{error}"
-
-#: src/studio/path_edit.rs
-msgid "Drag a corner's circle to round every corner."
-msgstr "角の円をドラッグするとすべての角を丸めます。"
-
-#: src/studio/path_edit.rs
-msgid "Drag to round just this corner. Shift-click picks more; click it again for all of them."
-msgstr "ドラッグでこの角だけを丸めます。Shift-クリックで追加選択、もう一度クリックですべての角。"
-
-#: src/studio/path_edit.rs
-msgid "Drag to round this {n} corner."
-msgid_plural "Drag to round these {n} corners."
-msgstr[0] "ドラッグでこの {n} 個の角を丸めます。"
-
-#: src/studio/path_edit.rs
-msgid "Already a corner: drag from it to pull out handles."
-msgstr "すでにコーナーです：ドラッグしてハンドルを引き出します。"
-
-#: src/studio/path_edit.rs
-msgid "Took the handle in."
-msgstr "ハンドルを格納しました。"
-
-#: src/studio/path_edit.rs
-msgid "This object has no points to edit."
-msgstr "このオブジェクトには編集できるポイントがありません。"
-
-#: src/studio/path_edit.rs
-msgid "Click a path's outline to add a point."
-msgstr "パスの輪郭をクリックしてポイントを追加します。"
-
-#: src/studio/path_edit.rs
-msgid "Click a path's point to delete it."
-msgstr "パスのポイントをクリックして削除します。"
-
-#: src/studio/path_edit.rs
-msgid "Click on the outline to add a point there."
-msgstr "輪郭上をクリックすると、そこにポイントを追加します。"
-
-#: src/studio/path_edit.rs
-msgid "Click on a point to delete it."
-msgstr "ポイントをクリックすると削除します。"
-
-#: src/studio/path_edit.rs
-msgid "Radius {radius}"
-msgstr "半径 {radius}"
-
-#: src/studio/path_edit.rs
-msgid "Deleted {n} point."
-msgid_plural "Deleted {n} points."
-msgstr[0] "{n} 個のポイントを削除しました。"
-
-#: src/studio/path_edit.rs
 msgid "Nudged points."
 msgstr "ポイントを少し移動しました。"
-
-#: src/studio/path_edit.rs src/studio/pen.rs
-msgid "Converted the point."
-msgstr "ポイントを切り換えました。"
-
-#: src/studio/path_text.rs
-msgid "Click a path, or a shape's edge, to put text along it."
-msgstr "パスまたは図形の縁をクリックすると、それに沿ってテキストを配置できます。"
-
-#: src/studio/path_tools.rs
-msgid "Drag along a selected path to smooth it: fewer points, smoother curves · drag again for more"
-msgstr "選択したパスに沿ってドラッグして滑らかに：ポイントを減らし曲線を滑らかにします · 繰り返しドラッグでさらに"
-
-#: src/studio/path_tools.rs
-msgid "Drag across a selected path to erase that part of it"
-msgstr "選択したパスを横切るようにドラッグして、その部分を消去"
-
-#: src/studio/path_tools.rs
-msgid "Scrub between two open ends to join them (selected paths, or any) · an open path's own ends close it"
-msgstr "2 つの開いた端の間をこすって連結（選択したパス、または任意）· 開いたパス自身の両端なら閉じます"
-
-#: src/studio/path_tools.rs
-msgid "How far a stroke may move the path to smooth it: right for smoother, left to stay closer"
-msgstr "滑らかにするためにパスをどこまで動かせるか：右でより滑らかに、左で元に近く"
-
-#: src/studio/path_tools.rs
-msgid "Select a path first (or start the drag on one)."
-msgstr "先にパスを選択してください（またはパスの上からドラッグを始めてください）。"
-
-#: src/studio/path_tools.rs
-msgid "Already smooth there."
-msgstr "そこはすでに滑らかです。"
-
-#: src/studio/path_tools.rs
-msgid "Nothing of the selected paths under the eraser."
-msgstr "消しゴムの下に選択したパスがありません。"
-
-#: src/studio/path_tools.rs
-msgid "Smoothed {n} path."
-msgid_plural "Smoothed {n} paths."
-msgstr[0] "{n} 本のパスを滑らかにしました。"
-
-#: src/studio/path_tools.rs
-msgid "Erased part of {n} path."
-msgid_plural "Erased part of {n} paths."
-msgstr[0] "{n} 本のパスの一部を消去しました。"
-
-#: src/studio/path_tools.rs
-msgid "Erased {n} path entirely."
-msgid_plural "Erased {n} paths entirely."
-msgstr[0] "{n} 本のパス全体を消去しました。"
-
-#: src/studio/path_tools.rs
-msgid "Couldn't change the path: {error}"
-msgstr "パスを変更できませんでした：{error}"
-
-#: src/studio/path_tools.rs
-msgid "Scrub from one open end to another to join them."
-msgstr "開いた端から別の開いた端へこすって連結します。"
-
-#: src/studio/path_tools.rs
-msgid "Joined."
-msgstr "連結しました。"
-
-#: src/studio/path_tools.rs
-msgid "Couldn't join: {error}"
-msgstr "連結できませんでした：{error}"
 
 #: src/studio/path_tools.rs src/studio/taskbar.rs
 msgid "Simplify"
@@ -6321,7 +6882,7 @@ msgstr[0] "単純化しました：{n} ポイント（変更前 {before}）。"
 msgid "Clean Up"
 msgstr "クリーンアップ"
 
-#: src/studio/path_tools.rs
+#: src/studio/path_tools.rs src/studio/shortcuts.rs
 msgid "none"
 msgstr "なし"
 
@@ -6352,52 +6913,6 @@ msgstr "重なったポイントと、直線の途中にあるポイント"
 #: src/studio/path_tools.rs
 msgid "Couldn't clean up: {error}"
 msgstr "クリーンアップできませんでした：{error}"
-
-#: src/studio/path_tools.rs
-msgid "{n} stray point"
-msgid_plural "{n} stray points"
-msgstr[0] "{n} 個の孤立点"
-
-#: src/studio/path_tools.rs
-msgid "{n} tiny object"
-msgid_plural "{n} tiny objects"
-msgstr[0] "{n} 個の小さなオブジェクト"
-
-#: src/studio/path_tools.rs
-msgid "{n} extra point"
-msgid_plural "{n} extra points"
-msgstr[0] "{n} 個の余分なポイント"
-
-#: src/studio/path_tools.rs
-msgid "Nothing to clean up."
-msgstr "クリーンアップするものはありません。"
-
-#: src/studio/path_tools.rs
-msgid "Removed {list}."
-msgstr "{list}を削除しました。"
-
-#: src/studio/pen.rs
-msgid "Couldn't extend the path: {error}"
-msgstr "パスを延長できませんでした：{error}"
-
-#: src/studio/pen.rs
-msgid "Drew a shape ({n} point)."
-msgid_plural "Drew a shape ({n} points)."
-msgstr[0] "シェイプを描きました（{n} ポイント）。"
-
-#: src/studio/pen.rs
-msgid "Drew a line ({n} point)."
-msgid_plural "Drew a line ({n} points)."
-msgstr[0] "線を描きました（{n} ポイント）。"
-
-#: src/studio/pen.rs
-msgid "Joined the paths ({n} point)."
-msgid_plural "Joined the paths ({n} points)."
-msgstr[0] "パスを連結しました（{n} ポイント）。"
-
-#: src/studio/pen.rs
-msgid "Couldn't join the paths: {error}"
-msgstr "パスを連結できませんでした：{error}"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -6480,7 +6995,7 @@ msgstr "各ファイルの横に作業指示書（HTML）を、名前をタイ�
 msgid "Folder"
 msgstr "フォルダ"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
 msgstr "選ぶ…"
 
@@ -6521,14 +7036,135 @@ msgid "Not written: {error}"
 msgstr "書き出せませんでした：{error}"
 
 #: src/studio/personalise.rs
-msgid "{n} stitch"
-msgid_plural "{n} stitches"
-msgstr[0] "{n} 針"
-
-#: src/studio/personalise.rs
 msgid "Exported {n} name to {folder}"
 msgid_plural "Exported {n} names to {folder}"
 msgstr[0] "{n} 件の名前を {folder} に書き出しました"
+
+#: src/studio/recolor_artwork.rs src/studio/review.rs src/studio/trace_ui.rs
+msgid "Original"
+msgstr "オリジナル"
+
+#: src/studio/recolor_artwork.rs
+msgid "Red"
+msgstr "赤"
+
+#: src/studio/recolor_artwork.rs
+msgid "Orange"
+msgstr "オレンジ"
+
+#: src/studio/recolor_artwork.rs
+msgid "Yellow"
+msgstr "黄"
+
+#: src/studio/recolor_artwork.rs
+msgid "Green"
+msgstr "緑"
+
+#: src/studio/recolor_artwork.rs
+msgid "Teal"
+msgstr "ティール"
+
+#: src/studio/recolor_artwork.rs
+msgid "Blue"
+msgstr "青"
+
+#: src/studio/recolor_artwork.rs
+msgid "Purple"
+msgstr "紫"
+
+#: src/studio/recolor_artwork.rs
+msgid "Pink"
+msgstr "ピンク"
+
+#: src/studio/recolor_artwork.rs
+msgid "Pastel"
+msgstr "パステル"
+
+#: src/studio/recolor_artwork.rs
+msgid "Vivid"
+msgstr "ビビッド"
+
+#: src/studio/recolor_artwork.rs
+msgid "Soft"
+msgstr "ソフト"
+
+#: src/studio/recolor_artwork.rs
+msgid "Autumn"
+msgstr "秋"
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolor Artwork"
+msgstr "オブジェクトを再配色"
+
+#: src/studio/recolor_artwork.rs
+msgid "Limit to"
+msgstr "制限"
+
+#: src/studio/recolor_artwork.rs
+msgid "Preserve"
+msgstr "保持"
+
+#: src/studio/recolor_artwork.rs
+msgid "White"
+msgstr "白"
+
+#: src/studio/recolor_artwork.rs
+msgid "Black"
+msgstr "黒"
+
+#: src/studio/recolor_artwork.rs
+msgid "Grays"
+msgstr "グレー"
+
+#: src/studio/recolor_artwork.rs
+msgid "No threads to recolor."
+msgstr "再配色する糸がありません。"
+
+#: src/studio/recolor_artwork.rs
+msgid "Let this thread change"
+msgstr "この糸を変更できるようにする"
+
+#: src/studio/recolor_artwork.rs
+msgid "Keep this thread"
+msgstr "この糸をそのままにする"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Choose another"
+msgstr "別の糸を選ぶ"
+
+#: src/studio/recolor_artwork.rs
+msgid "Find by name or number"
+msgstr "名前または番号で検索"
+
+#: src/studio/recolor_artwork.rs
+msgid "Presets"
+msgstr "プリセット"
+
+#: src/studio/recolor_artwork.rs
+msgid "The main color in another hue, at random"
+msgstr "メインカラーをランダムな別の色相に"
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolor {n} Thread"
+msgid_plural "Recolor {n} Threads"
+msgstr[0] "{n} 本の糸を再配色"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Copy List"
+msgstr "リストをコピー"
+
+#: src/studio/recolor_artwork.rs
+msgid "The threads in sewing order, as text: to buy or get out"
+msgstr "刺しゅう順の糸リスト（テキスト）：購入や準備に"
+
+#: src/studio/recolor_artwork.rs src/studio/thread_match.rs
+msgid "Copied the list of threads."
+msgstr "糸のリストをコピーしました。"
+
+#: src/studio/recolor_artwork.rs
+msgid "Recolored {n} thread."
+msgid_plural "Recolored {n} threads."
+msgstr[0] "{n} 本の糸の色を変更しました。"
 
 #: src/studio/reference_images.rs
 msgid "Couldn't read the reference image. Check that the file is available."
@@ -6553,6 +7189,38 @@ msgstr "参照画像をインポート中です。完了するまでお待ちく
 #: src/studio/reference_images.rs
 msgid "Reference image added and locked. Right-click it in Layers to unlock it or change its opacity."
 msgstr "参照画像を追加してロックしました。ロックの解除や不透明度の変更は、「レイヤー」で画像を右クリックしてください。"
+
+#: src/studio/remote.rs
+msgid "Off while the AI features are off"
+msgstr "AI 機能がオフの間はオフ"
+
+#: src/studio/remote.rs
+msgid "Sign in under Account to let agents in"
+msgstr "エージェントを受け入れるには「アカウント」でサインインしてください"
+
+#: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
+msgid "Connecting…"
+msgstr "接続中…"
+
+#: src/studio/remote.rs
+msgid "Can't reach zigzag.diy ({error}). Trying again."
+msgstr "zigzag.diy に接続できません（{error}）。再試行中です。"
+
+#: src/studio/remote.rs
+msgid "Connected. {agent} worked here {ago}."
+msgstr "接続済み。{agent} が {ago} に作業しました。"
+
+#: src/studio/remote.rs
+msgid "Connected, waiting for an agent"
+msgstr "接続済み、エージェントを待っています"
+
+#: src/studio/remote.rs src/studio/settings.rs
+msgid "Agents Elsewhere"
+msgstr "リモートのエージェント"
+
+#: src/studio/remote.rs src/studio/sew.rs
+msgid "Disconnect"
+msgstr "接続解除"
 
 #: src/studio/review.rs
 msgid "Annotate"
@@ -6687,10 +7355,6 @@ msgstr "オリジナルを使用しています。"
 msgid "Using the {version}."
 msgstr "{version}を使用しています。"
 
-#: src/studio/review.rs src/studio/trace_ui.rs
-msgid "Original"
-msgstr "オリジナル"
-
 #: src/studio/review.rs
 msgid "Making {letter}…"
 msgstr "{letter} を作成中…"
@@ -6718,14 +7382,6 @@ msgstr "これを使う"
 #: src/studio/review.rs
 msgid "The agent's versions show here as it makes them."
 msgstr "エージェントが作ったバージョンが、作るそばからここに表示されます。"
-
-#: src/studio/rotate.rs
-msgid "Click an object to rotate it"
-msgstr "オブジェクトをクリックして回転"
-
-#: src/studio/rotate.rs
-msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
-msgstr "クリックで基準点を設定 · ドラッグで回転 · Shift：45° 単位 · Option：コピー · Option-クリックで正確な角度"
 
 #: src/studio/rotate.rs
 msgid "Copy (make a transformed copy)"
@@ -6816,6 +7472,50 @@ msgstr "{part}の編集を完了"
 #: src/studio/settings.rs
 msgid "Edit {part}"
 msgstr "{part}を編集"
+
+#: src/studio/settings.rs
+msgid "Agents"
+msgstr "エージェント"
+
+#: src/studio/settings.rs
+msgid "Looking…"
+msgstr "読み込み中…"
+
+#: src/studio/settings.rs
+msgid "No agents yet"
+msgstr "まだエージェントはありません"
+
+#: src/studio/settings.rs
+msgid "Look and change"
+msgstr "表示と変更"
+
+#: src/studio/settings.rs
+msgid "Look"
+msgstr "表示"
+
+#: src/studio/settings.rs
+msgid "last worked {ago}"
+msgstr "最終作業 {ago}"
+
+#: src/studio/settings.rs
+msgid "let in {ago}"
+msgstr "許可 {ago}"
+
+#: src/studio/settings.rs
+msgid "Revoke"
+msgstr "取り消す"
+
+#: src/studio/settings.rs
+msgid "Latest"
+msgstr "最近の操作"
+
+#: src/studio/settings.rs
+msgid "{agent}: {tool}, {ago}"
+msgstr "{agent}：{tool}、{ago}"
+
+#: src/studio/settings.rs
+msgid "Revoke ends an agent's access at once; it can ask to be let in again. Signing out everywhere ends them all."
+msgstr "取り消すとエージェントのアクセスはすぐに終わります。再び許可を求めることはできます。すべての場所でサインアウトすると、すべて終わります。"
 
 #: src/studio/settings.rs
 msgid "Back and forth"
@@ -6990,6 +7690,23 @@ msgid "What lengths are shown and typed in"
 msgstr "表示・入力する長さの単位"
 
 #: src/studio/settings.rs
+msgid "Charts"
+msgstr "色見本"
+
+#: src/studio/settings.rs
+msgid "All Thread Charts"
+msgstr "すべての糸色見本"
+
+#: src/studio/settings.rs
+msgid "{n} Thread Chart"
+msgid_plural "{n} Thread Charts"
+msgstr[0] "{n} 件の糸色見本"
+
+#: src/studio/settings.rs
+msgid "The thread charts you use: menus, search and thread names show only these"
+msgstr "使う糸色見本：メニュー、検索、糸の名前はこれだけを表示します"
+
+#: src/studio/settings.rs
 msgid "Show advanced settings"
 msgstr "詳細設定を表示"
 
@@ -7036,6 +7753,10 @@ msgstr "標準"
 #: src/studio/settings.rs
 msgid "Compact"
 msgstr "コンパクト"
+
+#: src/studio/settings.rs
+msgid "Shortcuts"
+msgstr "ショートカット"
 
 #: src/studio/settings.rs
 msgid "Zoom Keys"
@@ -7190,6 +7911,18 @@ msgid "Each design's chats with the agent, kept in ZigZag's settings folder (not
 msgstr "デザインごとのエージェントとのチャットは、ZigZag の設定フォルダに保存されます（ファイル内ではありません）。デザインの最後のチャットは 1 日間デザインと一緒に戻り、それより古いものはエージェントパネルの時計の下にあります。"
 
 #: src/studio/settings.rs
+msgid "Exports"
+msgstr "書き出し先"
+
+#: src/studio/settings.rs
+msgid "Back to Documents/ZigZag"
+msgstr "書類/ZigZag に戻す"
+
+#: src/studio/settings.rs
+msgid "Where agents put the files they save or export when you don't say where: the Agent panel's and those connected to the Agent Server."
+msgstr "場所を指定しないときに、エージェントが保存・書き出しするファイルの置き場所です。エージェントパネルのエージェントと、エージェントサーバーに接続したエージェントが使います。"
+
+#: src/studio/settings.rs
 msgid "Agent Server"
 msgstr "エージェントサーバー"
 
@@ -7220,6 +7953,14 @@ msgstr "ポート {port} で待機中"
 #: src/studio/settings.rs
 msgid "A change to the server takes effect the next time ZigZag opens."
 msgstr "サーバーの変更は次に ZigZag を開いたときに反映されます。"
+
+#: src/studio/settings.rs
+msgid "Allow remote agents"
+msgstr "リモートのエージェントを許可"
+
+#: src/studio/settings.rs
+msgid "For Claude.ai, ChatGPT and agents running in the cloud, through zigzag.diy: add https://api.zigzag.diy/mcp as a connector there and allow it. They work on the design in front while ZigZag is open, and can't open or save files on this computer or send to your machine."
+msgstr "Claude.ai、ChatGPT、クラウドのエージェント向け（zigzag.diy 経由）：そちらで https://api.zigzag.diy/mcp をコネクタとして追加し、許可してください。ZigZag が開いている間、前面のデザインで作業します。このコンピュータのファイルを開いたり保存したり、ミシンに送ったりはできません。"
 
 #: src/studio/settings.rs
 msgid "Log"
@@ -7283,10 +8024,6 @@ msgid "Skitch Menu"
 msgstr "Skitch メニュー"
 
 #: src/studio/sew.rs
-msgid "Disconnect"
-msgstr "接続解除"
-
-#: src/studio/sew.rs
 msgid "Connect to a Simulated Machine"
 msgstr "シミュレーションのミシンに接続"
 
@@ -7305,10 +8042,6 @@ msgstr "送信後に試し縫い"
 #: src/studio/sew.rs
 msgid "Show this when the machine needs you"
 msgstr "ミシンが操作を必要としたときにこれを表示"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Send Again"
-msgstr "再送信"
 
 #: src/studio/sew.rs
 msgid "Skitch How-To Videos"
@@ -7683,10 +8416,6 @@ msgstr "点検以降"
 msgid "Change thread: {thread}"
 msgstr "糸を替える：{thread}"
 
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Connecting…"
-msgstr "接続中…"
-
 #: src/studio/sew.rs
 msgid "Skitch status"
 msgstr "Skitch の状態"
@@ -7707,130 +8436,9 @@ msgstr "Skitch ウインドウを表示"
 msgid "{description} (error {code})"
 msgstr "{description}（エラー {code}）"
 
-#: src/studio/shapes.rs
-msgid "{size} across · {n} side"
-msgid_plural "{size} across · {n} sides"
-msgstr[0] "直径 {size} · {n} 辺"
-
-#: src/studio/shapes.rs
-msgid "{size} across · {n} point"
-msgid_plural "{size} across · {n} points"
-msgstr[0] "直径 {size} · {n} 点"
-
-#: src/studio/shapes.rs
-msgid "Drag to draw · Option: from the center · Shift: square, circle, upright or 45° · arrow keys while dragging: sides or points · click to type a size"
-msgstr "ドラッグで描画 · Option：中心から · Shift：正方形、正円、垂直、45° · ドラッグ中に矢印キー：辺または点の数 · クリックでサイズを入力"
-
-#: src/studio/shapes.rs
-msgid "Drew a rectangle ({what})."
-msgstr "長方形を描きました（{what}）。"
-
-#: src/studio/shapes.rs
-msgid "Drew an ellipse ({what})."
-msgstr "楕円形を描きました（{what}）。"
-
-#: src/studio/shapes.rs
-msgid "Drew a polygon ({what})."
-msgstr "多角形を描きました（{what}）。"
-
-#: src/studio/shapes.rs
-msgid "Drew a star ({what})."
-msgstr "スターを描きました（{what}）。"
-
-#: src/studio/shapes.rs
-msgid "Drew a line ({what})."
-msgstr "直線を描きました（{what}）。"
-
-#: src/studio/shapes.rs
-msgid "Couldn't add the shape: {error}"
-msgstr "シェイプを追加できませんでした：{error}"
-
-#: src/studio/shapes.rs
-msgid "Sides"
-msgstr "辺の数"
-
-#: src/studio/shapes.rs
-msgctxt "star"
-msgid "Points"
-msgstr "点の数"
-
-#: src/studio/shapes.rs
-msgid "Inner"
-msgstr "内側"
-
 #: src/studio/share.rs
-msgid "Couldn't reach zigzag.diy ({error})."
-msgstr "zigzag.diy に接続できませんでした（{error}）。"
-
-#: src/studio/share.rs
-msgid "zigzag.diy answered {status}."
-msgstr "zigzag.diy が {status} を返しました。"
-
-#: src/studio/share.rs
-msgid "no answer"
-msgstr "応答なし"
-
-#: src/studio/share.rs
-msgid "zigzag.diy didn't sign this computer in."
-msgstr "zigzag.diy がこのコンピュータをサインインさせませんでした。"
-
-#: src/studio/share.rs
-msgid "You've been signed out. Sign in again in Settings › Account to change your shares."
-msgstr "サインアウトしました。共有を変更するには、設定 › アカウント でもう一度サインインしてください。"
-
-#: src/studio/share.rs
-msgid "This computer's shares aren't known to zigzag.diy any more, so they can't be changed. Delete shares.json in ZigZag's settings folder to share as someone new."
-msgstr "このコンピュータの共有は zigzag.diy で認識されなくなったため、変更できません。別人として共有するには、ZigZag の設定フォルダにある shares.json を削除してください。"
-
-#: src/studio/share.rs
-msgid "zigzag.diy didn't make a file for it."
-msgstr "zigzag.diy がファイルを作成しませんでした。"
-
-#: src/studio/share.rs
-msgid "nothing to upload"
-msgstr "アップロードするものがありません"
-
-#: src/studio/share.rs
-msgid "Never expires"
-msgstr "無期限"
-
-#: src/studio/share.rs
-msgid "Expired"
-msgstr "期限切れ"
-
-#: src/studio/share.rs
-msgid "Expires in {n} day"
-msgid_plural "Expires in {n} days"
-msgstr[0] "あと {n} 日で期限切れ"
-
-#: src/studio/share.rs
-msgid "Expires in {n} hour"
-msgid_plural "Expires in {n} hours"
-msgstr[0] "あと {n} 時間で期限切れ"
-
-#: src/studio/share.rs
-msgid "Expires within the hour"
-msgstr "1 時間以内に期限切れ"
-
-#: src/studio/share.rs
-msgid "today"
-msgstr "今日"
-
-#: src/studio/share.rs
-msgid "Proof · Waiting for your customer"
-msgstr "校正 · お客様の返事待ち"
-
-#: src/studio/share.rs
-msgid "Proof · Changed since they answered: waiting again"
-msgstr "返事の後に変更 · もう一度返事待ち"
-
-#: src/studio/share.rs
-msgid "Proof · Approved {when}"
-msgstr "校正 · 承認済み（{when}）"
-
-#: src/studio/share.rs
-msgid "Proof · Changes asked for {when}"
-msgstr "校正 · 修正依頼あり（{when}）"
+msgid "This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases."
+msgstr "このZigZagはソースからビルドされたため、zigzag.diyに接続しません。共有、サインイン、クラウドのデザインはZigZagの公式リリースで使えます。"
 
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
@@ -8067,6 +8675,86 @@ msgstr "お客様への一言を追加"
 #: src/studio/share.rs
 msgid "Link copied."
 msgstr "リンクをコピーしました。"
+
+#: src/studio/shortcuts.rs
+msgid "All Commands"
+msgstr "すべてのコマンド"
+
+#: src/studio/shortcuts.rs
+msgid "With a Shortcut"
+msgstr "ショートカットあり"
+
+#: src/studio/shortcuts.rs
+msgid "Changed"
+msgstr "変更済み"
+
+#: src/studio/shortcuts.rs
+msgid "{key} is reserved."
+msgstr "{key} は予約されています。"
+
+#: src/studio/shortcuts.rs
+msgid "Keyboard Shortcuts"
+msgstr "キーボードショートカット"
+
+#: src/studio/shortcuts.rs
+msgid "Restore Defaults"
+msgstr "デフォルトに戻す"
+
+#: src/studio/shortcuts.rs
+msgid "Tools"
+msgstr "ツール"
+
+#: src/studio/shortcuts.rs
+msgid "Menu Commands"
+msgstr "メニューコマンド"
+
+#: src/studio/shortcuts.rs
+msgid "Search"
+msgstr "検索"
+
+#: src/studio/shortcuts.rs
+msgid "A command's name, or its keys"
+msgstr "コマンド名またはキー"
+
+#: src/studio/shortcuts.rs
+msgid "No commands match."
+msgstr "一致するコマンドはありません。"
+
+#: src/studio/shortcuts.rs
+msgid "Type keys…"
+msgstr "キーを押す…"
+
+#: src/studio/shortcuts.rs
+msgid "Copy and Paste keys are the system's."
+msgstr "コピーとペーストのキーはシステムのものです。"
+
+#: src/studio/shortcuts.rs
+msgid "No Shortcut"
+msgstr "ショートカットなし"
+
+#: src/studio/shortcuts.rs
+msgid "Restore Default ({key})"
+msgstr "デフォルトに戻す（{key}）"
+
+#: src/studio/shortcuts.rs
+msgid "{key} is already used by {command}."
+msgstr "{key} はすでに {command} で使われています。"
+
+#: src/studio/shortcuts.rs
+msgid "Take It"
+msgstr "割り当てる"
+
+#: src/studio/shortcuts.rs
+msgid "Leave It"
+msgstr "そのまま"
+
+#: src/studio/shortcuts.rs
+msgid "Type the new keys. Escape stops."
+msgstr "新しいキーを押してください。Escape で中止します。"
+
+#: src/studio/shortcuts.rs
+msgid "Click a command's keys to change them."
+msgstr "コマンドのキーをクリックして変更します。"
 
 #: src/studio/simplify.rs
 msgid "Simplify Design"
@@ -8308,6 +8996,10 @@ msgstr "エージェントは作業中です：先に /stop するか、お待�
 msgid "The design has no problems to fix."
 msgstr "デザインに直す問題はありません。"
 
+#: src/studio/snap.rs
+msgid "Editing group \"{group}\". Press Esc or double-click empty canvas to leave it."
+msgstr "グループ「{group}」を編集中。Esc を押すか、カンバスの空いている所をダブルクリックすると終了します。"
+
 #: src/studio/stitch_bar.rs
 msgid "Stitch position"
 msgstr "ステッチ位置"
@@ -8319,81 +9011,6 @@ msgstr "布を置く"
 #: src/studio/stitch_bar.rs
 msgid "Trim the fabric"
 msgstr "布を切る"
-
-#: src/studio/stitch_edit.rs
-msgid "Select one object to edit its stitches."
-msgstr "ステッチを編集するには、オブジェクトを 1 つ選択します。"
-
-#: src/studio/stitch_edit.rs
-msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
-msgstr "テキストはテキストとして編集します。「書式 › アウトラインを作成」で図形にすると、そのステッチを編集できます。"
-
-#: src/studio/stitch_edit.rs
-msgid "This object isn't sewn: it has no stitches to edit."
-msgstr "このオブジェクトは縫われません。編集できるステッチがありません。"
-
-#: src/studio/stitch_edit.rs
-msgid "This object is sewn in several threads or steps: its stitches can't be edited one by one."
-msgstr "このオブジェクトは複数の糸または工程で縫われます。ステッチを 1 つずつ編集することはできません。"
-
-#: src/studio/stitch_edit.rs
-msgid "This object's stitches can't be edited one by one."
-msgstr "このオブジェクトのステッチは 1 つずつ編集できません。"
-
-#: src/studio/stitch_edit.rs
-msgid "Editing the stitches of \"{name}\": its satin cover. Tick Underlay for its placement line and tack-down. Esc when done."
-msgstr "「{name}」のステッチを編集中です：縁のサテン。位置線と押さえ縫いは「下縫い」にチェックを入れると表示されます。終わったら Esc。"
-
-#: src/studio/stitch_edit.rs
-msgid "Editing the stitches of \"{name}\". Drag a needle point to move it; + adds one, - takes one out. Esc when done."
-msgstr "「{name}」のステッチを編集中です。針落ち点をドラッグして移動します。+ で追加、- で削除。終わったら Esc。"
-
-#: src/studio/stitch_edit.rs
-msgid "The stitches are still being worked out. Try again in a moment."
-msgstr "ステッチをまだ計算しています。少ししてからもう一度お試しください。"
-
-#: src/studio/stitch_edit.rs
-msgid "That edit wasn't kept: needle points can be moved, added and taken out here."
-msgstr "この編集は反映されませんでした。ここでは針落ち点の移動、追加、削除ができます。"
-
-#: src/studio/stitch_edit.rs
-msgid "An object keeps at least two needle points. To leave it out, set it to Don't Stitch."
-msgstr "オブジェクトには針落ち点が 2 つ以上必要です。縫わない場合は「縫わない」に設定します。"
-
-#: src/studio/stitch_edit.rs
-msgid "{what} This object is now sewn as edited: changing its shape or a stitch setting makes its stitches again."
-msgstr "{what} このオブジェクトは編集したとおりに縫われます。形またはステッチの設定を変更すると、ステッチは作り直されます。"
-
-#: src/studio/stitch_edit.rs
-msgid "Couldn't edit: {error}"
-msgstr "編集できませんでした：{error}"
-
-#: src/studio/stitch_edit.rs
-msgid "Discarded the stitch edits of {n} object: its stitches are made again."
-msgid_plural "Discarded the stitch edits of {n} objects: their stitches are made again."
-msgstr[0] "{n} 個のオブジェクトのステッチの編集を破棄しました。ステッチは作り直されます。"
-
-#: src/studio/stitch_edit.rs
-msgid "The stitch edits of {n} object are gone: its stitches were made again. Undo brings them back."
-msgid_plural "The stitch edits of {n} objects are gone: their stitches were made again. Undo brings them back."
-msgstr[0] "{n} 個のオブジェクトのステッチの編集は失われました。ステッチが作り直されたためです。取り消すと元に戻ります。"
-
-#: src/studio/stitch_edit.rs
-msgid "Pick a needle point first."
-msgstr "先に針落ち点を選んでください。"
-
-#: src/studio/stitch_edit.rs
-msgid "That's the last needle point of its line: add one before it, then drag it."
-msgstr "その線の最後の針落ち点です。前に追加してからドラッグしてください。"
-
-#: src/studio/stitch_edit.rs
-msgid "That's the first needle point of its line: add one after it, then drag it."
-msgstr "その線の最初の針落ち点です。後に追加してからドラッグしてください。"
-
-#: src/studio/stitch_edit.rs
-msgid "Added {n} needle point."
-msgid_plural "Added {n} needle points."
-msgstr[0] "針落ち点を {n} 個追加しました。"
 
 #: src/studio/stitch_edit.rs
 msgid "Add Point Before"
@@ -8653,12 +9270,12 @@ msgid "Your changes will be lost if you don't save them."
 msgstr "保存しないと、変更内容は失われます。"
 
 #: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "混在"
-
-#: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "ステッチの種類"
+
+#: src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "混在"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -8695,22 +9312,6 @@ msgid "Unite into one shape (Pathfinder)"
 msgstr "1 つのシェイプに合体（パスファインダー）"
 
 #: src/studio/taskbar.rs
-msgid "Task bar options"
-msgstr "タスクバーのオプション"
-
-#: src/studio/taskbar.rs
-msgid "Hide Task Bar"
-msgstr "タスクバーを隠す"
-
-#: src/studio/taskbar.rs
-msgid "Pin Bar Position"
-msgstr "バーの位置を固定"
-
-#: src/studio/taskbar.rs
-msgid "Reset Bar Position"
-msgstr "バーの位置をリセット"
-
-#: src/studio/taskbar.rs
 msgid "Outline thread"
 msgstr "アウトラインの糸"
 
@@ -8739,6 +9340,10 @@ msgid "Remove the outline"
 msgstr "アウトラインを削除"
 
 #: src/studio/taskbar.rs
+msgid "Couldn't update the text: {error}"
+msgstr "テキストを更新できませんでした：{error}"
+
+#: src/studio/taskbar.rs
 msgid "Outline on: a running stitch round the edge. Its stitch, thread and width are in the bar's second row."
 msgstr "アウトラインオン：縁に沿ったランニングステッチです。ステッチ、糸、幅はバーの 2 段目にあります。"
 
@@ -8751,8 +9356,20 @@ msgid "These all have outlines. Select one to set its outline up, or Object › 
 msgstr "これらにはすべてアウトラインがあります。1 つを選択してアウトラインを設定するか、オブジェクト › パス › アウトラインを削除 ですべて外せます。"
 
 #: src/studio/taskbar.rs
-msgid "Couldn't update the text: {error}"
-msgstr "テキストを更新できませんでした：{error}"
+msgid "Task bar options"
+msgstr "タスクバーのオプション"
+
+#: src/studio/taskbar.rs
+msgid "Hide Task Bar"
+msgstr "タスクバーを隠す"
+
+#: src/studio/taskbar.rs
+msgid "Pin Bar Position"
+msgstr "バーの位置を固定"
+
+#: src/studio/taskbar.rs
+msgid "Reset Bar Position"
+msgstr "バーの位置をリセット"
 
 #: src/studio/taskbar.rs
 msgid "Task bar hidden. View › Contextual Task Bar shows it again."
@@ -9114,9 +9731,39 @@ msgstr "閉じる"
 msgid "An advanced setting, shown because it's been changed. Reset to Defaults puts it back."
 msgstr "詳細設定です。変更されているため表示しています。「デフォルトに戻す」で元に戻せます。"
 
-#: src/studio/threads.rs
-msgid "Outline Thread Color"
-msgstr "アウトラインの糸の色"
+#: src/studio/thread_match.rs
+msgid "No thread by that name or number."
+msgstr "その名前・番号の糸はありません。"
+
+#: src/studio/thread_match.rs
+msgid "In Other Threads"
+msgstr "他の糸では"
+
+#: src/studio/thread_match.rs
+msgid "Use this thread"
+msgstr "この糸を使う"
+
+#: src/studio/thread_match.rs
+msgid "Convert Threads"
+msgstr "糸を変換"
+
+#: src/studio/thread_match.rs
+msgid "Convert to"
+msgstr "変換先"
+
+#: src/studio/thread_match.rs
+msgid "Convert {n} Thread"
+msgid_plural "Convert {n} Threads"
+msgstr[0] "{n}本の糸を変換"
+
+#: src/studio/thread_match.rs
+msgid "The threads to get out, as text: to buy or check against your spools"
+msgstr "用意する糸をテキストで：購入用、または手持ちの糸と照合用"
+
+#: src/studio/thread_match.rs
+msgid "Converted {n} thread to {chart}."
+msgid_plural "Converted {n} threads to {chart}."
+msgstr[0] "{n}本の糸を{chart}に変換しました。"
 
 #: src/studio/threads.rs
 msgid "Close (Esc)"
@@ -9136,6 +9783,14 @@ msgid_plural "Pick one for all {n} selected layers"
 msgstr[0] "選択中の {n} 個のレイヤーに 1 色を選択"
 
 #: src/studio/threads.rs
+msgid "Find outline color"
+msgstr "輪郭の色を検索"
+
+#: src/studio/threads.rs
+msgid "Find color"
+msgstr "色を検索"
+
+#: src/studio/threads.rs
 msgid "Custom Color"
 msgstr "カスタムカラー"
 
@@ -9144,8 +9799,21 @@ msgid "Use the SVG's Color"
 msgstr "SVG の色を使用"
 
 #: src/studio/threads.rs
+msgid "Every object is already in its file's colors."
+msgstr "すべてのオブジェクトはすでにファイル本来の色です。"
+
+#: src/studio/threads.rs
+msgid "Put {n} object back in its file's color."
+msgid_plural "Put {n} objects back in their file's colors."
+msgstr[0] "{n} 個のオブジェクトをファイル本来の色に戻しました。"
+
+#: src/studio/threads.rs
 msgid "No threads yet."
 msgstr "まだ糸がありません。"
+
+#: src/studio/threads.rs
+msgid "The file gave no thread colors: these stand in for them. The design's color chart has the real ones."
+msgstr "このファイルには糸の色が含まれていません。表示中の色は仮の色です。正しい色はデザインのカラーチャートで確認してください。"
 
 #: src/studio/threads.rs
 msgid "Change this thread everywhere it's used"
@@ -9177,50 +9845,13 @@ msgid "Matched {n} object to {name}."
 msgid_plural "Matched {n} objects to {name}."
 msgstr[0] "{n} 個のオブジェクトを {name} に合わせました。"
 
-#: src/studio/tools.rs
-msgid "Select a small drawing (a line) and the shapes to fill with it."
-msgstr "小さな描画（線）と、それで塗りつぶすシェイプを選択してください。"
-
-#: src/studio/tools.rs
-msgid "Couldn't use it as a motif: {error}"
-msgstr "モチーフとして使用できませんでした：{error}"
-
-#: src/studio/tools.rs
-msgid "The drawing is the motif now: set its size and layout in the Stitch panel."
-msgstr "描画がモチーフになりました。サイズと配置は「ステッチ」パネルで設定します。"
-
-#: src/studio/tools.rs
-msgid "Select the line to route along and the object the thread goes to."
-msgstr "沿わせる線と、糸が向かうオブジェクトを選択してください。"
-
-#: src/studio/tools.rs
-msgid "Couldn't route it: {error}"
-msgstr "糸を通せませんでした：{error}"
-
-#: src/studio/tools.rs
-msgid "The thread is sewn to {name} along that line ({n} point)."
-msgid_plural "The thread is sewn to {name} along that line ({n} points)."
-msgstr[0] "糸はその線に沿って {name} まで縫われます（{n} 点）。"
-
-#: src/studio/tools.rs
-msgid "Select an object the thread is routed to."
-msgstr "糸が通されているオブジェクトを選択してください。"
-
-#: src/studio/tools.rs
-msgid "That route is straight: draw a line for it and use Route Thread Along Path."
-msgstr "その経路はまっすぐです。線を描いて「パスに沿って糸を通す」を使ってください。"
-
-#: src/studio/tools.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "緑の線の形を整えてから、オブジェクト › パスに沿って糸を通す を選んでください。"
-
-#: src/studio/tools.rs
-msgid "Couldn't make its line: {error}"
-msgstr "線を作成できませんでした：{error}"
-
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
+
+#: src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "{file} を読み込み中…"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"
@@ -9233,6 +9864,10 @@ msgstr "{file} をトレース中…"
 #: src/studio/trace_ui.rs
 msgid "couldn't draw the preview"
 msgstr "プレビューを描画できませんでした"
+
+#: src/studio/trace_ui.rs
+msgid "Picture's colors"
+msgstr "画像の色"
 
 #: src/studio/trace_ui.rs
 msgid "Trace Image"
@@ -9255,6 +9890,11 @@ msgstr[0] "{n} 個のシェイプ"
 msgid "{n} line"
 msgid_plural "{n} lines"
 msgstr[0] "{n} 本の線"
+
+#: src/studio/trace_ui.rs
+msgid "{n} thread change"
+msgid_plural "{n} thread changes"
+msgstr[0] "糸替え {n} 回"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing…"
@@ -9281,12 +9921,16 @@ msgid "Remove white background"
 msgstr "白い背景を削除"
 
 #: src/studio/trace_ui.rs
-msgid "Use {palette} thread colors"
-msgstr "{palette} の糸の色を使用"
-
-#: src/studio/trace_ui.rs
 msgid "Sew thin lines as lines"
 msgstr "細い線を線として縫う"
+
+#: src/studio/trace_ui.rs
+msgid "Order for sewing"
+msgstr "縫う順に並べる"
+
+#: src/studio/trace_ui.rs
+msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
+msgstr "面を先に、次に輪郭、最後に縁。糸ごとに一度で縫い、その部分を1つのオブジェクトにまとめます：糸替えと糸切りが減ります。オフ：トレースした部分ごとに別のオブジェクトで、トレース順のまま：最も細かく、糸替えと糸切りは増えます。"
 
 #: src/studio/trace_ui.rs
 msgid "Up to"
@@ -9463,6 +10107,10 @@ msgstr "アップデートを配置できませんでした（{error}）。古�
 #: src/studio/update.rs
 msgid "The update is installed, but ZigZag couldn't reopen itself ({error}). Quit and open it again."
 msgstr "アップデートはインストールされましたが、ZigZag は自身を開き直せませんでした（{error}）。終了してもう一度開いてください。"
+
+#: src/studio/update.rs
+msgid "This copy of ZigZag was built from source, so it doesn't look for updates. Build it again from newer source, or download ZigZag's own release."
+msgstr "このZigZagはソースからビルドされたため、アップデートを確認しません。新しいソースからビルドし直すか、ZigZagの公式リリースをダウンロードしてください。"
 
 #: src/studio/update.rs
 msgid "ZigZag isn't running as an app here, so it can't replace itself."
@@ -9675,26 +10323,6 @@ msgstr "ZigZag {version} はインストールされませんでした"
 #: src/studio/update.rs
 msgid "Couldn't look for updates"
 msgstr "アップデートを確認できませんでした"
-
-#: src/studio/view_tools.rs
-msgid "Cancelled."
-msgstr "キャンセルしました。"
-
-#: src/studio/view_tools.rs
-msgid "Sewing starts there. Drag the marker to move it."
-msgstr "ここから縫い始めます。マーカーをドラッグして移動できます。"
-
-#: src/studio/view_tools.rs
-msgid "Sewing ends there. Drag the marker to move it."
-msgstr "ここで縫い終わります。マーカーをドラッグして移動できます。"
-
-#: src/studio/view_tools.rs
-msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
-msgstr "距離  {distance}\n角度  {angle}°\nW  {width}    H  {height}"
-
-#: src/studio/view_tools.rs
-msgid "Shape or Line"
-msgstr "シェイプまたは線"
 
 #: src/studio/widgets.rs
 msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)"

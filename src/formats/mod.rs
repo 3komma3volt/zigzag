@@ -2,6 +2,7 @@
 //! the Brother Skitch's PEN format is encoded straight from the [`Design`].
 
 pub mod bundle;
+pub mod bx;
 pub mod charts;
 pub mod cse;
 pub mod dst;
@@ -15,6 +16,7 @@ pub mod plan;
 pub mod preview;
 pub mod read;
 pub mod repair;
+pub mod thread_library;
 pub mod worksheet;
 
 use crate::design::Design;

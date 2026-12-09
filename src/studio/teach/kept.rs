@@ -167,7 +167,7 @@ impl Studio {
         let end = if !here {
             self.teach.kept.iter().find(|k| k.id == id).and_then(|k| k.end)
         } else {
-            self.teach.split.is_none().then(|| crate::review::doc_key(&self.doc))
+            self.teach.split.is_none().then(|| crate::review::doc_key(&self.ed.doc))
         };
         let lesson = given(&run.lesson);
         let steps = run.lesson.steps.len();
@@ -211,7 +211,7 @@ impl Studio {
         }
         let kept = match self.teach.kept.iter().position(|k| k.id == id) {
             Some(i) => self.teach.kept.remove(i),
-            None => match self.teach.kept_dir().and_then(|d| read(&d, id, self.tool)) {
+            None => match self.teach.kept_dir().and_then(|d| read(&d, id, self.ws.tool)) {
                 Some(k) => k,
                 None => {
                     self.teach.kept_seen.insert(id.to_string(), None);
@@ -225,7 +225,7 @@ impl Studio {
         };
         lesson.more = false;
         let n = lesson.steps.len();
-        let now = crate::review::doc_key(&self.doc);
+        let now = crate::review::doc_key(&self.ed.doc);
         let start = kept.start.clone();
         let end = kept.end;
         let at_end = end == Some(now) && n > 0 && now != start.key;
@@ -345,14 +345,14 @@ impl Studio {
         self.teach.picture_due = None;
         let opt = zigzag::formats::preview::PreviewOptions {
             hoop_mm: None,
-            background: self.doc.settings.cloth,
+            background: self.ed.doc.settings.cloth,
             show_jumps: false,
             thread_mm: 0.38,
             marks: Vec::new(),
             region: None,
             art: (!stitches).then(|| self.artwork()),
         };
-        let design = self.design.clone();
+        let design = self.ed.design.clone();
         let dir = self.teach.kept_dir();
         let ctx = self.egui_ctx.clone();
         let (made, making) = (self.teach.pictures.clone(), self.teach.pictures_making.clone());

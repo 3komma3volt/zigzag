@@ -359,7 +359,7 @@ impl Studio {
             "fix" => {
                 if self.agent.running() {
                     say(self, tr("The agent is busy: /stop it first, or wait.").into());
-                } else if self.issues.is_empty() {
+                } else if self.ed.issues.is_empty() {
                     say(self, tr("The design has no problems to fix.").into());
                 } else {
                     self.fix_issues_with_agent(ctx);

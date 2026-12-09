@@ -1263,10 +1263,23 @@ fn fit_rec(
     let n = pts.len();
     if n == 2 {
         let d = pts[0].dist(pts[1]) / 3.0;
+        let c = [pts[0], pts[0] + t0 * d, pts[1] - t1 * d, pts[1]];
+        // Two points are a straight stretch, or an arc turning as the
+        // tangents do (off it by `sag`): along the tangents only while
+        // that keeps within `tol` of so much (a long edge with tangents
+        // off it bulges far out), and straight otherwise.
+        let sag = sag(3.0 * d, t0.dot(t1).clamp(-1.0, 1.0).acos());
+        let strays = (1..8).any(|k| {
+            segment_dist(cubic_at(&c, k as f64 / 8.0), pts[0], pts[1]) > tol + sag
+        });
         out.push((
             at,
             at + 1,
-            [pts[0], pts[0] + t0 * d, pts[1] - t1 * d, pts[1]],
+            if strays {
+                [pts[0], pts[0], pts[1], pts[1]]
+            } else {
+                c
+            },
         ));
         return;
     }
@@ -1357,6 +1370,19 @@ fn generate(pts: &[P], u: &[f64], t0: P, t1: P) -> [P; 4] {
     [p0, p0 + t0 * al.min(cap), p3 + dir_in * ar.min(cap), p3]
 }
 
+/// How far an arc turning by `turn` (radians) over a chord `len` long is
+/// off the chord at its middle: as far as the points of a flattened curve
+/// leave its chords between them.
+fn sag(len: f64, turn: f64) -> f64 {
+    len * turn / 8.0
+}
+
+/// How far the cubic strays from `pts`: at each point, and between each
+/// two (the curve halfway between their parameters, from the straight
+/// stretch joining them, beyond the sag of an arc turning there as the
+/// points do). Schneider's measure is the points alone, which leaves a
+/// long gap between two (a straight edge of an outline) free to bulge
+/// any way at all. Returns the error and the point to split at.
 fn max_error(pts: &[P], c: &[P; 4], u: &[f64]) -> (f64, usize) {
     let (mut e, mut idx) = (0.0, pts.len() / 2);
     for (i, (p, &t)) in pts.iter().zip(u).enumerate() {
@@ -1366,7 +1392,38 @@ fn max_error(pts: &[P], c: &[P; 4], u: &[f64]) -> (f64, usize) {
             idx = i;
         }
     }
+    let n = pts.len();
+    let turn = |i: usize| -> f64 {
+        if i == 0 || i + 1 >= n {
+            return 0.0;
+        }
+        match (unit(pts[i] - pts[i - 1]), unit(pts[i + 1] - pts[i])) {
+            (Some(a), Some(b)) => a.dot(b).clamp(-1.0, 1.0).acos(),
+            _ => 0.0,
+        }
+    };
+    for (i, w) in pts.windows(2).enumerate() {
+        let off = segment_dist(cubic_at(c, (u[i] + u[i + 1]) / 2.0), w[0], w[1]);
+        let d = off - sag(w[0].dist(w[1]), turn(i).max(turn(i + 1)));
+        if d > e {
+            e = d;
+            // (Split at the end of the gap that isn't the run's end.)
+            idx = if i == 0 { 1 } else { i };
+        }
+    }
     (e, idx)
+}
+
+/// Distance from `p` to the segment from `a` to `b`.
+fn segment_dist(p: P, a: P, b: P) -> f64 {
+    let ab = b - a;
+    let l2 = ab.dot(ab);
+    let t = if l2 > 0.0 {
+        ((p - a).dot(ab) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.dist(a + ab * t)
 }
 
 fn newton(c: &[P; 4], p: P, t: f64) -> f64 {
