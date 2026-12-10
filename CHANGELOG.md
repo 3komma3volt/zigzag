@@ -10,7 +10,7 @@
   searches the network again every 20 seconds for up to 10 minutes, as a
   machine just switched on can take minutes to join the network (a
   BP1530L takes several). It looks quietly: No machine found stays as it
-  is until one answers, with "still looking" beside it while it does.
+  is until one answers, with "Still looking…" under it while it does.
   `zigzag wlan find --wait SECONDS` does the same.
 - A machine of yours that ZigZag now comes with stays among your
   machines: one made in Settings under the same name (a Brother BP1530L)

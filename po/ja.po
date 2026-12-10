@@ -10629,12 +10629,12 @@ msgid "Not found"
 msgstr "見つかりません"
 
 #: src/studio/wlan.rs
-msgid "still looking"
-msgstr "検索を続けています"
-
-#: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
 msgstr "このコンピュータのネットワーク上のすべてのアドレスに、デザインを受け取るミシンかどうかを問い合わせました。直前に検索したネットワークはすぐに応答します。"
+
+#: src/studio/wlan.rs
+msgid "Still looking…"
+msgstr "検索を続けています…"
 
 #: src/studio/wlan.rs
 msgid "e.g. 192.168.1.50"

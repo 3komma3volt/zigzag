@@ -1738,6 +1738,7 @@ impl Studio {
                         );
                     }
                 },
+                None,
             );
         });
     }
@@ -1849,6 +1850,7 @@ impl Studio {
                                 },
                             );
                         },
+                        None,
                     );
                 });
             } else if none {
@@ -1895,14 +1897,11 @@ impl Studio {
                             ui.spacing_mut().item_spacing.x = space::M;
                             // (And how far it looked: a search that's over
                             // at once still went to every address.)
-                            let mut none = if wifi && s.looked > 0 {
+                            let none = if wifi && s.looked > 0 {
                                 tr!("0 of {n} found", n = s.looked)
                             } else {
                                 tr("Not found").to_string()
                             };
-                            if still {
-                                none = format!("{none} · {}", tr("still looking"));
-                            }
                             ui.label(RichText::new(none).size(11.5).color(p.secondary))
                                 .on_hover_text(tr("Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."));
                             help_toggle = underlined_on(ui, tr("Instructions"), 0.0);
@@ -1919,6 +1918,7 @@ impl Studio {
                                 permission = true;
                             }
                         },
+                        still.then(|| tr("Still looking…")),
                     );
                 });
             }
@@ -2844,18 +2844,22 @@ const MARK_ICON: f32 = 20.0;
 /// The two lines beside a picture or icon: the first, then the second,
 /// each a fixed height and centred on the square beside them. The design,
 /// a machine, Connecting and No machine found all use it, so their lines
-/// sit alike whatever is on them (text, a link, swatches).
+/// sit alike whatever is on them (text, a link, swatches). A row with
+/// more to say (Still looking…) has it on a line of its own under them,
+/// clear of the row's button, so no language runs it under the button.
 fn two_line_block(
     ui: &mut egui::Ui,
     first: impl FnOnce(&mut egui::Ui),
     second: impl FnOnce(&mut egui::Ui),
+    third: Option<&str>,
 ) {
     const LINE1: f32 = 18.0;
     const LINE2: f32 = 15.0;
     const GAP: f32 = 2.0;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = GAP;
-        ui.add_space((MARK - LINE1 - GAP - LINE2) / 2.0);
+        let lines = LINE1 + (GAP + LINE2) * if third.is_some() { 2.0 } else { 1.0 };
+        ui.add_space(((MARK - lines) / 2.0).max(0.0));
         let w = ui.available_width();
         for (h, add) in [
             (LINE1, Box::new(first) as Box<dyn FnOnce(&mut egui::Ui)>),
@@ -2867,6 +2871,17 @@ fn two_line_block(
                 |ui| {
                     ui.set_height(h);
                     add(ui);
+                },
+            );
+        }
+        if let Some(t) = third {
+            ui.allocate_ui_with_layout(
+                Vec2::new(w - SEND_W - ROW_GAP, LINE2),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_height(LINE2);
+                    let p = pal_ui(ui);
+                    ui.add(egui::Label::new(RichText::new(t).size(11.0).color(p.secondary)).truncate());
                 },
             );
         }
@@ -2977,23 +2992,20 @@ fn machine_row(
     state: Row,
     right: f32,
 ) -> Click {
-    if let Row::Missing { asking, unanswered, still } = &state {
-        let mut details = if *asking {
-            tr("Connecting…").to_string()
+    if let Row::Missing { asking, unanswered, .. } = &state {
+        let details = if *asking {
+            tr("Connecting…")
         } else if *unanswered {
-            tr("Didn't answer. Is it on and awake?").to_string()
+            tr("Didn't answer. Is it on and awake?")
         } else {
-            tr("Not found on this network").to_string()
+            tr("Not found on this network")
         };
-        if *still && !*asking {
-            details = format!("{details} · {}", tr("still looking"));
-        }
         return dest_row(
             ui,
             &f.host,
             Icon::Machine,
             &f.info.label(),
-            &details,
+            details,
             &f.host,
             state,
             right,
@@ -3118,13 +3130,17 @@ fn dest_row(
                 ui.label(job);
             },
             |ui| {
-                // (Shortened, whole on hover, when it's longer than the row.)
+                // (Shortened, whole on hover, when it's longer than the row
+                // left of its button.)
                 let p = pal_ui(ui);
+                ui.set_max_width(ui.available_width() - SEND_W - ROW_GAP);
                 ui.add(
                     egui::Label::new(RichText::new(details).size(11.0).color(p.secondary))
                         .truncate(),
                 );
             },
+            matches!(state, Row::Missing { still: true, asking: false, .. })
+                .then(|| tr("Still looking…")),
         );
     });
     // Its button at the box's right edge, in a ui of its own (so the
@@ -3271,7 +3287,7 @@ mod tests {
         h.state_mut().send_action();
         until(&mut h, "searched", |s| s.searched && s.drives_listed);
         assert!(h.state().wlan.snapshot().found.is_empty());
-        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
+        assert!(h.query_by_label("0 of 254 found").is_some());
         // The machine it's looking for is named, and the name is the menu
         // to change it: the machines ZigZag connects to (Wi-Fi, a USB
         // cable, Bluetooth), not those that only take a file.
@@ -3343,7 +3359,7 @@ mod tests {
         // (The click, the slide back, and the window in its place again.)
         h.run_steps(4);
         assert_eq!(h.state().wlan.page, Page::Main);
-        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
+        assert!(h.query_by_label("0 of 254 found").is_some());
         // Typing an address is in Settings › Machines, under Connections.
         assert!(h.query_by_label("Add Machine").is_none());
         h.get_by_label("Connections").click();
@@ -3505,9 +3521,11 @@ mod tests {
         h.state_mut().send_action();
         until(&mut h, "searched", |s| s.searched && s.searching.is_none());
         assert!(h.state().wlan.snapshot().found.is_empty());
-        // (Its looks don't show, so it says it's still looking.)
+        // (Its looks don't show, so it says it's still looking, on a line
+        // of its own.)
         h.run_steps(2);
-        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
+        assert!(h.query_by_label("0 of 254 found").is_some());
+        assert_eq!(h.query_all_by_label("Still looking…").count(), 1);
         // It joins: found by the next look, without Refresh.
         h.state_mut().wlan.sim = Some(sim);
         h.run_steps(3);
@@ -3535,7 +3553,9 @@ mod tests {
         h.state_mut().wlan.search(&ctx);
         until(&mut h, "missed", |s| s.searched && s.searching.is_none() && !s.missing.is_empty());
         h.run_steps(2);
-        assert!(h.query_by_label_contains("Not found on this network · still looking").is_some());
+        // (Under No machine found, and under the machine known from before.)
+        assert!(h.query_by_label("Not found on this network").is_some());
+        assert_eq!(h.query_all_by_label("Still looking…").count(), 2);
         h.state_mut().wlan.looking_since = ago(11 * 60);
         h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
         h.run_steps(5);
@@ -3543,7 +3563,7 @@ mod tests {
             h.state().wlan.snapshot().searched_at.unwrap().elapsed() >= Duration::from_secs(20),
             "stopped looking"
         );
-        assert!(h.query_by_label_contains("still looking").is_none(), "and says so");
+        assert_eq!(h.query_all_by_label("Still looking…").count(), 0, "and says so");
         // Refresh during a quiet look shows that one, rather than doing
         // nothing.
         h.state_mut().wlan.shared.lock().unwrap().looking_again = true;
@@ -3573,7 +3593,7 @@ mod tests {
         assert_eq!(s.missing, [SIM_HOST.to_string()]);
         assert!(s.none_live() && s.memory.is_empty());
         assert!(h.state().wlan_dest(&s).is_none());
-        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
+        assert!(h.query_by_label("0 of 254 found").is_some());
         h.get_by_label("Connect Simulated Brother").click();
         h.run_steps(2);
         until(&mut h, "asked", |s| s.looking_up.is_none());

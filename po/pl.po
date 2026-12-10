@@ -10871,12 +10871,12 @@ msgid "Not found"
 msgstr "Nie znaleziono"
 
 #: src/studio/wlan.rs
-msgid "still looking"
-msgstr "wyszukiwanie trwa"
-
-#: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
 msgstr "Każdy adres w sieci tego komputera został zapytany, czy jest maszyną przyjmującą wzory. Sieć przeszukana przed chwilą odpowiada od razu."
+
+#: src/studio/wlan.rs
+msgid "Still looking…"
+msgstr "Wyszukiwanie trwa…"
 
 #: src/studio/wlan.rs
 msgid "e.g. 192.168.1.50"
