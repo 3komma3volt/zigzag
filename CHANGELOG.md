@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Brother BP1530L is one of ZigZag's machines, sewn on from ZigZag:
+  its 26 × 16 cm frame and the three smaller ones its manual lists, PES
+  files, and Wireless LAN to send them.
 - Send to Machine keeps looking for a Wi-Fi machine that doesn't answer:
   while the window's open with none found (or not the one chosen), it
   searches the network again every 20 seconds for up to 10 minutes, as a

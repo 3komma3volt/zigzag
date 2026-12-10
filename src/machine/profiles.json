@@ -167,6 +167,17 @@
       "tested": false
     },
     {
+      "id": "brother-bp1530l",
+      "brand": "Brother",
+      "name": "Brother BP1530L",
+      "hoops": ["160x260", "130x180", "100x100", "60x20"],
+      "default_hoop": "160x260",
+      "format": "pes",
+      "link": "brother-wlan",
+      "source": "Brother's BP1530L operation manual: designs up to 26 × 16 cm in PES, PHC, PEN or DST, by Wireless LAN or a USB flash drive; frames of 26 × 16, 18 × 13, 10 × 10 and 2 × 6 cm, the smaller three sold separately with some models. Over Wireless LAN the machine reports a 160 × 260 mm field (firmware 1.73); a 150 × 250 mm design sent from ZigZag that way sewed out in the 26 × 16 frame.",
+      "tested": true
+    },
+    {
       "id": "brother-luminaire-xp1",
       "brand": "Brother",
       "name": "Brother Luminaire XP1",
