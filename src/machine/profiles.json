@@ -170,7 +170,7 @@
       "id": "brother-bp1530l",
       "brand": "Brother",
       "name": "Brother BP1530L",
-      "hoops": ["160x260", "130x180", "100x100", "20x60"],
+      "hoops": ["160x260", "130x180", "100x100", "60x20"],
       "default_hoop": "160x260",
       "format": "pes",
       "link": "brother-wlan",
