@@ -67,6 +67,17 @@
       "tested": false
     },
     {
+      "id": "brother-innov-is-f580",
+      "brand": "Brother",
+      "name": "Brother Innov-is F580",
+      "hoops": ["130x300", "130x180"],
+      "default_hoop": "130x180",
+      "format": "pes",
+      "link": "brother-wlan",
+      "source": "Brother's F580 manual and stitched a project.",
+      "tested": true
+    },
+    {
       "id": "brother-nq1700e",
       "brand": "Brother",
       "name": "Brother Innov-is NQ1700E",
