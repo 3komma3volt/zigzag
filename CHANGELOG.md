@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-- The Brother BP1530L is one of ZigZag's machines: its 26 × 16 cm frame
-  and the three smaller ones its manual lists, PES files, and Wireless
-  LAN to send them.
+- The Brother BP1530L is one of ZigZag's machines, sewn on from ZigZag:
+  its 26 × 16 cm frame and the three smaller ones its manual lists, PES
+  files, and Wireless LAN to send them.
 
 ## 0.1.20 — 2026-12-08
 
