@@ -12,6 +12,9 @@
   BP1530L takes several). It looks quietly: No machine found stays as it
   is until one answers, with "still looking" beside it while it does.
   `zigzag wlan find --wait SECONDS` does the same.
+- A machine of yours that ZigZag now comes with stays among your
+  machines: one made in Settings under the same name (a Brother BP1530L)
+  left the list once ZigZag had its own, and ZigZag's now takes its place.
 
 ## 0.1.20 — 2026-12-08
 

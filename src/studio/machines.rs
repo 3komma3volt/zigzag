@@ -494,6 +494,30 @@ mod tests {
     use eframe::egui::Vec2;
 
     #[test]
+    fn one_of_yours_that_zigzag_now_comes_with_stays_among_yours() {
+        // (Made before ZigZag came with it: named as ZigZag's is, it has
+        // its id. ZigZag's takes its place, still among your machines.)
+        let file = std::env::temp_dir()
+            .join(format!("zigzag-machines-taken-{}.json", std::process::id()));
+        let kept = serde_json::json!({
+            "added": ["brother-skitch"],
+            "current": "janome-550e",
+            "machines": [{"id": "janome-550e", "name": "Janome 550E", "hoops": ["200x360"]}],
+        });
+        std::fs::write(&file, kept.to_string()).unwrap();
+        let m = Machines::load_from(Some(file.clone()));
+        let _ = std::fs::remove_file(&file);
+        assert!(m.mine.is_empty());
+        assert_eq!(m.added, ["brother-skitch", "janome-550e"]);
+        assert_eq!(m.current.as_deref(), Some("janome-550e"));
+        // The same from another computer's.
+        let mut other = Machines::load_from(None);
+        other.set_mine_json(&kept);
+        assert!(other.mine.is_empty());
+        assert_eq!(other.added, ["brother-skitch", "janome-550e"]);
+    }
+
+    #[test]
     fn your_machines_are_remembered_and_told_apart() {
         let file =
             std::env::temp_dir().join(format!("zigzag-machines-{}.json", std::process::id()));

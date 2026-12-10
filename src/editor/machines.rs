@@ -10,6 +10,17 @@ use super::workspace::Workspace;
 use crate::i18n::tr;
 use std::path::PathBuf;
 
+/// Your machines kept in `v`, and the ids of those ZigZag now comes with.
+/// One of yours can't take a built-in machine's id, but one made before
+/// ZigZag came with it has it (named as ZigZag's is): ZigZag's takes its
+/// place, still among your machines.
+fn mine_and_taken(v: &serde_json::Value) -> (Vec<Profile>, Vec<String>) {
+    let (taken, mine): (Vec<Profile>, Vec<Profile>) = profile::parse_list(v)
+        .into_iter()
+        .partition(|p| profile::builtin().iter().any(|b| b.id == p.id));
+    (mine, taken.into_iter().map(|p| p.id).collect())
+}
+
 /// The brand your own machines are listed under.
 pub const YOURS: &str = "Your machines";
 
@@ -49,11 +60,8 @@ impl Machines {
             m.added = m.current.iter().cloned().collect();
             return m;
         };
-        // (One of yours can't take a built-in machine's id.)
-        m.mine = profile::parse_list(&v)
-            .into_iter()
-            .filter(|p| profile::builtin().iter().all(|b| b.id != p.id))
-            .collect();
+        let (mine, taken) = mine_and_taken(&v);
+        m.mine = mine;
         m.current = v["current"]
             .as_str()
             .filter(|id| m.find(id).is_some())
@@ -87,6 +95,11 @@ impl Machines {
                     v
                 }),
         };
+        for id in taken {
+            if !m.added.contains(&id) {
+                m.added.push(id);
+            }
+        }
         // Starting on the default, where there is one. (On Automatic, not
         // over Any machine: chosen, it was kept as no machine, and stays.)
         let any_machine = v.get("current").is_some_and(|c| c.is_null());
@@ -226,10 +239,8 @@ impl Machines {
 
     /// Your machines, from what `mine_json` wrote (another computer's).
     pub fn set_mine_json(&mut self, v: &serde_json::Value) {
-        self.mine = profile::parse_list(v)
-            .into_iter()
-            .filter(|p| profile::builtin().iter().all(|b| b.id != p.id))
-            .collect();
+        let (mine, taken) = mine_and_taken(v);
+        self.mine = mine;
         if let Some(list) = v["added"].as_array() {
             self.added = list
                 .iter()
@@ -241,6 +252,11 @@ impl Machines {
                     }
                     v
                 });
+        }
+        for id in taken {
+            if !self.added.contains(&id) {
+                self.added.push(id);
+            }
         }
         if self
             .current
