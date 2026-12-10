@@ -476,6 +476,12 @@ impl WlanSend {
         }
     }
 
+    /// The window is still looking by itself (see [`Self::keep_looking`]),
+    /// which it says, as its looks don't show.
+    pub fn still_looking(&self) -> bool {
+        self.looking_since.is_some_and(|t| t.elapsed() <= KEEP_LOOKING)
+    }
+
     /// Look for USB drives now, waiting for the answer (for agents).
     pub fn list_drives_now(&mut self) {
         self.listed_at = Some(Instant::now());
@@ -1743,6 +1749,7 @@ impl Studio {
         let p = pal_ui(ui);
         let ctx = ui.ctx().clone();
         let wifi = self.sends_wifi();
+        let still = wifi && self.wlan.still_looking();
         let usb = self.usb_format().is_some();
         let dest = self.wlan_dest(s);
         // Nowhere to send: no machine answered and none's plugged in.
@@ -1888,11 +1895,14 @@ impl Studio {
                             ui.spacing_mut().item_spacing.x = space::M;
                             // (And how far it looked: a search that's over
                             // at once still went to every address.)
-                            let none = if wifi && s.looked > 0 {
+                            let mut none = if wifi && s.looked > 0 {
                                 tr!("0 of {n} found", n = s.looked)
                             } else {
                                 tr("Not found").to_string()
                             };
+                            if still {
+                                none = format!("{none} · {}", tr("still looking"));
+                            }
                             ui.label(RichText::new(none).size(11.5).color(p.secondary))
                                 .on_hover_text(tr("Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."));
                             help_toggle = underlined_on(ui, tr("Instructions"), 0.0);
@@ -1918,6 +1928,7 @@ impl Studio {
                         Row::Missing {
                             asking: s.looking_up.as_deref() == Some(&f.host),
                             unanswered: s.unanswered.as_deref() == Some(&f.host),
+                            still,
                         }
                     } else {
                         let (state, tip) = send_state(self, &Dest::Wifi(f.host.clone()), Some(f));
@@ -2966,20 +2977,23 @@ fn machine_row(
     state: Row,
     right: f32,
 ) -> Click {
-    if let Row::Missing { asking, unanswered } = &state {
-        let details = if *asking {
-            tr("Connecting…")
+    if let Row::Missing { asking, unanswered, still } = &state {
+        let mut details = if *asking {
+            tr("Connecting…").to_string()
         } else if *unanswered {
-            tr("Didn't answer. Is it on and awake?")
+            tr("Didn't answer. Is it on and awake?").to_string()
         } else {
-            tr("Not found on this network")
+            tr("Not found on this network").to_string()
         };
+        if *still && !*asking {
+            details = format!("{details} · {}", tr("still looking"));
+        }
         return dest_row(
             ui,
             &f.host,
             Icon::Machine,
             &f.info.label(),
-            details,
+            &details,
             &f.host,
             state,
             right,
@@ -3021,7 +3035,8 @@ fn machine_row(
 enum Row {
     /// One that answered: its Send, and what that says when pointed at.
     Live(SendState, String),
-    Missing { asking: bool, unanswered: bool },
+    /// `still`: the window's still looking for it by itself.
+    Missing { asking: bool, unanswered: bool, still: bool },
 }
 
 /// What was clicked on a row.
@@ -3256,7 +3271,7 @@ mod tests {
         h.state_mut().send_action();
         until(&mut h, "searched", |s| s.searched && s.drives_listed);
         assert!(h.state().wlan.snapshot().found.is_empty());
-        assert!(h.query_by_label("0 of 254 found").is_some());
+        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
         // The machine it's looking for is named, and the name is the menu
         // to change it: the machines ZigZag connects to (Wi-Fi, a USB
         // cable, Bluetooth), not those that only take a file.
@@ -3328,7 +3343,7 @@ mod tests {
         // (The click, the slide back, and the window in its place again.)
         h.run_steps(4);
         assert_eq!(h.state().wlan.page, Page::Main);
-        assert!(h.query_by_label("0 of 254 found").is_some());
+        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
         // Typing an address is in Settings › Machines, under Connections.
         assert!(h.query_by_label("Add Machine").is_none());
         h.get_by_label("Connections").click();
@@ -3490,6 +3505,9 @@ mod tests {
         h.state_mut().send_action();
         until(&mut h, "searched", |s| s.searched && s.searching.is_none());
         assert!(h.state().wlan.snapshot().found.is_empty());
+        // (Its looks don't show, so it says it's still looking.)
+        h.run_steps(2);
+        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
         // It joins: found by the next look, without Refresh.
         h.state_mut().wlan.sim = Some(sim);
         h.run_steps(3);
@@ -3516,6 +3534,8 @@ mod tests {
         let ctx = h.ctx.clone();
         h.state_mut().wlan.search(&ctx);
         until(&mut h, "missed", |s| s.searched && s.searching.is_none() && !s.missing.is_empty());
+        h.run_steps(2);
+        assert!(h.query_by_label_contains("Not found on this network · still looking").is_some());
         h.state_mut().wlan.looking_since = ago(11 * 60);
         h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
         h.run_steps(5);
@@ -3523,6 +3543,7 @@ mod tests {
             h.state().wlan.snapshot().searched_at.unwrap().elapsed() >= Duration::from_secs(20),
             "stopped looking"
         );
+        assert!(h.query_by_label_contains("still looking").is_none(), "and says so");
         // Refresh during a quiet look shows that one, rather than doing
         // nothing.
         h.state_mut().wlan.shared.lock().unwrap().looking_again = true;
@@ -3552,7 +3573,7 @@ mod tests {
         assert_eq!(s.missing, [SIM_HOST.to_string()]);
         assert!(s.none_live() && s.memory.is_empty());
         assert!(h.state().wlan_dest(&s).is_none());
-        assert!(h.query_by_label("0 of 254 found").is_some());
+        assert!(h.query_by_label("0 of 254 found · still looking").is_some());
         h.get_by_label("Connect Simulated Brother").click();
         h.run_steps(2);
         until(&mut h, "asked", |s| s.looking_up.is_none());

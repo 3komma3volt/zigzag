@@ -10747,6 +10747,10 @@ msgid "Not found"
 msgstr ""
 
 #: src/studio/wlan.rs
+msgid "still looking"
+msgstr ""
+
+#: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
 msgstr ""
 

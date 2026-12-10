@@ -7,7 +7,8 @@
   searches the network again every 20 seconds for up to 10 minutes, as a
   machine just switched on can take minutes to join the network (a
   BP1530L takes several). It looks quietly: No machine found stays as it
-  is until one answers. `zigzag wlan find --wait SECONDS` does the same.
+  is until one answers, with "still looking" beside it while it does.
+  `zigzag wlan find --wait SECONDS` does the same.
 
 ## 0.1.20 — 2026-12-08
 

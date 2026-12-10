@@ -10750,6 +10750,10 @@ msgid "Not found"
 msgstr "Bulunamadı"
 
 #: src/studio/wlan.rs
+msgid "still looking"
+msgstr "aramaya devam ediliyor"
+
+#: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
 msgstr "Bu bilgisayarın ağındaki her adrese, tasarım alan bir makine olup olmadığı soruldu. Az önce aranan bir ağ hemen yanıt verir."
 
