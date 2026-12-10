@@ -291,7 +291,12 @@ enum UsbCmd {
 #[derive(Subcommand)]
 enum WlanCmd {
     /// Search this computer's network for machines that take designs.
-    Find,
+    Find {
+        /// Keep looking for up to this many seconds until one answers: a
+        /// machine just switched on can take minutes to join the network.
+        #[arg(long, value_name = "SECONDS")]
+        wait: Option<u64>,
+    },
     /// What a machine says about itself, and its memory.
     Info {
         /// The machine's address (it shows it in Settings, Wireless LAN › Others).
@@ -823,8 +828,17 @@ fn wlan(cmd: WlanCmd) -> Result<()> {
         format!("{host:<16} {}{field}, firmware {}", i.label(), i.firmware)
     };
     match cmd {
-        WlanCmd::Find => {
-            let found = find(&w);
+        WlanCmd::Find { wait } => {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(wait.unwrap_or(0));
+            let mut found = find(&w);
+            while found.is_empty() {
+                let left = until.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                std::thread::sleep(left.min(std::time::Duration::from_secs(20)));
+                found = find(&w);
+            }
             if found.is_empty() {
                 bail!(
                     "no machine found. Is it on and awake, with Wireless LAN Enable on and joined to the same (2.4 GHz) network? \

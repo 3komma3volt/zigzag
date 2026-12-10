@@ -10754,6 +10754,10 @@ msgid "Every address on this computer's network was asked whether it's a machine
 msgstr "Bu bilgisayarın ağındaki her adrese, tasarım alan bir makine olup olmadığı soruldu. Az önce aranan bir ağ hemen yanıt verir."
 
 #: src/studio/wlan.rs
+msgid "Still looking…"
+msgstr "Aramaya devam ediliyor…"
+
+#: src/studio/wlan.rs
 msgid "e.g. 192.168.1.50"
 msgstr "ör. 192.168.1.50"
 

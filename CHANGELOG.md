@@ -5,6 +5,16 @@
 - The Brother BP1530L is one of ZigZag's machines, sewn on from ZigZag:
   its 26 × 16 cm frame and the three smaller ones its manual lists, PES
   files, and Wireless LAN to send them.
+- Send to Machine keeps looking for a Wi-Fi machine that doesn't answer:
+  while the window's open with none found (or not the one chosen), it
+  searches the network again every 20 seconds for up to 10 minutes, as a
+  machine just switched on can take minutes to join the network (a
+  BP1530L takes several). It looks quietly: No machine found stays as it
+  is until one answers, with "Still looking…" under it while it does.
+  `zigzag wlan find --wait SECONDS` does the same.
+- A machine of yours that ZigZag now comes with stays among your
+  machines: one made in Settings under the same name (a Brother BP1530L)
+  left the list once ZigZag had its own, and ZigZag's now takes its place.
 
 ## 0.1.20 — 2026-12-08
 

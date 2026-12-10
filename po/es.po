@@ -10754,6 +10754,10 @@ msgid "Every address on this computer's network was asked whether it's a machine
 msgstr "Se preguntó a cada dirección de la red de este ordenador si es una máquina que acepta diseños. Una red buscada hace un momento responde al instante."
 
 #: src/studio/wlan.rs
+msgid "Still looking…"
+msgstr "Sigue buscando…"
+
+#: src/studio/wlan.rs
 msgid "e.g. 192.168.1.50"
 msgstr "p. ej., 192.168.1.50"
 
