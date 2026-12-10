@@ -82,6 +82,9 @@ pub struct Snap {
     pub looked: usize,
     /// When the last search finished.
     pub searched_at: Option<Instant>,
+    /// A search under way that the window doesn't show: a look again
+    /// it makes by itself (see [`WlanSend::keep_looking`]).
+    pub looking_again: bool,
     pub found: Vec<Found>,
     /// Those of `found` the last look didn't reach (their hosts): known
     /// from before, shown greyed, with Connect to ask one again.
@@ -450,7 +453,8 @@ impl WlanSend {
     /// Search the network again if it's time to: while the window's open
     /// with no machine answering, or not the one chosen, every so often
     /// for a while (a machine just switched on can take minutes to join
-    /// the network).
+    /// the network). Quietly: the window shows what it found last until
+    /// one answers.
     pub fn keep_looking(&mut self, ctx: &egui::Context) {
         if crate::teach::rehearse::on() {
             return;
@@ -463,11 +467,11 @@ impl WlanSend {
         }
         let since = *self.looking_since.get_or_insert_with(Instant::now);
         let Some(at) = s.searched_at else { return };
-        if s.searching.is_some() || since.elapsed() > KEEP_LOOKING {
+        if s.searching.is_some() || s.looking_again || since.elapsed() > KEEP_LOOKING {
             return;
         }
         match LOOK_AGAIN_EVERY.checked_sub(at.elapsed()) {
-            None => self.search(ctx),
+            None => self.look(ctx, true),
             Some(left) => ctx.request_repaint_after(left),
         }
     }
@@ -598,6 +602,13 @@ impl WlanSend {
     /// Search the network (and ask the machine last used, which may be
     /// on another network the search doesn't cover).
     pub fn search(&mut self, ctx: &egui::Context) {
+        self.look(ctx, false);
+    }
+
+    /// Search, shown as under way unless `quietly` (a look again the
+    /// window makes by itself: No machine found stays as it is until one
+    /// answers).
+    fn look(&mut self, ctx: &egui::Context, quietly: bool) {
         if crate::teach::rehearse::stops_at("a search for machines on the network") {
             return;
         }
@@ -606,7 +617,19 @@ impl WlanSend {
             if s.searching.is_some() {
                 return;
             }
-            s.searching = Some((0, 0));
+            if s.looking_again {
+                // (Asked for while a quiet one is under way: that one is
+                // shown from now on.)
+                if !quietly {
+                    s.searching = Some((0, 0));
+                }
+                return;
+            }
+            if quietly {
+                s.looking_again = true;
+            } else {
+                s.searching = Some((0, 0));
+            }
             s.memory_newer.clear();
         }
         let began = std::time::Instant::now();
@@ -643,10 +666,12 @@ impl WlanSend {
                     looked.store(of, std::sync::atomic::Ordering::Relaxed);
                     // (Not every address: a repaint each few is plenty.)
                     if k % 16 == 0 || k == of {
-                        // (Threads finish out of order: the count never goes back.)
+                        // (Threads finish out of order: the count never goes
+                        // back. A quiet look isn't shown.)
                         update(&mut |s| {
-                            let was = s.searching.map_or(0, |p| p.0);
-                            s.searching = Some((k.max(was), of));
+                            if let Some((was, _)) = s.searching {
+                                s.searching = Some((k.max(was), of));
+                            }
                         });
                     }
                 });
@@ -680,6 +705,7 @@ impl WlanSend {
             let looked = looked.load(std::sync::atomic::Ordering::Relaxed);
             update(&mut |s| {
                 s.searching = None;
+                s.looking_again = false;
                 s.searched = true;
                 s.searched_at = Some(Instant::now());
                 s.looked = looked;
@@ -3469,6 +3495,16 @@ mod tests {
         h.run_steps(3);
         assert!(h.state().wlan.snapshot().found.is_empty(), "not looked again at once");
         h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
+        // (Quietly: No machine found stays until it answers.)
+        for _ in 0..1500 {
+            h.run_steps(1);
+            let s = h.state().wlan.snapshot();
+            assert!(s.searching.is_none(), "a look again isn't shown");
+            if !s.found.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
         until(&mut h, "found once it joined", |s| !s.found.is_empty() && s.missing.is_empty());
         // Found, it isn't looked for again.
         h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
@@ -3487,6 +3523,11 @@ mod tests {
             h.state().wlan.snapshot().searched_at.unwrap().elapsed() >= Duration::from_secs(20),
             "stopped looking"
         );
+        // Refresh during a quiet look shows that one, rather than doing
+        // nothing.
+        h.state_mut().wlan.shared.lock().unwrap().looking_again = true;
+        h.state_mut().wlan.search(&ctx);
+        assert!(h.state().wlan.snapshot().searching.is_some());
     }
 
     #[test]
