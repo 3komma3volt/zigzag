@@ -371,6 +371,7 @@ zigzag convert frame.pes --place name.dst@0,25 --place heart.vp3 -o combined.pes
 zigzag skitch info | status              # needs --features ble
 zigzag skitch send logo.svg --trace
 zigzag wlan find                         # Brother / Baby Lock machines with Wireless LAN on this network
+zigzag wlan find --wait 600              # keep looking up to 10 minutes: one just switched on can take that long to join
 zigzag wlan send logo.svg --to 192.168.1.50   # as PES (or send a .pes/.dst as it is)
 zigzag usb list                          # Brother / Baby Lock machines plugged in by USB cable
 zigzag usb send logo.svg --eject         # in its machine's format, to the one machine plugged in

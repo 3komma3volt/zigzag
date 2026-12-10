@@ -80,6 +80,8 @@ pub struct Snap {
     pub searched: bool,
     /// How many addresses the last search looked at.
     pub looked: usize,
+    /// When the last search finished.
+    pub searched_at: Option<Instant>,
     pub found: Vec<Found>,
     /// Those of `found` the last look didn't reach (their hosts): known
     /// from before, shown greyed, with Connect to ask one again.
@@ -225,6 +227,9 @@ pub struct WlanSend {
     mounted: Option<u64>,
     /// Drives are being looked for now (so one look at a time).
     pub listing: Arc<std::sync::atomic::AtomicBool>,
+    /// Since when the window has been open with no machine answering (or
+    /// not the one chosen): it looks again every so often for a while.
+    looking_since: Option<Instant>,
     /// The network side, kept: it remembers which form each machine's
     /// requests take, so none is asked the wrong way twice.
     wire: std::sync::OnceLock<Wlan>,
@@ -275,6 +280,7 @@ impl Default for WlanSend {
             listed_at: None,
             mounted: None,
             listing: Default::default(),
+            looking_since: None,
             wire: Default::default(),
             page: Page::Main,
             shown_page: Page::Main,
@@ -438,6 +444,31 @@ impl WlanSend {
             }
             None if last.elapsed() > DRIVES_EVERY_ASKING => self.list_drives(ctx),
             None => {}
+        }
+    }
+
+    /// Search the network again if it's time to: while the window's open
+    /// with no machine answering, or not the one chosen, every so often
+    /// for a while (a machine just switched on can take minutes to join
+    /// the network).
+    pub fn keep_looking(&mut self, ctx: &egui::Context) {
+        if crate::teach::rehearse::on() {
+            return;
+        }
+        let s = self.snapshot();
+        let waiting = s.none_live() || self.chosen.as_ref().is_some_and(|h| s.missing.contains(h));
+        if !waiting {
+            self.looking_since = None;
+            return;
+        }
+        let since = *self.looking_since.get_or_insert_with(Instant::now);
+        let Some(at) = s.searched_at else { return };
+        if s.searching.is_some() || since.elapsed() > KEEP_LOOKING {
+            return;
+        }
+        match LOOK_AGAIN_EVERY.checked_sub(at.elapsed()) {
+            None => self.search(ctx),
+            Some(left) => ctx.request_repaint_after(left),
         }
     }
 
@@ -650,6 +681,7 @@ impl WlanSend {
             update(&mut |s| {
                 s.searching = None;
                 s.searched = true;
+                s.searched_at = Some(Instant::now());
                 s.looked = looked;
                 // (One listed before, or connected to on another day,
                 // that didn't answer is off, asleep or away: kept, greyed.
@@ -878,6 +910,8 @@ impl Studio {
             return;
         }
         self.wlan.open = true;
+        // (Opened again, it looks again for a while.)
+        self.wlan.looking_since = None;
         let ctx = self.egui_ctx.clone().unwrap_or_default();
         let s = self.wlan.snapshot();
         if self.sends_wifi() && !s.searched && s.searching.is_none() {
@@ -1154,6 +1188,9 @@ impl Studio {
         }
         if self.usb_format().is_some() {
             ctx.request_repaint_after(DRIVES_EVERY);
+        }
+        if self.sends_wifi() {
+            self.wlan.keep_looking(ctx);
         }
         let s = self.wlan.snapshot();
         // With nothing chosen that's there: the one machine found, else the
@@ -2528,6 +2565,12 @@ const DRIVES_EVERY: Duration = Duration::from_secs(5);
 /// asking about every drive (Windows, by PowerShell).
 const DRIVES_EVERY_ASKING: Duration = Duration::from_secs(20);
 
+/// How often the network is searched again while no machine answers,
+/// and for how long after the window opens: a machine just switched on
+/// can take minutes to join the network (a BP1530L takes several).
+const LOOK_AGAIN_EVERY: Duration = Duration::from_secs(20);
+const KEEP_LOOKING: Duration = Duration::from_secs(10 * 60);
+
 /// How long a machine asked by its address alongside a search has to
 /// answer (as long as the search gives one it finds).
 const ASK_WITHIN: Duration = Duration::from_secs(6);
@@ -3406,6 +3449,44 @@ mod tests {
         h.state_mut().choose_machine(Some("brother-skitch"));
         h.run_steps(2);
         assert!(h.query_by_label("Skitch status").is_some());
+    }
+
+    #[test]
+    fn a_machine_still_joining_the_network_is_looked_for_again_for_a_while() {
+        // (A machine just switched on can take minutes to join the network:
+        // a BP1530L takes several.)
+        let (mut h, sim) = studio("brother-4x4-wlan");
+        // (Off: another machine, on a network the search doesn't cover.)
+        let off = || SimMachine::new("10.99.0.7").searching([10, 98, 0]);
+        let ago = |secs| Instant::now().checked_sub(Duration::from_secs(secs));
+        h.state_mut().wlan.sim = Some(off());
+        h.state_mut().wlan.chosen = None;
+        h.state_mut().send_action();
+        until(&mut h, "searched", |s| s.searched && s.searching.is_none());
+        assert!(h.state().wlan.snapshot().found.is_empty());
+        // It joins: found by the next look, without Refresh.
+        h.state_mut().wlan.sim = Some(sim);
+        h.run_steps(3);
+        assert!(h.state().wlan.snapshot().found.is_empty(), "not looked again at once");
+        h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
+        until(&mut h, "found once it joined", |s| !s.found.is_empty() && s.missing.is_empty());
+        // Found, it isn't looked for again.
+        h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
+        h.run_steps(5);
+        assert!(h.state().wlan.snapshot().searched_at.unwrap().elapsed() >= Duration::from_secs(20));
+        // Gone again for longer than the window keeps looking: it stops.
+        h.state_mut().wlan.sim = Some(off());
+        h.state_mut().wlan.shared.lock().unwrap().searched = false;
+        let ctx = h.ctx.clone();
+        h.state_mut().wlan.search(&ctx);
+        until(&mut h, "missed", |s| s.searched && s.searching.is_none() && !s.missing.is_empty());
+        h.state_mut().wlan.looking_since = ago(11 * 60);
+        h.state_mut().wlan.shared.lock().unwrap().searched_at = ago(21);
+        h.run_steps(5);
+        assert!(
+            h.state().wlan.snapshot().searched_at.unwrap().elapsed() >= Duration::from_secs(20),
+            "stopped looking"
+        );
     }
 
     #[test]

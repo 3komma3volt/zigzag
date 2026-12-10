@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Send to Machine keeps looking for a Wi-Fi machine that doesn't answer:
+  while the window's open with none found (or not the one chosen), it
+  searches the network again every 20 seconds for up to 10 minutes, as a
+  machine just switched on can take minutes to join the network (a
+  BP1530L takes several). `zigzag wlan find --wait SECONDS` does the same.
+
 ## 0.1.20 — 2026-12-08
 
 - Trace Image keeps a picture's shading and leaves no gaps. Shaded art
