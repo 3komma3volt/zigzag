@@ -4,8 +4,9 @@
 
 **[Visit zigzag.diy](https://zigzag.diy/)** · Download for
 [Mac](https://github.com/simpsoka/zigzag/releases/latest/download/ZigZag.dmg),
-[Windows](https://github.com/simpsoka/zigzag/releases/latest) or
-[Linux](https://github.com/simpsoka/zigzag/releases/latest)
+[Windows](https://github.com/simpsoka/zigzag/releases/latest),
+[Linux](https://github.com/simpsoka/zigzag/releases/latest) or
+[iPad](https://apps.apple.com/us/app/zigzag-embroidery/id6841150393)
 
 ZigZag is a visual embroidery editor built in Rust for performance, with
 built-in **MCP (Model Context Protocol)** support so AI agents can create and
