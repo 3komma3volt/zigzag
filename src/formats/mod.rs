@@ -312,6 +312,29 @@ fn lock_points(at: P, dir: P, opt: &StreamOptions) -> Vec<P> {
         .collect()
 }
 
+/// Where a stitch from `cur` (rounded to whole units; `cur_raw` before
+/// that) to `raw` goes, given `q`, `raw` rounded: `q`, unless rounding made
+/// a stitch at least `min` long as planned shorter than that; then the
+/// whole unit within two of `q` nearest `raw` that keeps it `min` long
+/// (two tenths of a millimetre off at most; failing that, `q`, and the
+/// stitch is joined to the next). So a file has no stitch shorter than the
+/// plan's shortest that the plan didn't.
+pub(crate) fn round_keeping(cur: P, cur_raw: P, q: P, raw: P, min: f64) -> P {
+    if min <= 0.0 || q.dist(cur) >= min || raw.dist(cur_raw) < min - 1e-3 {
+        return q;
+    }
+    let mut best: Option<P> = None;
+    for dx in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+        for dy in [-2.0, -1.0, 0.0, 1.0, 2.0] {
+            let c = q + P::new(dx, dy);
+            if c.dist(cur) >= min && best.is_none_or(|b| c.dist(raw) < b.dist(raw)) {
+                best = Some(c);
+            }
+        }
+    }
+    best.unwrap_or(q)
+}
+
 /// Flatten a design into a command stream: jump to each run, tie in, stitch,
 /// tie off, trim. Coordinates are rounded to whole units.
 pub fn commands(d: &Design, opt: &StreamOptions) -> Vec<Cmd> {
@@ -421,6 +444,9 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 .enumerate()
                 .filter_map(|(k, &q)| r(q).map(|q| (k, q)))
                 .collect();
+            // (Where each point was before it was rounded: a stitch that
+            // rounding made too short is rounded the other way instead.)
+            let raw: Vec<P> = pts.iter().map(|&(k, _)| run.pts[k]).collect();
             if pts.is_empty() {
                 continue;
             }
@@ -482,11 +508,18 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
             tie(&mut out, start, first_dir);
             owners.resize(out.len(), owner);
             let mut cur = start;
-            for &(k, q) in pts.iter().skip(1) {
+            // (Where `cur` was planned, before rounding.)
+            let mut cur_raw = raw[0];
+            for (j, &(k, q)) in pts.iter().enumerate().skip(1) {
                 while spans.get(span + 1).is_some_and(|s| s.0 <= k) {
                     span += 1;
                     owner = Some(spans[span].1);
                 }
+                // A stitch long enough as planned that rounding to whole
+                // units made too short: the point rounded to the whole
+                // unit beside it nearest where it was that keeps it long
+                // enough (a tenth of a millimetre off at most).
+                let q = rnd(round_keeping(cur, cur_raw, q, raw[j], opt.min_stitch));
                 // (Rounded onto the last point, or too near it for a stitch.)
                 if q == cur || q.dist(cur) < opt.min_stitch {
                     continue;
@@ -497,6 +530,7 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 if push_line(&mut out, cur, q, Op::Stitch) {
                     prev_dir = (cur - q).norm();
                     cur = q;
+                    cur_raw = raw[j];
                 }
                 owners.resize(out.len(), owner);
             }
@@ -519,6 +553,12 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
         owners.resize(out.len(), None);
     }
     (out, owners)
+}
+
+/// The longest stitch a machine format holds, mm, where it has a limit
+/// ZigZag knows: the machine's longest stitch for the checks.
+pub fn longest_stitch_mm(ext: &str) -> Option<f64> {
+    max_step(ext).map(|u| u / 10.0)
 }
 
 /// The longest step a machine format's records hold, units: what its
@@ -592,7 +632,7 @@ pub fn stream_bounds(cmds: &[Cmd]) -> Bounds {
 }
 
 /// Convert sRGB `[r, g, b]` to CIE Lab (D65).
-pub(super) fn rgb_to_lab(c: [u8; 3]) -> [f64; 3] {
+pub fn rgb_to_lab(c: [u8; 3]) -> [f64; 3] {
     let lin = |v: u8| {
         let v = v as f64 / 255.0;
         if v <= 0.04045 {
@@ -626,7 +666,7 @@ pub fn perceptual_distance(a: [u8; 3], b: [u8; 3]) -> f64 {
 
 /// CIEDE2000 colour difference (kL = kC = kH = 1), after VectorCraft's
 /// `cms::lab::delta_e2000` (MIT OR Apache-2.0).
-pub(super) fn delta_e2000(x: [f64; 3], y: [f64; 3]) -> f64 {
+pub fn delta_e2000(x: [f64; 3], y: [f64; 3]) -> f64 {
     let ([l1, a1, b1], [l2, a2, b2]) = (x, y);
     let (c1, c2) = (a1.hypot(b1), a2.hypot(b2));
     let cm = (c1 + c2) / 2.0;
@@ -716,6 +756,39 @@ pub fn pec_palette() -> Vec<Option<[u8; 3]>> {
 mod lock_tests {
     use super::*;
     use crate::design::{Block, Run};
+
+    /// A stitch planned as long as the shortest, or longer, is never made
+    /// shorter by rounding to whole units: not in a machine file, and not
+    /// in what's sent to a Skitch. (Diagonal stitches of 0.30 to 0.32 mm
+    /// from points off the grid round, the plain way, to 0.28 mm.)
+    #[test]
+    fn rounding_never_makes_a_stitch_short() {
+        let mut pts = vec![P::new(0.0, 0.0)];
+        for k in 1..200 {
+            let a = k as f64 * 0.37;
+            let step = 3.02 + (k % 3) as f64 * 0.1;
+            let last = *pts.last().unwrap();
+            pts.push(last + P::new(a.cos(), a.sin()) * step + P::new(0.013, 0.0));
+        }
+        let d = Design {
+            blocks: vec![Block { color: [0; 3], runs: vec![Run { pts: pts.clone(), trim_before: false }] }],
+            ..Default::default()
+        };
+        // (Some would round short the plain way.)
+        let r = |p: &P| P::new(p.x.round(), p.y.round());
+        assert!(pts.windows(2).any(|w| r(&w[0]).dist(r(&w[1])) < 3.0));
+        let opt = StreamOptions { lock: Lock { style: LockStyle::None, ..Lock::default() }, min_stitch: 3.0, max_step: 121.0 };
+        let cmds = commands(&d, &opt);
+        let st: Vec<P> = cmds.iter().filter(|c| c.op == Op::Stitch).map(|c| P::new(c.x, c.y)).collect();
+        let shortest = st.windows(2).map(|w| w[0].dist(w[1])).fold(f64::INFINITY, f64::min);
+        assert!(shortest >= 3.0, "a {shortest} stitch in the file");
+        // None left out: as many stitches as were planned.
+        assert_eq!(st.len(), pts.len());
+        let pen = pen::stitches(&d);
+        let shortest = pen.windows(2).map(|w| P::new(w[0].x, w[0].y).dist(P::new(w[1].x, w[1].y))).fold(f64::INFINITY, f64::min);
+        assert!(shortest >= 3.0, "a {shortest} stitch to the Skitch");
+        assert_eq!(pen.len(), pts.len());
+    }
 
     /// Two runs with a cut between them, the first sewn in direction `dir`.
     fn two_runs(dir: P) -> Design {

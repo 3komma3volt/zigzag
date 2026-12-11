@@ -24,13 +24,17 @@ use zigzag::design::{Block, Design, Run, Travel, TravelHow};
 use zigzag::geom::P;
 
 const MAGIC: &[u8; 6] = b"ZZKEEP";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 
 /// A stable hash of a recovery file's text (FNV-1a; the same in every
 /// build, unlike std's).
-pub(crate) fn key_of(text: &str) -> u64 {
+///
+/// With the limits it was checked by: a plan kept under others has its
+/// issues judged by those, and is made again.
+pub(crate) fn key_of(text: &str, limits: &zigzag::limits::Limits) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in text.as_bytes() {
+    let judged = format!("{:?}", limits);
+    for &b in text.as_bytes().iter().chain(judged.as_bytes()) {
         h ^= b as u64;
         h = h.wrapping_mul(0x0000_0100_0000_01b3);
     }
@@ -180,6 +184,13 @@ pub(crate) fn encode(key: u64, offset: P, d: &Design, issues: &[Issue]) -> Vec<u
             Level::Error => 2,
         });
         w.str(&i.message);
+        match i.at {
+            Some(p) => {
+                w.u8(1);
+                w.p(p);
+            }
+            None => w.u8(0),
+        }
     }
     w.0
 }
@@ -326,10 +337,13 @@ pub(crate) fn decode(
                 2 => Level::Error,
                 _ => return None,
             };
+            let message = r.str()?;
+            let spot = if r.bool()? { Some(at(r.p()?)) } else { None };
             Some(Issue {
                 shape,
                 level,
-                message: r.str()?,
+                message,
+                at: spot,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -400,7 +414,7 @@ mod tests {
         let doc = zigzag::document::Document::from_svg(&text, "badge", None).unwrap();
         let mut d = doc.plan_cached(&mut Default::default());
         let issues = zigzag::checks::check(&doc.shapes, &d, &doc.plan_options(), None, doc.settings.cloth);
-        let key = key_of(&text);
+        let key = key_of(&text, &Default::default());
         let o = doc.offset;
         let bytes = encode(key, o, &d, &issues);
         let n = doc.shapes.len();
@@ -416,7 +430,7 @@ mod tests {
         let (a, b) = (d.blocks[0].runs[0].pts[0], moved.blocks[0].runs[0].pts[0]);
         assert!((b - a - P::new(10.0, -5.0)).len() < 1e-9);
         // Not for another text, nor for a document with fewer objects.
-        assert!(decode(&bytes, key_of("<svg/>"), n, o).is_none());
+        assert!(decode(&bytes, key_of("<svg/>", &Default::default()), n, o).is_none());
         let used = d.sew_order.iter().max().copied().unwrap_or(0);
         assert!(decode(&bytes, key, used, o).is_none());
         // Cut short anywhere: nothing.

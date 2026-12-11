@@ -374,6 +374,56 @@ impl Store {
         self.shares.retain(|o| o.design != r.design);
         self.shares.push(r);
     }
+
+    /// The customer proofs `who` shared (None: this device's guest) whose
+    /// answer is still worth asking for: (design, its file on the server).
+    /// An approval of the design as it is now needs no more asking.
+    pub fn proofs_to_ask(&self, who: Option<&str>) -> Vec<(String, String)> {
+        self.shares
+            .iter()
+            .filter(|r| {
+                r.settings.proof
+                    && r.settings.access == Access::Link
+                    && !r.hidden
+                    && r.by.as_deref() == who
+                    && !r.answer.as_ref().is_some_and(|a| a.approved && a.current)
+            })
+            .map(|r| (r.design.clone(), r.asset.clone()))
+            .collect()
+    }
+
+    /// Keep what the server said of proofs ([`Msg::Answers`]): each one's
+    /// answer and status. Whether anything changed (the store is then to
+    /// be saved), and the newest answer that wasn't known before: (the
+    /// design's name, the answer).
+    pub fn take_answers(
+        &mut self,
+        got: Vec<(String, Option<Answer>, Option<OrderStatus>)>,
+    ) -> (bool, Option<(String, Answer)>) {
+        let mut news = None;
+        let mut changed = false;
+        for (design, a, st) in got {
+            let Some(r) = self.shares.iter_mut().find(|r| r.design == design) else {
+                continue;
+            };
+            if r.status != st {
+                r.status = st;
+                changed = true;
+            }
+            if let Some(a) = &a
+                && r.answer.as_ref().is_none_or(|b| b.at != a.at)
+            {
+                if news.as_ref().is_none_or(|(_, prev): &(String, Answer)| a.at >= prev.at) {
+                    news = Some((r.settings.name.clone(), a.clone()));
+                }
+            }
+            if r.answer != a {
+                r.answer = a;
+                changed = true;
+            }
+        }
+        (changed, news)
+    }
 }
 
 
@@ -496,7 +546,7 @@ pub fn run(base: &str, cred: Cred, job: Job, send: &dyn Fn(Msg)) {
             let got = proofs
                 .into_iter()
                 .filter_map(|(design, asset)| {
-                    let v = api.call("GET", &format!("/v1/assets/{asset}/answers"), None, &[]).ok()?;
+                    let v = api.call("GET", &format!("/v1/assets/{}/answers", super::encode(&asset)), None, &[]).ok()?;
                     Some((
                         design,
                         v["answers"].get(0).and_then(Answer::read),

@@ -943,7 +943,7 @@ impl Studio {
         if self.doc_unsaved_changed() {
             if recovery {
                 let text = recovery_ops(&self.ed.doc, &svg, &mut ops)?;
-                let plan_key = crate::plan_keep::key_of(&text);
+                let plan_key = crate::plan_keep::key_of(&text, &self.ed.limits);
                 ops.push(FileOp::Write {
                     path: svg.clone(),
                     bytes: text.into_bytes(),
@@ -1015,7 +1015,7 @@ impl Studio {
                     .is_none_or(|(rev, snap)| *rev != t.doc.rev() || !snap_matches(&t.doc, snap));
                 if stale {
                     let text = recovery_ops(&t.doc, &f, &mut ops)?;
-                    let plan_key = crate::plan_keep::key_of(&text);
+                    let plan_key = crate::plan_keep::key_of(&text, &self.ed.limits);
                     ops.push(FileOp::Write {
                         path: f.clone(),
                         bytes: text.into_bytes(),
@@ -1338,7 +1338,10 @@ impl Studio {
             match recovered {
                 Ok(doc) => {
                     // Its stitches as they were, if they were kept for it.
-                    let key = crate::plan_keep::key_of(&xml);
+                    // (Under the limits it was kept under: the person's and
+                    // its machine's, which the editor hasn't been given
+                    // yet at launch.)
+                    let key = crate::plan_keep::key_of(&xml, &self.limits_for(&doc));
                     let kept = std::fs::read(plan_file(f)).ok().and_then(|b| {
                         crate::plan_keep::decode(&b, key, doc.shapes.len(), doc.offset)
                     });
@@ -1381,6 +1384,12 @@ impl Studio {
                 name = name
             );
             true
+        } else if let Some(p) = path.as_ref().filter(|p| crate::app::not_downloaded(p)) {
+            // Kept in the cloud and not on this disk: fetched off the
+            // window's thread and opened when it's here (in a tab of its
+            // own, after the rest), not waited for with the app frozen.
+            self.fetch_then_open(p);
+            false
         } else if let Some(p) = path.filter(|p| p.exists()) {
             self.load(&p);
             let opened = !self.tab_is_blank() || self.ed.doc.path.is_some();

@@ -24,11 +24,14 @@ pub struct FillParams {
     pub stagger: u32,
     /// Sew rows from the bottom up (for caps: push puckering away from the brim seam).
     pub bottom_up: bool,
-    /// No stitch shorter than this, units. Rows closer together than that
-    /// can't be sewn one after the next (the turn at each row's end would
-    /// be too short a stitch), so they're sewn every second (or third…)
-    /// row one way and the rows between on the way back: the same needle
-    /// points, with turns two (or three…) rows long.
+    /// No stitch shorter than this, units. Where rows are closer together
+    /// than that, the turn at each row's end would be too short a stitch:
+    /// rows at least half of it apart are sewn one after the next, each
+    /// row that starts too near where the last ended starting a little
+    /// way in, far enough for the turn (see [`FillParams::passes`]);
+    /// closer ones are sewn every third (or fourth…) row one way and the
+    /// rows between on the way back: the same needle points, with turns
+    /// three (or four…) rows long.
     pub min_stitch: f64,
     /// The point the rows, and the needle points along them, are laid out
     /// from (see [`crate::svg::Shape::origin`]): shapes with one origin
@@ -48,6 +51,24 @@ pub struct FillParams {
     /// and `pattern` is left out (its points are worked out for rows on
     /// the grid).
     pub fade: f64,
+}
+
+impl FillParams {
+    /// How many passes the rows are sewn in: one, row after row, where
+    /// they're at least half the shortest stitch apart (a turn too short
+    /// is made long enough by starting the next row a little way in: by
+    /// under the pull compensation that takes rows past the outline, on
+    /// the usual settings, so it still reaches it); for rows closer than
+    /// that, as many as it takes for a turn to be long enough. (Passes end
+    /// where they began, so a fill in passes isn't sewn toward its end
+    /// point, and the planner cuts more.)
+    pub fn passes(&self) -> usize {
+        if self.spacing > 0.0 && self.min_stitch > 2.0 * self.spacing {
+            (self.min_stitch / self.spacing).ceil() as usize
+        } else {
+            1
+        }
+    }
 }
 
 /// How much of the full stitching is left `t` of the way across a fill that
@@ -308,7 +329,7 @@ fn sections_sewn(
     };
 
     // The rows are sewn one after the next (not in passes: see `min_stitch`).
-    let one_pass = !(p.min_stitch > p.spacing && p.spacing > 0.0);
+    let one_pass = p.passes() == 1;
 
     // Group intervals into sections: an interval continues a section when it is
     // the only overlap of that section's last interval (and vice versa).
@@ -486,11 +507,7 @@ fn sections_sewn(
             let mut pts: Polyline = Vec::with_capacity(rows.len() * 4);
             // The order the rows are sewn in: as they come, or in `skip`
             // passes of every `skip`th row, there and back.
-            let skip = if p.min_stitch > p.spacing && p.spacing > 0.0 {
-                (p.min_stitch / p.spacing).ceil() as usize
-            } else {
-                1
-            };
+            let skip = p.passes();
             let mut order: Vec<usize> = Vec::with_capacity(rows.len());
             for pass in 0..skip.min(rows.len()) {
                 let at = order.len();
@@ -517,7 +534,33 @@ fn sections_sewn(
                 let off = (r.k.rem_euclid(stagger)) as f64 * p.len / stagger as f64;
                 let (xs, xe) = if forward { (r.xa, r.xb) } else { (r.xb, r.xa) };
                 let start = P::new(xs, r.y);
+                let xs_row = needles(r, off);
+                // (Which way along its line this row goes.)
+                let dir = if xe >= xs { 1.0 } else { -1.0 };
+                // A row starting too near where the last ended (rows closer
+                // together than the shortest stitch, at an edge square to
+                // them): it starts a little way in, just far enough for
+                // the turn to be a stitch, where its row is long enough
+                // and its first needle point is still a stitch beyond.
+                let inward = pts.last().copied().and_then(|prev| {
+                    if prev.dist(start) >= p.min_stitch {
+                        return None;
+                    }
+                    let dy = (start.y - prev.y).abs();
+                    let need = (p.min_stitch * p.min_stitch - dy * dy).max(0.0).sqrt();
+                    // (A hundredth of a unit over: the turn still a
+                    // stitch once the file rounds it, see `formats`.)
+                    let t = (need - (start.x - prev.x) * dir).max(0.0) + 1e-2;
+                    let moved = P::new(xs + dir * t, r.y);
+                    let next = if dir > 0.0 { xs_row.first() } else { xs_row.last() }
+                        .map_or(xe, |&x| x);
+                    ((next - moved.x) * dir >= p.min_stitch
+                        && t <= 0.25 * (xe - xs).abs()
+                        && moved.dist(prev) >= p.min_stitch)
+                        .then_some(moved)
+                });
                 match pts.last().copied() {
+                    Some(_) if let Some(moved) = inward => pts.push(moved),
                     // The last row ended too near for a stitch between
                     // (a pass of one row, or rows that meet at a shape's
                     // tip): one needle point turns the corner, whichever
@@ -604,7 +647,6 @@ fn sections_sewn(
                     }
                     pts.push(q);
                 };
-                let xs_row = needles(r, off);
                 if forward {
                     xs_row.iter().for_each(|&x| push(P::new(x, r.y)));
                 } else {
@@ -1539,10 +1581,10 @@ mod tests {
         // stem's, down to its foot.
         assert!(pts.iter().any(|q| q.x < 1.0) && pts.iter().any(|q| q.x > 299.0));
         assert!(pts.iter().any(|q| q.y > 195.0));
-        // In passes (a shortest stitch longer than the rows are apart) the
-        // turns skip rows, and the two stay separate, as before.
+        // In passes (a shortest stitch over twice as long as the rows are
+        // apart) the turns skip rows, and the two stay separate, as before.
         let passes = FillParams {
-            min_stitch: 4.0,
+            min_stitch: 6.0,
             ..params()
         };
         assert_eq!(tatami(&t, FillRule::NonZero, &passes).len(), 2);
@@ -1561,19 +1603,20 @@ mod tests {
             k.dedup();
             k
         };
-        // 0.4 mm over 0.25 mm rows: every second row, then the rows
-        // between. 0.4 mm over 0.15 mm rows: three passes.
-        for (spacing, passes) in [(2.5, 2.0), (1.5, 3.0)] {
+        // 0.6 mm over 0.25 mm rows, and 0.4 mm over 0.15 mm rows: three
+        // passes. (Over twice as far as the rows are apart: closer, they're
+        // sewn row after row; below.)
+        for (spacing, min, passes) in [(2.5, 6.0, 3.0), (1.5, 4.0, 3.0)] {
             let mut p = params();
             p.spacing = spacing;
             let plain = tatami(&sq, FillRule::NonZero, &p).remove(0);
-            p.min_stitch = 4.0;
+            p.min_stitch = min;
             let s = tatami(&sq, FillRule::NonZero, &p).remove(0);
             let shortest = s
                 .windows(2)
                 .map(|w| w[0].dist(w[1]))
                 .fold(f64::INFINITY, f64::min);
-            assert!(shortest >= 4.0 - 1e-9, "{spacing}: a {shortest} stitch");
+            assert!(shortest >= min - 1e-9, "{spacing}: a {shortest} stitch");
             assert_eq!(
                 sorted(&s),
                 sorted(&plain),
@@ -1596,6 +1639,29 @@ mod tests {
         let mut p = params();
         p.min_stitch = 2.5;
         assert_eq!(tatami(&sq, FillRule::NonZero, &p).remove(0), usual);
+        // Closer, but at least half of it apart (0.3 mm over 0.25 mm rows:
+        // the usual shortest stitch over the usual rows): row after row,
+        // each row that would turn too short starting a little way in.
+        // No stitch is short, and every row starts and ends within a
+        // shortest stitch of the outline.
+        for min in [3.0, 4.0, 5.0] {
+            let mut p = params();
+            p.min_stitch = min;
+            assert_eq!(p.passes(), 1);
+            let s = tatami(&sq, FillRule::NonZero, &p).remove(0);
+            let shortest = s.windows(2).map(|w| w[0].dist(w[1])).fold(f64::INFINITY, f64::min);
+            assert!(shortest >= min - 1e-9, "{min}: a {shortest} stitch");
+            assert!(s.windows(2).all(|w| w[0].dist(w[1]) <= 30.0 + 1e-6), "{min}");
+            for k in 0..40 {
+                let y = (k as f64 + 0.5) * 2.5;
+                let on: Vec<f64> = s.iter().filter(|q| (q.y - y).abs() < 1e-6).map(|q| q.x).collect();
+                let (lo, hi) = on.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+                assert!(lo <= min && hi >= 100.0 - min, "{min}: row {k} from {lo} to {hi}");
+            }
+            // (Half the rows are sewn to the outline itself each side.)
+            let at = |x: f64| s.iter().filter(|q| (q.x - x).abs() < 1e-6).count();
+            assert!(at(0.0) >= 20 && at(100.0) >= 20, "{min}: {} {}", at(0.0), at(100.0));
+        }
         // A section of one row, or two, has nowhere to go but the next row.
         let mut p = params();
         p.min_stitch = 4.0;
@@ -1625,9 +1691,9 @@ mod tests {
         p.pull = 3.0;
         let plain = tatami(&stem, FillRule::NonZero, &p);
         assert_eq!(plain.len(), 1);
-        // With a shortest stitch longer than the rows are apart, every row
-        // is still sewn from one side to the other.
-        p.min_stitch = 4.0;
+        // With a shortest stitch over twice as long as the rows are apart
+        // (in passes), every row is still sewn from one side to the other.
+        p.min_stitch = 7.0;
         let s = tatami(&stem, FillRule::NonZero, &p).remove(0);
         for k in 0..13 {
             let y = (k as f64 + 0.5) * 3.0;
@@ -1639,15 +1705,28 @@ mod tests {
                 );
             }
         }
-        assert!(s.windows(2).all(|w| w[0].dist(w[1]) >= 4.0 - 1e-9));
+        assert!(s.windows(2).all(|w| w[0].dist(w[1]) >= 7.0 - 1e-9));
         // And the way from one pass to the next keeps to the stem's side.
         assert!(s.iter().all(|q| q.x >= -3.0 - 1e-6 && q.x <= 19.0 + 1e-6));
         assert!(
             s.windows(2)
                 .filter(|w| (w[0].x - w[1].x).abs() < 1e-6)
-                .all(|w| (w[0].y - w[1].y).abs() <= 9.0 + 1e-6),
-            "no stitch up the side longer than three rows"
+                .all(|w| (w[0].y - w[1].y).abs() <= 15.0 + 1e-6),
+            "no stitch up the side longer than five rows (a pass's turns are three)"
         );
+        // Longer than the rows are apart, but not twice: one section, row
+        // after row, no stitch short, each row from within a shortest
+        // stitch of one side to within one of the other.
+        p.min_stitch = 4.0;
+        let s = tatami(&stem, FillRule::NonZero, &p);
+        assert_eq!(s.len(), 1);
+        assert!(s[0].windows(2).all(|w| w[0].dist(w[1]) >= 4.0 - 1e-9));
+        for k in 0..13 {
+            let y = (k as f64 + 0.5) * 3.0;
+            let on: Vec<f64> = s[0].iter().filter(|q| (q.y - y).abs() < 1e-6).map(|q| q.x).collect();
+            let (lo, hi) = on.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
+            assert!(lo <= -3.0 + 4.0 && hi >= 19.0 - 4.0, "row {k} from {lo} to {hi}");
+        }
     }
 
     #[test]

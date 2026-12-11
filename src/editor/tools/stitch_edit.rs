@@ -289,6 +289,27 @@ impl Workspace {
         };
     }
 
+    /// In the stitches being edited, pick the needle points at `points`
+    /// (an issue's place, to put right by hand; after the tool the mode
+    /// asks for is in hand, which lets points go). False if no stitches
+    /// are being edited.
+    pub fn pick_stitch_points(&mut self, ed: &mut Editor, points: &[P]) -> bool {
+        if self.view_tools.stitch_edit.is_none() {
+            return false;
+        }
+        if let Some(Some(path)) = self.stitch_edit_path(ed) {
+            self.path_edit.selected.clear();
+            for (s, sp) in path.iter().enumerate() {
+                for (k, a) in sp.anchors.iter().enumerate() {
+                    if points.iter().any(|q| q.dist(a.p) < 0.5) {
+                        self.path_edit.selected.push((s, k));
+                    }
+                }
+            }
+        }
+        true
+    }
+
     /// Hand the point tools the underlay and the thread carried under the
     /// object with the stitching on top, or the stitching on top alone.
     pub fn show_stitch_underlay(&mut self, all: bool) {

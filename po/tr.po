@@ -299,7 +299,7 @@ msgstr "Tümünün Kilidini Aç"
 msgid "Hide"
 msgstr "Gizle"
 
-#: src/studio/commands.rs src/studio/native_menu.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "Tümünü Göster"
 
@@ -508,6 +508,10 @@ msgid "Simplify Design…"
 msgstr "Tasarımı Basitleştir…"
 
 #: src/studio/commands.rs
+msgid "Fix Issues"
+msgstr "Sorunları düzelt"
+
+#: src/studio/commands.rs
 msgid "Test Swatches…"
 msgstr "Deneme Örnekleri…"
 
@@ -551,7 +555,7 @@ msgstr "Hizala"
 msgid "Left"
 msgstr "Sol"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Orta"
 
@@ -587,7 +591,7 @@ msgstr "Sığacak Şekilde Yakınlaştır"
 msgid "Actual Size"
 msgstr "Gerçek Boyut"
 
-#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Şekiller"
 
@@ -1162,6 +1166,94 @@ msgstr "Yıldız"
 #: src/studio/shapes.rs
 msgid "Line"
 msgstr "Çizgi"
+
+#: src/limits.rs
+msgid "Narrowest satin"
+msgstr "En dar saten"
+
+#: src/limits.rs
+msgid "Satins narrower than this on average are better as Run, and under it in places they sew thin and ragged. How narrow a column still sews cleanly depends on your fabric and thread. 0 never warns."
+msgstr "Ortalama genişliği bundan dar satenler Düz Dikiş olarak daha iyidir; yer yer bunun altına düştükleri yerlerde ince ve düzensiz dikilir. Bir sütunun ne kadar dar olup hâlâ temiz dikileceği kumaşa ve ipliğe bağlıdır. 0 hiç uyarmaz."
+
+#: src/limits.rs
+msgid "Widest satin"
+msgstr "En geniş saten"
+
+#: src/limits.rs
+msgid "Satin stitches longer than this, not split, get loose and snag."
+msgstr "Bundan uzun ve bölünmemiş saten dikişleri gevşer ve takılır."
+
+#: src/limits.rs
+msgid "Smallest fill"
+msgstr "En küçük dolgu"
+
+#: src/limits.rs
+msgid "Fills smaller than this across are too small to fill: Run or bigger."
+msgstr "Bir uçtan öbürüne bundan küçük dolgular doldurulamayacak kadar küçüktür: Düz Dikiş yapın ya da büyütün."
+
+#: src/limits.rs
+msgid "Narrowest fill"
+msgstr "En dar dolgu"
+
+#: src/limits.rs
+msgid "Fills narrower than this that could sew as a satin look cleaner as one."
+msgstr "Bundan dar olup saten olarak dikilebilecek dolgular saten olarak daha temiz görünür."
+
+#: src/limits.rs
+msgid "Smallest letters"
+msgstr "En küçük harf"
+
+#: src/limits.rs
+msgid "Lettering sewn as fill with letters shorter than this won't read: Satin, or taller."
+msgstr "Dolgu olarak dikilen yazıda bundan kısa harfler okunmaz: Saten yapın ya da büyütün."
+
+#: src/limits.rs
+msgid "Narrowest gap"
+msgstr "En dar boşluk"
+
+#: src/limits.rs
+msgid "Holes and gaps in a fill narrower than this close up when sewn."
+msgstr "Bir dolgudaki bundan dar delik ve boşluklar dikilince kapanır."
+
+#: src/limits.rs src/studio/chrome.rs
+msgid "Thread"
+msgstr "İplik"
+
+#: src/limits.rs
+msgid "Longest jump"
+msgstr "En uzun atlama"
+
+#: src/limits.rs
+msgid "Jumps longer than this with no trim before them leave thread lying loose."
+msgstr "Bundan uzun olup öncesinde iplik kesme olmayan atlamalar ipliği gevşek bırakır."
+
+#: src/limits.rs
+msgid "Shortest piece"
+msgstr "En kısa parça"
+
+#: src/limits.rs
+msgid "Thread between two cuts shorter than this is a piece a trimmer can miss."
+msgstr "İki kesme arasında bundan kısa kalan iplik, kesicinin kaçırabileceği bir parçadır."
+
+#: src/limits.rs
+msgid "Thickest thread"
+msgstr "En fazla iplik"
+
+#: src/limits.rs
+msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
+msgstr "Bir milimetrekarede bundan fazla iplik üst üste yığılır: 20, yaklaşık dört kat satendir."
+
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+msgid "Hoop"
+msgstr "Kasnak"
+
+#: src/limits.rs
+msgid "Room at edge"
+msgstr "Kenar payı"
+
+#: src/limits.rs
+msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
+msgstr "Baskı ayağı çerçeveye çarpmasın diye tasarımla kasnağın kenarı arasında bırakılacak boşluk."
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1990,7 +2082,7 @@ msgstr "Ekran ölçeği"
 msgid "Stitches drawn by"
 msgstr "Dikişleri çizen"
 
-#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Machine"
 msgstr "Makine"
 
@@ -2002,7 +2094,7 @@ msgstr "Dil"
 msgid "Recent"
 msgstr "Son"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
 msgid "Name"
 msgstr "Ad"
 
@@ -2469,6 +2561,42 @@ msgid "Eyedropper: {n} object given the thread and stitch settings."
 msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
 msgstr[0] "Damlalık: {n} nesneye iplik ve dikiş ayarları verildi."
 msgstr[1] "Damlalık: {n} nesneye iplik ve dikiş ayarları verildi."
+
+#: src/editor/tools/fix.rs
+msgid "{what}. It's still an issue: try another fix."
+msgstr "{what}. Sorun sürüyor: başka bir düzeltme deneyin."
+
+#: src/editor/tools/fix.rs
+msgid "Fixed: {what}."
+msgstr "Düzeltildi: {what}."
+
+#: src/editor/tools/fix.rs
+msgid "That changes nothing here, so it was taken back. Try another fix."
+msgstr "Bu burada bir şey değiştirmiyor, bu yüzden geri alındı. Başka bir düzeltme deneyin."
+
+#: src/editor/tools/fix.rs
+msgid "That fix made the design worse, so it was taken back."
+msgstr "Bu düzeltme tasarımı kötüleştirdi, bu yüzden geri alındı."
+
+#: src/editor/tools/fix.rs
+msgid "Nothing to fix there by itself."
+msgstr "Orada kendiliğinden düzeltilecek bir şey yok."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Nothing Fix Issues can fix by itself."
+msgstr "“Sorunları düzelt”in kendi başına düzeltebileceği bir şey yok."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue."
+msgid_plural "Fixed {n} issues."
+msgstr[0] "{n} sorun düzeltildi."
+msgstr[1] "{n} sorun düzeltildi."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue; {left} left that need a closer look."
+msgid_plural "Fixed {n} issues; {left} left that need a closer look."
+msgstr[0] "{n} sorun düzeltildi; {left} tanesine daha yakından bakmak gerekiyor."
+msgstr[1] "{n} sorun düzeltildi; {left} tanesine daha yakından bakmak gerekiyor."
 
 #: src/editor/tools/lasso.rs
 msgid "{n} needle point selected."
@@ -3277,6 +3405,10 @@ msgid "Tidying"
 msgstr "Toparlıyor"
 
 #: src/studio/agent.rs
+msgid "Fixing issues"
+msgstr "Sorunlar düzeltiliyor"
+
+#: src/studio/agent.rs
 msgid "Opening"
 msgstr "Açıyor"
 
@@ -3710,6 +3842,14 @@ msgstr "Menü çubuğu kullanılamıyor: {error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "Bir SVG açın (ya da pencereye bırakın)."
 
+#: src/studio/app.rs src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "Okunuyor: {file}…"
+
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
+msgid "Couldn't read {file}: {error}"
+msgstr "{file} okunamadı: {error}"
+
 #: src/studio/app.rs
 msgid "{file} is open in this tab."
 msgstr "{file} bu sekmede açık."
@@ -3823,10 +3963,6 @@ msgstr[1] "{n} katman gruplarından çıkarıldı."
 #: src/studio/app.rs
 msgid "Couldn't ungroup: {error}"
 msgstr "Grup çözülemedi: {error}"
-
-#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
-msgid "Couldn't read {file}: {error}"
-msgstr "{file} okunamadı: {error}"
 
 #: src/studio/app.rs
 msgid "Placed {file} ({n} object)."
@@ -4048,6 +4184,106 @@ msgstr "Okunamıyor: {why}"
 msgid "Can't be read"
 msgstr "Okunamıyor"
 
+#: src/studio/check_limits.rs
+msgid "Where Issues draws the line, for every design: what's past a limit is listed in Issues, and Fix Issues fixes it. Limits never change a stitch. Set them to what sews cleanly on your machine, fabric and thread."
+msgstr "Sorunlar’ın her tasarım için sınırı çektiği yer: bir sınırı aşan her şey Sorunlar’da listelenir ve Sorunları düzelt onu düzeltir. Sınırlar hiçbir dikişi değiştirmez. Bunları makinenizde, kumaşınızda ve ipliğinizde temiz dikilen değerlere ayarlayın."
+
+#: src/studio/check_limits.rs
+msgid "usually {value}"
+msgstr "genelde {value}"
+
+#: src/studio/check_limits.rs src/studio/personalise.rs
+msgid "None chosen"
+msgstr "Seçilmedi"
+
+#: src/studio/check_limits.rs
+msgid "Longest stitch"
+msgstr "En uzun dikiş"
+
+#: src/studio/check_limits.rs
+msgid "{length} ({format} files)"
+msgstr "{length} ({format} dosyaları)"
+
+#: src/studio/check_limits.rs
+msgid "{length} (the usual)"
+msgstr "{length} (olağan)"
+
+#: src/studio/check_limits.rs
+msgid "Stitches longer than this are more than the machine sews as one. It comes from the file format your machine sews."
+msgstr "Bundan uzun dikişler, makinenin tek seferde dikebileceğinden fazladır. Makinenizin diktiği dosya biçiminden gelir."
+
+#: src/studio/check_limits.rs
+msgid "Shortest stitch"
+msgstr "En kısa dikiş"
+
+#: src/studio/check_limits.rs
+msgid "No stitch is sewn shorter than this: your machine's Min stitch, in Settings › Machines."
+msgstr "Hiçbir dikiş bundan kısa dikilmez: makinenizin En kısa dikiş değeri, Ayarlar › Makineler’de."
+
+#: src/studio/check_limits.rs
+msgid "These come from your machine, in Settings › Machines."
+msgstr "Bunlar makinenizden gelir, Ayarlar › Makineler’de."
+
+#: src/studio/check_limits.rs
+msgid "Limits File"
+msgstr "Sınır Dosyası"
+
+#: src/studio/check_limits.rs
+msgid "My limits"
+msgstr "Sınırlarım"
+
+#: src/studio/check_limits.rs
+msgid "What these limits are called in the file they're exported to: your shop's name, say."
+msgstr "Bu sınırların dışa aktarıldıkları dosyadaki adı: örneğin dükkânınızın adı."
+
+#: src/studio/check_limits.rs
+msgid "Import…"
+msgstr "İçe Aktar…"
+
+#: src/studio/check_limits.rs
+msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
+msgstr "Bir dikiş sınırları dosyasındaki (.json) sınırlarla denetle: bir dükkânın ya da başka bir bilgisayardan kendi dosyanız."
+
+#: src/studio/check_limits.rs
+msgid "Export…"
+msgstr "Dışa Aktar…"
+
+#: src/studio/check_limits.rs
+msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
+msgstr "Bu sınırları ve makinenizinkileri, sizin için dijitalleştiren kişiye vermek üzere bir dikiş sınırları dosyasına yaz."
+
+#: src/studio/check_limits.rs src/studio/dock.rs
+msgid "Reset to Defaults"
+msgstr "Varsayılanlara Sıfırla"
+
+#: src/studio/check_limits.rs
+msgid "Put every limit back to what it usually is"
+msgstr "Her sınırı olağan değerine döndür"
+
+#: src/studio/check_limits.rs
+msgid "A limits file is plain JSON (the stitch-limits format). zigzag check --limits FILE checks a design against one."
+msgstr "Sınır dosyası düz JSON’dur (stitch-limits biçimi). zigzag check --limits DOSYA bir tasarımı ona göre denetler."
+
+#: src/studio/check_limits.rs
+msgid "Stitch Limits"
+msgstr "Dikiş Sınırları"
+
+#: src/studio/check_limits.rs
+msgid "Checking by {name}'s limits."
+msgstr "{name} sınırlarıyla denetleniyor."
+
+#: src/studio/check_limits.rs
+msgid "Couldn't read {file}: {error}."
+msgstr "{file} okunamadı: {error}."
+
+#: src/studio/check_limits.rs
+msgid "Exported the limits to {file}."
+msgstr "Sınırlar dışa aktarıldı: {file}."
+
+#: src/studio/check_limits.rs
+msgid "Couldn't write {file}: {error}."
+msgstr "{file} yazılamadı: {error}."
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Katmanları Göster veya Gizle"
@@ -4174,10 +4410,6 @@ msgid "Playback speed"
 msgstr "Oynatma hızı"
 
 #: src/studio/chrome.rs
-msgid "Thread"
-msgstr "İplik"
-
-#: src/studio/chrome.rs
 msgid "~{minutes} min"
 msgstr "~{minutes} dk"
 
@@ -4204,16 +4436,66 @@ msgstr[0] "{n} sorun"
 msgstr[1] "{n} sorun"
 
 #: src/studio/chrome.rs
-msgid "Fix"
-msgstr "Düzelt"
+msgid "Issues menu"
+msgstr "Sorunlar menüsü"
 
 #: src/studio/chrome.rs
-msgid "Ask {agent} to fix these in the design"
-msgstr "{agent} ajanından bunları tasarımda düzeltmesini isteyin"
+msgid "Auto-Fix All"
+msgstr "Tümünü otomatik düzelt"
+
+#: src/studio/chrome.rs
+msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
+msgstr "Her sorunun ilk düzeltmesini, mavi olanı uygular. Tek geri alma adımı; işe yaramayan düzeltme geri alınır"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Hide All"
+msgstr "Tümünü Gizle"
+
+#: src/studio/chrome.rs
+msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "Bu tasarımda listelenen tüm sorunları gizle: Sorunları düzelt ve ajanlar onlara dokunmaz"
+
+#: src/studio/chrome.rs
+msgid "Show Hidden ({n})"
+msgstr "Gizlenenleri göster ({n})"
+
+#: src/studio/chrome.rs
+msgid "List the issues hidden in this design too, greyed, each with Unhide"
+msgstr "Bu tasarımda gizlenen sorunları da gri olarak listele; her biri Göster ile"
+
+#: src/studio/chrome.rs
+msgid "Unhide {n} Issue"
+msgid_plural "Unhide {n} Issues"
+msgstr[0] "{n} Sorunu Göster"
+msgstr[1] "{n} Sorunu Göster"
+
+#: src/studio/chrome.rs
+msgid "Checks Settings…"
+msgstr "Denetim Ayarları…"
+
+#: src/studio/chrome.rs
+msgid "Where Issues draws the line"
+msgstr "Sorunlar’ın sınırı çektiği yer"
+
+#: src/studio/chrome.rs src/studio/issue_spot.rs
+msgid "Fixing issues…"
+msgstr "Sorunlar düzeltiliyor…"
+
+#: src/studio/chrome.rs
+msgid "Fix All"
+msgstr "Tümünü düzelt"
 
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "Ajan çalışıyor"
+
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent}"
+msgstr "Sor: {agent}"
+
+#: src/studio/chrome.rs
+msgid "Ask {agent} to fix these in the design"
+msgstr "{agent} ajanından bunları tasarımda düzeltmesini isteyin"
 
 #: src/studio/chrome.rs src/studio/dock.rs
 msgid "Collapse to icons"
@@ -4276,12 +4558,12 @@ msgid "Stitch settings copied. Select other objects and Paste Stitch Settings."
 msgstr "Dikiş ayarları kopyalandı. Başka nesneler seçip Dikiş Ayarlarını Yapıştır’ı kullanın."
 
 #: src/studio/commands.rs
-msgid "No heavy spots: at most {peak} stitches per mm²."
-msgstr "Aşırı yoğun nokta yok: en fazla mm² başına {peak} dikiş."
+msgid "Nothing thick: at most {peak} mm of thread a square millimetre."
+msgstr "Kalın yer yok: milimetrekarede en fazla {peak} mm iplik."
 
 #: src/studio/commands.rs
-msgid "Yellow to red: {heavy} to {too_heavy} stitches per mm² and up (peak {peak}). Two fills on top of each other, or dense satin over fill, get there."
-msgstr "Sarıdan kırmızıya: mm² başına {heavy} ile {too_heavy} ve üzeri dikiş (en yüksek {peak}). Üst üste iki dolgu ya da dolgu üzerinde yoğun saten bu düzeye ulaşır."
+msgid "Yellow: over {thick} mm of thread a square millimetre, {yellow}% of the stitching. Red: over {piled}, where Issues says it piles up, {red}% (most {peak})."
+msgstr "Sarı: milimetrekarede {thick} mm'den fazla iplik, işlemenin %{yellow}'i. Kırmızı: {piled}'den fazla, Sorunlar'ın ipliğin yığıldığını söylediği yer, %{red} (en çok {peak})."
 
 #: src/studio/crash.rs
 msgid "Crash logs are kept in {folder}."
@@ -4957,6 +5239,52 @@ msgid "No problems found."
 msgstr "Sorun bulunamadı."
 
 #: src/studio/dock.rs
+msgid "No problems found ({n} hidden)."
+msgid_plural "No problems found ({n} hidden)."
+msgstr[0] "Sorun bulunamadı ({n} gizli)."
+msgstr[1] "Sorun bulunamadı ({n} gizli)."
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Design"
+msgstr "Tasarım"
+
+#: src/studio/dock.rs
+msgid "Adjust Limit"
+msgstr "Sınırı ayarla"
+
+#: src/studio/dock.rs
+msgid "{name}: {value}. Change where the checks draw the line, in Settings › Checks"
+msgstr "{name}: {value}. Denetimlerin sınırı nereye çizdiğini Ayarlar › Denetimler’de değiştir"
+
+#: src/studio/dock.rs
+msgid "About Issue"
+msgstr "Sorun hakkında"
+
+#: src/studio/dock.rs
+msgid "What this is and how to fix it, on zigzag.diy"
+msgstr "Bu nedir ve nasıl düzeltilir, zigzag.diy’de"
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent} to fix this in the design"
+msgstr "{agent} uygulamasından tasarımda bunu düzeltmesini iste"
+
+#: src/studio/dock.rs
+msgid "View Issue"
+msgstr "Sorunu göster"
+
+#: src/studio/dock.rs
+msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
+msgstr "Tuvalde göster: sorun vurgulanır, gerisi soluklaşır"
+
+#: src/studio/dock.rs
+msgid "Unhide"
+msgstr "Göster"
+
+#: src/studio/dock.rs
+msgid "List this issue again"
+msgstr "Bu sorunu yeniden listele"
+
+#: src/studio/dock.rs
 msgid "Issue: {name}"
 msgstr "Sorun: {name}"
 
@@ -5361,6 +5689,10 @@ msgstr "Kaplama"
 msgid "Satin cover width"
 msgstr "Saten kaplama genişliği"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
+msgstr "Kaplamanın kesik kenara göre yeri: 50'nin altı daha dışarıda, üstü daha içeride. Ham kenarı ve teyeli her zaman örter"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Alt dikiş"
@@ -5424,10 +5756,6 @@ msgstr "Üçlü"
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "Bu nesne dikilmeyecek."
-
-#: src/studio/dock.rs
-msgid "Reset to Defaults"
-msgstr "Varsayılanlara Sıfırla"
 
 #: src/studio/dock.rs
 msgid "Back to the fabric's defaults for this stitch type"
@@ -5497,10 +5825,6 @@ msgstr "Nesnenin dikişe başlaması gereken yerde anahattını tıklayın. Esc 
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Nesnenin bitmesi gereken yerde anahattını tıklayın. Esc iptal eder."
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Hoop"
-msgstr "Kasnak"
 
 #: src/studio/dock.rs
 msgctxt "hoop"
@@ -5617,7 +5941,7 @@ msgstr "Düz dolguya dön"
 msgid "Take the motif off (it stops sewing)"
 msgstr "Motifi kaldır (dikilmez olur)"
 
-#: src/studio/dock.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
 msgid "Remove"
 msgstr "Kaldır"
 
@@ -5782,6 +6106,94 @@ msgstr "Ajan çalışıyor: bitince önceki bir sohbeti açın."
 #: src/studio/history.rs
 msgid "This chat was with {agent}: {now} will start a new session from here."
 msgstr "Bu sohbet {agent} ile yapılmıştı: {now} buradan yeni bir oturum başlatacak."
+
+#: src/studio/issue_spot.rs
+msgid "Use Run"
+msgstr "Düz Dikiş kullan"
+
+#: src/studio/issue_spot.rs
+msgid "Use Satin"
+msgstr "Saten kullan"
+
+#: src/studio/issue_spot.rs
+msgid "Use Fill"
+msgstr "Dolgu kullan"
+
+#: src/studio/issue_spot.rs
+msgid "Fix"
+msgstr "Düzelt"
+
+#: src/studio/issue_spot.rs
+msgid "Split Stitches"
+msgstr "Dikişleri böl"
+
+#: src/studio/issue_spot.rs
+msgid "Join Tiny Stitches"
+msgstr "Küçük dikişleri birleştir"
+
+#: src/studio/issue_spot.rs
+msgid "Short Stitches"
+msgstr "Kısa dikişler"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Overlaps"
+msgstr "Örtüşmeleri kaldır"
+
+#: src/studio/issue_spot.rs
+msgid "Cut Thread"
+msgstr "İpliği kes"
+
+#: src/studio/issue_spot.rs
+msgid "Turn"
+msgstr "Döndür"
+
+#: src/studio/issue_spot.rs
+msgid "Bigger Hoop"
+msgstr "Daha büyük kasnak"
+
+#: src/studio/issue_spot.rs
+msgid "{n}% Bigger"
+msgstr "%{n} büyüt"
+
+#: src/studio/issue_spot.rs
+msgid "Widen"
+msgstr "Genişlet"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "Bağla"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Pieces"
+msgstr "Parçaları kaldır"
+
+#: src/studio/issue_spot.rs
+msgid "Shrink to Fit"
+msgstr "Sığacak kadar küçült"
+
+#: src/studio/issue_spot.rs
+msgid "The design was changed while its issues were being fixed, so the fixes weren't made."
+msgstr "Sorunlar düzeltilirken tasarım değişti, bu yüzden düzeltmeler uygulanmadı."
+
+#: src/studio/issue_spot.rs
+msgid "drag or delete the picked points"
+msgstr "seçili noktaları sürükleyin veya silin"
+
+#: src/studio/issue_spot.rs src/studio/simplify.rs
+msgid "{n} of {total}"
+msgstr "{n} / {total}"
+
+#: src/studio/issue_spot.rs
+msgid "Previous"
+msgstr "Önceki"
+
+#: src/studio/issue_spot.rs
+msgid "Next"
+msgstr "Sonraki"
+
+#: src/studio/issue_spot.rs src/studio/threads.rs
+msgid "Close (Esc)"
+msgstr "Kapat (Esc)"
 
 #: src/studio/layout.rs
 msgid "W"
@@ -6646,14 +7058,6 @@ msgstr "Makineden. Değiştirmek için Ayarlar’da makineyi değiştirin."
 msgid "My Machines"
 msgstr "Makinelerim"
 
-#: src/studio/machines.rs
-msgid "Narrow satin"
-msgstr "Dar saten"
-
-#: src/studio/machines.rs
-msgid "Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."
-msgstr "Ortalama bundan dar satenler, Düz Dikiş öneren bir uyarı alır. Bir sütunun ne kadar darken hâlâ temiz dikildiği kumaşınıza ve ipliğinize bağlıdır: size uyan değere ayarlayın (0 hiç uyarmaz). Dikişleri değiştirmez."
-
 #: src/studio/mcp_chip.rs
 msgid "{s} s ago"
 msgstr "{s} sn önce"
@@ -6725,10 +7129,6 @@ msgstr "Adres"
 #: src/studio/mcp_chip.rs
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP, yalnızca bu Mac’te. Ajanlar öndeki sekmeyi düzenler; her çağrı tek bir geri alma adımıdır."
-
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "Bağla"
 
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
@@ -7091,10 +7491,6 @@ msgstr "Klasör"
 #: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
 msgstr "Seç…"
-
-#: src/studio/personalise.rs
-msgid "None chosen"
-msgstr "Seçilmedi"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7539,6 +7935,10 @@ msgstr "Makineler"
 #: src/studio/settings.rs
 msgid "General"
 msgstr "Genel"
+
+#: src/studio/settings.rs
+msgid "Checks"
+msgstr "Denetimler"
 
 #: src/studio/settings.rs
 msgid "Default: {name}"
@@ -8545,6 +8945,26 @@ msgstr "{description} (hata {code})"
 msgid "This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases."
 msgstr "ZigZag'ın bu kopyası kaynak koddan derlendi, bu yüzden zigzag.diy'ye bağlanmaz. Paylaşma, oturum açma ve Buluttaki Tasarımlar ZigZag'ın resmi sürümlerinde var."
 
+#: src/studio/share.rs
+msgid "Taken down after reports: others can't see it"
+msgstr "Şikâyetler üzerine kaldırıldı: başkaları göremez"
+
+#: src/studio/share.rs
+msgid "Anyone can find it, and search engines list it."
+msgstr "Herkes bulabilir ve arama motorları listeler."
+
+#: src/studio/share.rs
+msgid "The link has expired"
+msgstr "Bağlantının süresi doldu"
+
+#: src/studio/share.rs
+msgid "Only with the link · {time_left}"
+msgstr "Yalnızca bağlantıyla · {time_left}"
+
+#: src/studio/share.rs
+msgid "Private: its page and links are off"
+msgstr "Özel: sayfası ve bağlantıları kapalı"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "Tasarım yazılamadı: {error}"
@@ -8582,10 +9002,6 @@ msgid "Your customer asked for changes to {name}: {message}"
 msgstr "Müşterin {name} için değişiklik istiyor: {message}"
 
 #: src/studio/share.rs
-msgid "The design's page"
-msgstr "Tasarımın sayfası"
-
-#: src/studio/share.rs
 msgid "Delete it from zigzag.diy?"
 msgstr "zigzag.diy’den silinsin mi?"
 
@@ -8594,20 +9010,16 @@ msgid "Keep"
 msgstr "Tut"
 
 #: src/studio/share.rs
+msgid "The design's page"
+msgstr "Tasarımın sayfası"
+
+#: src/studio/share.rs
+msgid "Saving…"
+msgstr "Kaydediliyor…"
+
+#: src/studio/share.rs
 msgid "Sharing…"
 msgstr "Paylaşılıyor…"
-
-#: src/studio/share.rs
-msgid "Not shared yet."
-msgstr "Henüz paylaşılmadı."
-
-#: src/studio/share.rs
-msgid "See an example"
-msgstr "Örneğe bak"
-
-#: src/studio/share.rs
-msgid "A shared design's page on zigzag.diy"
-msgstr "zigzag.diy'da paylaşılmış bir tasarımın sayfası"
 
 #: src/studio/share.rs
 msgid "Get Share Link"
@@ -8620,30 +9032,6 @@ msgstr "Yukarıdaki ayarlarla zigzag.diy’ye koy ve adresini kopyala"
 #: src/studio/share.rs
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "Paylaşan: {by}. Değiştirmek için Ayarlar › Hesap’ta o hesapla oturum açın."
-
-#: src/studio/share.rs
-msgid "Taken down after reports: others can't see it"
-msgstr "Şikâyetler üzerine kaldırıldı: başkaları göremez"
-
-#: src/studio/share.rs
-msgid "Public: anyone can find and open it"
-msgstr "Herkese açık: herkes bulup açabilir"
-
-#: src/studio/share.rs
-msgid "The link has expired"
-msgstr "Bağlantının süresi doldu"
-
-#: src/studio/share.rs
-msgid "Only with the link · {time_left}"
-msgstr "Yalnızca bağlantıyla · {time_left}"
-
-#: src/studio/share.rs
-msgid "Private: its page and links are off"
-msgstr "Özel: sayfası ve bağlantıları kapalı"
-
-#: src/studio/share.rs
-msgid "Saving…"
-msgstr "Kaydediliyor…"
 
 #: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
@@ -8658,60 +9046,12 @@ msgid "New link"
 msgstr "Yeni bağlantı"
 
 #: src/studio/share.rs
-msgid "Share"
-msgstr "Paylaş"
-
-#: src/studio/share.rs
-msgid "More"
-msgstr "Diğer"
-
-#: src/studio/share.rs
-msgid "Delete from zigzag.diy…"
-msgstr "zigzag.diy’den Sil…"
-
-#: src/studio/share.rs
-msgid "Shared from your account, {email}."
-msgstr "Hesabınızdan paylaşıldı: {email}."
-
-#: src/studio/share.rs
-msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
-msgstr "Hesapsız paylaşıldı, bu yüzden yalnızca bu bilgisayardan değiştirilebilir. Her yerden değiştirmek için Ayarlar › Hesap’ta oturum açın."
-
-#: src/studio/share.rs
-msgid "Who can see it"
-msgstr "Kimler görebilir"
-
-#: src/studio/share.rs
-msgid "Anyone"
-msgstr "Herkes"
-
-#: src/studio/share.rs
-msgid "Anyone with the link"
-msgstr "Bağlantıya sahip herkes"
-
-#: src/studio/share.rs
-msgid "Only you"
-msgstr "Yalnızca siz"
+msgid "The design"
+msgstr "Tasarım"
 
 #: src/studio/share.rs
 msgid "Link works"
 msgstr "Bağlantı süresi"
-
-#: src/studio/share.rs
-msgid "Not for a proof: it's only for the customer you send it to."
-msgstr "Prova için olmaz: yalnızca gönderdiğin müşteri görebilir."
-
-#: src/studio/share.rs
-msgid "Anyone can find it, and search engines list it."
-msgstr "Herkes bulabilir ve arama motorları listeler."
-
-#: src/studio/share.rs
-msgid "Only people you send it to. Forever, unless you choose a time."
-msgstr "Yalnızca gönderdiğiniz kişiler. Bir süre seçmedikçe süresiz."
-
-#: src/studio/share.rs
-msgid "Its page and links stop working."
-msgstr "Sayfası ve bağlantıları çalışmaz olur."
 
 #: src/studio/share.rs
 msgid "License"
@@ -8776,6 +9116,58 @@ msgstr "Müşterin için bir satır"
 #: src/studio/share.rs
 msgid "Add a line for your customer"
 msgstr "Müşterin için bir satır ekle"
+
+#: src/studio/share.rs
+msgid "Delete from zigzag.diy…"
+msgstr "zigzag.diy’den Sil…"
+
+#: src/studio/share.rs
+msgid "Share"
+msgstr "Paylaş"
+
+#: src/studio/share.rs
+msgid "More"
+msgstr "Diğer"
+
+#: src/studio/share.rs
+msgid "Anyone"
+msgstr "Herkes"
+
+#: src/studio/share.rs
+msgid "Anyone with the link"
+msgstr "Bağlantıya sahip herkes"
+
+#: src/studio/share.rs
+msgid "Only you"
+msgstr "Yalnızca siz"
+
+#: src/studio/share.rs
+msgid "Who can see it"
+msgstr "Kimler görebilir"
+
+#: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "Prova için olmaz: yalnızca gönderdiğin müşteri görebilir."
+
+#: src/studio/share.rs
+msgid "Only people you send it to. Forever, unless you choose a time."
+msgstr "Yalnızca gönderdiğiniz kişiler. Bir süre seçmedikçe süresiz."
+
+#: src/studio/share.rs
+msgid "Its page and links stop working."
+msgstr "Sayfası ve bağlantıları çalışmaz olur."
+
+#: src/studio/share.rs
+msgid "See an example"
+msgstr "Örneğe bak"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy'da paylaşılmış bir tasarımın sayfası"
+
+#: src/studio/share.rs
+msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
+msgstr "Hesapsız paylaşıldı, bu yüzden yalnızca bu bilgisayardan değiştirilebilir. Her yerden değiştirmek için Ayarlar › Hesap’ta oturum açın."
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8872,10 +9264,6 @@ msgstr "Bu kadar kalana dek en çok benzeyen iplikleri birleştir. Her çift dah
 #: src/studio/simplify.rs
 msgid "Threads to keep"
 msgstr "Kalacak iplikler"
-
-#: src/studio/simplify.rs
-msgid "{n} of {total}"
-msgstr "{n} / {total}"
 
 #: src/studio/simplify.rs
 msgid "all {total}"
@@ -9880,10 +10268,6 @@ msgstr[0] "{n} iplik {chart} kartelasına dönüştürüldü."
 msgstr[1] "{n} iplik {chart} kartelasına dönüştürüldü."
 
 #: src/studio/threads.rs
-msgid "Close (Esc)"
-msgstr "Kapat (Esc)"
-
-#: src/studio/threads.rs
 msgid "Select objects to choose their thread."
 msgstr "İpliklerini seçmek için nesne seçin."
 
@@ -9966,10 +10350,6 @@ msgstr[1] "{n} nesne {name} paletiyle eşlendi."
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Fotoğraf boyunca sıralar halinde tek iplik: koyu yerlerde geniş, açık yerlerde tek çizgi. Boyutunu veya bu ayarları Dikiş panelinde değiştirin, yeniden işlenir."
-
-#: src/studio/trace_ui.rs
-msgid "Reading {file}…"
-msgstr "Okunuyor: {file}…"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"

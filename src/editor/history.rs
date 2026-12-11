@@ -18,9 +18,19 @@ pub fn plan_changed(a: &Document, b: &Document) -> bool {
     a.plan_rev() != b.plan_rev()
         || a.offset != b.offset
         || a.name != b.name
-        || !docs_snap_eq(a, b)
+        || !docs_snap_eq_for_plan(a, b)
         || (a.shapes.iter().zip(&b.shapes).any(|(x, y)| x.label != y.label)
             && a.object_names() != b.object_names())
+}
+
+/// [`docs_snap_eq`], but for the plan: which issues are ignored is left out.
+fn docs_snap_eq_for_plan(a: &Document, b: &Document) -> bool {
+    a.settings.same_for_plan(&b.settings)
+        && a.shapes.len() == b.shapes.len()
+        && a.shapes
+            .iter()
+            .zip(&b.shapes)
+            .all(|(x, y)| x.uid == y.uid && x.color == y.color && x.params == y.params)
 }
 
 /// Zero-allocation snapshot-level equality between two `Document`s.
@@ -112,6 +122,7 @@ impl Editor {
                 self.stable = self.doc.clone();
                 self.dirty |= stitches_changed;
                 self.modified = true;
+                self.refilter_issues();
                 Ok(lost)
             }
             Err(e) => {
@@ -150,6 +161,7 @@ impl Editor {
         }
         self.dirty |= stitches_changed;
         self.modified = true;
+        self.refilter_issues();
         true
     }
 
@@ -265,6 +277,7 @@ impl Editor {
         self.planner.superseded();
         self.design = crate::design::Design::default();
         self.issues.clear();
+        self.ignored.clear();
         self.replans += 1;
         self.clear_memos();
         if self.heavy_to_plan() {
@@ -322,7 +335,7 @@ impl Editor {
             let issues = checks::check(
                 &self.doc.shapes,
                 &design,
-                &self.doc.plan_options(),
+                &self.plan_options(),
                 Some(self.doc.settings.hoop),
                 self.doc.settings.cloth,
             );
@@ -332,7 +345,7 @@ impl Editor {
         match planned {
             Ok((design, issues)) => {
                 self.design = design;
-                self.issues = issues;
+                self.set_issues(issues);
                 // (Whatever the worker's last one came to.)
                 self.planner.failed = false;
             }
@@ -369,7 +382,7 @@ impl Editor {
         let job = super::planner::Job {
             name: self.doc.name.clone(),
             shapes: self.doc.shapes.clone(),
-            opt: self.doc.plan_options(),
+            opt: self.plan_options(),
             hoop: self.doc.settings.hoop,
             cloth: self.doc.settings.cloth,
         };
@@ -413,7 +426,7 @@ impl Editor {
         };
         let was = self.design.stitch_count();
         self.design = design;
-        self.issues = issues;
+        self.set_issues(issues);
         self.plan_ms = d.ms;
         self.planner.took(d.ms);
         if self.has_photo() {

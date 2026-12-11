@@ -301,7 +301,8 @@ fn hold_the_thread() -> &'static str {
     )
 }
 
-/// How long the status bar says a connection was lost (seconds).
+/// How long the status bar says a connection was lost, or that the machine
+/// isn't paired (seconds).
 const LOST_S: f64 = 30.0;
 
 /// How long it says what a connected machine that's at rest is waiting
@@ -1462,7 +1463,7 @@ impl Studio {
             )
         ) || protocol::error_help(s.error).is_some_and(|h| !h.informational);
         let open = self.said_open(ui, &s, needed);
-        let lost = matches!(s.link, Link::Lost(_));
+        let lost = matches!(s.link, Link::Lost(_) | Link::NotPaired);
         let lost_shown = lost && open > 0.0;
         // (Not from what was last heard, once it's as if never connected.)
         let attention = needed && (lost_shown || !lost);
@@ -1507,7 +1508,9 @@ impl Studio {
             Link::Lost(_) if lost_shown => {
                 (p.error, Some(tr("Connection lost").to_string()), None)
             }
-            Link::NotPaired => (p.warning, Some(tr("Not paired").to_string()), None),
+            Link::NotPaired if lost_shown => {
+                (p.warning, Some(tr("Not paired").to_string()), None)
+            }
             _ => (p.secondary, None, None),
         };
         // (Closed, it's in the tooltip.)
@@ -1597,7 +1600,9 @@ impl Studio {
         let tip = match &s.link {
             Link::Off => tr("Skitch: not connected. Click to connect."),
             _ if self.machine.open => tr("Minimize the Skitch window"),
-            Link::Lost(_) if !lost_shown => tr("Skitch: not connected. Click to connect."),
+            Link::Lost(_) | Link::NotPaired if !lost_shown => {
+                tr("Skitch: not connected. Click to connect.")
+            }
             _ => tr("Show the Skitch window"),
         };
         let tip = match closed {
@@ -1611,8 +1616,9 @@ impl Studio {
 
     /// How far open what the status bar says of the machine is, 1 to 0.
     /// A connected machine that's at rest is said to be for `REST_S`, and a
-    /// lost connection for `LOST_S`; then it closes, to the icon alone (the
-    /// window still says). Anything else stays, and so does what needs you
+    /// lost connection, or a machine that isn't paired, for `LOST_S`; then
+    /// it closes, to the icon of a machine that's not connected (the window
+    /// still says). Anything else stays, and so does what needs you
     /// (`needed`), and a connection lost partway through a job, until
     /// there's another try at it: the machine can be sewing with nothing
     /// following it.
@@ -1621,6 +1627,8 @@ impl Studio {
             Link::Lost(_) if !s.status.is_some_and(crate::machine::mid_job) => {
                 ((true, None), LOST_S)
             }
+            // (Told apart from a lost one by a status no lost one has.)
+            Link::NotPaired => ((true, Some(Status::Initial)), LOST_S),
             Link::Connected
                 if !needed
                     && s.upload.is_none()
@@ -1955,6 +1963,16 @@ mod tests {
             // The window still has it, to reconnect.
             assert!(matches!(h.state().machine.snapshot().link, Link::Lost(_)));
             set(&mut h, Link::Connected, Some(Status::Idle));
+        }
+        // Not paired: the same, whatever was last heard of the machine.
+        for st in [None, Some(Status::Sewing)] {
+            set(&mut h, Link::NotPaired, st);
+            assert!(width(&h) > icon + 40.0, "it's said");
+            wait(&mut h, LOST_S - 5.0);
+            assert!(width(&h) > icon + 40.0, "for a while");
+            wait(&mut h, 10.0);
+            assert_eq!(width(&h), icon, "then it's just the icon");
+            set(&mut h, Link::Off, None);
         }
         for st in [Status::Sewing, Status::WaitingForColorChange, Status::MaskTracing] {
             set(&mut h, lost(), Some(st));

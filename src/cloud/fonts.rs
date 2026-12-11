@@ -400,6 +400,10 @@ impl FontStore {
         let Some(server) = self.server.clone()
             .or_else(|| self.get.is_some().then(|| super::SERVER.to_string()))
         else {
+            // (Nothing more is coming: what isn't here is missing, and
+            // nothing waits for a catalogue to say so.)
+            self.catalogue_read = true;
+            self.catalogue_settled = true;
             return;
         };
         if !self.catalogue_read
@@ -621,3 +625,22 @@ pub struct FontWarning {
     pub retry: bool,
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With no server (a copy built from source), a font that isn't here
+    /// is known to be missing at once: nothing waits for a catalogue that
+    /// isn't coming.
+    #[test]
+    fn with_no_server_the_catalogue_is_settled_at_once() {
+        let mut s = FontStore::default();
+        (s.server, s.get) = (None, None);
+        assert!(!s.catalogue_known());
+        s.want_catalogue();
+        assert!(s.catalogue_known());
+        assert!(!s.fetch("No Such Font") && !s.busy());
+        assert!(!s.poll().catalogue, "and nothing was asked for");
+    }
+}

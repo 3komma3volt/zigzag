@@ -1090,6 +1090,29 @@ impl Document {
         s.params = params;
     }
 
+    /// Grow shape `index`'s own outline outward by `d` units all round
+    /// (inward, negative): the shape itself, where [`Document::offset_path`]
+    /// makes a new one. A satin too thin is widened this way. Not text,
+    /// whose outline is its letters'.
+    pub fn grow(&mut self, index: usize, d: f64) -> Result<()> {
+        let Some(uid) = self.shapes.get(index).map(|s| s.uid) else {
+            bail!("no such object");
+        };
+        if self.lettering(index).is_some() {
+            bail!("text is made bolder with its font, not its outline");
+        }
+        self.sync()?;
+        let Some(i) = self.shapes.iter().position(|s| s.uid == uid) else {
+            bail!("no such object");
+        };
+        let (rings, rule) = self.area(i);
+        let path = bezier::from_rings(&boolean::offset(&rings, rule, d), RESULT_TOL);
+        if path.is_empty() {
+            bail!("nothing left after offsetting");
+        }
+        self.set_path(i, &path)
+    }
+
     /// Illustrator's Offset Path: a new filled shape `d` units outside each
     /// object (inside, if negative), behind it. Returns the new indices.
     pub fn offset_path(&mut self, indices: &[usize], d: f64) -> Result<Vec<usize>> {

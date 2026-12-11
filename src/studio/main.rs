@@ -22,6 +22,7 @@ mod brush;
 mod build_tools;
 mod canvas;
 mod canvas_input;
+mod check_limits;
 mod capture;
 mod chrome;
 mod cloth_view;
@@ -115,6 +116,7 @@ mod ui_scale;
 mod units;
 mod update;
 mod view_tools;
+mod issue_spot;
 mod zoom;
 mod widgets;
 mod wlan;
@@ -224,6 +226,9 @@ fn main() -> eframe::Result {
             // Finder can pass a process serial number when launching the .app.
             Some(s) if s.starts_with("-psn_") => {}
             Some(s) if link::is_link(s) => links.push(s.to_string()),
+            Some(s) if s.starts_with("file://") => {
+                paths.push(decode_file_uri(s));
+            }
             _ => paths.push(std::path::PathBuf::from(a)),
         }
     }
@@ -400,6 +405,42 @@ fn main() -> eframe::Result {
         }
     }
     result
+}
+
+/// Decode a `file://` URI (as Linux `.desktop` `%u`/`%U` passes) into a path.
+fn decode_file_uri(uri: &str) -> std::path::PathBuf {
+    let rest = uri.strip_prefix("file://").unwrap_or(uri);
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3])
+            && let Ok(v) = u8::from_str_radix(hex, 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        std::path::PathBuf::from(std::ffi::OsString::from_vec(out))
+    }
+    #[cfg(not(unix))]
+    {
+        let s = String::from_utf8_lossy(&out);
+        let s = s
+            .strip_prefix('/')
+            .filter(|t| t.as_bytes().get(1) == Some(&b':'))
+            .unwrap_or(&s);
+        std::path::PathBuf::from(s)
+    }
 }
 
 /// The renderer Settings' Automatic comes to on each system (`os` as

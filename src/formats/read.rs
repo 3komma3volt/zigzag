@@ -38,7 +38,14 @@ impl FileThread {
     /// The maker and its line as one, without saying the line twice
     /// ("Madeira" + "Madeira Rayon").
     fn new(brand: &str, line: &str, number: &str, name: &str) -> Option<FileThread> {
-        let clean = |s: &str| s.trim().trim_matches('\0').trim().to_string();
+        // (A text field's padding can follow its NUL: the text ends there.
+        // No control character is kept: they aren't thread names, and an
+        // attribute holding one can't be read back.)
+        let clean = |s: &str| {
+            let s = s.trim_start_matches(|c: char| c == '\0' || c.is_whitespace());
+            let s = s.split('\0').next().unwrap_or("");
+            s.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string()
+        };
         let (brand, line) = (clean(brand), clean(line));
         let brand = if line.is_empty() || brand.to_lowercase().contains(&line.to_lowercase()) {
             brand
@@ -915,7 +922,10 @@ fn read_any(data: &[u8], ext: &str) -> Result<StitchFile> {
         }
         "jef" => read_jef(data),
         "vp3" => read_vp3(data),
+        #[cfg(feature = "cse")]
         "cse" => super::cse::read_cse(data),
+        #[cfg(not(feature = "cse"))]
+        "cse" => bail!("this build doesn't read .cse files (PES, PEC, DST, EXP, JEF and VP3 are supported)"),
         other => {
             bail!("can't read .{other} files (PES, PEC, DST, EXP, JEF, VP3 and CSE are supported)")
         }
@@ -1369,6 +1379,28 @@ mod tests {
         assert!(f.blocks.iter().all(|b| b.given));
         let doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
         assert!(!doc.colors_missing_from_file());
+    }
+
+    /// A file whose thread texts hold a NUL with padding after it, or a
+    /// control character, opens all the same (it did before threads were
+    /// kept), with the text up to there.
+    #[test]
+    fn a_file_with_control_characters_in_its_thread_names_opens() {
+        let file = pes_v6(
+            &pes::write_pes(&sample()),
+            &[
+                ("18\u{1}00", [0x10, 0x10, 0x10], "Black\0\u{2}pad", "Madeira\u{7}", "Rayon"),
+                ("\u{1b}", [0x9a, 0xb8, 0xd8], "\0\0", "\u{3}", ""),
+            ],
+        );
+        let f = read_stitch_file(&file, "pes").unwrap();
+        assert_eq!(
+            f.blocks[0].thread,
+            Some(FileThread { brand: "Madeira Rayon".into(), number: "1800".into(), name: "Black".into() })
+        );
+        assert_eq!(f.blocks[1].thread, None);
+        let doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
+        assert_eq!(doc.file_thread([0x10, 0x10, 0x10]).unwrap().name, "Black");
     }
 
     #[test]

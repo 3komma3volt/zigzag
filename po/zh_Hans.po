@@ -299,7 +299,7 @@ msgstr "全部解锁"
 msgid "Hide"
 msgstr "隐藏"
 
-#: src/studio/commands.rs src/studio/native_menu.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "全部显示"
 
@@ -508,6 +508,10 @@ msgid "Simplify Design…"
 msgstr "简化图案…"
 
 #: src/studio/commands.rs
+msgid "Fix Issues"
+msgstr "修复问题"
+
+#: src/studio/commands.rs
 msgid "Test Swatches…"
 msgstr "测试样片…"
 
@@ -551,7 +555,7 @@ msgstr "对齐"
 msgid "Left"
 msgstr "左"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "居中"
 
@@ -587,7 +591,7 @@ msgstr "缩放以适合"
 msgid "Actual Size"
 msgstr "实际大小"
 
-#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "形状"
 
@@ -1162,6 +1166,94 @@ msgstr "星形"
 #: src/studio/shapes.rs
 msgid "Line"
 msgstr "直线"
+
+#: src/limits.rs
+msgid "Narrowest satin"
+msgstr "最窄缎纹"
+
+#: src/limits.rs
+msgid "Satins narrower than this on average are better as Run, and under it in places they sew thin and ragged. How narrow a column still sews cleanly depends on your fabric and thread. 0 never warns."
+msgstr "平均宽度比此值更窄的缎纹最好改为平针，局部窄于此值的地方会绣得又细又毛糙。多窄的缎纹柱仍能绣得干净，取决于面料和绣线。0 表示从不警告。"
+
+#: src/limits.rs
+msgid "Widest satin"
+msgstr "最宽缎纹"
+
+#: src/limits.rs
+msgid "Satin stitches longer than this, not split, get loose and snag."
+msgstr "长于此值且未分割的缎纹针迹会松垮、易勾挂。"
+
+#: src/limits.rs
+msgid "Smallest fill"
+msgstr "最小填充"
+
+#: src/limits.rs
+msgid "Fills smaller than this across are too small to fill: Run or bigger."
+msgstr "横跨尺寸小于此值的填充太小，无法填满：改用平针或放大。"
+
+#: src/limits.rs
+msgid "Narrowest fill"
+msgstr "最窄填充"
+
+#: src/limits.rs
+msgid "Fills narrower than this that could sew as a satin look cleaner as one."
+msgstr "窄于此值且可绣成缎纹的填充，绣成缎纹会更整洁。"
+
+#: src/limits.rs
+msgid "Smallest letters"
+msgstr "最小字母"
+
+#: src/limits.rs
+msgid "Lettering sewn as fill with letters shorter than this won't read: Satin, or taller."
+msgstr "以填充绣制的文字中，矮于此值的字母无法辨认：改用缎纹或加高。"
+
+#: src/limits.rs
+msgid "Narrowest gap"
+msgstr "最窄间隙"
+
+#: src/limits.rs
+msgid "Holes and gaps in a fill narrower than this close up when sewn."
+msgstr "填充中窄于此值的孔洞和间隙在刺绣时会合拢。"
+
+#: src/limits.rs src/studio/chrome.rs
+msgid "Thread"
+msgstr "绣线"
+
+#: src/limits.rs
+msgid "Longest jump"
+msgstr "最长跳针"
+
+#: src/limits.rs
+msgid "Jumps longer than this with no trim before them leave thread lying loose."
+msgstr "长于此值且之前没有剪线的跳针会留下松散的线。"
+
+#: src/limits.rs
+msgid "Shortest piece"
+msgstr "最短线段"
+
+#: src/limits.rs
+msgid "Thread between two cuts shorter than this is a piece a trimmer can miss."
+msgstr "两次剪线之间短于此值的线，是剪线器可能漏剪的一段。"
+
+#: src/limits.rs
+msgid "Thickest thread"
+msgstr "最大线量"
+
+#: src/limits.rs
+msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
+msgstr "每平方毫米超过此值的绣线会堆起来：20 约为四层缎纹。"
+
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+msgid "Hoop"
+msgstr "绣框"
+
+#: src/limits.rs
+msgid "Room at edge"
+msgstr "边缘留空"
+
+#: src/limits.rs
+msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
+msgstr "图案与绣框边缘之间要留出的空间，好让压脚避开框架。"
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1990,7 +2082,7 @@ msgstr "屏幕缩放"
 msgid "Stitches drawn by"
 msgstr "针迹绘制方式"
 
-#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Machine"
 msgstr "机器"
 
@@ -2002,7 +2094,7 @@ msgstr "语言"
 msgid "Recent"
 msgstr "最近"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
 msgid "Name"
 msgstr "名称"
 
@@ -2453,6 +2545,40 @@ msgstr[0] "吸管：已将线赋予 {n} 个对象。"
 msgid "Eyedropper: {n} object given the thread and stitch settings."
 msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
 msgstr[0] "吸管：已将线和针迹设置赋予 {n} 个对象。"
+
+#: src/editor/tools/fix.rs
+msgid "{what}. It's still an issue: try another fix."
+msgstr "{what}。问题仍然存在：请尝试其他修复。"
+
+#: src/editor/tools/fix.rs
+msgid "Fixed: {what}."
+msgstr "已修复：{what}。"
+
+#: src/editor/tools/fix.rs
+msgid "That changes nothing here, so it was taken back. Try another fix."
+msgstr "这在此处没有效果，已撤回。请尝试其他修复。"
+
+#: src/editor/tools/fix.rs
+msgid "That fix made the design worse, so it was taken back."
+msgstr "该修复让图案变差，已撤回。"
+
+#: src/editor/tools/fix.rs
+msgid "Nothing to fix there by itself."
+msgstr "那里没有可自动修复的内容。"
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Nothing Fix Issues can fix by itself."
+msgstr "没有“修复问题”能自行修复的内容。"
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue."
+msgid_plural "Fixed {n} issues."
+msgstr[0] "已修复 {n} 个问题。"
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue; {left} left that need a closer look."
+msgid_plural "Fixed {n} issues; {left} left that need a closer look."
+msgstr[0] "已修复 {n} 个问题；还有 {left} 个需要仔细查看。"
 
 #: src/editor/tools/lasso.rs
 msgid "{n} needle point selected."
@@ -3239,6 +3365,10 @@ msgid "Tidying"
 msgstr "正在整理"
 
 #: src/studio/agent.rs
+msgid "Fixing issues"
+msgstr "正在修复问题"
+
+#: src/studio/agent.rs
 msgid "Opening"
 msgstr "正在打开"
 
@@ -3671,6 +3801,14 @@ msgstr "菜单栏不可用：{error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "打开一个 SVG（或把它拖到窗口上）。"
 
+#: src/studio/app.rs src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "正在读取 {file}…"
+
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
+msgid "Couldn't read {file}: {error}"
+msgstr "无法读取 {file}：{error}"
+
 #: src/studio/app.rs
 msgid "{file} is open in this tab."
 msgstr "{file} 已在此标签页中打开。"
@@ -3779,10 +3917,6 @@ msgstr[0] "已将 {n} 个图层移出编组。"
 #: src/studio/app.rs
 msgid "Couldn't ungroup: {error}"
 msgstr "无法取消编组：{error}"
-
-#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
-msgid "Couldn't read {file}: {error}"
-msgstr "无法读取 {file}：{error}"
 
 #: src/studio/app.rs
 msgid "Placed {file} ({n} object)."
@@ -3996,6 +4130,106 @@ msgstr "无法读取：{why}"
 msgid "Can't be read"
 msgstr "无法读取"
 
+#: src/studio/check_limits.rs
+msgid "Where Issues draws the line, for every design: what's past a limit is listed in Issues, and Fix Issues fixes it. Limits never change a stitch. Set them to what sews cleanly on your machine, fabric and thread."
+msgstr "“问题”对所有图案的判定界限：超出限制的内容会列在“问题”中，“修复问题”会修复它。限制从不更改针迹。请把它们设为在你的机器、面料和绣线上能绣得干净的值。"
+
+#: src/studio/check_limits.rs
+msgid "usually {value}"
+msgstr "通常为 {value}"
+
+#: src/studio/check_limits.rs src/studio/personalise.rs
+msgid "None chosen"
+msgstr "未选择"
+
+#: src/studio/check_limits.rs
+msgid "Longest stitch"
+msgstr "最长针迹"
+
+#: src/studio/check_limits.rs
+msgid "{length} ({format} files)"
+msgstr "{length}（{format} 文件）"
+
+#: src/studio/check_limits.rs
+msgid "{length} (the usual)"
+msgstr "{length}（通常值）"
+
+#: src/studio/check_limits.rs
+msgid "Stitches longer than this are more than the machine sews as one. It comes from the file format your machine sews."
+msgstr "长于此值的针迹超过了机器一针能绣的长度。它取决于你的机器所绣的文件格式。"
+
+#: src/studio/check_limits.rs
+msgid "Shortest stitch"
+msgstr "最短针迹"
+
+#: src/studio/check_limits.rs
+msgid "No stitch is sewn shorter than this: your machine's Min stitch, in Settings › Machines."
+msgstr "不会绣出短于此值的针迹：即你的机器的最短针迹，在“设置 › 机器”中。"
+
+#: src/studio/check_limits.rs
+msgid "These come from your machine, in Settings › Machines."
+msgstr "这些来自你的机器，在“设置 › 机器”中。"
+
+#: src/studio/check_limits.rs
+msgid "Limits File"
+msgstr "限制文件"
+
+#: src/studio/check_limits.rs
+msgid "My limits"
+msgstr "我的限制"
+
+#: src/studio/check_limits.rs
+msgid "What these limits are called in the file they're exported to: your shop's name, say."
+msgstr "这些限制在导出的文件中的名称，例如你店铺的名字。"
+
+#: src/studio/check_limits.rs
+msgid "Import…"
+msgstr "导入…"
+
+#: src/studio/check_limits.rs
+msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
+msgstr "按针迹限制文件（.json）中的限制检查：可以是店铺的，也可以是你在另一台电脑上的。"
+
+#: src/studio/check_limits.rs
+msgid "Export…"
+msgstr "导出…"
+
+#: src/studio/check_limits.rs
+msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
+msgstr "把这些限制和你机器的限制写入针迹限制文件，交给为你打版的人。"
+
+#: src/studio/check_limits.rs src/studio/dock.rs
+msgid "Reset to Defaults"
+msgstr "恢复默认"
+
+#: src/studio/check_limits.rs
+msgid "Put every limit back to what it usually is"
+msgstr "把所有限制恢复为通常值"
+
+#: src/studio/check_limits.rs
+msgid "A limits file is plain JSON (the stitch-limits format). zigzag check --limits FILE checks a design against one."
+msgstr "限制文件是普通 JSON（stitch-limits 格式）。zigzag check --limits 文件 可按它检查图案。"
+
+#: src/studio/check_limits.rs
+msgid "Stitch Limits"
+msgstr "针迹限制"
+
+#: src/studio/check_limits.rs
+msgid "Checking by {name}'s limits."
+msgstr "正在按 {name} 的限制检查。"
+
+#: src/studio/check_limits.rs
+msgid "Couldn't read {file}: {error}."
+msgstr "无法读取 {file}：{error}。"
+
+#: src/studio/check_limits.rs
+msgid "Exported the limits to {file}."
+msgstr "已将限制导出到 {file}。"
+
+#: src/studio/check_limits.rs
+msgid "Couldn't write {file}: {error}."
+msgstr "无法写入 {file}：{error}。"
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "显示或隐藏图层"
@@ -4122,10 +4356,6 @@ msgid "Playback speed"
 msgstr "播放速度"
 
 #: src/studio/chrome.rs
-msgid "Thread"
-msgstr "绣线"
-
-#: src/studio/chrome.rs
 msgid "~{minutes} min"
 msgstr "约 {minutes} 分钟"
 
@@ -4151,16 +4381,65 @@ msgid_plural "{n} issues"
 msgstr[0] "{n} 个问题"
 
 #: src/studio/chrome.rs
-msgid "Fix"
-msgstr "修复"
+msgid "Issues menu"
+msgstr "问题菜单"
 
 #: src/studio/chrome.rs
-msgid "Ask {agent} to fix these in the design"
-msgstr "让 {agent} 在图案中修复这些问题"
+msgid "Auto-Fix All"
+msgstr "全部自动修复"
+
+#: src/studio/chrome.rs
+msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
+msgstr "对每个问题执行第一个修复（蓝色按钮）。只需撤销一步；无效的修复会被撤回"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Hide All"
+msgstr "全部隐藏"
+
+#: src/studio/chrome.rs
+msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "在此图案中隐藏列出的所有问题：“修复问题”和智能体都不会处理它们"
+
+#: src/studio/chrome.rs
+msgid "Show Hidden ({n})"
+msgstr "显示已隐藏 ({n})"
+
+#: src/studio/chrome.rs
+msgid "List the issues hidden in this design too, greyed, each with Unhide"
+msgstr "同时列出此图案中已隐藏的问题（灰色），每项可取消隐藏"
+
+#: src/studio/chrome.rs
+msgid "Unhide {n} Issue"
+msgid_plural "Unhide {n} Issues"
+msgstr[0] "取消隐藏 {n} 个问题"
+
+#: src/studio/chrome.rs
+msgid "Checks Settings…"
+msgstr "检查设置…"
+
+#: src/studio/chrome.rs
+msgid "Where Issues draws the line"
+msgstr "“问题”的判定界限"
+
+#: src/studio/chrome.rs src/studio/issue_spot.rs
+msgid "Fixing issues…"
+msgstr "正在修复问题…"
+
+#: src/studio/chrome.rs
+msgid "Fix All"
+msgstr "全部修复"
 
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "智能体正在工作"
+
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent}"
+msgstr "询问 {agent}"
+
+#: src/studio/chrome.rs
+msgid "Ask {agent} to fix these in the design"
+msgstr "让 {agent} 在图案中修复这些问题"
 
 #: src/studio/chrome.rs src/studio/dock.rs
 msgid "Collapse to icons"
@@ -4223,12 +4502,12 @@ msgid "Stitch settings copied. Select other objects and Paste Stitch Settings."
 msgstr "已拷贝针迹设置。选择其他对象，然后选择“粘贴针迹设置”。"
 
 #: src/studio/commands.rs
-msgid "No heavy spots: at most {peak} stitches per mm²."
-msgstr "没有过密的地方：每平方毫米最多 {peak} 针。"
+msgid "Nothing thick: at most {peak} mm of thread a square millimetre."
+msgstr "没有过厚之处：每平方毫米最多 {peak} mm 线。"
 
 #: src/studio/commands.rs
-msgid "Yellow to red: {heavy} to {too_heavy} stitches per mm² and up (peak {peak}). Two fills on top of each other, or dense satin over fill, get there."
-msgstr "黄到红：每平方毫米 {heavy} 到 {too_heavy} 针及以上（峰值 {peak}）。两层填充叠在一起，或在填充上绣密集缎纹，就会到这个程度。"
+msgid "Yellow: over {thick} mm of thread a square millimetre, {yellow}% of the stitching. Red: over {piled}, where Issues says it piles up, {red}% (most {peak})."
+msgstr "黄色：每平方毫米超过 {thick} mm 线，占刺绣的 {yellow}%。红色：超过 {piled}，即“问题”中说线堆积之处，占 {red}%（最多 {peak}）。"
 
 #: src/studio/crash.rs
 msgid "Crash logs are kept in {folder}."
@@ -4896,6 +5175,51 @@ msgid "No problems found."
 msgstr "未发现问题。"
 
 #: src/studio/dock.rs
+msgid "No problems found ({n} hidden)."
+msgid_plural "No problems found ({n} hidden)."
+msgstr[0] "未发现问题（已隐藏 {n} 个）。"
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Design"
+msgstr "图案"
+
+#: src/studio/dock.rs
+msgid "Adjust Limit"
+msgstr "调整限值"
+
+#: src/studio/dock.rs
+msgid "{name}: {value}. Change where the checks draw the line, in Settings › Checks"
+msgstr "{name}：{value}。在“设置 › 检查”中更改检查的界限"
+
+#: src/studio/dock.rs
+msgid "About Issue"
+msgstr "关于此问题"
+
+#: src/studio/dock.rs
+msgid "What this is and how to fix it, on zigzag.diy"
+msgstr "在 zigzag.diy 上了解这是什么、如何修复"
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent} to fix this in the design"
+msgstr "让 {agent} 在图案中修复此问题"
+
+#: src/studio/dock.rs
+msgid "View Issue"
+msgstr "查看问题"
+
+#: src/studio/dock.rs
+msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
+msgstr "在画布上显示：突出问题所在，其余部分变暗"
+
+#: src/studio/dock.rs
+msgid "Unhide"
+msgstr "取消隐藏"
+
+#: src/studio/dock.rs
+msgid "List this issue again"
+msgstr "重新列出此问题"
+
+#: src/studio/dock.rs
 msgid "Issue: {name}"
 msgstr "问题：{name}"
 
@@ -5298,6 +5622,10 @@ msgstr "覆盖"
 msgid "Satin cover width"
 msgstr "缎纹覆盖宽度"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
+msgstr "覆盖相对裁切边缘的位置：小于 50 偏外侧，大于 50 偏内侧。始终盖住毛边和固定线"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "打底"
@@ -5361,10 +5689,6 @@ msgstr "三遍"
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "此对象不会被绣出。"
-
-#: src/studio/dock.rs
-msgid "Reset to Defaults"
-msgstr "恢复默认"
 
 #: src/studio/dock.rs
 msgid "Back to the fabric's defaults for this stitch type"
@@ -5434,10 +5758,6 @@ msgstr "点按对象轮廓上开始刺绣的位置。按 Esc 取消。"
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "点按对象轮廓上结束的位置。按 Esc 取消。"
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Hoop"
-msgstr "绣框"
 
 #: src/studio/dock.rs
 msgctxt "hoop"
@@ -5551,7 +5871,7 @@ msgstr "恢复为普通填充"
 msgid "Take the motif off (it stops sewing)"
 msgstr "去掉花纹（它将不再绣出）"
 
-#: src/studio/dock.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
 msgid "Remove"
 msgstr "移除"
 
@@ -5715,6 +6035,94 @@ msgstr "智能体正在工作：等它完成后再打开早先的对话。"
 #: src/studio/history.rs
 msgid "This chat was with {agent}: {now} will start a new session from here."
 msgstr "此对话是与 {agent} 进行的：{now} 将从这里开始新的会话。"
+
+#: src/studio/issue_spot.rs
+msgid "Use Run"
+msgstr "改用平针"
+
+#: src/studio/issue_spot.rs
+msgid "Use Satin"
+msgstr "改用缎纹"
+
+#: src/studio/issue_spot.rs
+msgid "Use Fill"
+msgstr "改用填充"
+
+#: src/studio/issue_spot.rs
+msgid "Fix"
+msgstr "修复"
+
+#: src/studio/issue_spot.rs
+msgid "Split Stitches"
+msgstr "拆分针迹"
+
+#: src/studio/issue_spot.rs
+msgid "Join Tiny Stitches"
+msgstr "合并细小针迹"
+
+#: src/studio/issue_spot.rs
+msgid "Short Stitches"
+msgstr "短针"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Overlaps"
+msgstr "去除重叠"
+
+#: src/studio/issue_spot.rs
+msgid "Cut Thread"
+msgstr "剪线"
+
+#: src/studio/issue_spot.rs
+msgid "Turn"
+msgstr "旋转"
+
+#: src/studio/issue_spot.rs
+msgid "Bigger Hoop"
+msgstr "更大绣框"
+
+#: src/studio/issue_spot.rs
+msgid "{n}% Bigger"
+msgstr "放大 {n}%"
+
+#: src/studio/issue_spot.rs
+msgid "Widen"
+msgstr "加宽"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "连接"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Pieces"
+msgstr "移除碎段"
+
+#: src/studio/issue_spot.rs
+msgid "Shrink to Fit"
+msgstr "缩小以适合"
+
+#: src/studio/issue_spot.rs
+msgid "The design was changed while its issues were being fixed, so the fixes weren't made."
+msgstr "修复问题期间图案已被更改，因此未应用修复。"
+
+#: src/studio/issue_spot.rs
+msgid "drag or delete the picked points"
+msgstr "拖动或删除选中的点"
+
+#: src/studio/issue_spot.rs src/studio/simplify.rs
+msgid "{n} of {total}"
+msgstr "{n} / {total}"
+
+#: src/studio/issue_spot.rs
+msgid "Previous"
+msgstr "上一处"
+
+#: src/studio/issue_spot.rs
+msgid "Next"
+msgstr "下一处"
+
+#: src/studio/issue_spot.rs src/studio/threads.rs
+msgid "Close (Esc)"
+msgstr "关闭（Esc）"
 
 #: src/studio/layout.rs
 msgid "W"
@@ -6565,14 +6973,6 @@ msgstr "来自机器。要更改它，请在“设置”中更改机器。"
 msgid "My Machines"
 msgstr "我的机器"
 
-#: src/studio/machines.rs
-msgid "Narrow satin"
-msgstr "窄缎纹"
-
-#: src/studio/machines.rs
-msgid "Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."
-msgstr "平均宽度窄于此值的缎纹会收到警告，建议改用平针。多窄的列仍能绣得干净取决于你的面料和绣线：设为适合你的值（0 表示从不警告）。它不会改变针迹。"
-
 #: src/studio/mcp_chip.rs
 msgid "{s} s ago"
 msgstr "{s} 秒前"
@@ -6644,10 +7044,6 @@ msgstr "地址"
 #: src/studio/mcp_chip.rs
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "可流式传输的 HTTP，仅限这台 Mac。智能体编辑最前面的标签页；每次调用为一步撤销。"
-
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "连接"
 
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
@@ -6998,10 +7394,6 @@ msgstr "文件夹"
 #: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
 msgstr "选择…"
-
-#: src/studio/personalise.rs
-msgid "None chosen"
-msgstr "未选择"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7436,6 +7828,10 @@ msgstr "机器"
 #: src/studio/settings.rs
 msgid "General"
 msgstr "通用"
+
+#: src/studio/settings.rs
+msgid "Checks"
+msgstr "检查"
 
 #: src/studio/settings.rs
 msgid "Default: {name}"
@@ -8440,6 +8836,26 @@ msgstr "{description}（错误 {code}）"
 msgid "This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases."
 msgstr "这份 ZigZag 是从源代码构建的，因此不会连接 zigzag.diy。分享、登录和云端图案只在 ZigZag 的官方版本中提供。"
 
+#: src/studio/share.rs
+msgid "Taken down after reports: others can't see it"
+msgstr "因被举报而下架：他人无法查看"
+
+#: src/studio/share.rs
+msgid "Anyone can find it, and search engines list it."
+msgstr "任何人都能找到它，搜索引擎也会收录。"
+
+#: src/studio/share.rs
+msgid "The link has expired"
+msgstr "链接已过期"
+
+#: src/studio/share.rs
+msgid "Only with the link · {time_left}"
+msgstr "仅限有链接的人 · {time_left}"
+
+#: src/studio/share.rs
+msgid "Private: its page and links are off"
+msgstr "私密：页面和链接已关闭"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "无法写入图案：{error}"
@@ -8477,10 +8893,6 @@ msgid "Your customer asked for changes to {name}: {message}"
 msgstr "客户要求修改 {name}：{message}"
 
 #: src/studio/share.rs
-msgid "The design's page"
-msgstr "图案页面"
-
-#: src/studio/share.rs
 msgid "Delete it from zigzag.diy?"
 msgstr "要从 zigzag.diy 删除它吗？"
 
@@ -8489,20 +8901,16 @@ msgid "Keep"
 msgstr "保留"
 
 #: src/studio/share.rs
+msgid "The design's page"
+msgstr "图案页面"
+
+#: src/studio/share.rs
+msgid "Saving…"
+msgstr "正在存储…"
+
+#: src/studio/share.rs
 msgid "Sharing…"
 msgstr "正在共享…"
-
-#: src/studio/share.rs
-msgid "Not shared yet."
-msgstr "尚未共享。"
-
-#: src/studio/share.rs
-msgid "See an example"
-msgstr "查看示例"
-
-#: src/studio/share.rs
-msgid "A shared design's page on zigzag.diy"
-msgstr "zigzag.diy 上已分享设计的页面"
 
 #: src/studio/share.rs
 msgid "Get Share Link"
@@ -8515,30 +8923,6 @@ msgstr "按上述设置将它放到 zigzag.diy 上，并拷贝其地址"
 #: src/studio/share.rs
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "由 {by} 共享。在“设置 › 账户”中以其身份登录即可更改。"
-
-#: src/studio/share.rs
-msgid "Taken down after reports: others can't see it"
-msgstr "因被举报而下架：他人无法查看"
-
-#: src/studio/share.rs
-msgid "Public: anyone can find and open it"
-msgstr "公开：任何人都能找到并打开"
-
-#: src/studio/share.rs
-msgid "The link has expired"
-msgstr "链接已过期"
-
-#: src/studio/share.rs
-msgid "Only with the link · {time_left}"
-msgstr "仅限有链接的人 · {time_left}"
-
-#: src/studio/share.rs
-msgid "Private: its page and links are off"
-msgstr "私密：页面和链接已关闭"
-
-#: src/studio/share.rs
-msgid "Saving…"
-msgstr "正在存储…"
 
 #: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
@@ -8553,60 +8937,12 @@ msgid "New link"
 msgstr "新链接"
 
 #: src/studio/share.rs
-msgid "Share"
-msgstr "共享"
-
-#: src/studio/share.rs
-msgid "More"
-msgstr "更多"
-
-#: src/studio/share.rs
-msgid "Delete from zigzag.diy…"
-msgstr "从 zigzag.diy 删除…"
-
-#: src/studio/share.rs
-msgid "Shared from your account, {email}."
-msgstr "从你的账户 {email} 共享。"
-
-#: src/studio/share.rs
-msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
-msgstr "未登录账户共享，因此只能在这台电脑上更改。在“设置 › 账户”中登录即可在任何地方更改。"
-
-#: src/studio/share.rs
-msgid "Who can see it"
-msgstr "谁可以查看"
-
-#: src/studio/share.rs
-msgid "Anyone"
-msgstr "任何人"
-
-#: src/studio/share.rs
-msgid "Anyone with the link"
-msgstr "有链接的任何人"
-
-#: src/studio/share.rs
-msgid "Only you"
-msgstr "仅你自己"
+msgid "The design"
+msgstr "图案"
 
 #: src/studio/share.rs
 msgid "Link works"
 msgstr "链接有效期"
-
-#: src/studio/share.rs
-msgid "Not for a proof: it's only for the customer you send it to."
-msgstr "不适用于校样：只有你发送给的客户能看到。"
-
-#: src/studio/share.rs
-msgid "Anyone can find it, and search engines list it."
-msgstr "任何人都能找到它，搜索引擎也会收录。"
-
-#: src/studio/share.rs
-msgid "Only people you send it to. Forever, unless you choose a time."
-msgstr "只有你发给的人。永久有效，除非你选择期限。"
-
-#: src/studio/share.rs
-msgid "Its page and links stop working."
-msgstr "其页面和链接将失效。"
 
 #: src/studio/share.rs
 msgid "License"
@@ -8671,6 +9007,58 @@ msgstr "给客户的一句话"
 #: src/studio/share.rs
 msgid "Add a line for your customer"
 msgstr "添加给客户的一句话"
+
+#: src/studio/share.rs
+msgid "Delete from zigzag.diy…"
+msgstr "从 zigzag.diy 删除…"
+
+#: src/studio/share.rs
+msgid "Share"
+msgstr "共享"
+
+#: src/studio/share.rs
+msgid "More"
+msgstr "更多"
+
+#: src/studio/share.rs
+msgid "Anyone"
+msgstr "任何人"
+
+#: src/studio/share.rs
+msgid "Anyone with the link"
+msgstr "有链接的任何人"
+
+#: src/studio/share.rs
+msgid "Only you"
+msgstr "仅你自己"
+
+#: src/studio/share.rs
+msgid "Who can see it"
+msgstr "谁可以查看"
+
+#: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "不适用于校样：只有你发送给的客户能看到。"
+
+#: src/studio/share.rs
+msgid "Only people you send it to. Forever, unless you choose a time."
+msgstr "只有你发给的人。永久有效，除非你选择期限。"
+
+#: src/studio/share.rs
+msgid "Its page and links stop working."
+msgstr "其页面和链接将失效。"
+
+#: src/studio/share.rs
+msgid "See an example"
+msgstr "查看示例"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "zigzag.diy 上已分享设计的页面"
+
+#: src/studio/share.rs
+msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
+msgstr "未登录账户共享，因此只能在这台电脑上更改。在“设置 › 账户”中登录即可在任何地方更改。"
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8767,10 +9155,6 @@ msgstr "合并最相似的绣线，直到只剩这么多种。每对合并为绣
 #: src/studio/simplify.rs
 msgid "Threads to keep"
 msgstr "保留的绣线数"
-
-#: src/studio/simplify.rs
-msgid "{n} of {total}"
-msgstr "{n} / {total}"
 
 #: src/studio/simplify.rs
 msgid "all {total}"
@@ -9766,10 +10150,6 @@ msgid_plural "Converted {n} threads to {chart}."
 msgstr[0] "已将 {n} 种绣线转换为 {chart}。"
 
 #: src/studio/threads.rs
-msgid "Close (Esc)"
-msgstr "关闭（Esc）"
-
-#: src/studio/threads.rs
 msgid "Select objects to choose their thread."
 msgstr "选择对象以选择其绣线。"
 
@@ -9848,10 +10228,6 @@ msgstr[0] "已将 {n} 个对象匹配到 {name}。"
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。调整它的大小，或在“针迹”面板中更改这些设置，它就会重新绣。"
-
-#: src/studio/trace_ui.rs
-msgid "Reading {file}…"
-msgstr "正在读取 {file}…"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"

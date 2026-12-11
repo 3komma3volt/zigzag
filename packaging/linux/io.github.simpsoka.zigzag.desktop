@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ZigZag
+Comment=Turn SVG artwork into machine embroidery
+Exec=zigzag-studio %U
+Icon=io.github.simpsoka.zigzag
+Terminal=false
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=embroidery;svg;stitch;pes;dst;
+MimeType=image/svg+xml;x-scheme-handler/zigzag;
+StartupWMClass=zigzag-studio

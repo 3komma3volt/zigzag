@@ -569,6 +569,8 @@ impl Studio {
     /// The Trace Image window.
     pub fn trace_window(&mut self, ctx: &egui::Context) {
         self.image_read(ctx);
+        self.open_fetched(ctx);
+        self.auto_fix_done(ctx);
         if self.trace.is_none() {
             return;
         }

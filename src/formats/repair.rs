@@ -85,8 +85,14 @@ pub fn check(bytes: &[u8], ext: &str) -> Result<Checked> {
 
 /// [`check`], on a file already read.
 pub fn check_file(file: StitchFile, ext: &str) -> Checked {
-    let mut notes = file.notes.clone();
     let original = design_of(&file);
+    check_design(original, file.notes, ext)
+}
+
+/// [`check_file`], on the file as a design ([`design_of`]) with the
+/// notes its reader left: for a caller that shows the design first and
+/// checks it only when asked (the WebAssembly engine).
+pub fn check_design(original: Design, mut notes: Vec<String>, ext: &str) -> Checked {
     let before = stats(&original);
     if before.stitches == 0 {
         notes.push("It has no stitches in it.".into());
@@ -96,7 +102,7 @@ pub fn check_file(file: StitchFile, ext: &str) -> Checked {
     let remaining = remaining(&fixed);
     let (hoop, machines) = fits(&after);
     Checked {
-        name: file.name.clone(),
+        name: original.name.clone(),
         format: ext.to_ascii_lowercase(),
         notes,
         original,
@@ -108,6 +114,44 @@ pub fn check_file(file: StitchFile, ext: &str) -> Checked {
         remaining,
         hoop,
         machines,
+    }
+}
+
+/// What a check comes to, said first: whether the file, as fixed, is
+/// ready to sew.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    /// Nothing left that needs the design, and it fits a common hoop.
+    pub ready: bool,
+    /// In a few words: "Ready to sew", "Ready to sew after 3 fixes",
+    /// "2 things to fix in the design".
+    pub said: String,
+}
+
+impl Checked {
+    /// The check in a line: the fixed file is ready to sew when nothing
+    /// that needs the design is left and it fits a common hoop; the fixes
+    /// made on the way are counted (each kind once).
+    pub fn verdict(&self) -> Verdict {
+        if self.after.stitches == 0 {
+            return Verdict {
+                ready: false,
+                said: "Nothing to sew".into(),
+            };
+        }
+        let left = self.remaining.len() + usize::from(self.hoop.is_none());
+        let fixed = self.fixes.len();
+        let said = match (left, fixed) {
+            (0, 0) => "Ready to sew".to_string(),
+            (0, 1) => "Ready to sew after 1 fix".to_string(),
+            (0, n) => format!("Ready to sew after {n} fixes"),
+            (1, _) => "1 thing to fix in the design".to_string(),
+            (n, _) => format!("{n} things to fix in the design"),
+        };
+        Verdict {
+            ready: left == 0,
+            said,
+        }
     }
 }
 
@@ -243,7 +287,7 @@ impl Checked {
 }
 
 /// The file as a design: a block per thread, a run per piece.
-fn design_of(f: &StitchFile) -> Design {
+pub fn design_of(f: &StitchFile) -> Design {
     let blocks = f
         .blocks
         .iter()
@@ -523,14 +567,14 @@ fn fits(s: &Stats) -> (Option<(f64, f64)>, Vec<String>) {
     let fit = |h: (f64, f64)| {
         (s.width_mm <= h.0 && s.height_mm <= h.1) || (s.width_mm <= h.1 && s.height_mm <= h.0)
     };
-    let profiles = crate::machine::profile::builtin();
-    let mut hoops: Vec<(f64, f64)> = profiles.iter().flat_map(|p| p.hoops.iter().copied()).collect();
+    let profiles = crate::machine::profile::builtin_hoops();
+    let mut hoops: Vec<(f64, f64)> = profiles.iter().flat_map(|&(_, hs)| hs.iter().copied()).collect();
     hoops.sort_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
     let hoop = hoops.into_iter().find(|&h| fit(h));
     let machines = profiles
         .iter()
-        .filter(|p| p.hoops.iter().any(|&h| fit(h)))
-        .map(|p| p.name.clone())
+        .filter(|&&(_, hs)| hs.iter().any(|&h| fit(h)))
+        .map(|&(name, _)| name.to_string())
         .collect();
     (hoop, machines)
 }
@@ -649,6 +693,30 @@ mod tests {
         assert!(j.for_format("pes").fixes.iter().any(|f| f.key == "trim"));
         assert_eq!(j.for_format("pes").after, c.after);
         assert!(j.write("pes").is_ok() && c.write("jef").is_ok());
+    }
+
+    #[test]
+    fn the_verdict_says_whether_the_fixed_file_is_ready_to_sew() {
+        // The messy file, fixed: nothing left that needs the design.
+        let c = check_file(messy(), "pes");
+        assert!(c.remaining.is_empty() && c.hoop.is_some(), "{:?}", c.remaining);
+        let v = c.verdict();
+        assert!(v.ready);
+        assert_eq!(v.said, format!("Ready to sew after {} fixes", c.fixes.len()));
+        // Nothing to fix at all.
+        let mut clean = c.clone();
+        clean.fixes.clear();
+        assert_eq!(clean.verdict().said, "Ready to sew");
+        // Things that need the design, and a design too big for any hoop.
+        let mut left = c.clone();
+        left.remaining = vec!["thick".into()];
+        assert_eq!(left.verdict(), Verdict { ready: false, said: "1 thing to fix in the design".into() });
+        left.hoop = None;
+        assert_eq!(left.verdict().said, "2 things to fix in the design");
+        // No stitches.
+        let mut none = c.clone();
+        none.after.stitches = 0;
+        assert_eq!(none.verdict(), Verdict { ready: false, said: "Nothing to sew".into() });
     }
 
     #[test]

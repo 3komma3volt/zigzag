@@ -1065,6 +1065,10 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
         let pts = top_even(r, p.spacing, p, Some(&mut full));
         return (out, at_end, Top { pts, full });
     }
+    // A zigzag underlay stitch, or an edge run's crossing from one side to
+    // the other, is nearly as long as the column is wide: split as the top
+    // stitches are, and never left longer than a machine sews as one.
+    out = split_long(&out, underlay_split(p));
     let spacing = match p.style {
         SatinStyle::Zigzag => p.spacing * 3.0,
         _ => p.spacing,
@@ -1124,11 +1128,12 @@ pub fn column_lapped(r: &Rails, p: &SatinParams, laps: &Laps) -> Polyline {
     joined(out, finish_top(top.lapped(r, p, laps), p, at_end), p)
 }
 
-/// A column's underlay and then its top stitches. (Of a column sewn in
-/// rows, with the stitch from the one to the other split if it crosses
-/// the column: see [`SatinParams::rows`].)
+/// A column's underlay and then its top stitches, with the stitch from the
+/// one to the other split if it crosses the column: as rows are (see
+/// [`SatinParams::rows`]), or as the underlay is.
 fn joined(mut underlay: Polyline, top: Polyline, p: &SatinParams) -> Polyline {
-    if let (Some(len), Some(&from), Some(&to)) = (p.rows, underlay.last(), top.first()) {
+    let len = p.rows.unwrap_or_else(|| underlay_split(p));
+    if let (Some(&from), Some(&to)) = (underlay.last(), top.first()) {
         let n = (from.dist(to) / len).ceil() as usize;
         underlay.extend((1..n).map(|j| from.lerp(to, j as f64 / n as f64)));
     }
@@ -1374,6 +1379,9 @@ fn s_stitch(pts: &[P]) -> Polyline {
 /// Auto-split: break stitches longer than `max` into shorter ones, staggering
 /// the split points from stitch to stitch so they don't line up into a groove.
 fn split_long(pts: &[P], max: f64) -> Polyline {
+    if !max.is_finite() || max <= 0.0 {
+        return pts.to_vec();
+    }
     let mut out = Vec::with_capacity(pts.len() * 2);
     for (k, w) in pts.windows(2).enumerate() {
         if k == 0 {
@@ -1382,7 +1390,10 @@ fn split_long(pts: &[P], max: f64) -> Polyline {
         let len = w[0].dist(w[1]);
         let n = (len / max).ceil() as usize;
         if n > 1 {
-            let shift = [0.0, 0.33, -0.33][k % 3] / n as f64;
+            // Keep staggered end segments <= max: shifting splits by `shift`
+            // makes the longer end segment (1/n + |shift|) * len.
+            let max_shift = (max / len - 1.0 / n as f64).max(0.0);
+            let shift = ([0.0, 0.33, -0.33][k % 3] / n as f64).clamp(-max_shift, max_shift);
             for j in 1..n {
                 out.push(w[0].lerp(w[1], j as f64 / n as f64 + shift));
             }
@@ -1393,6 +1404,14 @@ fn split_long(pts: &[P], max: f64) -> Polyline {
         out.push(pts[0]);
     }
     out
+}
+
+/// The longest an underlay stitch is left, units: the satin's split length
+/// (the top stitches' own) where it splits, and never more than the
+/// longest stitch a machine sews as one, even where it doesn't.
+fn underlay_split(p: &SatinParams) -> f64 {
+    let most = crate::limits::LONGEST_STITCH_MM * 10.0;
+    p.split.filter(|m| *m > 0.0).map_or(most, |m| m.min(most))
 }
 
 /// Rows in the stagger of a column sewn in rows: as a fill's.
@@ -1986,12 +2005,12 @@ impl std::fmt::Display for AutoSatinError {
         match self {
             AutoSatinError::TooManyHoles => write!(
                 f,
-                "has more than one hole, so it can't be a single satin column"
+                "has more than one hole, too many for one satin column"
             ),
             AutoSatinError::TooComplex => {
                 write!(
                     f,
-                    "branches or bends too much for an automatic satin; split it into simple strokes, or use Fill"
+                    "branches or bends too much for satin; split it into simple strokes, or use Fill"
                 )
             }
             AutoSatinError::TooWide(w) => write!(
@@ -2005,7 +2024,7 @@ impl std::fmt::Display for AutoSatinError {
 }
 
 /// What [`AutoSatinError::TooWide`] says of a part, after its width.
-const TOO_WIDE: &str = "wide in places, and satin stitches over";
+const TOO_WIDE: &str = "wide; satin stitches over";
 
 /// Whether why a part isn't a satin column (an [`AutoSatinError`], as
 /// it's said) is that it's too wide for one.
@@ -2262,6 +2281,48 @@ fn narrowest_way(ring: &[P], r: &[P]) -> Option<(usize, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 14 mm stroke satin, as drawn with nothing but `_satin` (its split
+    /// on, at 7 mm) and with each underlay: none of its stitches is longer
+    /// than a machine sews as one (zigzag underlay crosses nearly the whole
+    /// width, and the edge run crosses it once). With the split turned off
+    /// the underlay is still never over the longest stitch.
+    #[test]
+    fn a_wide_satins_underlay_is_split_with_any_underlay() {
+        let most = crate::limits::LONGEST_STITCH_MM * 10.0;
+        let longest = |id: &str| {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="24mm" viewBox="0 0 40 24"><path id="{id}" d="M4 12 C14 4 26 20 36 12" fill="none" stroke="#c8352b" stroke-width="14"/></svg>"##
+            );
+            let shapes = crate::svg::load(svg.as_bytes()).unwrap();
+            let d = crate::design::plan("t", &shapes, &Default::default());
+            d.blocks
+                .iter()
+                .flat_map(|b| &b.runs)
+                .flat_map(|r| r.pts.windows(2).map(|w| w[0].dist(w[1])))
+                .fold(0.0, f64::max)
+        };
+        for id in [
+            "band_satin",
+            "band_satin_ul=center",
+            "band_satin_ul=edge",
+            "band_satin_ul=zigzag",
+            "band_satin_ul=edge+zigzag",
+            "band_satin_ul=center+edge+zigzag",
+        ] {
+            let l = longest(id);
+            assert!(l <= most, "{id}: a stitch {:.1} mm long", l / 10.0);
+        }
+
+        // Split off: the top stitches are as long as the column is wide
+        // (as asked), but its underlay is split at the longest stitch.
+        let r = rails_from_centerline(&[P::new(0.0, 0.0), P::new(300.0, 0.0)], false, 140.0);
+        for ul in [underlay::CONTOUR, underlay::ZIGZAG, underlay::CONTOUR | underlay::ZIGZAG] {
+            let (sewn, _, under) = column_marked(&r, &params(ul), &NO_LAPS);
+            let l = sewn[..under].windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
+            assert!(l <= most, "underlay {ul}: a stitch {:.1} mm long", l / 10.0);
+        }
+    }
 
     fn params(underlay: u8) -> SatinParams {
         SatinParams {
@@ -3438,6 +3499,23 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Auto-split never leaves a stitch longer than it was asked to: the
+    /// stagger from stitch to stitch gives way where a stitch is close to
+    /// a whole number of pieces long (2.9 pieces came out with one of 1.3).
+    #[test]
+    fn split_stitches_are_never_longer_than_asked() {
+        let max = 70.0;
+        for len in [71.0, 100.0, 139.0, 141.0, 203.0, 209.9, 350.0, 699.0] {
+            // (A column that wide, back and forth.)
+            let pts: Vec<P> = (0..9).map(|k| P::new(if k % 2 == 0 { 0.0 } else { len }, k as f64 * 4.0)).collect();
+            let longest_asked = pts.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
+            let split = split_long(&pts, max);
+            assert!(split.len() > pts.len(), "{len}: split at all");
+            let longest = split.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
+            assert!(longest <= max + 1e-6, "{len}: a stitch of {longest:.1} (whole: {longest_asked:.1})");
         }
     }
 }

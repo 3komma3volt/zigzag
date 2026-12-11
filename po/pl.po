@@ -299,7 +299,7 @@ msgstr "Odblokuj wszystko"
 msgid "Hide"
 msgstr "Ukryj"
 
-#: src/studio/commands.rs src/studio/native_menu.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "Pokaż wszystko"
 
@@ -508,6 +508,10 @@ msgid "Simplify Design…"
 msgstr "Uprość projekt…"
 
 #: src/studio/commands.rs
+msgid "Fix Issues"
+msgstr "Napraw problemy"
+
+#: src/studio/commands.rs
 msgid "Test Swatches…"
 msgstr "Próbki testowe…"
 
@@ -551,7 +555,7 @@ msgstr "Wyrównaj"
 msgid "Left"
 msgstr "Do lewej"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Do środka"
 
@@ -587,7 +591,7 @@ msgstr "Dopasuj do okna"
 msgid "Actual Size"
 msgstr "Rzeczywisty rozmiar"
 
-#: src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
 msgid "Shapes"
 msgstr "Kształty"
 
@@ -1162,6 +1166,94 @@ msgstr "Gwiazda"
 #: src/studio/shapes.rs
 msgid "Line"
 msgstr "Linia"
+
+#: src/limits.rs
+msgid "Narrowest satin"
+msgstr "Najwęższa satyna"
+
+#: src/limits.rs
+msgid "Satins narrower than this on average are better as Run, and under it in places they sew thin and ragged. How narrow a column still sews cleanly depends on your fabric and thread. 0 never warns."
+msgstr "Satyny średnio węższe niż ta wartość lepiej wyglądają jako Ścieg prosty, a tam, gdzie są węższe, haftują się cienko i nierówno. To, jak wąska kolumna wciąż haftuje się czysto, zależy od tkaniny i nici. 0 nigdy nie ostrzega."
+
+#: src/limits.rs
+msgid "Widest satin"
+msgstr "Najszersza satyna"
+
+#: src/limits.rs
+msgid "Satin stitches longer than this, not split, get loose and snag."
+msgstr "Ściegi satynowe dłuższe niż ta wartość, jeśli nie są podzielone, luzują się i zaczepiają."
+
+#: src/limits.rs
+msgid "Smallest fill"
+msgstr "Najmniejsze wypełnienie"
+
+#: src/limits.rs
+msgid "Fills smaller than this across are too small to fill: Run or bigger."
+msgstr "Wypełnienia mniejsze w poprzek niż ta wartość są za małe, by je wypełnić: Ścieg prosty albo większe."
+
+#: src/limits.rs
+msgid "Narrowest fill"
+msgstr "Najwęższe wypełnienie"
+
+#: src/limits.rs
+msgid "Fills narrower than this that could sew as a satin look cleaner as one."
+msgstr "Wypełnienia węższe niż ta wartość, które mogłyby być satyną, wyglądają jako satyna czyściej."
+
+#: src/limits.rs
+msgid "Smallest letters"
+msgstr "Najmniejsze litery"
+
+#: src/limits.rs
+msgid "Lettering sewn as fill with letters shorter than this won't read: Satin, or taller."
+msgstr "Napisy haftowane wypełnieniem z literami niższymi niż ta wartość są nieczytelne: Satyna albo wyższe."
+
+#: src/limits.rs
+msgid "Narrowest gap"
+msgstr "Najwęższa szczelina"
+
+#: src/limits.rs
+msgid "Holes and gaps in a fill narrower than this close up when sewn."
+msgstr "Otwory i szczeliny w wypełnieniu węższe niż ta wartość zamykają się po wyhaftowaniu."
+
+#: src/limits.rs src/studio/chrome.rs
+msgid "Thread"
+msgstr "Nić"
+
+#: src/limits.rs
+msgid "Longest jump"
+msgstr "Najdłuższy skok"
+
+#: src/limits.rs
+msgid "Jumps longer than this with no trim before them leave thread lying loose."
+msgstr "Skoki dłuższe niż ta wartość bez obcięcia przed nimi zostawiają luźną nić."
+
+#: src/limits.rs
+msgid "Shortest piece"
+msgstr "Najkrótszy odcinek"
+
+#: src/limits.rs
+msgid "Thread between two cuts shorter than this is a piece a trimmer can miss."
+msgstr "Nić między dwoma obcięciami krótsza niż ta wartość to odcinek, który obcinacz może pominąć."
+
+#: src/limits.rs
+msgid "Thickest thread"
+msgstr "Najgrubsza nić"
+
+#: src/limits.rs
+msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
+msgstr "Więcej nici niż ta wartość na milimetr kwadratowy się piętrzy: około czterech warstw satyny przy 20."
+
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+msgid "Hoop"
+msgstr "Tamborek"
+
+#: src/limits.rs
+msgid "Room at edge"
+msgstr "Odstęp od krawędzi"
+
+#: src/limits.rs
+msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
+msgstr "Odstęp między projektem a krawędzią tamborka, aby stopka nie zahaczała o ramę."
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1990,7 +2082,7 @@ msgstr "Skala ekranu"
 msgid "Stitches drawn by"
 msgstr "Ściegi rysuje"
 
-#: src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Machine"
 msgstr "Maszyna"
 
@@ -2002,7 +2094,7 @@ msgstr "Język"
 msgid "Recent"
 msgstr "Ostatnie"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
 msgid "Name"
 msgstr "Nazwa"
 
@@ -2485,6 +2577,44 @@ msgid_plural "Eyedropper: {n} objects given the thread and stitch settings."
 msgstr[0] "Kroplomierz: {n} obiekt dostał nić i ustawienia ściegu."
 msgstr[1] "Kroplomierz: {n} obiekty dostały nić i ustawienia ściegu."
 msgstr[2] "Kroplomierz: {n} obiektów dostało nić i ustawienia ściegu."
+
+#: src/editor/tools/fix.rs
+msgid "{what}. It's still an issue: try another fix."
+msgstr "{what}. Problem nadal występuje: spróbuj innej poprawki."
+
+#: src/editor/tools/fix.rs
+msgid "Fixed: {what}."
+msgstr "Naprawiono: {what}."
+
+#: src/editor/tools/fix.rs
+msgid "That changes nothing here, so it was taken back. Try another fix."
+msgstr "To nic tu nie zmienia, więc zostało cofnięte. Spróbuj innej poprawki."
+
+#: src/editor/tools/fix.rs
+msgid "That fix made the design worse, so it was taken back."
+msgstr "Ta poprawka pogorszyła projekt, więc została cofnięta."
+
+#: src/editor/tools/fix.rs
+msgid "Nothing to fix there by itself."
+msgstr "Nie ma tam nic do automatycznej naprawy."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Nothing Fix Issues can fix by itself."
+msgstr "Nic, co „Napraw problemy” naprawi samo."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue."
+msgid_plural "Fixed {n} issues."
+msgstr[0] "Naprawiono {n} problem."
+msgstr[1] "Naprawiono {n} problemy."
+msgstr[2] "Naprawiono {n} problemów."
+
+#: src/editor/tools/fix.rs src/studio/issue_spot.rs
+msgid "Fixed {n} issue; {left} left that need a closer look."
+msgid_plural "Fixed {n} issues; {left} left that need a closer look."
+msgstr[0] "Naprawiono {n} problem; {left} wymaga bliższego spojrzenia."
+msgstr[1] "Naprawiono {n} problemy; {left} wymaga bliższego spojrzenia."
+msgstr[2] "Naprawiono {n} problemów; {left} wymaga bliższego spojrzenia."
 
 #: src/editor/tools/lasso.rs
 msgid "{n} needle point selected."
@@ -3315,6 +3445,10 @@ msgid "Tidying"
 msgstr "Porządkowanie"
 
 #: src/studio/agent.rs
+msgid "Fixing issues"
+msgstr "Naprawianie problemów"
+
+#: src/studio/agent.rs
 msgid "Opening"
 msgstr "Otwieranie"
 
@@ -3749,6 +3883,14 @@ msgstr "Pasek menu niedostępny: {error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "Otwórz plik SVG (lub upuść go na okno)."
 
+#: src/studio/app.rs src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "Wczytywanie {file}…"
+
+#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
+msgid "Couldn't read {file}: {error}"
+msgstr "Nie można odczytać {file}: {error}"
+
 #: src/studio/app.rs
 msgid "{file} is open in this tab."
 msgstr "{file} jest otwarty w tej karcie."
@@ -3867,10 +4009,6 @@ msgstr[2] "Wyjęto {n} warstw z grupy."
 #: src/studio/app.rs
 msgid "Couldn't ungroup: {error}"
 msgstr "Nie można rozgrupować: {error}"
-
-#: src/studio/app.rs src/studio/personalise.rs src/studio/trace_ui.rs
-msgid "Couldn't read {file}: {error}"
-msgstr "Nie można odczytać {file}: {error}"
 
 #: src/studio/app.rs
 msgid "Placed {file} ({n} object)."
@@ -4100,6 +4238,106 @@ msgstr "Nie można odczytać: {why}"
 msgid "Can't be read"
 msgstr "Nie można odczytać"
 
+#: src/studio/check_limits.rs
+msgid "Where Issues draws the line, for every design: what's past a limit is listed in Issues, and Fix Issues fixes it. Limits never change a stitch. Set them to what sews cleanly on your machine, fabric and thread."
+msgstr "Gdzie Problemy wyznaczają granicę, dla każdego projektu: to, co przekracza limit, jest wymienione w Problemach, a Napraw problemy to naprawia. Limity nigdy nie zmieniają ściegu. Ustaw je na to, co haftuje się czysto na Twojej maszynie, tkaninie i nici."
+
+#: src/studio/check_limits.rs
+msgid "usually {value}"
+msgstr "zwykle {value}"
+
+#: src/studio/check_limits.rs src/studio/personalise.rs
+msgid "None chosen"
+msgstr "Nie wybrano"
+
+#: src/studio/check_limits.rs
+msgid "Longest stitch"
+msgstr "Najdłuższy ścieg"
+
+#: src/studio/check_limits.rs
+msgid "{length} ({format} files)"
+msgstr "{length} (pliki {format})"
+
+#: src/studio/check_limits.rs
+msgid "{length} (the usual)"
+msgstr "{length} (zwykle)"
+
+#: src/studio/check_limits.rs
+msgid "Stitches longer than this are more than the machine sews as one. It comes from the file format your machine sews."
+msgstr "Ściegi dłuższe niż ta wartość przekraczają to, co maszyna haftuje jednym ściegiem. Wynika to z formatu pliku, który haftuje Twoja maszyna."
+
+#: src/studio/check_limits.rs
+msgid "Shortest stitch"
+msgstr "Najkrótszy ścieg"
+
+#: src/studio/check_limits.rs
+msgid "No stitch is sewn shorter than this: your machine's Min stitch, in Settings › Machines."
+msgstr "Żaden ścieg nie jest haftowany krócej niż ta wartość: Min. ścieg Twojej maszyny, w Ustawienia › Maszyny."
+
+#: src/studio/check_limits.rs
+msgid "These come from your machine, in Settings › Machines."
+msgstr "Te wartości pochodzą z Twojej maszyny, w Ustawienia › Maszyny."
+
+#: src/studio/check_limits.rs
+msgid "Limits File"
+msgstr "Plik limitów"
+
+#: src/studio/check_limits.rs
+msgid "My limits"
+msgstr "Moje limity"
+
+#: src/studio/check_limits.rs
+msgid "What these limits are called in the file they're exported to: your shop's name, say."
+msgstr "Jak te limity nazywają się w pliku, do którego są eksportowane: na przykład nazwa Twojej pracowni."
+
+#: src/studio/check_limits.rs
+msgid "Import…"
+msgstr "Importuj…"
+
+#: src/studio/check_limits.rs
+msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
+msgstr "Sprawdzaj według limitów z pliku limitów ściegów (.json): pracowni albo Twoich z innego komputera."
+
+#: src/studio/check_limits.rs
+msgid "Export…"
+msgstr "Eksportuj…"
+
+#: src/studio/check_limits.rs
+msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
+msgstr "Zapisz te limity i limity Twojej maszyny do pliku limitów ściegów, aby przekazać go temu, kto digitalizuje dla Ciebie."
+
+#: src/studio/check_limits.rs src/studio/dock.rs
+msgid "Reset to Defaults"
+msgstr "Przywróć domyślne"
+
+#: src/studio/check_limits.rs
+msgid "Put every limit back to what it usually is"
+msgstr "Przywróć każdemu limitowi zwykłą wartość"
+
+#: src/studio/check_limits.rs
+msgid "A limits file is plain JSON (the stitch-limits format). zigzag check --limits FILE checks a design against one."
+msgstr "Plik limitów to zwykły JSON (format stitch-limits). zigzag check --limits PLIK sprawdza projekt według takiego pliku."
+
+#: src/studio/check_limits.rs
+msgid "Stitch Limits"
+msgstr "Limity ściegów"
+
+#: src/studio/check_limits.rs
+msgid "Checking by {name}'s limits."
+msgstr "Sprawdzanie według limitów {name}."
+
+#: src/studio/check_limits.rs
+msgid "Couldn't read {file}: {error}."
+msgstr "Nie można odczytać {file}: {error}."
+
+#: src/studio/check_limits.rs
+msgid "Exported the limits to {file}."
+msgstr "Wyeksportowano limity do {file}."
+
+#: src/studio/check_limits.rs
+msgid "Couldn't write {file}: {error}."
+msgstr "Nie można zapisać {file}: {error}."
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Pokaż lub ukryj warstwy"
@@ -4226,10 +4464,6 @@ msgid "Playback speed"
 msgstr "Szybkość odtwarzania"
 
 #: src/studio/chrome.rs
-msgid "Thread"
-msgstr "Nić"
-
-#: src/studio/chrome.rs
 msgid "~{minutes} min"
 msgstr "~{minutes} min"
 
@@ -4257,16 +4491,67 @@ msgstr[1] "{n} problemy"
 msgstr[2] "{n} problemów"
 
 #: src/studio/chrome.rs
-msgid "Fix"
-msgstr "Napraw"
+msgid "Issues menu"
+msgstr "Menu Problemy"
 
 #: src/studio/chrome.rs
-msgid "Ask {agent} to fix these in the design"
-msgstr "Poproś {agent} o naprawienie ich w projekcie"
+msgid "Auto-Fix All"
+msgstr "Napraw wszystko automatycznie"
+
+#: src/studio/chrome.rs
+msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
+msgstr "Stosuje pierwszą poprawkę każdego problemu, tę niebieską. Jeden krok cofania; poprawka, która nie pomaga, jest cofana"
+
+#: src/studio/chrome.rs src/studio/dock.rs
+msgid "Hide All"
+msgstr "Ukryj wszystkie"
+
+#: src/studio/chrome.rs
+msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "Ukryj wszystkie wymienione problemy w tym projekcie: Napraw problemy i agenci ich nie ruszają"
+
+#: src/studio/chrome.rs
+msgid "Show Hidden ({n})"
+msgstr "Pokaż ukryte ({n})"
+
+#: src/studio/chrome.rs
+msgid "List the issues hidden in this design too, greyed, each with Unhide"
+msgstr "Pokaż też problemy ukryte w tym projekcie, na szaro, każdy z opcją Pokaż"
+
+#: src/studio/chrome.rs
+msgid "Unhide {n} Issue"
+msgid_plural "Unhide {n} Issues"
+msgstr[0] "Pokaż {n} problem"
+msgstr[1] "Pokaż {n} problemy"
+msgstr[2] "Pokaż {n} problemów"
+
+#: src/studio/chrome.rs
+msgid "Checks Settings…"
+msgstr "Ustawienia kontroli…"
+
+#: src/studio/chrome.rs
+msgid "Where Issues draws the line"
+msgstr "Gdzie Problemy wyznaczają granicę"
+
+#: src/studio/chrome.rs src/studio/issue_spot.rs
+msgid "Fixing issues…"
+msgstr "Naprawianie problemów…"
+
+#: src/studio/chrome.rs
+msgid "Fix All"
+msgstr "Napraw wszystko"
 
 #: src/studio/chrome.rs
 msgid "The agent is working"
 msgstr "Agent pracuje"
+
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent}"
+msgstr "Zapytaj {agent}"
+
+#: src/studio/chrome.rs
+msgid "Ask {agent} to fix these in the design"
+msgstr "Poproś {agent} o naprawienie ich w projekcie"
 
 #: src/studio/chrome.rs src/studio/dock.rs
 msgid "Collapse to icons"
@@ -4329,12 +4614,12 @@ msgid "Stitch settings copied. Select other objects and Paste Stitch Settings."
 msgstr "Skopiowano ustawienia ściegu. Zaznacz inne obiekty i wybierz Wklej ustawienia ściegu."
 
 #: src/studio/commands.rs
-msgid "No heavy spots: at most {peak} stitches per mm²."
-msgstr "Brak zbyt gęstych miejsc: najwyżej {peak} ściegów na mm²."
+msgid "Nothing thick: at most {peak} mm of thread a square millimetre."
+msgstr "Nic zbyt gęstego: najwyżej {peak} mm nici na milimetr kwadratowy."
 
 #: src/studio/commands.rs
-msgid "Yellow to red: {heavy} to {too_heavy} stitches per mm² and up (peak {peak}). Two fills on top of each other, or dense satin over fill, get there."
-msgstr "Od żółtego do czerwonego: od {heavy} do {too_heavy} ściegów na mm² i więcej (szczyt {peak}). Tyle dają dwa wypełnienia jedno na drugim lub gęsta satyna na wypełnieniu."
+msgid "Yellow: over {thick} mm of thread a square millimetre, {yellow}% of the stitching. Red: over {piled}, where Issues says it piles up, {red}% (most {peak})."
+msgstr "Żółty: ponad {thick} mm nici na milimetr kwadratowy, {yellow}% haftu. Czerwony: ponad {piled}, gdzie Problemy mówią, że nić się piętrzy, {red}% (najwyżej {peak})."
 
 #: src/studio/crash.rs
 msgid "Crash logs are kept in {folder}."
@@ -5018,6 +5303,53 @@ msgid "No problems found."
 msgstr "Nie znaleziono problemów."
 
 #: src/studio/dock.rs
+msgid "No problems found ({n} hidden)."
+msgid_plural "No problems found ({n} hidden)."
+msgstr[0] "Nie znaleziono problemów ({n} ukryty)."
+msgstr[1] "Nie znaleziono problemów ({n} ukryte)."
+msgstr[2] "Nie znaleziono problemów ({n} ukrytych)."
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Design"
+msgstr "Projekt"
+
+#: src/studio/dock.rs
+msgid "Adjust Limit"
+msgstr "Zmień limit"
+
+#: src/studio/dock.rs
+msgid "{name}: {value}. Change where the checks draw the line, in Settings › Checks"
+msgstr "{name}: {value}. Zmień, gdzie kontrole wyznaczają granicę, w Ustawienia › Kontrole"
+
+#: src/studio/dock.rs
+msgid "About Issue"
+msgstr "O problemie"
+
+#: src/studio/dock.rs
+msgid "What this is and how to fix it, on zigzag.diy"
+msgstr "Co to jest i jak to naprawić, na zigzag.diy"
+
+#: src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Ask {agent} to fix this in the design"
+msgstr "Poproś {agent} o naprawienie tego w projekcie"
+
+#: src/studio/dock.rs
+msgid "View Issue"
+msgstr "Pokaż problem"
+
+#: src/studio/dock.rs
+msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
+msgstr "Pokaż na płótnie: błąd podświetlony, reszta przygaszona"
+
+#: src/studio/dock.rs
+msgid "Unhide"
+msgstr "Pokaż"
+
+#: src/studio/dock.rs
+msgid "List this issue again"
+msgstr "Pokaż ten problem ponownie"
+
+#: src/studio/dock.rs
 msgid "Issue: {name}"
 msgstr "Problem: {name}"
 
@@ -5424,6 +5756,10 @@ msgstr "Pokrycie"
 msgid "Satin cover width"
 msgstr "Szerokość pokrycia satyną"
 
+#: src/studio/dock.rs
+msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
+msgstr "Gdzie pokrycie leży względem ciętej krawędzi: poniżej 50 bardziej na zewnątrz, powyżej 50 bardziej wewnątrz. Zawsze kryje surową krawędź i fastrygę"
+
 #: src/studio/dock.rs src/studio/stitch_edit.rs
 msgid "Underlay"
 msgstr "Podkład"
@@ -5487,10 +5823,6 @@ msgstr "Potrójny"
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "Ten obiekt nie zostanie wyhaftowany."
-
-#: src/studio/dock.rs
-msgid "Reset to Defaults"
-msgstr "Przywróć domyślne"
 
 #: src/studio/dock.rs
 msgid "Back to the fabric's defaults for this stitch type"
@@ -5560,10 +5892,6 @@ msgstr "Kliknij na konturze obiektu, gdzie ma się zacząć haftować. Esc anulu
 #: src/studio/dock.rs
 msgid "Click on the object's outline where it should finish. Esc cancels."
 msgstr "Kliknij na konturze obiektu, gdzie ma się skończyć. Esc anuluje."
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Hoop"
-msgstr "Tamborek"
 
 #: src/studio/dock.rs
 msgctxt "hoop"
@@ -5683,7 +6011,7 @@ msgstr "Wróć do zwykłego wypełnienia"
 msgid "Take the motif off (it stops sewing)"
 msgstr "Zdejmij motyw (przestanie się haftować)"
 
-#: src/studio/dock.rs src/studio/wlan.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
 msgid "Remove"
 msgstr "Usuń"
 
@@ -5849,6 +6177,94 @@ msgstr "Agent pracuje: otwórz wcześniejszy czat, gdy skończy."
 #: src/studio/history.rs
 msgid "This chat was with {agent}: {now} will start a new session from here."
 msgstr "Ten czat był z {agent}: {now} rozpocznie stąd nową sesję."
+
+#: src/studio/issue_spot.rs
+msgid "Use Run"
+msgstr "Użyj: Ścieg prosty"
+
+#: src/studio/issue_spot.rs
+msgid "Use Satin"
+msgstr "Użyj: Satyna"
+
+#: src/studio/issue_spot.rs
+msgid "Use Fill"
+msgstr "Użyj: Wypełnienie"
+
+#: src/studio/issue_spot.rs
+msgid "Fix"
+msgstr "Napraw"
+
+#: src/studio/issue_spot.rs
+msgid "Split Stitches"
+msgstr "Podziel ściegi"
+
+#: src/studio/issue_spot.rs
+msgid "Join Tiny Stitches"
+msgstr "Połącz drobne ściegi"
+
+#: src/studio/issue_spot.rs
+msgid "Short Stitches"
+msgstr "Krótkie ściegi"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Overlaps"
+msgstr "Usuń nakładanie"
+
+#: src/studio/issue_spot.rs
+msgid "Cut Thread"
+msgstr "Przytnij nić"
+
+#: src/studio/issue_spot.rs
+msgid "Turn"
+msgstr "Obróć"
+
+#: src/studio/issue_spot.rs
+msgid "Bigger Hoop"
+msgstr "Większy tamborek"
+
+#: src/studio/issue_spot.rs
+msgid "{n}% Bigger"
+msgstr "{n}% większy"
+
+#: src/studio/issue_spot.rs
+msgid "Widen"
+msgstr "Poszerz"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+msgid "Connect"
+msgstr "Łącz"
+
+#: src/studio/issue_spot.rs
+msgid "Remove Pieces"
+msgstr "Usuń kawałki"
+
+#: src/studio/issue_spot.rs
+msgid "Shrink to Fit"
+msgstr "Zmniejsz do rozmiaru"
+
+#: src/studio/issue_spot.rs
+msgid "The design was changed while its issues were being fixed, so the fixes weren't made."
+msgstr "Projekt został zmieniony podczas naprawiania problemów, więc poprawki nie zostały zastosowane."
+
+#: src/studio/issue_spot.rs
+msgid "drag or delete the picked points"
+msgstr "przeciągnij lub usuń wybrane punkty"
+
+#: src/studio/issue_spot.rs src/studio/simplify.rs
+msgid "{n} of {total}"
+msgstr "{n} z {total}"
+
+#: src/studio/issue_spot.rs
+msgid "Previous"
+msgstr "Wstecz"
+
+#: src/studio/issue_spot.rs
+msgid "Next"
+msgstr "Dalej"
+
+#: src/studio/issue_spot.rs src/studio/threads.rs
+msgid "Close (Esc)"
+msgstr "Zamknij (Esc)"
 
 #: src/studio/layout.rs
 msgid "W"
@@ -6727,14 +7143,6 @@ msgstr "Z maszyny. Aby to zmienić, zmień maszynę w Ustawieniach."
 msgid "My Machines"
 msgstr "Moje maszyny"
 
-#: src/studio/machines.rs
-msgid "Narrow satin"
-msgstr "Wąska satyna"
-
-#: src/studio/machines.rs
-msgid "Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."
-msgstr "Satyny średnio węższe niż ta wartość dostają ostrzeżenie z sugestią ściegu prostego. Jak wąska kolumna wciąż haftuje się czysto, zależy od tkaniny i nici: ustaw wartość, która sprawdza się u Ciebie (0 nigdy nie ostrzega). Nie zmienia to ściegów."
-
 #: src/studio/mcp_chip.rs
 msgid "{s} s ago"
 msgstr "{s} s temu"
@@ -6806,10 +7214,6 @@ msgstr "Adres"
 #: src/studio/mcp_chip.rs
 msgid "Streamable HTTP, on this Mac only. Agents edit the tab in front; every call is one undo step."
 msgstr "Streamable HTTP, tylko na tym Macu. Agenci edytują kartę na wierzchu; każde wywołanie to jeden krok cofania."
-
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
-msgid "Connect"
-msgstr "Łącz"
 
 #: src/studio/mcp_chip.rs
 msgid "Claude Desktop and other stdio clients"
@@ -7184,10 +7588,6 @@ msgstr "Folder"
 #: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
 msgstr "Wybierz…"
-
-#: src/studio/personalise.rs
-msgid "None chosen"
-msgstr "Nie wybrano"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7642,6 +8042,10 @@ msgstr "Maszyny"
 #: src/studio/settings.rs
 msgid "General"
 msgstr "Ogólne"
+
+#: src/studio/settings.rs
+msgid "Checks"
+msgstr "Kontrole"
 
 #: src/studio/settings.rs
 msgid "Default: {name}"
@@ -8650,6 +9054,26 @@ msgstr "{description} (błąd {code})"
 msgid "This copy of ZigZag was built from source, so it doesn't connect to zigzag.diy. Sharing, signing in and Cloud Designs are in ZigZag's own releases."
 msgstr "Ta kopia ZigZag została zbudowana ze źródeł, więc nie łączy się z zigzag.diy. Udostępnianie, logowanie i Projekty w chmurze są w oficjalnych wydaniach ZigZag."
 
+#: src/studio/share.rs
+msgid "Taken down after reports: others can't see it"
+msgstr "Zdjęte po zgłoszeniach: inni go nie widzą"
+
+#: src/studio/share.rs
+msgid "Anyone can find it, and search engines list it."
+msgstr "Każdy może go znaleźć, a wyszukiwarki go wyświetlają."
+
+#: src/studio/share.rs
+msgid "The link has expired"
+msgstr "Łącze wygasło"
+
+#: src/studio/share.rs
+msgid "Only with the link · {time_left}"
+msgstr "Tylko z łączem · {time_left}"
+
+#: src/studio/share.rs
+msgid "Private: its page and links are off"
+msgstr "Prywatny: jego strona i łącza są wyłączone"
+
 #: src/studio/share.rs src/studio/wlan.rs
 msgid "Couldn't write the design: {error}"
 msgstr "Nie można zapisać projektu: {error}"
@@ -8687,10 +9111,6 @@ msgid "Your customer asked for changes to {name}: {message}"
 msgstr "Klient prosi o zmiany w {name}: {message}"
 
 #: src/studio/share.rs
-msgid "The design's page"
-msgstr "Strona projektu"
-
-#: src/studio/share.rs
 msgid "Delete it from zigzag.diy?"
 msgstr "Usunąć go z zigzag.diy?"
 
@@ -8699,20 +9119,16 @@ msgid "Keep"
 msgstr "Zachowaj"
 
 #: src/studio/share.rs
+msgid "The design's page"
+msgstr "Strona projektu"
+
+#: src/studio/share.rs
+msgid "Saving…"
+msgstr "Zachowywanie…"
+
+#: src/studio/share.rs
 msgid "Sharing…"
 msgstr "Udostępnianie…"
-
-#: src/studio/share.rs
-msgid "Not shared yet."
-msgstr "Jeszcze nie udostępniono."
-
-#: src/studio/share.rs
-msgid "See an example"
-msgstr "Zobacz przykład"
-
-#: src/studio/share.rs
-msgid "A shared design's page on zigzag.diy"
-msgstr "Strona udostępnionego projektu na zigzag.diy"
 
 #: src/studio/share.rs
 msgid "Get Share Link"
@@ -8725,30 +9141,6 @@ msgstr "Umieść na zigzag.diy zgodnie z ustawieniami powyżej i skopiuj adres"
 #: src/studio/share.rs
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "Udostępnione przez {by}. Zaloguj się jako ta osoba w Ustawienia › Konto, aby to zmienić."
-
-#: src/studio/share.rs
-msgid "Taken down after reports: others can't see it"
-msgstr "Zdjęte po zgłoszeniach: inni go nie widzą"
-
-#: src/studio/share.rs
-msgid "Public: anyone can find and open it"
-msgstr "Publiczny: każdy może go znaleźć i otworzyć"
-
-#: src/studio/share.rs
-msgid "The link has expired"
-msgstr "Łącze wygasło"
-
-#: src/studio/share.rs
-msgid "Only with the link · {time_left}"
-msgstr "Tylko z łączem · {time_left}"
-
-#: src/studio/share.rs
-msgid "Private: its page and links are off"
-msgstr "Prywatny: jego strona i łącza są wyłączone"
-
-#: src/studio/share.rs
-msgid "Saving…"
-msgstr "Zachowywanie…"
 
 #: src/studio/share.rs src/studio/teach.rs
 msgid "Update"
@@ -8763,60 +9155,12 @@ msgid "New link"
 msgstr "Nowe łącze"
 
 #: src/studio/share.rs
-msgid "Share"
-msgstr "Udostępnij"
-
-#: src/studio/share.rs
-msgid "More"
-msgstr "Więcej"
-
-#: src/studio/share.rs
-msgid "Delete from zigzag.diy…"
-msgstr "Usuń z zigzag.diy…"
-
-#: src/studio/share.rs
-msgid "Shared from your account, {email}."
-msgstr "Udostępnione z Twojego konta, {email}."
-
-#: src/studio/share.rs
-msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
-msgstr "Udostępnione bez konta, więc można je zmienić tylko z tego komputera. Zaloguj się w Ustawienia › Konto, aby zmieniać je wszędzie."
-
-#: src/studio/share.rs
-msgid "Who can see it"
-msgstr "Kto może go zobaczyć"
-
-#: src/studio/share.rs
-msgid "Anyone"
-msgstr "Każdy"
-
-#: src/studio/share.rs
-msgid "Anyone with the link"
-msgstr "Każdy z łączem"
-
-#: src/studio/share.rs
-msgid "Only you"
-msgstr "Tylko Ty"
+msgid "The design"
+msgstr "Projekt"
 
 #: src/studio/share.rs
 msgid "Link works"
 msgstr "Łącze działa"
-
-#: src/studio/share.rs
-msgid "Not for a proof: it's only for the customer you send it to."
-msgstr "Nie dla próbki: widzi ją tylko klient, któremu ją wysyłasz."
-
-#: src/studio/share.rs
-msgid "Anyone can find it, and search engines list it."
-msgstr "Każdy może go znaleźć, a wyszukiwarki go wyświetlają."
-
-#: src/studio/share.rs
-msgid "Only people you send it to. Forever, unless you choose a time."
-msgstr "Tylko osoby, którym je wyślesz. Na zawsze, chyba że wybierzesz czas."
-
-#: src/studio/share.rs
-msgid "Its page and links stop working."
-msgstr "Jego strona i łącza przestaną działać."
 
 #: src/studio/share.rs
 msgid "License"
@@ -8881,6 +9225,58 @@ msgstr "Jedna linijka dla klienta"
 #: src/studio/share.rs
 msgid "Add a line for your customer"
 msgstr "Dodaj linijkę dla klienta"
+
+#: src/studio/share.rs
+msgid "Delete from zigzag.diy…"
+msgstr "Usuń z zigzag.diy…"
+
+#: src/studio/share.rs
+msgid "Share"
+msgstr "Udostępnij"
+
+#: src/studio/share.rs
+msgid "More"
+msgstr "Więcej"
+
+#: src/studio/share.rs
+msgid "Anyone"
+msgstr "Każdy"
+
+#: src/studio/share.rs
+msgid "Anyone with the link"
+msgstr "Każdy z łączem"
+
+#: src/studio/share.rs
+msgid "Only you"
+msgstr "Tylko Ty"
+
+#: src/studio/share.rs
+msgid "Who can see it"
+msgstr "Kto może go zobaczyć"
+
+#: src/studio/share.rs
+msgid "Not for a proof: it's only for the customer you send it to."
+msgstr "Nie dla próbki: widzi ją tylko klient, któremu ją wysyłasz."
+
+#: src/studio/share.rs
+msgid "Only people you send it to. Forever, unless you choose a time."
+msgstr "Tylko osoby, którym je wyślesz. Na zawsze, chyba że wybierzesz czas."
+
+#: src/studio/share.rs
+msgid "Its page and links stop working."
+msgstr "Jego strona i łącza przestaną działać."
+
+#: src/studio/share.rs
+msgid "See an example"
+msgstr "Zobacz przykład"
+
+#: src/studio/share.rs
+msgid "A shared design's page on zigzag.diy"
+msgstr "Strona udostępnionego projektu na zigzag.diy"
+
+#: src/studio/share.rs
+msgid "Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."
+msgstr "Udostępnione bez konta, więc można je zmienić tylko z tego komputera. Zaloguj się w Ustawienia › Konto, aby zmieniać je wszędzie."
 
 #: src/studio/share.rs
 msgid "Link copied."
@@ -8977,10 +9373,6 @@ msgstr "Łącz najbardziej podobne nici, aż zostanie ich tyle. Z każdej pary z
 #: src/studio/simplify.rs
 msgid "Threads to keep"
 msgstr "Nici do zachowania"
-
-#: src/studio/simplify.rs
-msgid "{n} of {total}"
-msgstr "{n} z {total}"
 
 #: src/studio/simplify.rs
 msgid "all {total}"
@@ -9994,10 +10386,6 @@ msgstr[1] "Przekonwertowano {n} nici na {chart}."
 msgstr[2] "Przekonwertowano {n} nici na {chart}."
 
 #: src/studio/threads.rs
-msgid "Close (Esc)"
-msgstr "Zamknij (Esc)"
-
-#: src/studio/threads.rs
 msgid "Select objects to choose their thread."
 msgstr "Zaznacz obiekty, aby wybrać ich nić."
 
@@ -10084,10 +10472,6 @@ msgstr[2] "Dopasowano {n} obiektów do {name}."
 #: src/studio/trace_ui.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Jedna nić w rzędach przez całe zdjęcie: szeroko tam, gdzie jest ciemne, pojedyncza linia tam, gdzie jest jasne. Zmień jego rozmiar lub te ustawienia w panelu Ścieg, a zostanie wyhaftowane na nowo."
-
-#: src/studio/trace_ui.rs
-msgid "Reading {file}…"
-msgstr "Wczytywanie {file}…"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"

@@ -161,6 +161,11 @@ fn temp_file() -> PathBuf {
 }
 
 fn write_private_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_private_file(path, bytes, false)
+}
+
+/// `synced`: on disk before this returns (where the volume can do that).
+fn write_private_file(path: &Path, bytes: &[u8], synced: bool) -> std::io::Result<()> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
@@ -169,7 +174,17 @@ fn write_private_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(path)?.write_all(bytes)
+    let mut f = o.open(path)?;
+    f.write_all(bytes)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if synced
+        && let Err(e) = f.sync_all()
+        && !crate::safe_write::sync_unsupported(&e)
+    {
+        return Err(e);
+    }
+    let _ = synced;
+    Ok(())
 }
 
 /// The bytes at `url` (a whole address, as the font catalogue gives),
@@ -194,11 +209,30 @@ pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // (Never through a link put where the file goes.)
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "cannot replace a symbolic link"));
+    }
     let tmp = path.with_extension("tmp");
     // (A crash can leave one: gone first, so a link there can't take the write.)
     let _ = std::fs::remove_file(&tmp);
-    write_private_bytes(&tmp, text.as_bytes())?;
-    std::fs::rename(&tmp, path)
+    // On disk before it takes the old file's place: a power cut right
+    // after can't leave the file empty, and a guest's secret with it gone.
+    let written =
+        write_private_file(&tmp, text.as_bytes(), true).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written?;
+    // (And its name in the folder. Where a folder can't be synced, the
+    // file is in place all the same.)
+    #[cfg(unix)]
+    if let Some(dir) = path.parent()
+        && let Ok(d) = std::fs::File::open(dir)
+    {
+        let _ = d.sync_all();
+    }
+    Ok(())
 }
 
 /// A path segment, percent-encoded.
@@ -459,4 +493,33 @@ pub struct Upload {
     pub picture: Option<Vec<u8>>,
     /// Its stitch plan (`formats::plan`), when it has stitches.
     pub plan: Option<Vec<u8>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A secret's file is written whole, for this user only, never through
+    /// a link put in its place, and leaves no temporary file behind.
+    #[test]
+    fn a_private_file_is_swapped_in_whole() {
+        let dir = std::env::temp_dir().join(format!("zigzag-private-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("deep").join("shares.json");
+        write_private(&path, "one").unwrap();
+        write_private(&path, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
+        assert!(!path.with_extension("tmp").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            let (elsewhere, link) = (dir.join("elsewhere"), dir.join("link.json"));
+            std::fs::write(&elsewhere, "theirs").unwrap();
+            std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
+            assert!(write_private(&link, "ours").is_err());
+            assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "theirs");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

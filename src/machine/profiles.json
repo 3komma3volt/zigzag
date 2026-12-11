@@ -422,31 +422,51 @@
     {
       "id": "bernina-5-series",
       "brand": "BERNINA",
-      "name": "BERNINA 5 Series (B 500 E, B 535, B 570 QE, B 590)",
-      "hoops": ["145x255", "100x130", "165x265", "150x400"],
+      "name": "BERNINA 5 Series (B 500 E, B 535, B 540, B 570 QE, B 580, B 590)",
+      "hoops": ["145x255", "100x130", "165x265", "150x400", "50x72"],
       "default_hoop": "145x255",
       "format": "exp",
-      "source": "Largest field 150 × 400 (Mega). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag.",
+      "source": "Largest field 150 × 400 (Mega). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag. B 540 and B 580 (Liberty Edition) from their 5 Series brochures; Small 50 × 72 from BERNINA's 2024/25 catalogue.",
       "tested": false
     },
     {
       "id": "bernina-7-series",
       "brand": "BERNINA",
-      "name": "BERNINA 7 Series (B 700 E, B 735, B 770 QE, B 790 PRO)",
-      "hoops": ["145x255", "100x130", "165x265", "150x400", "210x400"],
+      "name": "BERNINA 7 Series (B 700, B 735, B 770 QE, B 790 PRO, B 790 ULTRA)",
+      "hoops": ["145x255", "100x130", "165x265", "150x400", "210x400", "50x72"],
       "default_hoop": "145x255",
       "format": "exp",
-      "source": "Largest field 210 × 400 (Maxi; the Jumbo is held to it). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag.",
+      "source": "Largest field 210 × 400 (Maxi; the Jumbo is held to it). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag. PRO models and the B 790 ULTRA (2026) from BERNINA's 7 Series pages and PRO brochure; Small 50 × 72 included (2024/25 catalogue).",
       "tested": false
     },
     {
       "id": "bernina-8-series",
       "brand": "BERNINA",
       "name": "BERNINA 8 Series (B 880 PLUS)",
-      "hoops": ["145x255", "100x130", "165x265", "150x400", "210x400", "260x400"],
+      "hoops": ["145x255", "100x130", "165x265", "150x400", "210x400", "260x400", "50x72"],
       "default_hoop": "145x255",
       "format": "exp",
-      "source": "Largest field 260 × 400 (Jumbo). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag.",
+      "source": "Largest field 260 × 400 (Jumbo). BERNINA's accessory catalogue (Medium 100 × 130, Large Oval 145 × 255, Midi 165 × 265, Mega 150 × 400, Maxi 210 × 400, Jumbo 260 × 400) and its manuals and brochures; reads EXP, with its thread colors in an .inf beside it (written too). Long side front to back. Untested from ZigZag. Small 50 × 72 included (2024/25 catalogue).",
+      "tested": false
+    },
+    {
+      "id": "bernina-9-series",
+      "brand": "BERNINA",
+      "name": "BERNINA 9 Series (B 990)",
+      "hoops": ["305x410", "145x255", "100x130", "50x72", "260x400", "210x400", "150x400", "165x265"],
+      "default_hoop": "305x410",
+      "format": "exp",
+      "source": "BERNINA's B 990 brochure: Giant 305 × 410 (its field), Large Oval, Medium and Small included; Jumbo, Maxi, Mega, Midi sold for it. Long side front to back. Reads EXP (and DST, PES, JEF and others). Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "bernina-e-16",
+      "brand": "BERNINA",
+      "name": "BERNINA E 16 PRO (16-needle)",
+      "hoops": ["409x394", "150x150", "120x120", "90x90"],
+      "default_hoop": "409x394",
+      "format": "exp",
+      "source": "BERNINA's E 16 PRO page: largest field 16.1 × 15.5 in; round 90, 120 and 150 mm tubular hoops (their squares here; a design must fit the circle). Melco-built, reads EXP as Melco's. Add your own hoops in a machine of your own. Untested from ZigZag.",
       "tested": false
     },
     {
@@ -462,11 +482,21 @@
     {
       "id": "bernette-b79",
       "brand": "bernette",
-      "name": "bernette b79",
+      "name": "bernette b79 (also Yaya Han, Harry Potter editions)",
       "hoops": ["160x260", "120x180", "50x70"],
       "default_hoop": "160x260",
       "format": "exp",
-      "source": "bernette's range features sheet: the b70's embroidery unit. Untested from ZigZag.",
+      "source": "bernette's range features sheet: the b70's embroidery unit. Untested from ZigZag. The Yaya Han and Harry Potter editions are the same machine (bernette.com).",
+      "tested": false
+    },
+    {
+      "id": "bernette-59",
+      "brand": "bernette",
+      "name": "bernette 59",
+      "hoops": ["120x180"],
+      "default_hoop": "120x180",
+      "format": "exp",
+      "source": "bernette.com's bernette 59 page and manual: Medium 120 × 180 and a multi-position 120 × 300 hoop sewn 120 × 180 at a time; reads EXP, PES, DST, JEF, VP3 and others. Untested from ZigZag.",
       "tested": false
     },
     {
@@ -659,6 +689,56 @@
       "tested": false
     },
     {
+      "id": "pfaff-creative-icon-3",
+      "brand": "PFAFF",
+      "name": "PFAFF creative icon 3",
+      "hoops": ["260x465", "200x360", "150x240", "120x120"],
+      "default_hoop": "260x465",
+      "format": "vp3",
+      "source": "PFAFF's creative icon 3 features sheet (2026): creative Superior, Deluxe II, Master II and Square 120 II included. Long side front to back, as PFAFF's other hoops here. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "pfaff-creative-performance-950",
+      "brand": "PFAFF",
+      "name": "PFAFF creative performance 950",
+      "hoops": ["260x360", "200x260", "120x120"],
+      "default_hoop": "260x360",
+      "format": "vp3",
+      "source": "PFAFF's creative performance 950 sheet: creative Supreme, Elite and 120 Square included. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "pfaff-creative-expression-750",
+      "brand": "PFAFF",
+      "name": "PFAFF creative expression 750",
+      "hoops": ["200x360"],
+      "default_hoop": "200x360",
+      "format": "vp3",
+      "source": "PFAFF's creative expression 750 one-pager: three hoops included, the largest the creative Deluxe 360 × 200 (the other two not confirmed: add them in a machine of your own). Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "pfaff-creative-elevate-680",
+      "brand": "PFAFF",
+      "name": "PFAFF creative elevate 680",
+      "hoops": ["200x360", "120x120"],
+      "default_hoop": "200x360",
+      "format": "vp3",
+      "source": "PFAFF UK's creative elevate 680 embroidery unit: creative Deluxe 360 × 200 and 120 Square. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "pfaff-creative-sensation-pro-2",
+      "brand": "PFAFF",
+      "name": "PFAFF creative sensation pro II",
+      "hoops": ["200x360", "150x240", "120x120"],
+      "default_hoop": "200x360",
+      "format": "vp3",
+      "source": "The creative sensation pro II manual: Deluxe, Master and 120 Square included (discontinued, still common). Untested from ZigZag.",
+      "tested": false
+    },
+    {
       "id": "pfaff-creative-4-5",
       "brand": "PFAFF",
       "name": "PFAFF creative 4.5",
@@ -691,11 +771,21 @@
     {
       "id": "pfaff-creative-1-5",
       "brand": "PFAFF",
-      "name": "PFAFF creative 1.5 / ambition 640",
+      "name": "PFAFF creative 1.5 / creative ambition 640",
       "hoops": ["150x240"],
       "default_hoop": "150x240",
       "format": "vp3",
-      "source": "PFAFF's creative 1.5 brochure: the Master hoop. Untested from ZigZag.",
+      "source": "PFAFF's creative 1.5 brochure: the Master hoop. Untested from ZigZag. The creative ambition 640 comes with the same Master hoop (PFAFF UK).",
+      "tested": false
+    },
+    {
+      "id": "pfaff-creative-expect-350",
+      "brand": "PFAFF",
+      "name": "PFAFF creative expect 350",
+      "hoops": ["100x170", "100x100"],
+      "default_hoop": "100x170",
+      "format": "vp3",
+      "source": "The creative expect 350 manual: 170 × 100 and 100 × 100 hoops; reads only VP3. Long side front to back, as PFAFF's other hoops here. Untested from ZigZag.",
       "tested": false
     },
     {
@@ -726,6 +816,36 @@
       "default_hoop": "100x170",
       "format": "vp3",
       "source": "Singer India's SE9185 brochure: the SE9180's sibling (VP3 as the SE9180). Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "w6-stickmaschine-1000",
+      "brand": "W6 Wertarbeit",
+      "name": "W6 Stickmaschine 1000",
+      "hoops": ["110x170"],
+      "default_hoop": "110x170",
+      "format": "vp3",
+      "source": "W6's Stickmaschine 1000 page: Stickfläche 170 × 110 mm, one hoop; reads VP3, JEF, DST, EXP from USB. W6 doesn't say which way the field runs: long side front to back here, as home machines' hoops. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "w6-eu7-exklusive",
+      "brand": "W6 Wertarbeit",
+      "name": "W6 Stickeinheit EU7 on N 5000 / N 8000 Exklusive",
+      "hoops": ["130x200", "150x250", "100x100", "40x50"],
+      "default_hoop": "130x200",
+      "format": "dst",
+      "source": "W6's EU7 page and manual: Großer Stickrahmen 130 × 200 included; 150 × 250 (on the N 5000 and N 8000 Exklusive only), 100 × 100 and 4 × 5 cm sold for it; reads DST (and HLO), 50,000 stitches at most. Long side front to back, as W6's photos show. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "w6-eu7",
+      "brand": "W6 Wertarbeit",
+      "name": "W6 Stickeinheit EU7 on N 3300 / N 5000 Pro / N 8000 V2",
+      "hoops": ["130x200", "100x100", "40x50"],
+      "default_hoop": "130x200",
+      "format": "dst",
+      "source": "W6's EU7 page and manual: on these machines' shorter arm the 130 × 200 included hoop is the largest; 100 × 100 and 4 × 5 cm sold for it; reads DST (and HLO), 50,000 stitches at most. Untested from ZigZag.",
       "tested": false
     },
     {
@@ -767,6 +887,26 @@
       "default_hoop": "500x360",
       "format": "dst",
       "source": "Tajima's TMEZ-SC page: 500 wide × 360 deep. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "juki-qvp-sai",
+      "brand": "JUKI",
+      "name": "JUKI QVP SAI (8-needle)",
+      "hoops": ["300x200", "100x100"],
+      "default_hoop": "300x200",
+      "format": "dst",
+      "source": "JUKI Germany's QVP SAI page and brochure: Tajima's SAI under JUKI's name (JUKI's own announcement), 300 wide × 200 deep; Tajima's sheet: 300 × 200 and 100 × 100 tubular frames; reads DST. Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "toyota-expert-esp9000",
+      "brand": "Toyota",
+      "name": "Toyota EXPERT ESP9000 / ESP9100 (15-needle)",
+      "hoops": ["500x360"],
+      "default_hoop": "500x360",
+      "format": "dst",
+      "source": "The ESP9000 manual: 500 (X) × 360 (Y) mm at most; reads Toyota (.10o), Tajima (DST) and ZSK files. The ESP9100NET brochure: the same field. Both discontinued (Aisin), still in use. Add your own hoops in a machine of your own. Untested from ZigZag.",
       "tested": false
     },
     {

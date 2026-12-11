@@ -379,6 +379,7 @@ pub fn reads_stitches(name: &str) -> bool {
             | "render_preview"
             | "check_design"
             | "review_design"
+            | "fix_issues"
             | "export"
             | "send_to_skitch"
             | "send_to_machine"
@@ -624,7 +625,7 @@ pub fn with_more_props(mut tool: Value) -> Value {
         "fill_underlay": { "description": "Fill underlay passes: \"walk\", a run just inside the edge, and \"rows\", sparse rows across the fill's. Or \"auto\": what the fabric needs, rows on standard and both on the others. An empty list is none.", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["walk", "rows"] } }, { "type": "string", "enum": ["auto"] }] },
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
         "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
-        "satin_position_pct": { "type": ["number", "null"], "description": "Where a satin stroke or border sits on its line, 0 to 100: 0 all outside the edge, 50 centered on it (the default; null puts it back), 100 all inside. On a closed shape or a border, 100 is always inside. On an open line, 100 is left of the way it runs from its start to its end (a line drawn left to right goes up), and 100 − x puts it on the other side. A satin between two rails, and the columns of a filled shape, aren't moved by it." },
+        "satin_position_pct": { "type": ["number", "null"], "description": "Where a satin stroke or border sits on its line, 0 to 100: 0 all outside the edge, 50 centered on it (the default; null puts it back), 100 all inside. On a closed shape or a border, 100 is always inside. On an open line, 100 is left of the way it runs from its start to its end (a line drawn left to right goes up), and 100 − x puts it on the other side. An appliqué's cover takes it too, held to 25 to 75 (less on a cover under 3 mm wide) so it always covers the fabric's raw edge and the tack-down, which stay on the edge; get_design gives the position it's sewn at. A satin between two rails, and the columns of a filled shape, aren't moved by it." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
         "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). \"arc\", \"peak\" or \"wave\": a line of that shape laid across the fill at its angle, from side to side through its middle, so its rows run in arcs (an arc of a circle, as far round as its rows follow, up to half a circle), chevrons or an S; the same again on that fill lays it the other way (the Stitch panel's Arc, Peak and Wave). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow", "arc", "peak", "wave"] }, { "type": "null" }] },
@@ -681,6 +682,8 @@ pub fn issue_json(i: &Issue, names: &[String]) -> Value {
         "object": i.shape.and_then(|s| names.get(s).cloned()),
         "index": i.shape,
         "message": i.message,
+        // (What it is and how to fix it, for the person: a page to point them at.)
+        "guide": crate::checks::guide_for(i).map(crate::checks::guide_url),
     })
 }
 
@@ -903,6 +906,7 @@ impl Workspace {
                     json!(p.width.unwrap_or(crate::params::defaults::APPLIQUE_WIDTH)),
                 );
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
+                settings.insert("satin_position_pct".into(), json!(p.applique_position_pct()));
                 match p.step {
                     None => {
                         settings.insert(
@@ -1544,7 +1548,8 @@ impl Workspace {
                     "format": self.machine(ed).and_then(|p| p.format),
                 })),
                 "min_stitch_mm": ed.doc.settings.min_stitch_mm,
-                "narrow_satin_mm": ed.doc.settings.narrow_satin_mm,
+                // (The person's, for every design: set in Settings › Checks.)
+                "check_limits_mm": ed.limits.to_json(),
                 "lock": crate::machine::profile::lock_json(ed.doc.settings.lock),
                 "remove_overlaps": ed.doc.settings.remove_overlaps,
                 "connect_mm": ed.doc.settings.connect_mm,
@@ -4110,11 +4115,8 @@ impl Workspace {
                 .filter(|m| crate::document::MIN_STITCH_MM.contains(m))
                 .ok_or("min_stitch_mm must be from 0.1 to 1")?;
         }
-        if let Some(v) = args.get("narrow_satin_mm") {
-            s.narrow_satin_mm = v
-                .as_f64()
-                .filter(|m| crate::document::NARROW_SATIN_MM.contains(m))
-                .ok_or("narrow_satin_mm must be from 0 to 3")?;
+        if args.get("narrow_satin_mm").is_some() {
+            return Err("narrow_satin_mm isn't the design's any more: where the checks draw the line is the person's own, in Settings › Checks (get_document's check_limits_mm says what they are). Leave it to them.".into());
         }
         if let Some(v) = args.get("lock") {
             s.lock = crate::machine::profile::lock_from(v, s.lock).ok_or(
@@ -4515,7 +4517,7 @@ impl Workspace {
         }
         if !ed.issues.is_empty() {
             findings.push(format!(
-                "The Issues button shows the person {} issue(s): {} error(s), {} warning(s), {} note(s) (each in problems, with its object). Fix the errors and warnings you can. Tiny stitches one after another break the thread: set_document min_stitch_mm to 0.3 joins them into longer ones (or, where one small or narrow object makes them all, make it bigger, or a run). Fix the notes that are about the sewing: needle holes bunched in one spot, thread piled thick, an object covered so it won't sew, thread crossing stitching already sewn. Notes that only say what the planner did (a wide satin split), or come from a trim setting the person chose (Sew over fill, Connect, Blend), can stay. If a fix doesn't work, or only swaps one issue for another, undo it and leave that issue: try twice at most. Run review_design once more after your fixes, then finish, and say in your summary which issues are left and why.",
+                "The Issues button shows the person {} issue(s): {} error(s), {} warning(s), {} note(s) (each in problems, with its object). Call fix_issues first: it fixes what needs no judgement in one step and returns what's left. Then fix the errors and warnings you can. Tiny stitches one after another break the thread: set_document min_stitch_mm back to 0.3 (the usual) joins them into longer ones (or, where one small or narrow object makes them all, make it bigger, or a run). Fix the notes that are about the sewing: needle holes bunched in one spot, thread piled thick, an object covered so it won't sew, thread crossing stitching already sewn. Notes that only say what the planner did (a wide satin split), or come from a trim setting the person chose (Sew over fill, Connect, Blend), can stay. If a fix doesn't work, or only swaps one issue for another, undo it and leave that issue: try twice at most. Run review_design once more after your fixes, then finish, and say in your summary which issues are left and why.",
                 ed.issues.len(),
                 count(Level::Error),
                 count(Level::Warning),
@@ -6068,6 +6070,7 @@ impl Workspace {
             "add_outline" => self.tool_add_outline(ed, args),
             "simplify" => self.tool_simplify(ed, args),
             "clean_up" => self.tool_clean_up(ed, args),
+            "fix_issues" => self.tool_fix_issues(ed),
             "simplify_design" => self.tool_simplify_design(ed, args),
             "get_design" => Ok(ToolResult::json(&self.design_json(ed))),
             "get_cuts" => Ok(ToolResult::json(&self.cuts_json(ed))),
@@ -6151,10 +6154,14 @@ impl Workspace {
                     .iter()
                     .map(|x| issue_json(x, &ed.names))
                     .collect();
-                Ok(if v.is_empty() {
-                    ToolResult::text("No problems found.")
-                } else {
-                    ToolResult::json(&json!(v))
+                // (What the person ignored is theirs: not listed, and not
+                // to be fixed.)
+                let ignored = ed.ignored.len();
+                Ok(match (v.is_empty(), ignored) {
+                    (true, 0) => ToolResult::text("No problems found."),
+                    (true, n) => ToolResult::text(format!("No problems found. The person has ignored {n} issue(s) in this design: leave those alone.")),
+                    (false, 0) => ToolResult::json(&json!(v)),
+                    (false, n) => ToolResult::json(&json!({ "problems": v, "ignored_by_person": n, "note": "Issues the person ignored aren't listed: leave those alone." })),
                 })
             }
             "get_svg" => ed.doc

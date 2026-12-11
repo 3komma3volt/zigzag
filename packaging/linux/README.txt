@@ -8,6 +8,8 @@ zigzag-studio.png
                ZigZag's icon, for a launcher or menu entry of your own.
 LICENSE, NOTICE, THIRD-PARTY-NOTICES.md
                License and notices for the included open source code.
+share/          A desktop entry, AppStream metainfo and icons
+               (io.github.simpsoka.zigzag), for packagers and launchers.
 
 Requirements
 ------------

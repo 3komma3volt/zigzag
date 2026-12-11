@@ -725,12 +725,26 @@ impl Studio {
         }
         let busy = self.agent.running();
         let mut fix = false;
+        let mut ask = false;
+        // The header's menu: what's chosen in it.
+        let (mut ignore_all, mut list_all, mut to_checks) = (false, false, false);
+        // (Its menu's open state is kept here, not in egui's memory, which
+        // has one popup open at a time: the list stays open under it.)
+        let mut menu_open = self.issues_menu_open;
+        let ignored_n = self.ed.ignored.len();
+        let mut auto_fix = false;
+        let can_auto = self.can_auto_fix();
         // As tall as there's room for above the status bar.
         let room = (resp.rect.top() - ui.ctx().content_rect().top() - 120.0).clamp(120.0, 440.0);
         egui::Popup::from_toggle_button_response(&resp)
             .id(popup_id)
             .align(egui::RectAlign::TOP_END)
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            // (A click in its menu, outside the list, leaves the list open.)
+            .close_behavior(if menu_open {
+                egui::PopupCloseBehavior::IgnoreClicks
+            } else {
+                egui::PopupCloseBehavior::CloseOnClickOutside
+            })
             // (Its parts pad themselves, so the dividers go edge to edge.)
             .frame(egui::Frame::popup(ui.style()).inner_margin(egui::Margin::ZERO))
             .width(ISSUES_W)
@@ -741,10 +755,13 @@ impl Studio {
                 // studio's MCP server (which it works through) is running.
                 // (Asked here, with the list showing: finding the agent's
                 // program runs the login shell, the first time.)
-                let can_fix = n > 0
+                let can_ask = n > 0
                     && self.ai()
                     && self.mcp.is_some()
                     && self.agent.installed(self.agent.kind, ui.ctx()) == Some(true);
+                // ZigZag fixes what needs no judgement itself, agent or none.
+                // (Fix All is the menu's Auto-Fix All: every issue's first fix.)
+                let can_fix = n > 0 && can_auto;
                 // The title, staying put while the list scrolls under it: a
                 // bar like a panel's header, as tall and with its text.
                 let radius = ui.style().visuals.menu_corner_radius;
@@ -763,11 +780,9 @@ impl Studio {
                     p.header,
                 );
                 let pad = f32::from(crate::dock::ISSUE_PAD.left);
-                ui.scope_builder(
-                    egui::UiBuilder::new()
-                        .max_rect(bar.shrink2(Vec2::new(pad, 0.0)))
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    |ui| {
+                // (A child of the bar, not a scope: what's in it never makes
+                // the header taller than a panel's.)
+                (|ui: &mut egui::Ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(tr("Issues")).size(12.0).color(p.text));
@@ -778,40 +793,128 @@ impl Studio {
                                         .color(p.secondary),
                                 );
                             }
-                            if can_fix {
+                            {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        // (A pill with room either side of
-                                        // its word, and the bar's height to
-                                        // spare above and below it.)
+                                        // The menu, at the far right, as a
+                                        // panel's is.
+                                        let (mrect, mresp) = ui.allocate_exact_size(Vec2::new(22.0, 20.0), Sense::click());
+                                        mresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Issues menu")));
+                                        if mresp.clicked() {
+                                            menu_open = !menu_open;
+                                        }
+                                        let mopen = menu_open;
+                                        if mresp.hovered() || mopen {
+                                            ui.painter().rect_filled(mrect, 4.0, p.hover);
+                                        }
+                                        crate::icons::paint(
+                                            ui.painter(),
+                                            Rect::from_center_size(mrect.center(), Vec2::splat(11.0)),
+                                            Icon::Menu,
+                                            if mresp.hovered() || mopen { p.text } else { p.secondary },
+                                        );
+                                        egui::Popup::menu(&mresp)
+                                            .open_bool(&mut menu_open)
+                                            .align(egui::RectAlign::BOTTOM_END)
+                                            .show(|ui| {
+                                                ui.set_min_width(190.0);
+                                                if ui
+                                                    .add_enabled(can_auto && !busy, egui::Button::new(tr("Auto-Fix All")))
+                                                    .on_hover_text(tr("Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"))
+                                                    .clicked()
+                                                {
+                                                    auto_fix = true;
+                                                }
+                                                ui.separator();
+                                                if ui.add_enabled(n > 0, egui::Button::new(tr("Hide All"))).on_hover_text(tr("Hide every issue listed, in this design: Fix Issues and agents leave them alone")).clicked() {
+                                                    ignore_all = true;
+                                                }
+                                                if ignored_n > 0 {
+                                                    let mut on = self.dock_ui.show_hidden;
+                                                    if ui
+                                                        .checkbox(&mut on, tr!("Show Hidden ({n})", n = ignored_n))
+                                                        .on_hover_text(tr("List the issues hidden in this design too, greyed, each with Unhide"))
+                                                        .changed()
+                                                    {
+                                                        self.dock_ui.show_hidden = on;
+                                                    }
+                                                }
+                                                if ignored_n > 0
+                                                    && ui
+                                                        .button(trn!("Unhide {n} Issue", "Unhide {n} Issues", n = ignored_n))
+                                                        .clicked()
+                                                {
+                                                    list_all = true;
+                                                }
+                                                ui.separator();
+                                                if ui.button(tr("Checks Settings…")).on_hover_text(tr("Where Issues draws the line")).clicked() {
+                                                    to_checks = true;
+                                                }
+                                            });
+                                        // (Pills with room either side of
+                                        // their words, and the bar's height
+                                        // to spare above and below them.)
                                         ui.spacing_mut().button_padding = Vec2::new(12.0, 0.0);
-                                        let b = ui
-                                            .add_enabled(
-                                                !busy,
-                                                egui::Button::new(
-                                                    egui::RichText::new(tr("Fix"))
-                                                        .size(12.0)
-                                                        .color(Color32::WHITE),
+                                        let h = crate::dock::HEADER_H - 10.0;
+                                        ui.spacing_mut().interact_size.y = h;
+                                        // (Fix All being worked out: a spinner where it was.)
+                                        if self.dock_ui.auto_fixing.is_some() {
+                                            ui.add(egui::Spinner::new().size(14.0)).on_hover_text(tr("Fixing issues…"));
+                                        }
+                                        if can_fix {
+                                            let b = ui
+                                                .add_enabled(
+                                                    !busy,
+                                                    egui::Button::new(
+                                                        egui::RichText::new(tr("Fix All"))
+                                                            .size(12.0)
+                                                            .color(Color32::WHITE),
+                                                    )
+                                                    .min_size(Vec2::new(0.0, h))
+                                                    .corner_radius(h / 2.0)
+                                                    .fill(p.accent)
+                                                    .stroke(Stroke::NONE),
                                                 )
-                                                .min_size(Vec2::new(0.0, crate::dock::HEADER_H - 8.0))
-                                                .corner_radius((crate::dock::HEADER_H - 8.0) / 2.0)
-                                                .fill(p.accent)
-                                                .stroke(Stroke::NONE),
-                                            )
-                                            .on_hover_text(tr!(
-                                                "Ask {agent} to fix these in the design",
-                                                agent = self.agent.kind.name()
-                                            ))
-                                            .on_disabled_hover_text(tr("The agent is working"));
-                                        fix = b.clicked();
+                                                .on_hover_text(tr("Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"))
+                                                .on_disabled_hover_text(tr("The agent is working"));
+                                            fix = b.clicked();
+                                        }
+                                        if can_ask {
+                                            let b = ui
+                                                .add_enabled(
+                                                    !busy,
+                                                    egui::Button::new(
+                                                        egui::RichText::new(tr!(
+                                                            "Ask {agent}",
+                                                            agent = self.agent.kind.name()
+                                                        ))
+                                                        .size(12.0)
+                                                        .color(p.text),
+                                                    )
+                                                    .min_size(Vec2::new(0.0, h))
+                                                    .corner_radius(h / 2.0)
+                                                    .fill(p.hover)
+                                                    .stroke(Stroke::NONE),
+                                                )
+                                                .on_hover_text(tr!(
+                                                    "Ask {agent} to fix these in the design",
+                                                    agent = self.agent.kind.name()
+                                                ))
+                                                .on_disabled_hover_text(tr("The agent is working"));
+                                            ask = b.clicked();
+                                        }
                                     },
                                 );
                             }
                         });
-                    },
-                );
-                crate::dock::divider(ui);
+                })(&mut ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(bar.shrink2(Vec2::new(pad, 0.0)))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                ));
+                // (Its line on the bar's last row, as a panel header's is.)
+                ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, p.separator));
                 // (Room for a couple of issues at least: with none, or one,
                 // it isn't a sliver over the status bar.)
                 ui.scope(|ui| {
@@ -825,7 +928,32 @@ impl Studio {
                     self.issues_body(ui, room);
                 });
             });
+        self.issues_menu_open = menu_open && egui::Popup::is_id_open(ui.ctx(), popup_id);
+        if auto_fix {
+            self.issues_menu_open = false;
+            egui::Popup::close_id(ui.ctx(), popup_id);
+            self.auto_fix_issues();
+        }
+        if ignore_all || list_all || to_checks {
+            self.issues_menu_open = false;
+        }
+        if ignore_all {
+            let all = self.ed.issues.clone();
+            self.ed.ignore_issues(&all, true);
+        }
+        if list_all {
+            let all = self.ed.ignored.clone();
+            self.ed.ignore_issues(&all, false);
+        }
+        if to_checks {
+            egui::Popup::close_id(ui.ctx(), popup_id);
+            self.open_settings(crate::settings::Section::Checks);
+        }
         if fix {
+            // (The list stays open, showing what's left.)
+            self.auto_fix_issues();
+        }
+        if ask {
             egui::Popup::close_id(ui.ctx(), popup_id);
             self.fix_issues_with_agent(ui.ctx());
         }

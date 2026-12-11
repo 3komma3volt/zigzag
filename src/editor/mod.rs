@@ -140,7 +140,12 @@ pub struct Editor {
     /// The document as of the last completed edit (what undo returns to).
     pub stable: Document,
     pub design: Design,
+    /// What the checks found, but what the person has ignored (see
+    /// `Settings::ignored`): what Issues lists, Fix Issues fixes and agents
+    /// are told of.
     pub issues: Vec<Issue>,
+    /// What they found that the person has ignored.
+    pub ignored: Vec<Issue>,
     /// The names of objects delete_object took (outlines with their
     /// shapes): an agent naming one of them again is told it's gone.
     pub deleted_names: Vec<String>,
@@ -159,6 +164,10 @@ pub struct Editor {
     pub draw_thread: Option<[u8; 3]>,
     /// A card of choices is being applied: what it sets is the person's.
     pub person_choosing: bool,
+    /// Where the checks draw the line: the person's limits (Settings ›
+    /// Checks) with their machine's longest stitch. The same for every
+    /// document; set by whoever runs the editor (see [`Self::set_limits`]).
+    pub limits: crate::limits::Limits,
     pub names: Vec<String>,
     pub dirty: bool,
     pub plan_ms: f64,
@@ -226,11 +235,13 @@ impl Editor {
             doc,
             design: Design::default(),
             issues: Vec::new(),
+            ignored: Vec::new(),
             deleted_names: Vec::new(),
             what_ifs: Default::default(),
             agent_set: Default::default(),
             draw_thread: None,
             person_choosing: false,
+            limits: Default::default(),
             names: Vec::new(),
             dirty: true,
             plan_ms: 0.0,
@@ -257,6 +268,83 @@ impl Editor {
             pending_history: None,
             placements: Default::default(),
         }
+    }
+}
+
+impl Editor {
+    /// What the document is planned and checked with: its own settings and
+    /// the person's limits.
+    pub fn plan_options(&self) -> crate::design::PlanOptions {
+        crate::design::PlanOptions {
+            limits: self.limits,
+            ..self.doc.plan_options()
+        }
+    }
+
+    /// Take what the checks found: those the person ignored kept apart.
+    pub fn set_issues(&mut self, all: Vec<Issue>) {
+        self.issues = all;
+        self.ignored.clear();
+        self.refilter_issues();
+    }
+
+    /// Sort the issues again by which are ignored (after a change of which
+    /// are: an edit, an undo).
+    pub fn refilter_issues(&mut self) {
+        let keys = &self.doc.settings.ignored;
+        let shapes = &self.doc.shapes;
+        let mut all = std::mem::take(&mut self.issues);
+        all.append(&mut self.ignored);
+        // (In the order the checks found them: worst first.)
+        all.sort_by_key(|i| std::cmp::Reverse(i.level));
+        for i in all {
+            if !keys.is_empty() && keys.contains(&crate::checks::issue_key(&i, shapes)) {
+                self.ignored.push(i);
+            } else {
+                self.issues.push(i);
+            }
+        }
+    }
+
+    /// Leave `issues` alone in this design (or, `ignore` false, list them
+    /// again): one undo step. True if anything changed.
+    pub fn ignore_issues(&mut self, issues: &[Issue], ignore: bool) -> bool {
+        let keys: Vec<String> = issues.iter().map(|i| crate::checks::issue_key(i, &self.doc.shapes)).collect();
+        let now = &self.doc.settings.ignored;
+        let changes = if ignore {
+            keys.iter().any(|k| !now.contains(k))
+        } else {
+            keys.iter().any(|k| now.contains(k))
+        };
+        if !changes {
+            return false;
+        }
+        self.edit(|d| {
+            let list = &mut d.settings.ignored;
+            if ignore {
+                for k in keys {
+                    if !list.contains(&k) {
+                        list.push(k);
+                    }
+                }
+            } else {
+                list.retain(|k| !keys.contains(k));
+            }
+            Ok(())
+        })
+        .is_ok()
+    }
+
+    /// Check by `limits` from now on: the document is checked again (its
+    /// plan comes from the cache, the stitches being the same). True if
+    /// they changed.
+    pub fn set_limits(&mut self, limits: crate::limits::Limits) -> bool {
+        if self.limits == limits {
+            return false;
+        }
+        self.limits = limits;
+        self.dirty = true;
+        true
     }
 }
 

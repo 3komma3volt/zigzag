@@ -296,7 +296,10 @@ impl Studio {
                 ))
                 .wrap_mode(egui::TextWrapMode::Truncate)
                 .width(if narrow { ui.available_width().min(170.0) } else { 142.0 })
-                .height(560.0)
+                // (Tall enough that, the brands folded, Machine Settings at
+                // the end is in reach without scrolling; within the theme's
+                // `default_area_size`, or its last rows are cut off.)
+                .height(700.0)
                 // (Opening a brand doesn't close the list: choosing does.)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_value(ui, |ui| {
@@ -434,21 +437,6 @@ impl Studio {
         }
         ui.data_mut(|d| d.insert_temp(open_id, open));
         picked
-    }
-
-    /// The Document panel's Narrow satin row.
-    pub(crate) fn narrow_satin_row(&mut self, fm: &mut Form) {
-        fm.row(tr("Narrow satin"), |ui, lid| {
-            let field = crate::units::field_mm(
-                ui,
-                &mut self.ed.doc.settings.narrow_satin_mm,
-                zigzag::document::NARROW_SATIN_MM,
-                0.01,
-            );
-            crate::theme::number(ui, field)
-            .labelled_by(lid)
-            .on_hover_text(tr("Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."));
-        });
     }
 
     /// The menu label for `here` if it matches the document's machine or a

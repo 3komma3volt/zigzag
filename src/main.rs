@@ -107,6 +107,17 @@ enum Cmd {
         #[command(flatten)]
         settings: SettingsArgs,
     },
+    /// Check a design against stitch limits (a stitch-limits file, see
+    /// docs/stitch-limits.md): prints what's outside them and exits 1 if
+    /// anything is an error or a warning, 0 if it's within them.
+    Check {
+        input: PathBuf,
+        /// Report notes too, and fail on them.
+        #[arg(long)]
+        strict: bool,
+        #[command(flatten)]
+        settings: SettingsArgs,
+    },
     /// Print stitch statistics and design checks for an SVG.
     Info {
         input: PathBuf,
@@ -173,8 +184,13 @@ struct SettingsArgs {
     /// (back:0.4:4 is the usual). Default: what the file or the machine says.
     #[arg(long, value_name = "LOCK")]
     lock: Option<String>,
+    /// Check by the limits in this stitch-limits file (a shop's, or one
+    /// exported from Settings › Checks): its machine's longest and
+    /// shortest stitch and hoops too, where it gives them.
+    #[arg(long, value_name = "FILE")]
+    limits: Option<PathBuf>,
     /// Warn about satins narrower than this on average, mm (0 to 3; 0
-    /// never warns). Default: what the file says, or 1.
+    /// never warns). Default: the limits file's, or 1.
     #[arg(long, value_name = "MM")]
     narrow_satin: Option<f64>,
     /// Cap sewing order: center-out, bottom-up.
@@ -230,11 +246,10 @@ impl SettingsArgs {
             };
             doc.settings.lock = lock;
         }
-        if let Some(m) = self.narrow_satin {
-            if !zigzag::document::NARROW_SATIN_MM.contains(&m) {
-                bail!("--narrow-satin must be from 0 to 3 (mm)");
-            }
-            doc.settings.narrow_satin_mm = m;
+        if let Some(m) = self.narrow_satin
+            && !(0.0..=3.0).contains(&m)
+        {
+            bail!("--narrow-satin must be from 0 to 3 (mm)");
         }
         if self.hat {
             doc.settings.hat_order = true;
@@ -386,7 +401,7 @@ fn main() -> Result<()> {
                 }
             }
             summary(&d);
-            print_checks(&doc, &d, hoop);
+            print_checks(&doc, &d, hoop, &settings.judged_by(&doc)?);
             eprintln!(
                 "loaded in {:.1} ms, planned in {:.1} ms, total {:.1} ms",
                 ms(t_load),
@@ -459,7 +474,22 @@ fn main() -> Result<()> {
                 photo.width_mm, photo.height_mm, photo.rows
             );
             summary(&d);
-            print_checks(&doc, &d, hoop);
+            print_checks(&doc, &d, hoop, &settings.judged_by(&doc)?);
+        }
+        Cmd::Check { input, strict, settings } => {
+            let doc = settings.open(&input)?;
+            let d = doc.plan();
+            let by = settings.judged_by(&doc)?;
+            if let Some(n) = &by.name {
+                eprintln!("checking by {n}'s limits");
+            }
+            let hoop = by.hoop(&d, doc.settings.hoop);
+            let (bad, notes) = print_checks(&doc, &d, hoop, &by);
+            if bad > 0 || (strict && notes > 0) {
+                eprintln!("{}: outside the limits ({bad} errors and warnings{})", input.display(), if strict { format!(", {notes} notes") } else { String::new() });
+                std::process::exit(1);
+            }
+            eprintln!("{}: within the limits", input.display());
         }
         Cmd::Info { input, settings } => {
             let doc = settings.open(&input)?;
@@ -480,7 +510,7 @@ fn main() -> Result<()> {
                 settings_note(&doc.settings)
             );
             summary(&d);
-            print_checks(&doc, &d, doc.settings.hoop);
+            print_checks(&doc, &d, doc.settings.hoop, &settings.judged_by(&doc)?);
         }
         Cmd::Fabrics => {
             for f in FABRICS {
@@ -628,19 +658,97 @@ fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Re
     Ok(())
 }
 
-fn print_checks(doc: &Document, d: &Design, hoop: (f64, f64)) {
+/// What a design is checked by from the command line: the limits, and
+/// what the limits file says of its machine.
+struct JudgedBy {
+    name: Option<String>,
+    limits: zigzag::limits::Limits,
+    shortest_stitch: Option<f64>,
+    hoops: Vec<(f64, f64)>,
+}
+
+impl JudgedBy {
+    /// The hoop to check in: the document's, or with a limits file's
+    /// hoops, the smallest of them the design fits (the biggest, if none:
+    /// it's said to be too big).
+    fn hoop(&self, d: &Design, own: (f64, f64)) -> (f64, f64) {
+        if self.hoops.is_empty() {
+            return own;
+        }
+        let b = d.bounds();
+        let (w, h) = (b.width() / 10.0, b.height() / 10.0);
+        let mut hoops = self.hoops.clone();
+        hoops.sort_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
+        hoops
+            .iter()
+            .copied()
+            .find(|&(hw, hh)| (w <= hw && h <= hh) || (h <= hw && w <= hh))
+            .unwrap_or(*hoops.last().unwrap_or(&own))
+    }
+}
+
+impl SettingsArgs {
+    fn judged_by(&self, doc: &Document) -> Result<JudgedBy> {
+        let file = match &self.limits {
+            Some(p) => Some(
+                zigzag::limits::File::parse(&std::fs::read_to_string(p).with_context(|| format!("reading {}", p.display()))?)
+                    .map_err(|e| anyhow::anyhow!("{}: {e}", p.display()))?,
+            ),
+            None => None,
+        };
+        let mut limits = file.as_ref().map(|f| f.check_limits()).unwrap_or_default();
+        // (The design's machine's longest stitch, where the file doesn't say.)
+        if file.as_ref().is_none_or(|f| f.machine.longest_stitch.is_none())
+            && let Some(x) = doc
+                .settings
+                .machine
+                .as_deref()
+                .and_then(|id| zigzag::machine::profile::builtin().into_iter().find(|p| p.id == id))
+                .and_then(|p| p.format)
+                .and_then(zigzag::formats::longest_stitch_mm)
+        {
+            limits.longest_stitch = x;
+        }
+        if let Some(m) = self.narrow_satin {
+            limits.narrowest_satin = m;
+        }
+        Ok(JudgedBy {
+            name: file.as_ref().and_then(|f| f.name.clone()),
+            limits,
+            shortest_stitch: file.as_ref().and_then(|f| f.machine.shortest_stitch),
+            hoops: file.map(|f| f.machine.hoops).unwrap_or_default(),
+        })
+    }
+}
+
+/// Print the checks; how many errors and warnings there were, and how
+/// many notes.
+fn print_checks(doc: &Document, d: &Design, hoop: (f64, f64), by: &JudgedBy) -> (usize, usize) {
     let names = doc.object_names();
-    for issue in checks::check(&doc.shapes, d, &doc.plan_options(), Some(hoop), doc.settings.cloth) {
+    let mut opt = doc.plan_options();
+    opt.limits = by.limits;
+    // (A machine that drops shorter stitches than the design allows.)
+    if let Some(s) = by.shortest_stitch {
+        opt.min_stitch = opt.min_stitch.max(s * 10.0 - 1e-6);
+    }
+    let (mut bad, mut infos) = (0, 0);
+    for issue in checks::check(&doc.shapes, d, &opt, Some(hoop), doc.settings.cloth) {
         let level = match issue.level {
             Level::Error => "error",
             Level::Warning => "warning",
             Level::Info => "note",
         };
+        if issue.level == Level::Info {
+            infos += 1;
+        } else {
+            bad += 1;
+        }
         match issue.shape {
             Some(i) => eprintln!("{level}: {}: {}", names[i], issue.message),
             None => eprintln!("{level}: {}", issue.message),
         }
     }
+    (bad, infos)
 }
 
 /// `zigzag machines`'s two lines for one profile: name and hoops, then what
@@ -829,7 +937,8 @@ fn wlan(cmd: WlanCmd) -> Result<()> {
     };
     match cmd {
         WlanCmd::Find { wait } => {
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(wait.unwrap_or(0));
+            // (No longer than a day, however long is asked for.)
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(wait.unwrap_or(0).min(86_400));
             let mut found = find(&w);
             while found.is_empty() {
                 let left = until.saturating_duration_since(std::time::Instant::now());

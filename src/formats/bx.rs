@@ -195,8 +195,10 @@ fn find(d: &[u8], what: &[u8], from: usize) -> Option<usize> {
 /// Windows-1252 (the encoding used by many legacy BX fonts for accented keys
 /// and copyright notices).
 fn decode_text(raw: &[u8]) -> String {
+    // (No control character is kept: a font's name is written into the
+    // design's file, where one can't be read back.)
     if let Ok(s) = std::str::from_utf8(raw) {
-        return s.to_string();
+        return s.chars().filter(|c| !c.is_control()).collect();
     }
     const CP1252: [char; 32] = [
         '\u{20AC}', '\u{0081}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}', '\u{2021}',
@@ -212,6 +214,7 @@ fn decode_text(raw: &[u8]) -> String {
                 b as char
             }
         })
+        .filter(|c| !c.is_control())
         .collect()
 }
 

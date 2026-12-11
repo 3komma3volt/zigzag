@@ -6,6 +6,7 @@ pub mod agent;
 pub mod brush;
 pub mod column;
 pub mod eyedropper;
+pub mod fix;
 pub mod shapes;
 pub mod view_tools;
 pub mod pen;
