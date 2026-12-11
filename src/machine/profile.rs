@@ -223,13 +223,18 @@ impl Profile {
     /// machine has stays (a design already laid out in it); otherwise, and
     /// for a hoop it hasn't, the document moves to the machine's default.
     /// The shortest stitch and the locks become the machine's (the usual
-    /// ones for a machine that doesn't say).
+    /// ones for a machine that doesn't say). A shortest stitch under the
+    /// usual is the document's own, a machine file's sewn as it came, say:
+    /// a machine that doesn't say leaves it.
     pub fn apply(&self, s: &mut Settings, keep_hoop: bool) {
         s.machine = Some(self.id.clone());
         if !(keep_hoop && self.has_hoop(s.hoop)) {
             s.hoop = self.default_hoop;
         }
-        s.min_stitch_mm = self.min_stitch_mm.unwrap_or(DEFAULT_MIN_STITCH_MM);
+        s.min_stitch_mm = match self.min_stitch_mm {
+            Some(mm) => mm,
+            None => s.min_stitch_mm.min(DEFAULT_MIN_STITCH_MM),
+        };
         s.lock = self.lock.unwrap_or_default();
     }
 }
@@ -286,6 +291,17 @@ pub fn parse_list(v: &Value) -> Vec<Profile> {
     out
 }
 
+/// The built-in machines' names and hoops (mm): a table `build.rs` makes
+/// of `profiles.json`, for what only asks which hoop a design fits (the
+/// file checker, which in the WebAssembly engine then carries neither
+/// the file nor a JSON reader).
+pub fn builtin_hoops() -> &'static [(&'static str, &'static [(f64, f64)])] {
+    mod generated {
+        include!(concat!(env!("OUT_DIR"), "/builtin_hoops.rs"));
+    }
+    generated::BUILTIN_HOOPS
+}
+
 /// The machines ZigZag comes with.
 pub fn builtin() -> &'static [Profile] {
     static BUILTIN: OnceLock<Vec<Profile>> = OnceLock::new();
@@ -315,6 +331,11 @@ mod tests {
         let listed = raw["machines"].as_array().unwrap();
         // None dropped for a bad id, name or hoop, or for a repeated id.
         assert_eq!(builtin().len(), listed.len());
+        assert_eq!(builtin_hoops().len(), builtin().len());
+        for (p, &(name, hoops)) in builtin().iter().zip(builtin_hoops()) {
+            assert_eq!(p.name, name);
+            assert_eq!(p.hoops.as_slice(), hoops);
+        }
         assert!(builtin().len() >= 5);
         for (p, v) in builtin().iter().zip(listed) {
             assert_eq!(p.id, slug(&p.id), "{}", p.id);
@@ -385,6 +406,25 @@ mod tests {
         let two = json!({ "machines": [p.to_json(), p.to_json()] });
         assert_eq!(parse_list(&two).len(), 1);
         assert_eq!(slug("  ¡!  "), "machine");
+    }
+
+    #[test]
+    fn a_machine_that_names_no_shortest_stitch_leaves_a_shorter_one() {
+        let p = builtin().iter().find(|p| p.min_stitch_mm.is_none()).unwrap();
+        // A machine file's, sewn as it came.
+        let mut s = Settings { min_stitch_mm: 0.1, ..Default::default() };
+        p.apply(&mut s, true);
+        assert_eq!(s.min_stitch_mm, 0.1);
+        // Another machine's longer one goes back to the usual.
+        s.min_stitch_mm = 0.6;
+        p.apply(&mut s, true);
+        assert_eq!(s.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
+        // A machine with its own sets it.
+        let mut own = p.clone();
+        own.min_stitch_mm = Some(0.5);
+        s.min_stitch_mm = 0.1;
+        own.apply(&mut s, true);
+        assert_eq!(s.min_stitch_mm, 0.5);
     }
 
     #[test]

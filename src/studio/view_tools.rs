@@ -584,7 +584,7 @@ mod tests {
             .run_action(crate::commands::Action::ToggleOrder);
         h.run_steps(2);
         assert!(h.state().ws.view_tools.density && h.state().ws.view_tools.order_labels);
-        assert!(h.state().ws.status.contains("per mm²"), "{}", h.state().ws.status);
+        assert!(h.state().ws.status.contains("a square millimetre"), "{}", h.state().ws.status);
         // The map is worked out once per plan.
         let a = std::rc::Rc::as_ptr(&h.state().density_map());
         h.run_steps(2);

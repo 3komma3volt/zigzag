@@ -80,9 +80,24 @@ if ! gh repo view "$tap" >/dev/null 2>&1; then
     echo "Then:         $0 $version $sha"
     exit 0
 fi
+# The tap is pushed the way this repository's origin is, and committed under
+# its author: an origin through an SSH host alias (git@github-<name>:, for
+# another account's key) reaches the tap through the same alias, where
+# plain github.com would push with the default key and be refused.
+repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+origin=$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)
+push_url=
+if [[ "$origin" =~ ^(git@[^:]+):simpsoka/zigzag(\.git)?$ ]]; then
+    push_url="${BASH_REMATCH[1]}:$tap.git"
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 gh repo clone "$tap" "$work/tap" -- --quiet 2>/dev/null || git clone --quiet "https://github.com/$tap.git" "$work/tap"
+[[ -z "$push_url" ]] || git -C "$work/tap" remote set-url --push origin "$push_url"
+for key in user.name user.email; do
+    value=$(git -C "$repo_root" config "$key" 2>/dev/null || true)
+    [[ -z "$value" ]] || git -C "$work/tap" config "$key" "$value"
+done
 mkdir -p "$work/tap/Casks"
 cask > "$work/tap/Casks/zigzag.rb"
 cd "$work/tap"

@@ -43,8 +43,9 @@ pub struct Tab {
     stable: Document,
     design: Design,
     issues: Vec<Issue>,
+    ignored: Vec<Issue>,
     pub(crate) names: Vec<String>,
-    dirty: bool,
+    pub(crate) dirty: bool,
     plan_ms: f64,
     pub(crate) modified: bool,
     pub(crate) selected: Option<usize>,
@@ -79,6 +80,7 @@ impl Tab {
             doc,
             design: Design::default(),
             issues: Vec::new(),
+            ignored: Vec::new(),
             names: Vec::new(),
             dirty: true,
             plan_ms: 0.0,
@@ -318,6 +320,7 @@ impl Studio {
         swap(&mut self.ed.stable, &mut t.stable);
         swap(&mut self.ed.design, &mut t.design);
         swap(&mut self.ed.issues, &mut t.issues);
+        swap(&mut self.ed.ignored, &mut t.ignored);
         swap(&mut self.ed.names, &mut t.names);
         swap(&mut self.ed.dirty, &mut t.dirty);
         swap(&mut self.ed.plan_ms, &mut t.plan_ms);
@@ -348,6 +351,7 @@ impl Studio {
             stable: self.ed.doc.clone(),
             design: self.ed.design.clone(),
             issues: self.ed.issues.clone(),
+            ignored: self.ed.ignored.clone(),
             names: self.ed.names.clone(),
             dirty: self.ed.dirty,
             plan_ms: self.ed.plan_ms,

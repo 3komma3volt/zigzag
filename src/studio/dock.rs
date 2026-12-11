@@ -349,6 +349,39 @@ pub struct DockUi {
     /// A row's command place is pointed at (or its bar is open): what
     /// the thread does there, to light up on the canvas this frame.
     pub link_shown: Option<Link>,
+    /// The issue pointed at in the Issues list this frame, to ring on the
+    /// canvas.
+    pub issue_hovered: Option<zigzag::checks::Issue>,
+    /// The issue last clicked there, shown until something changes.
+    pub issue_shown: Option<crate::issue_spot::Shown>,
+    /// The places of the issue last pointed at or clicked, for the plan
+    /// they were found in.
+    pub issue_found: Option<crate::issue_spot::Found>,
+    /// How many places each listed issue has, for a plan and that many
+    /// issues: the steps of going through them.
+    pub issue_steps: Option<(u64, usize, Vec<usize>)>,
+    /// The issues hidden in this design listed too, under the rest (the
+    /// Issues menu's Show Hidden).
+    pub show_hidden: bool,
+    /// Fixes tried on an issue that changed nothing: not offered again.
+    /// Those being counted off the window's thread, for a plan and that
+    /// many issues.
+    pub issue_steps_job: Option<(u64, usize, std::sync::mpsc::Receiver<Vec<usize>>)>,
+    /// Each issue's fixes (`Studio::issue_fixes`), for the plan, design,
+    /// issue list, fixes tried and tab they were worked out for.
+    #[allow(clippy::type_complexity)]
+    pub fix_cache: std::cell::RefCell<(
+        (u64, u64, usize, usize, u32),
+        std::collections::HashMap<(Option<usize>, String), Vec<(zigzag::checks::Fix, String)>>,
+    )>,
+    /// A limit in Settings › Checks changed and not yet written or
+    /// checked against (`Studio::settle_limits`).
+    pub limits_unsettled: bool,
+    /// The issue to go on to once a fix just made is planned.
+    pub show_next: Option<crate::issue_spot::ShowNext>,
+    pub fix_tried: Vec<crate::issue_spot::Tried>,
+    /// Auto-Fix All being worked out off the window's thread.
+    pub auto_fixing: Option<crate::issue_spot::AutoFixing>,
     drag: Option<PanelDrag>,
     /// Panels drawn this frame: (where, which, whole panel rect).
     drawn: Vec<(Place, PanelId, Rect)>,
@@ -1648,11 +1681,15 @@ impl Studio {
                     }
                     self.commands_toggle(ui, id);
                     ui.separator();
+                    self.visibility_menu_items(ui);
+                    ui.separator();
                 }
                 if id == PanelId::Sequence {
                     self.commands_toggle(ui, id);
                     ui.separator();
                     self.sequence_menu_items(ui);
+                    ui.separator();
+                    self.visibility_menu_items(ui);
                     ui.separator();
                     if ui
                         .button(tr("Group Colors"))
@@ -3435,6 +3472,26 @@ impl Studio {
                 let id = self.ed.doc.shapes[v[0]].uid.to_string();
                 self.dock_ui.closed_blocks.insert(id);
             }
+        }
+    }
+
+    /// Show All and Hide All, in the Layers and Sequence menus: every
+    /// object and image in the design at once.
+    fn visibility_menu_items(&mut self, ui: &mut egui::Ui) {
+        let any_hidden = self.ed.doc.shapes.iter().any(|s| s.params.hidden())
+            || self.image_placements().iter().any(|i| i.hidden);
+        let any_shown = self.ed.doc.shapes.iter().any(|s| !s.params.hidden())
+            || self.image_placements().iter().any(|i| !i.hidden);
+        let mut hide = None;
+        if ui.add_enabled(any_hidden, egui::Button::new(tr("Show All"))).clicked() {
+            hide = Some(false);
+        }
+        if ui.add_enabled(any_shown, egui::Button::new(tr("Hide All"))).clicked() {
+            hide = Some(true);
+        }
+        if let Some(on) = hide {
+            self.flag_all(Flag::Hide, on);
+            ui.close();
         }
     }
 
@@ -5750,23 +5807,45 @@ impl Studio {
     }
 
     /// The design's issues, a list scrolling within `max_h`: each one's
-    /// object (click it to select it) and what's wrong, dividers between.
+    /// object (point at it to ring it on the canvas, click it to select it
+    /// and bring it into view), what's wrong, and the limit it was
+    /// found by, and a link to its page in the guide; dividers between.
+    /// (Those hidden with the menu's Hide All aren't listed.)
     pub(crate) fn issues_body(&mut self, ui: &mut egui::Ui, max_h: f32) {
         let p = pal_ui(ui);
-        if self.ed.issues.is_empty() {
+        let hidden = if self.dock_ui.show_hidden { self.ed.ignored.clone() } else { Vec::new() };
+        if self.ed.issues.is_empty() && hidden.is_empty() {
             egui::Frame::new().inner_margin(ISSUE_PAD).show(ui, |ui| {
-                caption(ui, tr("No problems found."));
+                caption(
+                    ui,
+                    if self.ed.ignored.is_empty() {
+                        tr("No problems found.").to_string()
+                    } else {
+                        trn!("No problems found ({n} hidden).", "No problems found ({n} hidden).", n = self.ed.ignored.len())
+                    },
+                );
             });
             return;
         }
         let mut pick = None;
+        let mut to_limits = false;
+        let mut guide: Option<&'static str> = None;
+        let mut act: Option<(usize, crate::issue_spot::IssueAct)> = None;
+        // (Those hidden, when they're shown: after the rest, greyed, each
+        // with Unhide in place of its fixes.)
+        let listed = self.ed.issues.len();
+        let mut unhide = None;
+        let mut rows = self.ed.issues.clone();
+        rows.extend(hidden);
+        let can_ask = self.can_ask_agent(ui.ctx());
+        let busy = self.agent.running() || self.dock_ui.auto_fixing.is_some();
         let list = egui::ScrollArea::vertical()
             .id_salt("issues")
             .max_height(max_h)
             .auto_shrink([false, true])
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                for (k, issue) in self.ed.issues.iter().enumerate() {
+                for (k, issue) in rows.iter().enumerate() {
                     if k > 0 {
                         divider(ui);
                     }
@@ -5775,64 +5854,130 @@ impl Studio {
                         Level::Warning => (p.warning, Icon::Warning),
                         Level::Info => (p.secondary, Icon::Info),
                     };
-                    // The whole row selects its object: a wash under it
-                    // when hovered (painted once its size is known).
+                    let is_hidden = k >= listed;
+                    let (c, name_c, text_c) = if is_hidden { (p.tertiary, p.secondary, p.tertiary) } else { (c, p.text, p.secondary) };
+                    use crate::issue_spot::IssueAct;
+                    // The whole row shows its issue: a wash under it when
+                    // pointed at (painted once its size is known). Its
+                    // buttons are drawn on it, and take their own clicks.
                     let wash = ui.painter().add(egui::Shape::Noop);
-                    let row = egui::Frame::new()
-                        .inner_margin(ISSUE_PAD)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = theme::space::S;
-                                let (r, _) = ui.allocate_exact_size(
-                                    Vec2::splat(theme::STATUS_ICON),
-                                    Sense::hover(),
-                                );
-                                icons::paint(ui.painter(), r, icon, c);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = theme::space::XS;
-                                    if let Some(i) = issue.shape {
-                                        let name = self.ed.names.get(i).cloned().unwrap_or_default();
+                    let limit = zigzag::checks::limit_for(issue);
+                    let page = zigzag::checks::guide_for(issue);
+                    let fixes = if is_hidden { Vec::new() } else { self.issue_fixes(issue) };
+                    let name = issue
+                        .shape
+                        .and_then(|i| self.ed.names.get(i).cloned())
+                        .unwrap_or_else(|| tr("Design").to_string());
+                    let agent = self.agent.kind.name();
+                    let row = ui.scope_builder(
+                        egui::UiBuilder::new().id_salt(("issue", k)).sense(Sense::click()),
+                        |ui| {
+                            egui::Frame::new().inner_margin(ISSUE_PAD).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal_top(|ui| {
+                                    ui.spacing_mut().item_spacing.x = theme::space::S;
+                                    // (As tall as the name's line, whose
+                                    // icons set its height: in line with
+                                    // the name.)
+                                    const LINE: f32 = 20.0;
+                                    let (r, _) = ui.allocate_exact_size(Vec2::new(theme::STATUS_ICON, LINE), Sense::hover());
+                                    icons::paint(ui.painter(), Rect::from_center_size(r.center(), Vec2::splat(theme::STATUS_ICON)), icon, c);
+                                    ui.vertical(|ui| {
+                                        ui.spacing_mut().item_spacing.y = theme::space::XS;
+                                        // Whose it is, and at the line's end
+                                        // what else there is to do about it,
+                                        // as icons: see it, ask the agent,
+                                        // read about it, move its limit.
+                                        ui.horizontal(|ui| {
+                                            ui.add(
+                                                egui::Label::new(egui::RichText::new(&name).size(12.5).color(name_c))
+                                                    .selectable(false)
+                                                    .truncate(),
+                                            );
+                                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                                ui.spacing_mut().item_spacing.x = 2.0;
+                                                const ICON: f32 = 20.0;
+                                                if let Some(f) = limit {
+                                                    let v = (f.get)(&self.prefs.limits);
+                                                    let said = match f.unit {
+                                                        None => format!("{} {}", crate::units::field_text(v), crate::units::current().suffix()),
+                                                        Some(unit) => format!("{v:.0} {unit}"),
+                                                    };
+                                                    let r = theme::icon_button(ui, Icon::ViewOptions, tr("Adjust Limit"), false, ICON).on_hover_text(tr!(
+                                                        "{name}: {value}. Change where the checks draw the line, in Settings › Checks",
+                                                        name = tr(f.label),
+                                                        value = said
+                                                    ));
+                                                    if r.clicked() {
+                                                        to_limits = true;
+                                                    }
+                                                }
+                                                if let Some(page) = page {
+                                                    let r = theme::icon_button(ui, Icon::Book, tr("About Issue"), false, ICON)
+                                                        .on_hover_text(tr("What this is and how to fix it, on zigzag.diy"));
+                                                    if r.clicked() {
+                                                        guide = Some(page);
+                                                    }
+                                                }
+                                                if can_ask && !is_hidden {
+                                                    let r = ui
+                                                        .add_enabled_ui(!busy, |ui| {
+                                                            theme::icon_button(ui, Icon::Sparkle, &tr!("Ask {agent}", agent = agent), false, ICON)
+                                                        })
+                                                        .inner
+                                                        .on_hover_text(tr!("Ask {agent} to fix this in the design", agent = agent));
+                                                    if r.clicked() {
+                                                        act = Some((k, IssueAct::Ask));
+                                                    }
+                                                }
+                                                let r = theme::icon_button(ui, Icon::Eye, tr("View Issue"), false, ICON)
+                                                    .on_hover_text(tr("Show it on the canvas: what's wrong lit up, the rest faded back"));
+                                                if r.clicked() {
+                                                    act = Some((k, IssueAct::View));
+                                                }
+                                            });
+                                        });
                                         ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(name).size(12.5).color(p.text),
-                                            )
-                                            .selectable(false),
+                                            egui::Label::new(egui::RichText::new(&issue.message).size(12.0).color(text_c))
+                                                .wrap()
+                                                .selectable(false),
                                         );
-                                    }
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(&issue.message)
-                                                .size(12.0)
-                                                .color(p.secondary),
-                                        )
-                                        .wrap()
-                                        .selectable(false),
-                                    );
+                                        // Each way of fixing it, the usual
+                                        // one first, on one line.
+                                        if is_hidden {
+                                            ui.add_space(6.0);
+                                            ui.spacing_mut().button_padding = Vec2::new(9.0, 2.0);
+                                            if crate::issue_spot::pill(ui, tr("Unhide"), 11.5, p.text, p.hover, true).on_hover_text(tr("List this issue again")).clicked() {
+                                                unhide = Some(k);
+                                            }
+                                        }
+                                        if !fixes.is_empty() {
+                                            ui.add_space(6.0);
+                                            ui.horizontal_wrapped(|ui| {
+                                                ui.spacing_mut().item_spacing = Vec2::new(theme::space::S, theme::space::XS);
+                                                ui.spacing_mut().button_padding = Vec2::new(9.0, 2.0);
+                                                for (n, (fix, what)) in fixes.iter().enumerate() {
+                                                    let main = n == 0;
+                                                    let (fg, fill) = if main { (Color32::WHITE, p.accent) } else { (p.text, p.hover) };
+                                                    if crate::issue_spot::pill(ui, &crate::issue_spot::fix_label(*fix), 11.5, fg, fill, !busy).on_hover_text(what).clicked() {
+                                                        act = Some((k, IssueAct::Fix(*fix)));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    });
                                 });
                             });
-                        })
-                        .response
-                        .rect;
-                    if let Some(i) = issue.shape {
-                        let name = self.ed.names.get(i).cloned().unwrap_or_default();
-                        let r = ui
-                            .interact(row, ui.make_persistent_id(("issue", k)), Sense::click())
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
-                        r.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::Button,
-                                true,
-                                tr!("Issue: {name}", name = name),
-                            )
-                        });
-                        if r.hovered() {
-                            ui.painter()
-                                .set(wash, egui::Shape::rect_filled(row, 0.0, p.hover));
-                        }
-                        if r.clicked() {
-                            pick = Some(i);
-                        }
+                        },
+                    );
+                    let r = row.response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Issue: {name}", name = name)));
+                    if r.clicked() {
+                        pick = Some(k);
+                    }
+                    if r.contains_pointer() {
+                        ui.painter().set(wash, egui::Shape::rect_filled(r.rect, 0.0, p.hover));
+                        self.dock_ui.issue_hovered = Some(issue.clone());
                     }
                 }
             });
@@ -5842,8 +5987,19 @@ impl Studio {
         if list.content_size.y.min(max_h) > list.inner_rect.height() + 0.5 {
             ui.ctx().request_repaint();
         }
-        if let Some(i) = pick {
-            self.set_selection(&[i]);
+        if to_limits {
+            self.open_settings(crate::settings::Section::Checks);
+        }
+        if let Some(k) = unhide {
+            self.ed.ignore_issues(std::slice::from_ref(&rows[k]), false);
+            return;
+        }
+        if let Some(page) = guide {
+            crate::agent::open_web(ui.ctx(), &zigzag::checks::guide_url_in(page, zigzag::i18n::language()));
+        } else if let Some((k, a)) = act {
+            self.issue_act(ui.ctx(), &rows[k], a);
+        } else if let Some(k) = pick {
+            self.show_issue(&rows[k]);
         }
     }
 
@@ -6937,6 +7093,23 @@ impl Studio {
                         tr("Satin cover width"),
                     );
                 }
+                // (A little off the cut edge, inside or out: never so far
+                // that the raw edge or the tack-down shows.)
+                if cover && fm.advanced(pr.satin_position.is_some() || mixed.has(Setting::Position)) {
+                    let range = pr.applique_position_range();
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Position,
+                        tr("Position"),
+                        &mut pr.satin_position,
+                        zigzag::params::defaults::SATIN_POSITION_PCT,
+                        range,
+                        " %",
+                        1.0,
+                        tr("Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"),
+                    );
+                }
                 if cover && fm.advanced(pr.spacing.is_some() || mixed.has(Setting::Spacing)) {
                     set_row(
                         fm,
@@ -7660,7 +7833,9 @@ impl Studio {
                             ));
                     });
                 }
-                if fm.advanced(self.ed.doc.settings.group_colors != usual.group_colors) {
+                // (Only when off: on is what nearly everyone wants, and hand
+                // moves in the Sequence view stay put either way.)
+                if fm.only_changed(self.ed.doc.settings.group_colors != usual.group_colors) {
                     fm.item(tr("Threads"), |ui| {
                         ui.checkbox(&mut self.ed.doc.settings.group_colors, tr("Group threads"))
                             .on_hover_text(tr(
@@ -7695,9 +7870,8 @@ impl Studio {
                     }
                 });
             }
-            if fm.advanced(self.ed.doc.settings.narrow_satin_mm != usual.narrow_satin_mm) {
-                self.narrow_satin_row(fm);
-            }
+            // (How narrow a satin may be is the person's, for every
+            // design: Settings › Checks.)
         };
         let left_out = theme::basic_form(ui, "doc-form", of, how, &mut rows);
         if how == (Advanced::Folded { open: true }) && left_out > 0 {
@@ -10486,6 +10660,30 @@ mod tests {
     }
 
     #[test]
+    fn an_appliques_cover_position_is_an_advanced_row() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+              <rect id="patch_applique" x="20" y="30" width="40" height="40" fill="#123456"/>
+            </svg>"##;
+        let doc = zigzag::document::Document::from_svg(svg, "t", None).unwrap();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().set_document(doc);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(3);
+        // (Other panels have a Position of their own: counted apart.)
+        let rows = |h: &Harness<'_, Studio>| h.query_all_by_label("Position").count();
+        let every = rows(&h);
+        h.state_mut().prefs.advanced = false;
+        h.run_steps(3);
+        let basic = rows(&h);
+        assert_eq!(every, basic + 1, "every setting: the cover's position; basic: not until it's set");
+        h.state_mut().ed.doc.shapes[0].params.satin_position = Some(40.0);
+        h.run_steps(3);
+        assert_eq!(rows(&h), basic + 1, "basic, once set");
+    }
+
+    #[test]
     fn basic_shows_what_most_designs_need_and_whatever_was_changed() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
               <path id="H_satin" fill="#123456" d="M10 10 L13 10 L13 19 L27 19 L27 10 L30 10 L30 30 L27 30 L27 21 L13 21 L13 30 L10 30 Z"/>
@@ -11769,7 +11967,7 @@ mod tests {
             .find(|n| n.accesskit_node().value().as_deref() == Some("Sewing"))
             .unwrap()
             .rect();
-        let boxes = ["Remove overlaps", "Group threads", "Cap order", "Sew over fill"].map(|n| h.get_by_label(n).rect());
+        let boxes = ["Remove overlaps", "Cap order", "Sew over fill"].map(|n| h.get_by_label(n).rect());
         for b in boxes {
             assert!(b.top() >= heading.bottom() - 1.0, "{heading:?} {b:?}");
             assert_eq!(b.left(), boxes[0].left());
@@ -13973,9 +14171,14 @@ mod tests {
         h.state_mut()
             .run_action(crate::commands::Action::ShowIssues);
         h.run_steps(3);
-        // No MCP server for an agent to work through: no Fix.
+        // No MCP server for an agent to work through: no Ask. (Nor Fix:
+        // a satin too wide is split already, nothing with a sure fix.)
         assert!(h.state().mcp.is_none());
-        assert!(h.query_by_label("Fix").is_none(), "no agent to fix them");
+        assert!(h.query_by_label("Fix All").is_none(), "nothing ZigZag fixes by itself");
+        assert!(
+            h.query_by_label(&format!("Ask {}", AgentKind::Claude.name())).is_none(),
+            "no agent to fix them"
+        );
         // An agent (a stand-in that answers and stops) and the server.
         let dir = std::env::temp_dir().join(format!("tl-fix-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -14005,7 +14208,8 @@ mod tests {
             s.review.notes[0].text = "longer rays".into();
         }
         h.run_steps(2);
-        h.get_by_label("Fix").click();
+        // (Fix is ZigZag's own; Ask, beside it, the agent's.)
+        h.get_all_by_label(&format!("Ask {}", AgentKind::Claude.name())).next().unwrap().click();
         h.run_steps(2);
         let sent = h
             .state()

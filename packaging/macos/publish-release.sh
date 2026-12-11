@@ -17,8 +17,11 @@ gh auth status >/dev/null
 
 repo=simpsoka/zigzag
 remote=$(git remote get-url origin)
+# (git@github-<name>: is an SSH host alias for github.com, for pushing
+# with another account's key.)
 case "$remote" in
     git@github.com:simpsoka/zigzag.git|git@github.com:simpsoka/zigzag|https://github.com/simpsoka/zigzag.git|https://github.com/simpsoka/zigzag) ;;
+    git@github-*:simpsoka/zigzag.git|git@github-*:simpsoka/zigzag) ;;
     *) echo "origin must point to $repo." >&2; exit 1 ;;
 esac
 [[ $(git branch --show-current) == main ]] || { echo "Check out main first." >&2; exit 1; }

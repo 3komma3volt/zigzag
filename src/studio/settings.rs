@@ -202,6 +202,12 @@ pub struct Prefs {
     /// The zooms the keys 2 and 3 go to, in percent of the design's real
     /// size (1 is the real size: see `zoom`).
     pub zoom_keys: [u32; 2],
+    /// Where the checks draw the line (Settings › Checks), and the name
+    /// they were given (a shop's, say, when read from its file). Kept in a
+    /// file of their own, `stitch-limits.json` beside this one, in the
+    /// stitch limits format (see `zigzag::limits`).
+    pub limits: zigzag::limits::Limits,
+    pub limits_name: Option<String>,
     path: Option<PathBuf>,
 }
 
@@ -245,6 +251,8 @@ impl Default for Prefs {
             edit_direction: true,
             fabric_list: false,
             zoom_keys: crate::zoom::FIRST_KEYS,
+            limits: Default::default(),
+            limits_name: None,
             path: None,
         }
     }
@@ -501,6 +509,15 @@ impl Prefs {
         if v["share_defaults"].is_object() {
             p.share_defaults = Some(v["share_defaults"].clone());
         }
+        if let Some(f) = p
+            .path
+            .as_deref()
+            .and_then(|f| std::fs::read_to_string(limits_file(f)).ok())
+            .and_then(|t| zigzag::limits::File::parse(&t).ok())
+        {
+            p.limits = f.limits;
+            p.limits_name = f.name;
+        }
         if let Some(port) = v["agent_port"]
             .as_u64()
             .and_then(|n| u16::try_from(n).ok())
@@ -562,6 +579,19 @@ impl Prefs {
             let _ = std::fs::create_dir_all(dir);
         }
         let _ = zigzag::safe_write::write(path, serde_json::to_string_pretty(&v).unwrap_or_default().as_bytes());
+        // (The limits in their own file: only once they're not the usual,
+        // and taken away when they're put back.)
+        let limits = limits_file(path);
+        if self.limits == zigzag::limits::Limits::default() && self.limits_name.is_none() {
+            let _ = std::fs::remove_file(limits);
+        } else {
+            let f = zigzag::limits::File {
+                name: self.limits_name.clone(),
+                limits: self.limits,
+                machine: Default::default(),
+            };
+            let _ = zigzag::safe_write::write(&limits, serde_json::to_string_pretty(&f.to_json()).unwrap_or_default().as_bytes());
+        }
     }
 
     /// Whether the section called `name` is open: as it was left, or
@@ -593,14 +623,16 @@ pub enum Section {
     #[default]
     Machines,
     General,
+    Checks,
     Agent,
     Account,
 }
 
 impl Section {
-    pub(crate) const ALL: [Section; 4] = [
+    pub(crate) const ALL: [Section; 5] = [
         Section::Machines,
         Section::General,
+        Section::Checks,
         Section::Agent,
         Section::Account,
     ];
@@ -615,6 +647,7 @@ impl Section {
         match self {
             Section::Machines => tr("Machines"),
             Section::General => tr("General"),
+            Section::Checks => tr("Checks"),
             Section::Agent => tr("Agent"),
             Section::Account => tr("Account"),
         }
@@ -987,6 +1020,11 @@ pub(crate) fn note(ui: &mut egui::Ui, text: &str) {
     });
 }
 
+/// Where the limits are kept, beside the settings file at `settings`.
+pub(crate) fn limits_file(settings: &std::path::Path) -> PathBuf {
+    settings.with_file_name("stitch-limits.json")
+}
+
 /// A folder as it's shown in Settings: in the home folder, from `~`.
 pub(crate) fn shown_folder(dir: &std::path::Path) -> String {
     match home_dir().and_then(|h| dir.strip_prefix(h).ok().map(|r| r.to_path_buf())) {
@@ -1071,7 +1109,7 @@ impl Studio {
     }
 }
 
-fn value(ui: &mut egui::Ui, text: &str) -> egui::Response {
+pub(crate) fn value(ui: &mut egui::Ui, text: &str) -> egui::Response {
     let p = pal_ui(ui);
     ui.label(egui::RichText::new(text).color(p.text))
 }
@@ -1162,6 +1200,7 @@ impl Studio {
     /// Put how the app looks and draws to what the settings say.
     pub(crate) fn apply_prefs(&mut self) {
         self.apply_my_charts();
+        self.apply_limits();
         self.ws.view_tools.gpu_stitches = self.prefs.gpu;
         // (An appearance forced from outside, for screenshots, stays.)
         let forced = std::env::var_os("ZIGZAG_THEME").is_some()
@@ -1281,6 +1320,7 @@ impl Studio {
                                     match self.settings_ui.section {
                                         Section::Machines => self.settings_machines(ui),
                                         Section::General => self.settings_general(ui),
+                                        Section::Checks => self.settings_checks(ui),
                                         Section::Agent => self.settings_agent(ui),
                                         Section::Account => self.settings_account(ui),
                                     }

@@ -1,0 +1,275 @@
+name: Web package release
+
+# ZigZag's machine-file engine as WebAssembly for JavaScript (wasm/),
+# built from each release's tag, tested, and attached to the release as an
+# npm tarball.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build (e.g. v0.1.21). Leave empty for a pre-release.
+        required: false
+        type: string
+      publish:
+        description: Attach the tested package to the existing GitHub release (and stage it on npm).
+        default: true
+        type: boolean
+      prerelease:
+        description: >-
+          Instead of a release: a pre-release version (e.g. 0.1.22-pre.1) to
+          build from the branch this is run on and stage on npm under the
+          "next" tag. Nothing is attached to a GitHub release.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-release-${{ github.event.release.tag_name || inputs.tag || inputs.prerelease }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test the web package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      package: ${{ steps.release.outputs.package }}
+    steps:
+      # Packaging comes from the workflow revision, the source from the tag
+      # (for a pre-release, from the workflow revision too).
+      - name: Checkout packaging
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Resolve release tag
+        id: release
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          if [[ -n "$PRERELEASE" ]]; then
+            [[ -z "$RELEASE_TAG" ]] || {
+              echo 'Give a release tag or a pre-release version, not both.' >&2
+              exit 1
+            }
+            [[ "$PRERELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*$ ]] || {
+              echo 'Expected a pre-release version like 0.1.22-pre.1.' >&2
+              exit 1
+            }
+            # The source's own version is ZigZag's; the package gets the
+            # pre-release's.
+            version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "package=$PRERELEASE" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo 'Expected an existing vX.Y.Z release tag.' >&2
+            exit 1
+          }
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "package=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.release.outputs.tag && format('refs/tags/{0}', steps.release.outputs.tag) || github.sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Verify source version
+        if: steps.release.outputs.tag != ''
+        working-directory: source
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
+          [[ "$version" == "$RELEASE_VERSION" ]] || {
+            echo "Cargo.toml version ($version) does not match $RELEASE_VERSION." >&2
+            exit 1
+          }
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            source/wasm -> target
+            source/wasm/editor -> target
+            source/wasm/editor/icons -> target
+          key: web
+          cache-on-failure: true
+
+      # The editor's JavaScript glue (wasm/editor), at the version its
+      # Cargo.toml pins; binaryen's wasm-opt makes both modules smaller.
+      - name: Install wasm-bindgen and wasm-opt
+        run: |
+          v=$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"/\1/p' source/wasm/editor/Cargo.toml)
+          cargo install --locked wasm-bindgen-cli --version "$v"
+          npm install --global binaryen@132
+
+      # A tag from before 0.1.22 runs wasm-opt with --all-features, which can
+      # add stringref: a module Node and browsers can't load. Ahead of the
+      # real wasm-opt, this swaps it for what wasm/build.sh now passes.
+      - name: Keep wasm-opt to the features Rust's target uses
+        run: |
+          real=$(command -v wasm-opt)
+          mkdir -p "$RUNNER_TEMP/wasm-opt-bin"
+          cat > "$RUNNER_TEMP/wasm-opt-bin/wasm-opt" <<EOF
+          #!/bin/bash
+          args=()
+          for a in "\$@"; do
+              if [[ "\$a" == --all-features ]]; then
+                  args+=(--enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext
+                         --enable-mutable-globals --enable-nontrapping-float-to-int
+                         --enable-multivalue --enable-reference-types)
+              else
+                  args+=("\$a")
+              fi
+          done
+          exec "$real" "\${args[@]}"
+          EOF
+          chmod +x "$RUNNER_TEMP/wasm-opt-bin/wasm-opt"
+          echo "$RUNNER_TEMP/wasm-opt-bin" >> "$GITHUB_PATH"
+
+      - name: Build, test and pack
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          PACKAGE_VERSION: ${{ steps.release.outputs.package }}
+        run: bash packaging/web/package.sh source "$RELEASE_VERSION" "$PACKAGE_VERSION"
+
+      - name: Save the tested package
+        uses: actions/upload-artifact@v7
+        with:
+          name: zigzag-embroidery-${{ steps.release.outputs.package }}
+          path: |
+            source/dist/zigzag-embroidery-${{ steps.release.outputs.package }}.tgz
+            source/dist/SHA256SUMS-web.txt
+          if-no-files-found: error
+
+  publish:
+    name: Attach the web package to the release
+    needs: build
+    if: needs.build.outputs.tag != '' && (github.event_name == 'release' || inputs.publish)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the tested package
+        uses: actions/download-artifact@v8
+        with:
+          name: zigzag-embroidery-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Verify and upload
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          RELEASE_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          sha256sum --check SHA256SUMS-web.txt
+          # Require the release to exist; never create or move its tag.
+          gh release view "$RELEASE_TAG" >/dev/null
+          gh release upload "$RELEASE_TAG" --clobber \
+            "zigzag-embroidery-$RELEASE_VERSION.tgz" SHA256SUMS-web.txt
+
+  npm:
+    name: Stage the web package on npm
+    # After the package is attached to its release; a pre-release has no
+    # release to attach to, and goes straight here.
+    needs: [build, publish]
+    # Off until the repository variable NPM_PUBLISH is 'true' (RELEASE.md,
+    # "Web package"), and never from a fork. npm takes the upload from
+    # this workflow as a trusted publisher: no token is kept anywhere. It
+    # is staged, not published: nothing is public on npm until a
+    # maintainer approves it there with two-factor sign-in.
+    if: >-
+      !cancelled() && needs.build.result == 'success'
+      && (needs.publish.result == 'success'
+        || (needs.publish.result == 'skipped' && needs.build.outputs.tag == ''))
+      && github.repository == 'simpsoka/zigzag' && vars.NPM_PUBLISH == 'true'
+      && (github.event_name == 'release' || inputs.publish)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the tested package
+        uses: actions/download-artifact@v8
+        with:
+          name: zigzag-embroidery-${{ needs.build.outputs.package }}
+          path: dist
+
+      - name: Install Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # `npm stage` came after the npm that Node ships with.
+      - name: Update npm
+        run: npm install --global npm@11
+
+      - name: Verify and stage
+        working-directory: dist
+        env:
+          RELEASE_VERSION: ${{ needs.build.outputs.package }}
+          # A release becomes npm's "latest"; a pre-release only "next".
+          NPM_TAG: ${{ needs.build.outputs.tag != '' && 'latest' || 'next' }}
+        run: |
+          sha256sum --check SHA256SUMS-web.txt
+          tarball="zigzag-embroidery-$RELEASE_VERSION.tgz"
+          name=$(tar -xzOf "$tarball" package/package.json | sed -n 's/.*"name": "\([^"]*\)".*/\1/p')
+          # A version is published once and never replaced: a re-run for a
+          # release that's already on npm has nothing to do.
+          if [[ "$(npm view "$name@$RELEASE_VERSION" version 2>/dev/null)" == "$RELEASE_VERSION" ]]; then
+            echo "$name $RELEASE_VERSION is already on npm."
+            exit 0
+          fi
+          npm stage publish "$tarball" --access public --tag "$NPM_TAG"
+          echo "Staged $name $RELEASE_VERSION. Approve it on npmjs.com (your avatar, Staged Packages) or with 'npm stage approve'." >> "$GITHUB_STEP_SUMMARY"
+
+  web-app:
+    name: Ask the web app to update
+    # The browser editor (kelly/zigzag-web, app.zigzag.diy) runs this
+    # package's editor: once the tested package is on the release, it
+    # installs it from there and deploys. Without WEB_APP_DISPATCH_TOKEN (a
+    # fine-grained token with Contents: read and write on kelly/zigzag-web
+    # only) nothing is sent, and the web app finds the release within four
+    # hours by itself.
+    needs: [build, publish]
+    if: needs.publish.result == 'success' && github.repository == 'simpsoka/zigzag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Send
+        env:
+          GH_TOKEN: ${{ secrets.WEB_APP_DISPATCH_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::notice::No WEB_APP_DISPATCH_TOKEN: the web app will find this release on its next check.'
+            exit 0
+          fi
+          gh api repos/kelly/zigzag-web/dispatches \
+            -f event_type=zigzag-release -f "client_payload[tag]=$TAG"

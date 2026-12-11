@@ -70,6 +70,8 @@ pub enum Icon {
     Lock,
     /// Public: anyone can see it.
     Globe,
+    /// A gear: more settings.
+    Gear,
     /// Rename.
     Pencil,
     /// Panels, for the icon strip: stacked layers, a zigzag, a transform
@@ -250,6 +252,7 @@ impl Icon {
             "Eye" => Icon::Eye,
             "Lock" => Icon::Lock,
             "Globe" => Icon::Globe,
+            "Gear" => Icon::Gear,
             "Pencil" => Icon::Pencil,
             "Layers" => Icon::Layers,
             "Stitch" => Icon::Stitch,
@@ -1734,6 +1737,20 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
                 .collect();
             p.add(Shape::line(ring, s));
             line(&[(0.1, 0.5), (0.9, 0.5)]);
+        }
+        Icon::Gear => {
+            // Eight square teeth round a ring, and the hole in the middle.
+            p.circle_stroke(at(0.5, 0.5), 0.3 * side, s);
+            p.circle_stroke(at(0.5, 0.5), 0.11 * side, s);
+            let tooth = Stroke::new(0.13 * side, c);
+            for k in 0..8 {
+                let a = k as f32 / 8.0 * 2.0 * PI;
+                let (x, y) = (a.cos(), a.sin());
+                p.line_segment(
+                    [at(0.5 + 0.3 * x, 0.5 + 0.3 * y), at(0.5 + 0.44 * x, 0.5 + 0.44 * y)],
+                    tooth,
+                );
+            }
         }
         Icon::Pencil => {
             // A pencil on the diagonal: its body, and the point.

@@ -1,6 +1,6 @@
 [package]
 name = "zigzag"
-version = "0.1.20"
+version = "0.1.21"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
@@ -92,7 +92,11 @@ objc2-core-video = { version = "0.3", optional = true, default-features = false,
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 
 [features]
-default = []
+default = ["cse"]
+# Reading Coloreel's CSE files. On by default; the web build (wasm/)
+# leaves it out, as the XML and unzip code it needs is a fifth of that
+# module's size.
+cse = []
 # The editor (zigzag::editor): a document being edited, its selection,
 # undo and planning, with no window. (Not for the web build: it plans on
 # a thread of its own.)
@@ -139,6 +143,10 @@ libdbus-sys = { version = "0.2", optional = true, features = ["vendored"] }
 muda = { version = "0.21", optional = true }
 
 # Embeds the app icon and version metadata in every ZigZag .exe on Windows.
+# Reading src/machine/profiles.json into a table (build.rs).
+[build-dependencies]
+serde_json = "1.0.154"
+
 [target.'cfg(target_os = "windows")'.build-dependencies]
 winresource = "0.1"
 

@@ -44,14 +44,19 @@ impl ReferenceSource {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
         let run = RUN.get_or_init(|| {
-            format!(
-                "{:x}{:08x}",
+            // (No clock or process in a browser's WebAssembly: there the
+            // keys are unique within the page, which is all it keeps.)
+            #[cfg(target_arch = "wasm32")]
+            let (now, pid) = (0u128, 0u32);
+            #[cfg(not(target_arch = "wasm32"))]
+            let (now, pid) = (
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_nanos(),
-                std::process::id()
-            )
+                std::process::id(),
+            );
+            format!("{now:x}{pid:08x}")
         });
         let embedded_raster = embedded_raster_data(&source).is_some();
         Self {

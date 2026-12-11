@@ -206,6 +206,13 @@ mod tests {
         for k in crate::shapes::KINDS {
             add(None, k.name(), None, "src/studio/shapes.rs");
         }
+        for (title, fields) in zigzag::limits::GROUPS {
+            add(None, title, None, "src/limits.rs");
+            for f in fields {
+                add(None, f.label, None, "src/limits.rs");
+                add(None, f.help, None, "src/limits.rs");
+            }
+        }
         for k in zigzag::distort::Kind::ALL {
             add(None, crate::distort::label(k), None, "src/studio/distort.rs");
         }
@@ -1103,6 +1110,12 @@ mod tests {
     #[test]
     fn windows_installer_offers_every_language() {
         let iss = std::fs::read_to_string(root().join("packaging/windows/installer.iss")).unwrap();
+        // Each install offers Windows' own language first, not the last
+        // install's (which 0.1.20 could have got wrong).
+        assert!(
+            iss.lines().any(|l| l.trim() == "UsePreviousLanguage=no"),
+            "packaging/windows/installer.iss: needs UsePreviousLanguage=no"
+        );
         for code in std::iter::once("en").chain(LANGUAGES.iter().map(|l| l.code)) {
             assert!(
                 iss.contains(&format!("Name: \"{code}\"; MessagesFile:")),
@@ -1114,13 +1127,33 @@ mod tests {
             assert!(bytes.starts_with(b"\xEF\xBB\xBF"), "{}: needs a UTF-8 byte order mark", isl.display());
             // Each has every message the English one has.
             let keys = |b: &[u8]| -> BTreeSet<String> {
-                String::from_utf8_lossy(b)
-                    .lines()
-                    .filter_map(|l| l.split_once('=').map(|(k, _)| k.trim().to_string()))
-                    .collect()
+                let text = String::from_utf8_lossy(b);
+                let mut section = "";
+                let mut out = BTreeSet::new();
+                for l in text.lines().map(str::trim) {
+                    if l.starts_with('[') {
+                        section = l;
+                    } else if section == "[CustomMessages]" && let Some((k, _)) = l.split_once('=') {
+                        out.insert(k.trim().to_string());
+                    }
+                }
+                out
             };
             let en = std::fs::read(root().join("packaging/windows/messages/en.isl")).unwrap();
             assert_eq!(keys(&bytes), keys(&en), "{}", isl.display());
+            // One built on Inno Setup's English (it has none of its own)
+            // names itself, or it's a second "English" in the list, and
+            // Windows' English can pick it.
+            if code != "en" && iss.contains(&format!("Name: \"{code}\"; MessagesFile: \"compiler:Default.isl")) {
+                let text = String::from_utf8_lossy(&bytes);
+                assert!(
+                    text.contains("[LangOptions]")
+                        && text.contains("LanguageName=")
+                        && text.lines().any(|l| l.starts_with("LanguageID=") && !l.contains("$0409")),
+                    "{}: on Default.isl, so needs its own LanguageName and LanguageID",
+                    isl.display()
+                );
+            }
         }
     }
 

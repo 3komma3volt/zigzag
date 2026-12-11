@@ -263,6 +263,7 @@ pub fn remote_tool(scope: Scope, name: &str) -> bool {
             | "simplify"
             | "clean_up"
             | "simplify_design"
+            | "fix_issues"
     );
     reads || (edits && scope == Scope::Edit)
 }
@@ -281,6 +282,18 @@ pub fn remote_refuses(scope: Scope, name: &str) -> Option<String> {
             "{name} isn't given to agents working from elsewhere: it reaches files or the embroidery machine on the person's computer, or waits for them at the window."
         ))
     }
+}
+
+/// Why an agent elsewhere with `scope` isn't answered this call, if it
+/// isn't: [`remote_refuses`], and what a tool it has may not be asked.
+/// gui_guide's screen topic reads the whole window (the account, file
+/// names, the Agent panel's chat), not the design it was let in to.
+pub fn remote_refuses_call(scope: Scope, name: &str, args: &Value) -> Option<String> {
+    remote_refuses(scope, name).or_else(|| {
+        (name == "gui_guide" && args.get("topic").and_then(Value::as_str) == Some("screen")).then(|| {
+            "gui_guide's screen topic isn't given to agents working from elsewhere: it reads the person's window, not the design. get_design and render_preview show the design.".to_string()
+        })
+    })
 }
 
 /// The tool list as an agent elsewhere with `scope` is given it.
@@ -567,8 +580,7 @@ pub fn tool_specs() -> Value {
                 "properties": {
                     "fabric": { "type": "string", "enum": fabrics, "description": "Fabric preset; sets default densities and compensation." },
                     "machine": { "type": "string", "description": "The machine the design is for: an id or name from list_machines, or \"none\". The machine is the app's, not each document's: every open document and new one is set up for it, as when the user chooses one. Sets the hoop to the machine's default (a design already in one of its hoops stays there) unless hoop is given too, sets min_stitch_mm and lock to the machine's (the usual ones if it has none) unless given too, and makes the machine's file format the default for export." },
-                    "min_stitch_mm": { "type": "number", "description": "No stitch shorter than this (0.1 to 1 mm; 0.1 is the usual), for machines that drop short stitches. Fill rows closer together than this are sewn in alternating passes and other short stitches merged, in the plan and in exported files. Choosing a machine sets it." },
-                    "narrow_satin_mm": { "type": "number", "description": "Satins narrower than this on average (mm) get a too-narrow warning from the checks; 1 is the usual, 0 never warns. Set it to what sews cleanly on the fabric (0 to 3). Stitches don't depend on it." },
+                    "min_stitch_mm": { "type": "number", "description": "No stitch shorter than this (0.1 to 1 mm; 0.3 is the usual), for machines that drop short stitches. Fill rows closer together than this are sewn in alternating passes and other short stitches merged, in the plan and in exported files. Choosing a machine sets it." },
                     "lock": { "type": "object", "description": "The lock (tie-in and tie-off) stitches in exported files: style back (back and forth), triangle or none; each stitch's length (0.2 to 2 mm, never shorter than min_stitch_mm); how many (twos for back, threes for triangle). The usual is back, 0.4 mm, 4. Choosing a machine sets it.", "properties": { "style": { "type": "string", "enum": ["back", "triangle", "none"] }, "length_mm": { "type": "number" }, "count": { "type": "integer" } } },
                     "hoop": { "type": "string", "description": format!("The hoop's sewing field, width by height in mm. Standard hoops: {}. Any other size is a custom hoop, e.g. 150x220 (each side 10 to 1000 mm).", hoops.join(", ")) },
                     "remove_overlaps": { "type": "boolean", "description": "Skip fill hidden under later objects." },
@@ -1059,6 +1071,11 @@ pub fn tool_specs() -> Value {
                     "dry_run": { "type": "boolean", "description": "Only count what it would remove. Default false." }
                 }
             }
+        }),
+        json!({
+            "name": "fix_issues",
+            "description": "Fix every issue that has a fix needing no judgement, as the Issues list's Fix button does (Object > Fix Issues), with no agent: a fill too small or a stroke satin too thin sewn as Run, a narrow fill or small lettering in fill set to Satin, a satin too wide given auto split, satin needle holes bunched given short stitches, tiny stitches joined (the shortest stitch back to 0.3 mm), overlapping objects not sewn twice, long uncut jumps cut, the design centered in the hoop, turned when that fits it, or moved to a bigger hoop of its machine. Objects with stitches edited by hand are left alone, and lettering is never set to Run. A round that makes things worse is taken back. One undo step. Call it first when asked to fix or review a design, then look at what it returns as `left`: those need judgement.",
+            "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": "simplify_design",
@@ -1872,6 +1889,43 @@ impl Studio {
         r
     }
 
+    /// Object › Fix Issues, and Fix in the Issues list: every issue with a
+    /// fix that needs no judgement, fixed by ZigZag itself, no agent asked
+    /// (see `Workspace::fix_issues`). One undo step; the status line says
+    /// how many, and how many are left.
+    pub fn fix_issues_now(&mut self) -> zigzag::editor::tools::fix::FixReport {
+        self.before_tools();
+        let r = self.ws.fix_issues(&mut self.ed);
+        self.after_ws();
+        r
+    }
+
+    /// Into the object's stitches with these needle points picked: an
+    /// issue's place, to put right by hand.
+    pub fn edit_stitches_at(&mut self, shape: usize, points: &[zigzag::geom::P]) -> bool {
+        self.set_selection(&[shape]);
+        self.before_tools();
+        self.ws.enter_stitch_edit(&mut self.ed);
+        self.after_ws();
+        self.before_tools();
+        let r = self.ws.pick_stitch_points(&mut self.ed, points);
+        self.after_ws();
+        r
+    }
+
+    /// The fix of one issue (its row's Fix, or the one beside its place on
+    /// the canvas): see `Workspace::fix_issue`.
+    pub fn fix_issue_now(
+        &mut self,
+        issue: &zigzag::checks::Issue,
+        fix: zigzag::checks::Fix,
+    ) -> zigzag::editor::tools::fix::FixReport {
+        self.before_tools();
+        let r = self.ws.fix_issue_by_person(&mut self.ed, issue, fix);
+        self.after_ws();
+        r
+    }
+
     /// [`Studio::run_tool`], a panic in it answered as a tool error (see
     /// `zigzag::editor::tools::agent::run_tool_caught`).
     pub fn run_tool_caught(&mut self, name: &str, args: &Value) -> ToolResult {
@@ -1883,7 +1937,7 @@ impl Studio {
 
     /// What the tools are told of the window before they run: its facts
     /// (see `tell_ws`), and the person's notes, for render_preview.
-    fn before_tools(&mut self) {
+    pub(crate) fn before_tools(&mut self) {
         self.ws.note_marks = self.preview_marks();
         self.tell_ws();
     }
@@ -2195,6 +2249,195 @@ mod tests {
     #[allow(unused_imports)]
     use zigzag::svg::{Geometry, Part};
     use super::*;
+
+    /// A design with an issue of each kind Fix Issues fixes by itself.
+    fn fixable() -> Studio {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100">
+            <rect id="narrow_fill" x="-40" y="-30" width="2" height="30" fill="#336699"/>
+            <rect id="speck_fill" x="-20" y="-30" width="1" height="1" fill="#993333"/>
+            <path id="wide_satin" d="M0,10 L30,10" stroke="#000000" stroke-width="10" fill="none"/>
+            <rect id="edge_fill" x="35" y="25" width="20" height="10" fill="#448844"/>
+        </svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(Document::from_svg(svg, "fixable", None).unwrap());
+        // (Satins split long stitches unless told not to.)
+        ok(s.run_tool("set_object", &json!({ "object": 2, "split_mm": 0 })));
+        // (Over the hoop's right edge, though it would fit.)
+        ok(s.run_tool("transform_objects", &json!({ "objects": [0, 1, 2, 3], "move_by_mm": [20, 0] })));
+        s.plan_now();
+        s
+    }
+
+    fn kinds(s: &Studio) -> Vec<Option<Kind>> {
+        s.ed.doc.shapes.iter().map(|x| x.params.kind).collect()
+    }
+
+    #[test]
+    fn fix_issues_fixes_what_needs_no_judgement_in_one_undo_step() {
+        let mut s = fixable();
+        let said = |s: &Studio, what: &str| s.ed.issues.iter().any(|i| i.message.starts_with(what));
+        for what in ["Narrow for a fill", "Too small to fill", "Stitches too long: this satin", "Design fits the hoop but isn't centered"] {
+            assert!(said(&s, what), "{what}: {:?}", s.ed.issues);
+        }
+        assert!(s.ws.has_fixes(&s.ed));
+        assert!(s.action_enabled(crate::commands::Action::FixIssues));
+        let before = (s.ed.doc.to_svg().unwrap(), kinds(&s), s.ed.undo.len());
+        let r = s.fix_issues_now();
+        assert_eq!(r.made.len(), 4, "{:?}", r.made);
+        assert_eq!(s.ed.undo.len(), before.2 + 1, "one undo step");
+        let k = kinds(&s);
+        assert_eq!(k[0], Some(Kind::Satin), "the narrow fill in satin");
+        assert_eq!(k[1], Some(Kind::Run), "the speck in run");
+        assert_eq!(s.ed.doc.shapes[2].params.satin_split(), Some(7.0));
+        // In the hoop, and nothing left of what was fixed.
+        let b = s.ed.design.bounds();
+        assert!(b.min.x >= -500.0 && b.max.x <= 500.0 && b.min.y >= -500.0 && b.max.y <= 500.0, "{b:?}");
+        for what in ["Narrow for a fill", "Too small to fill", "Stitches too long: this satin", "Design fits the hoop but isn't centered"] {
+            assert!(!said(&s, what), "{what}: {:?}", s.ed.issues);
+        }
+        assert!(s.ws.status.starts_with("Fixed 4 issues"), "{}", s.ws.status);
+        // One undo takes it all back.
+        assert!(s.ws.apply_history(&mut s.ed, zigzag::editor::History::Undo));
+        s.plan_now();
+        assert_eq!(kinds(&s), before.1);
+        assert_eq!(s.ed.doc.to_svg().unwrap(), before.0);
+        // Nothing to fix: nothing changes, no undo step.
+        let mut clean = Studio::with_file(None, None);
+        clean.set_document(Document::from_svg(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100"><circle id="fill" cx="0" cy="0" r="15" fill="#336699"/></svg>"##,
+            "clean",
+            None,
+        ).unwrap());
+        clean.plan_now();
+        let n = clean.ed.undo.len();
+        assert!(clean.fix_issues_now().made.is_empty());
+        assert_eq!(clean.ed.undo.len(), n);
+    }
+
+    /// Each issue offers its ways of fixing it, the one Fix Issues makes
+    /// first, and the one chosen is made: alone, and the issue goes.
+    #[test]
+    fn an_issue_is_fixed_the_way_thats_chosen() {
+        use zigzag::checks::Fix;
+        let find = |s: &Studio, what: &str| s.ed.issues.iter().find(|i| i.message.starts_with(what)).cloned();
+        let options = |s: &Studio, what: &str| -> Vec<Fix> {
+            let i = find(s, what).unwrap_or_else(|| panic!("{what}: {:?}", s.ed.issues));
+            s.ws.fix_options(&s.ed, &i).into_iter().map(|f| f.0).collect()
+        };
+        // The speck: Run, bigger, or out of the design.
+        let mut s = fixable();
+        let small = options(&s, "Too small to fill");
+        assert_eq!(small[0], Fix::Kind(Kind::Run));
+        assert!(matches!(small[1], Fix::Scale(p) if p > 100), "{small:?}");
+        assert_eq!(small[2], Fix::Remove);
+        // Made bigger: a fill still, and big enough; nothing else touched.
+        let (issue, before) = (find(&s, "Too small to fill").unwrap(), kinds(&s));
+        let undo = s.ed.undo.len();
+        let r = s.fix_issue_now(&issue, small[1]);
+        assert_eq!(r.made.len(), 1, "{:?}", r.made);
+        assert!(find(&s, "Too small to fill").is_none(), "{:?}", s.ed.issues);
+        assert_eq!((kinds(&s), s.ed.undo.len()), (before, undo + 1));
+        assert!(find(&s, "Narrow for a fill").is_some(), "the others are left");
+        // Or removed: one object fewer.
+        let mut s = fixable();
+        let (issue, n) = (find(&s, "Too small to fill").unwrap(), s.ed.doc.shapes.len());
+        s.fix_issue_now(&issue, Fix::Remove);
+        assert_eq!(s.ed.doc.shapes.len(), n - 1);
+        assert!(find(&s, "Too small to fill").is_none());
+        // A satin too wide: split (a stroke's can't be filled instead, so
+        // that isn't offered).
+        let s = fixable();
+        assert_eq!(options(&s, "Stitches too long: this satin"), vec![Fix::AutoSplit]);
+    }
+
+    /// A satin too thin is widened: a line by its width, a shape by its
+    /// outline grown, each till the checks pass it. One undo step.
+    #[test]
+    fn a_thin_satin_is_widened() {
+        use zigzag::checks::Fix;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100">
+            <path id="line" d="M -30 -20 L 30 -20" fill="none" stroke="#336699" stroke-width="0.6"/>
+            <rect id="bar" x="-30" y="10" width="60" height="0.7" fill="#993333"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(Document::from_svg(svg, "thin", None).unwrap());
+        for name in ["line", "bar"] {
+            ok(s.run_tool("set_object", &json!({ "object": name, "kind": "satin" })));
+        }
+        s.plan_now();
+        for name in ["line", "bar"] {
+            let i = s.ed.names.iter().position(|n| n == name).unwrap();
+            let issue = s
+                .ed
+                .issues
+                .iter()
+                .find(|x| x.shape == Some(i) && x.message.contains("atin"))
+                .cloned()
+                .unwrap_or_else(|| panic!("{name}: {:?}", s.ed.issues));
+            let options = s.ws.fix_options(&s.ed, &issue);
+            let widen = options
+                .iter()
+                .find(|f| matches!(f.0, Fix::Widen(_)))
+                .unwrap_or_else(|| panic!("{name}: {} -> {options:?}", issue.message))
+                .0;
+            let undo = s.ed.undo.len();
+            let r = s.fix_issue_now(&issue, widen);
+            assert_eq!(r.made.len(), 1, "{name}: {}", s.ws.status);
+            assert_eq!(s.ed.undo.len(), undo + 1);
+            let i = s.ed.names.iter().position(|n| n == name).unwrap();
+            assert!(
+                !s.ed.issues.iter().any(|x| x.shape == Some(i) && x.message == issue.message),
+                "{name}: {:?}",
+                s.ed.issues
+            );
+            assert_eq!(s.ed.doc.shapes[i].params.kind, Some(Kind::Satin), "still a satin");
+        }
+    }
+
+    #[test]
+    fn fix_issues_turns_a_design_that_fits_the_hoop_turned() {
+        // 120 × 60 mm in a 100 × 140 hoop: too wide, fits turned.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="200mm" height="200mm" viewBox="-100 -100 200 200">
+            <rect id="fill" x="-60" y="-30" width="120" height="60" fill="#336699"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        let mut doc = Document::from_svg(svg, "wide", None).unwrap();
+        doc.settings.hoop = (100.0, 140.0);
+        s.set_document(doc);
+        s.plan_now();
+        assert!(s.ed.issues.iter().any(|i| i.level == Level::Error && i.message.contains("Turned a quarter turn")), "{:?}", s.ed.issues);
+        let r = s.fix_issues_now();
+        assert!(r.made.iter().any(|m| m.contains("turned")), "{:?}", r.made);
+        let b = s.ed.design.bounds();
+        assert!(b.width() < b.height(), "turned: {b:?}");
+        assert!(!s.ed.issues.iter().any(|i| i.level == Level::Error), "{:?}", s.ed.issues);
+        assert_eq!(s.ed.undo.len(), 1);
+    }
+
+    #[test]
+    fn fix_issues_leaves_lettering_and_hand_edited_stitches_alone() {
+        // Thin satin lettering: its fix is the person's (taller, heavier).
+        let mut s = Studio::with_file(None, None);
+        ok(s.run_tool("add_text", &json!({ "text": "Script", "font": "Sacramento", "size_mm": 5.0 })));
+        s.plan_now();
+        let before = kinds(&s);
+        s.fix_issues_now();
+        assert_eq!(kinds(&s), before, "lettering never set in Run");
+        // An object whose stitches were moved by hand keeps them.
+        let mut s = fixable();
+        s.ed.doc.shapes[1].stitches = zigzag::edited::Stitches::new(&[vec![P::new(0.0, 0.0), P::new(10.0, 0.0), P::new(10.0, 5.0)]]);
+        let r = s.fix_issues_now();
+        assert!(r.made.iter().all(|m| !m.starts_with(&s.ed.names[1])), "{:?}", r.made);
+    }
+
+    #[test]
+    fn agents_fix_issues_and_hear_whats_left() {
+        let mut s = fixable();
+        let v = ok(s.run_tool("fix_issues", &json!({})));
+        assert_eq!(v["fixed"].as_array().unwrap().len(), 4, "{v}");
+        assert!(v["left"].is_array(), "{v}");
+        // Again: nothing more it can fix.
+        let v = ok(s.run_tool("fix_issues", &json!({})));
+        assert_eq!(v["fixed"].as_array().unwrap().len(), 0, "{v}");
+    }
 
     #[test]
     fn a_terse_steps_one_added_object_is_named_by_dollar_name() {
@@ -2969,7 +3212,7 @@ mod tests {
         assert!(
             s.ed.issues
                 .iter()
-                .any(|i| i.shape == right && i.message.starts_with("The thread route drawn")),
+                .any(|i| i.shape == right && i.message.starts_with("Drawn thread route shows")),
             "{:?}",
             s.ed.issues
         );
@@ -3325,7 +3568,7 @@ mod tests {
         ));
         let doc = |s: &mut Studio| ok(s.run_tool("get_design", &json!({})))["document"].clone();
         let d = doc(&mut s);
-        assert_eq!(d["min_stitch_mm"], 0.1);
+        assert_eq!(d["min_stitch_mm"], zigzag::document::DEFAULT_MIN_STITCH_MM);
         assert_eq!(
             d["lock"],
             json!({ "style": "back", "length_mm": 0.4, "count": 4 })
@@ -3392,7 +3635,7 @@ mod tests {
         assert!(without < with);
         // A machine that says nothing of either puts the usual back.
         let d = ok(s.run_tool("set_document", &json!({ "machine": "brother-5x7" })));
-        assert_eq!(d["min_stitch_mm"], 0.1);
+        assert_eq!(d["min_stitch_mm"], zigzag::document::DEFAULT_MIN_STITCH_MM);
         assert_eq!(d["lock"]["style"], "back");
         for bad in [
             json!({ "min_stitch_mm": 3 }),
@@ -3525,17 +3768,15 @@ mod tests {
         let narrow = |s: &mut Studio| {
             ok(s.run_tool("check_design", &json!({})))
                 .to_string()
-                .contains("too narrow to look smooth")
+                .contains("too thin to look smooth")
         };
         assert!(narrow(&mut s));
-        let d = ok(s.run_tool("set_document", &json!({ "narrow_satin_mm": 0.8 })));
-        assert_eq!(d["narrow_satin_mm"], 0.8);
+        // How narrow is the person's (Settings › Checks), not an agent's
+        // to change.
+        assert!(s.run_tool("set_document", &json!({ "narrow_satin_mm": 0.8 })).is_error);
+        s.ed.set_limits(zigzag::limits::Limits { narrowest_satin: 0.8, ..Default::default() });
         assert!(!narrow(&mut s));
-        assert!(s.ed.doc.to_svg().unwrap().contains("narrowsatin=0.8"));
-        assert!(
-            s.run_tool("set_document", &json!({ "narrow_satin_mm": 9 }))
-                .is_error
-        );
+        assert!(!s.ed.doc.to_svg().unwrap().contains("narrowsatin"));
         // And which way its stitches lean.
         let r = ok(s.run_tool("set_object", &json!({ "object": 0, "lean": 8 })));
         assert_eq!(r["settings"]["lean"], 8.0);
@@ -3884,6 +4125,19 @@ mod tests {
         let lines = names("lines_on_ground");
         assert!(lines.iter().any(|n| n.starts_with("Road")), "{v}");
         assert!(!lines.iter().any(|n| n.starts_with("Eye")), "on the flower: {v}");
+    }
+
+    #[test]
+    fn an_applique_reports_the_cover_position_it_is_sewn_at() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60"><rect id="patch_applique" x="10" y="10" width="40" height="40" fill="#336699"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        assert_eq!(s.object_json(0)["settings"]["satin_position_pct"], json!(50.0));
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": 40 })));
+        assert_eq!(s.object_json(0)["settings"]["satin_position_pct"], json!(40.0));
+        // (Past what still covers the raw edge: held to it.)
+        ok(s.run_tool("set_object", &json!({ "object": 0, "satin_position_pct": 0 })));
+        assert_eq!(s.object_json(0)["settings"]["satin_position_pct"], json!(25.0));
     }
 
     #[test]
@@ -4861,35 +5115,39 @@ mod tests {
         http_to(port, body, origin, kind, &format!("127.0.0.1:{port}"))
     }
 
+    /// An HTTP reply's head and body. A long body, the tool list for one,
+    /// comes in chunks, each after its length in hex on a line of its own;
+    /// they're joined as bytes, as a chunk can end inside a character.
+    fn read_reply(sock: &mut std::net::TcpStream) -> (String, String) {
+        let mut raw = Vec::new();
+        sock.read_to_end(&mut raw).unwrap();
+        let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let head = String::from_utf8(raw[..end].to_vec()).unwrap();
+        let mut rest = &raw[end + 4..];
+        if !head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+            return (head, String::from_utf8(rest.to_vec()).unwrap());
+        }
+        let mut body = Vec::new();
+        loop {
+            let eol = rest.windows(2).position(|w| w == b"\r\n").unwrap();
+            let n = usize::from_str_radix(std::str::from_utf8(&rest[..eol]).unwrap().trim(), 16).unwrap();
+            if n == 0 {
+                break;
+            }
+            body.extend_from_slice(&rest[eol + 2..eol + 2 + n]);
+            rest = &rest[eol + 2 + n..];
+            rest = rest.strip_prefix(b"\r\n").unwrap_or(rest);
+        }
+        (head, String::from_utf8(body).unwrap())
+    }
+
     fn http_to(port: u16, body: &str, origin: Option<&str>, kind: &str, host: &str) -> (u16, String) {
         let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
         let origin = origin
             .map(|o| format!("Origin: {o}\r\n"))
             .unwrap_or_default();
         write!(sock, "POST /mcp HTTP/1.1\r\nHost: {host}\r\nContent-Type: {kind}\r\n{origin}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-        let mut out = String::new();
-        sock.read_to_string(&mut out).unwrap();
-        let (head, body) = out.split_once("\r\n\r\n").unwrap();
-        // (A long reply, the tool list for one, comes in chunks: a length
-        // in hex, that much text, and so on until a length of zero.)
-        let chunked = head
-            .to_ascii_lowercase()
-            .contains("transfer-encoding: chunked");
-        let body = if chunked {
-            let mut text = String::new();
-            let mut rest = body;
-            while let Some((len, after)) = rest.split_once("\r\n") {
-                let n = usize::from_str_radix(len.trim(), 16).unwrap();
-                if n == 0 {
-                    break;
-                }
-                text.push_str(&after[..n]);
-                rest = after[n..].trim_start_matches("\r\n");
-            }
-            text
-        } else {
-            body.to_string()
-        };
+        let (head, body) = read_reply(&mut sock);
         (
             head.split_whitespace().nth(1).unwrap().parse().unwrap(),
             body,
@@ -5176,7 +5434,7 @@ mod tests {
         };
         let read = names(&remote_specs(&all, Scope::Read));
         let edit = names(&remote_specs(&all, Scope::Edit));
-        assert_eq!((read.len(), edit.len()), (15, 51), "{read:?} {edit:?}");
+        assert_eq!((read.len(), edit.len()), (15, 52), "{read:?} {edit:?}");
         assert!(read.iter().all(|n| edit.contains(n)));
         for n in [
             "open_file", "save", "export", "export_names", "place_file", "trace_image",
@@ -5187,6 +5445,13 @@ mod tests {
             assert!(!edit.iter().any(|t| t == n), "{n}");
             assert!(remote_refuses(Scope::Edit, n).is_some(), "{n}");
         }
+        // What's on screen is the person's window, not the design: no
+        // agent elsewhere is read it, whatever it was allowed.
+        for scope in [Scope::Read, Scope::Edit] {
+            let r = s.answer_remote_call(scope, "gui_guide", &json!({ "topic": "screen" }));
+            assert!(r.is_error && text(&r).contains("screen topic isn't given"), "{}", text(&r));
+            assert!(remote_refuses_call(scope, "gui_guide", &json!({ "topic": "tools" })).is_none());
+        }
     }
 
     /// The Agent panel's two agents are given a tool list each, and
@@ -5195,7 +5460,7 @@ mod tests {
     #[test]
     fn the_teacher_and_the_work_agent_are_given_their_own_tools() {
         use crate::agent::Role;
-        use std::io::{Read, Write};
+        use std::io::Write;
         let all = tool_specs();
         let names = |v: &Value| -> Vec<String> {
             v.as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect()
@@ -5239,25 +5504,7 @@ mod tests {
             let body = json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}}).to_string();
             let mut sock = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
             write!(sock, "POST {to} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-            let mut out = String::new();
-            sock.read_to_string(&mut out).unwrap();
-            // (The body alone: a long one comes in chunks, each after
-            // its length in hex on a line of its own.)
-            let (head, mut rest) = out.split_at(out.find("\r\n\r\n").unwrap() + 4);
-            let mut body = String::new();
-            if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-                while let Some((len, after)) = rest.split_once("\r\n") {
-                    let n = usize::from_str_radix(len.trim(), 16).unwrap();
-                    if n == 0 {
-                        break;
-                    }
-                    body.push_str(&after[..n]);
-                    rest = &after[n + 2..];
-                }
-            } else {
-                body.push_str(rest);
-            }
-            serde_json::from_str(&body).unwrap()
+            serde_json::from_str(&read_reply(&mut sock).1).unwrap()
         };
         let listed = |to: &str| names(&ask(to, "tools/list")["result"]["tools"]);
         assert_eq!(listed("/mcp?panel=1&role=teacher"), teacher);

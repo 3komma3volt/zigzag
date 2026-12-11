@@ -27,6 +27,16 @@ cp "$source_dir/LICENSE" "$source_dir/NOTICE" "$source_dir/THIRD-PARTY-NOTICES.m
 cp "$packaging_dir/README.txt" "$work/$name/README.txt"
 # ZigZag's icon, for a launcher of your own (zigzag-studio installs it too).
 cp "$source_dir/src/studio/AppIcon-256.png" "$work/$name/zigzag-studio.png"
+# The same for packagers (Flatpak, distributions): a desktop entry, AppStream
+# metainfo and icons, laid out as they install under /usr or /app.
+app_id=io.github.simpsoka.zigzag
+share="$work/$name/share"
+install -Dm644 "$packaging_dir/$app_id.desktop" "$share/applications/$app_id.desktop"
+install -d "$share/metainfo"
+sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -u +%F)/" \
+    "$packaging_dir/$app_id.metainfo.xml" > "$share/metainfo/$app_id.metainfo.xml"
+install -Dm644 "$source_dir/src/studio/AppIcon-256.png" "$share/icons/hicolor/256x256/apps/$app_id.png"
+install -Dm644 "$packaging_dir/AppIcon-512.png" "$share/icons/hicolor/512x512/apps/$app_id.png"
 # The lettering fonts that come with ZigZag, beside the programs.
 mkdir "$work/$name/fonts"
 cp "$source_dir/fonts/fonts.json" "$source_dir"/fonts/*.ttf "$work/$name/fonts/"
@@ -53,6 +63,17 @@ for binary in zigzag-studio zigzag zigzag-mcp; do
     fi
 done
 test -s "$app/zigzag-studio.png"
+test -s "$app/share/icons/hicolor/512x512/apps/io.github.simpsoka.zigzag.png"
+if grep -q '@VERSION@\|@DATE@' "$app/share/metainfo/io.github.simpsoka.zigzag.metainfo.xml"; then
+    echo 'The metainfo still has a placeholder in it.' >&2
+    exit 1
+fi
+if command -v desktop-file-validate >/dev/null; then
+    desktop-file-validate "$app/share/applications/io.github.simpsoka.zigzag.desktop"
+fi
+if command -v appstreamcli >/dev/null; then
+    appstreamcli validate --no-net "$app/share/metainfo/io.github.simpsoka.zigzag.metainfo.xml"
+fi
 [[ $("$app/zigzag" --version) == "zigzag $version" ]]
 "$app/zigzag-studio" --help > "$evidence/studio-help.txt"
 grep -q 'usage: zigzag-studio' "$evidence/studio-help.txt"

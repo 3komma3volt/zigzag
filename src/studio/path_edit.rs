@@ -1850,6 +1850,43 @@ mod tests {
         assert!(h.query_by_label("Pen Tools").is_none());
     }
 
+    /// An edit made while a point is still held (a nudge by the arrow
+    /// keys) ends the drag: let go afterwards, it doesn't write the path
+    /// it began with back over the nudge.
+    #[test]
+    fn an_edit_under_a_point_drag_ends_the_drag() {
+        let mut h = studio();
+        let i = sun(&h);
+        h.state_mut().set_selection(&[i]);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(2);
+        let p = h.state_mut().editable_path().unwrap();
+        let from = screen(&h, p[0].anchors[0].p);
+        let b0 = shape_bounds(&h.state().ed.doc.shapes[i]);
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        h.hover_at(from + Vec2::new(12.0, 0.0));
+        h.run_steps(1);
+        assert!(h.state().ws.path_edit.drag.is_some());
+        // 5 mm down, as the arrow keys nudge.
+        {
+            let s = h.state_mut();
+            assert!(s.ws.transform_selected(&mut s.ed, translation(P::new(0.0, 50.0)), "Nudged."));
+        }
+        assert!(h.state().ws.path_edit.drag.is_none(), "the drag is over");
+        h.hover_at(from + Vec2::new(24.0, 0.0));
+        h.run_steps(1);
+        h.drop_at(from + Vec2::new(24.0, 0.0));
+        h.run_steps(3);
+        let i = sun(&h);
+        let b1 = shape_bounds(&h.state().ed.doc.shapes[i]);
+        assert!((b1.min.y - b0.min.y - 50.0).abs() < 0.5, "the nudge is kept: {} → {}", b0.min.y, b1.min.y);
+        assert!((b1.width() - b0.width()).abs() < 0.5, "and the point wasn't moved after all");
+        assert_eq!(h.state().ed.undo.len(), 1, "one step: the nudge");
+    }
+
     #[test]
     fn dragging_plans_the_stitches_once_when_let_go() {
         let mut h = studio();

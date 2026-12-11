@@ -645,6 +645,8 @@ pub mod defaults {
     pub const BLANKET_SPACING: f64 = 2.5;
     pub const BLANKET_WIDTH: f64 = 2.5;
     pub const APPLIQUE_WIDTH: f64 = 3.0;
+    /// An appliqué's tack-down zigzag, sewn centered on the cut edge, mm.
+    pub const APPLIQUE_TACK_WIDTH: f64 = 1.2;
     pub const CROSS_CELL: f64 = 2.5;
     pub const MEANDER_SPACING: f64 = 3.0;
     pub const RIPPLE_SPACING: f64 = 2.5;
@@ -899,6 +901,22 @@ impl Params {
     /// said, or 50 (centered).
     pub fn satin_position_pct(&self) -> f64 {
         self.satin_position.unwrap_or(defaults::SATIN_POSITION_PCT)
+    }
+    /// An appliqué cover's position on the cut edge, percent: the satin
+    /// position, held to [`Params::applique_position_range`].
+    pub fn applique_position_pct(&self) -> f64 {
+        let r = self.applique_position_range();
+        self.satin_position_pct().clamp(*r.start(), *r.end())
+    }
+    /// How far an appliqué's cover may be moved off the cut edge, percent:
+    /// as far as keeps the fabric's raw edge a quarter of the cover's width
+    /// inside it, and the tack-down wholly under it. 25 to 75 at the stock
+    /// 3 mm; less on a narrower cover, 40 to 60 at 1.5 mm.
+    pub fn applique_position_range(&self) -> std::ops::RangeInclusive<f64> {
+        let w = self.width.unwrap_or(defaults::APPLIQUE_WIDTH).max(1e-3);
+        let off = (w / 2.0 - defaults::APPLIQUE_TACK_WIDTH / 2.0).max(0.0) / w;
+        let off = off.min(0.25) * 100.0;
+        (50.0 - off)..=(50.0 + off)
     }
     pub fn underlay_on(&self) -> bool {
         self.underlay.unwrap_or(defaults::UNDERLAY)

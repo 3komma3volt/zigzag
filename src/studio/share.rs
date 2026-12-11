@@ -147,6 +147,14 @@ pub struct ShareUi {
     pub locked: Option<String>,
     /// The toolbar button the panel hangs from.
     pub anchor: Option<egui::Rect>,
+    /// The settings under the gear are showing (kept for the next time
+    /// the panel opens).
+    pub more: bool,
+    /// The design's picture, and it being drawn (`start_share_picture`).
+    picture: Option<egui::TextureHandle>,
+    picture_job: Option<mpsc::Receiver<Option<egui::ColorImage>>>,
+    /// The plan it was drawn of (`Editor::replans`).
+    picture_for: u64,
     /// The frame it opened in (that click doesn't close it again).
     opened: u64,
     /// The account the job under way runs as (its email; None: this
@@ -305,23 +313,27 @@ pub(crate) fn format_row(
     }
 }
 
-/// The panel's blue button: an icon, then its words.
-fn accent_button(ui: &mut egui::Ui, icon: Icon, text: &str, enabled: bool) -> egui::Response {
+/// The panel's blue button, as wide as the panel: an icon, then its
+/// words, in the middle. `working`: what it started is under way, so a
+/// spinner turns where its icon was (and `text` says so: "Sharing…").
+fn accent_button(ui: &mut egui::Ui, icon: Icon, text: &str, enabled: bool, working: bool) -> egui::Response {
     let p = crate::theme::pal_ui(ui);
     let font = egui::FontId::proportional(14.0);
     let galley = ui
         .painter()
         .layout_no_wrap(text.to_string(), font, egui::Color32::WHITE);
-    let (pad, icon_w, gap) = (12.0, 14.0, 6.0);
-    let size = Vec2::new(pad * 2.0 + icon_w + gap + galley.size().x, 28.0);
+    let (icon_w, gap) = (14.0, 7.0);
+    let h = 36.0;
     let sense = if enabled {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
     };
-    let (rect, r) = ui.allocate_exact_size(size, sense);
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), sense);
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
-    let fill = if !enabled {
+    let fill = if working {
+        p.accent.gamma_multiply(0.7)
+    } else if !enabled {
         p.accent.gamma_multiply(0.45)
     } else if r.is_pointer_button_down_on() {
         p.accent.gamma_multiply(0.8)
@@ -330,14 +342,97 @@ fn accent_button(ui: &mut egui::Ui, icon: Icon, text: &str, enabled: bool) -> eg
     } else {
         p.accent
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    ui.painter().rect_filled(rect, h / 2.0, fill);
+    let left = rect.center().x - (icon_w + gap + galley.size().x) / 2.0;
     let at = egui::Rect::from_center_size(
-        egui::pos2(rect.left() + pad + icon_w / 2.0, rect.center().y),
+        egui::pos2(left + icon_w / 2.0, rect.center().y),
         Vec2::splat(icon_w),
     );
-    crate::icons::paint(ui.painter(), at, icon, egui::Color32::WHITE);
+    if working {
+        egui::Spinner::new().size(icon_w).color(egui::Color32::WHITE).paint_at(ui, at);
+    } else {
+        crate::icons::paint(ui.painter(), at, icon, egui::Color32::WHITE);
+    }
     let text_at = egui::pos2(at.right() + gap, rect.center().y - galley.size().y / 2.0);
     ui.painter().galley(text_at, galley, egui::Color32::WHITE);
+    if enabled {
+        r.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        r
+    }
+}
+
+/// The design's picture in the Share panel: its tile's height and color
+/// (light in either theme, as on its page), and how wide it's drawn.
+const PICTURE_H: f32 = 170.0;
+const PICTURE_TILE: egui::Color32 = egui::Color32::from_gray(237);
+const PICTURE_PX: u32 = 720;
+
+/// How a shared design is seen now, in a line.
+fn share_state(b: &Record, expired: bool) -> String {
+    match b.settings.access {
+        _ if b.hidden => tr("Taken down after reports: others can't see it").to_string(),
+        Access::Public => tr("Anyone can find it, and search engines list it.").to_string(),
+        Access::Link if expired => tr("The link has expired").to_string(),
+        Access::Link if b.settings.proof => proof_state(b.answer.as_ref(), now_ms()),
+        Access::Link => tr!(
+            "Only with the link · {time_left}",
+            time_left = b.expires.map_or(String::new(), |e| time_left(e, now_ms()))
+        ),
+        Access::Private => tr("Private: its page and links are off").to_string(),
+    }
+}
+
+/// A round button in the panel's corner: an icon, and words if any (who
+/// can see it), on a faint capsule. `what` names it for screen readers
+/// (with its words: "Who can see it: Anyone").
+fn pill(ui: &mut egui::Ui, icon: Icon, text: Option<&str>, what: &str, on: bool) -> egui::Response {
+    let p = crate::theme::pal_ui(ui);
+    let h = 28.0;
+    let galley = text.map(|t| {
+        ui.painter()
+            .layout_no_wrap(t.to_string(), egui::FontId::proportional(13.0), p.text)
+    });
+    let (icon_w, pad, gap) = (14.0, 10.0, 6.0);
+    let w = match &galley {
+        Some(g) => pad * 2.0 + icon_w + gap + g.size().x,
+        None => h,
+    };
+    let (rect, r) = ui.allocate_exact_size(Vec2::new(w, h), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    let name = match text {
+        Some(t) => format!("{what}: {t}"),
+        None => what.to_string(),
+    };
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, on, &name));
+    let a = |light: u8, dark: u8| {
+        if p.dark {
+            egui::Color32::from_white_alpha(dark)
+        } else {
+            egui::Color32::from_black_alpha(light)
+        }
+    };
+    let fill = if on || r.is_pointer_button_down_on() {
+        a(36, 56)
+    } else if r.hovered() && enabled {
+        a(24, 38)
+    } else {
+        a(14, 24)
+    };
+    ui.painter().rect_filled(rect, h / 2.0, fill);
+    let c = if enabled { p.text } else { p.tertiary };
+    let icon_at = egui::Rect::from_center_size(
+        match &galley {
+            Some(_) => egui::pos2(rect.left() + pad + icon_w / 2.0, rect.center().y),
+            None => rect.center(),
+        },
+        Vec2::splat(icon_w),
+    );
+    crate::icons::paint(ui.painter(), icon_at, icon, c);
+    if let Some(g) = galley {
+        let at = egui::pos2(icon_at.right() + gap, rect.center().y - g.size().y / 2.0);
+        ui.painter().galley(at, g, c);
+    }
     if enabled {
         r.on_hover_cursor(egui::CursorIcon::PointingHand)
     } else {
@@ -479,6 +574,7 @@ impl Studio {
         self.share.confirm_delete = false;
         self.share.renaming = None;
         self.share.noting = None;
+        self.start_share_picture(true);
         self.share.opened = self
             .egui_ctx
             .as_ref()
@@ -749,20 +845,7 @@ impl Studio {
                 None => return,
             },
         };
-        let proofs: Vec<(String, String)> = self
-            .share
-            .store()
-            .shares
-            .iter()
-            .filter(|r| {
-                r.settings.proof
-                    && r.settings.access == Access::Link
-                    && !r.hidden
-                    && r.by == who
-                    && !r.answer.as_ref().is_some_and(|a| a.approved && a.current)
-            })
-            .map(|r| (r.design.clone(), r.asset.clone()))
-            .collect();
+        let proofs = self.share.store().proofs_to_ask(who.as_deref());
         if proofs.is_empty() {
             return;
         }
@@ -796,26 +879,7 @@ impl Studio {
         };
         self.share.answers = None;
         let store = self.share.store();
-        let mut news = None;
-        let mut changed = false;
-        for (design, a, st) in got {
-            let Some(r) = store.shares.iter_mut().find(|r| r.design == design) else {
-                continue;
-            };
-            if r.status != st {
-                r.status = st;
-                changed = true;
-            }
-            if let Some(a) = &a
-                && r.answer.as_ref().is_none_or(|b| b.at != a.at)
-            {
-                news = Some((r.settings.name.clone(), a.clone()));
-            }
-            if r.answer != a {
-                r.answer = a;
-                changed = true;
-            }
-        }
+        let (changed, news) = store.take_answers(got);
         if changed {
             store.save();
         }
@@ -832,10 +896,10 @@ impl Studio {
         }
     }
 
-    /// The panel's foot. Not shared: Share, which approves the settings
-    /// above. Shared: the link with Copy, where Share was, and under it an
-    /// icon and what's true now, with Update after edits, a new link once
-    /// one expires, or what went wrong.
+    /// The panel's foot. Not shared: Share, wide, which approves the
+    /// settings. Shared: the link with Copy, under it what's going on (or
+    /// what went wrong), and Update after edits or a new link once one
+    /// expires, wide where Share was.
     #[allow(clippy::too_many_arguments)]
     fn share_foot(
         &mut self,
@@ -850,11 +914,26 @@ impl Studio {
     ) {
         let p = crate::theme::pal_ui(ui);
         let busy = self.share.busy.is_some();
+        if self.share.confirm_delete {
+            ui.horizontal(|ui| {
+                ui.set_min_height(28.0);
+                ui.label(tr("Delete it from zigzag.diy?"));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // (Not while a share is under way: the two would cross.)
+                    if ui.add_enabled(!busy, egui::Button::new(tr("Delete"))).clicked() {
+                        *delete = true;
+                    }
+                    if ui.button(tr("Keep")).clicked() {
+                        self.share.confirm_delete = false;
+                    }
+                });
+            });
+            return;
+        }
         // The link, and a button to copy it (the same height).
-        if !self.share.confirm_delete
-            && let Some(u) = before
-                .filter(|b| !b.hidden && !expired)
-                .and_then(|b| b.url.clone())
+        if let Some(u) = before
+            .filter(|b| !b.hidden && !expired)
+            .and_then(|b| b.url.clone())
         {
             ui.horizontal(|ui| {
                 // (Room for the button's words, however long they are.)
@@ -889,60 +968,49 @@ impl Studio {
                     *copy = Some(u.clone());
                 }
             });
-            ui.add_space(space::XS);
         }
-        ui.horizontal(|ui| {
-            ui.set_min_height(28.0);
-            if self.share.confirm_delete {
-                ui.label(tr("Delete it from zigzag.diy?"));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // (Not while a share is under way: the two would cross.)
-                    if ui.add_enabled(!busy, egui::Button::new(tr("Delete"))).clicked() {
-                        *delete = true;
-                    }
-                    if ui.button(tr("Keep")).clicked() {
-                        self.share.confirm_delete = false;
-                    }
-                });
-                return;
-            }
-            let Some(b) = before else {
-                // Not shared: Get Share Link.
-                if let Some(e) = &self.share.error {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(e).color(p.error).size(12.0)).wrap(),
-                    );
-                } else if busy {
+        // What's going on: working, what went wrong, or what was done.
+        // (`in_button`: a button under it says it's working, with the
+        // spinner in it.)
+        let line = |ui: &mut egui::Ui, in_button: bool| {
+            if let Some(e) = &self.share.error {
+                ui.add_space(space::XS);
+                ui.add(egui::Label::new(egui::RichText::new(e).color(p.error).size(12.0)).wrap());
+            } else if busy && in_button {
+            } else if busy {
+                ui.add_space(space::XS);
+                ui.horizontal(|ui| {
                     ui.spinner();
-                    crate::theme::caption(ui, tr("Sharing…"));
-                } else {
-                    crate::theme::caption(ui, tr("Not shared yet."));
-                    // Never shared anything: what a share looks like.
-                    if self.share.store().shares.is_empty()
-                        && underlined(ui, tr("See an example"))
-                            .on_hover_text(tr("A shared design's page on zigzag.diy"))
-                            .clicked()
-                    {
-                        crate::sew::open_url(EXAMPLE_URL);
-                    }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if accent_button(
-                        ui,
-                        Icon::Link,
-                        tr("Get Share Link"),
-                        !busy && !self.ed.doc.shapes.is_empty(),
-                    )
-                    .on_hover_text(tr("Put it on zigzag.diy as set above, and copy its address"))
-                    .clicked()
-                    {
-                        self.share.copy_when_done = true;
-                        *apply = true;
-                    }
+                    crate::theme::caption(ui, if before.is_some() { tr("Saving…") } else { tr("Sharing…") });
                 });
-                return;
-            };
-            if let Some(by) = &self.share.locked {
+            } else if let Some(n) = &self.share.notice {
+                ui.add_space(space::XS);
+                crate::theme::caption(ui, n.clone());
+            }
+        };
+        let Some(b) = before else {
+            // Not shared: Get Share Link.
+            // (While it's going up the button says so, and can't be
+            // pressed again.)
+            if accent_button(
+                ui,
+                Icon::Link,
+                if busy { tr("Sharing…") } else { tr("Get Share Link") },
+                !busy && !self.ed.doc.shapes.is_empty(),
+                busy,
+            )
+            .on_hover_text(tr("Put it on zigzag.diy as set above, and copy its address"))
+            .clicked()
+            {
+                self.share.copy_when_done = true;
+                *apply = true;
+            }
+            line(ui, true);
+            return;
+        };
+        if let Some(by) = &self.share.locked {
+            ui.add_space(space::XS);
+            ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
                 crate::icons::paint(ui.painter(), r, Icon::Lock, p.secondary);
                 crate::theme::caption(
@@ -952,84 +1020,317 @@ impl Studio {
                         by = by
                     ),
                 );
-                return;
-            }
-            // Shared: an icon and the state.
-            let (icon, state) = match b.settings.access {
-                _ if b.hidden => (
-                    Icon::Warning,
-                    tr("Taken down after reports: others can't see it").to_string(),
-                ),
-                Access::Public => (
-                    Icon::Globe,
-                    tr("Public: anyone can find and open it").to_string(),
-                ),
-                Access::Link if expired => (Icon::Link, tr("The link has expired").to_string()),
-                Access::Link if b.settings.proof => (Icon::Link, proof_state(b.answer.as_ref(), now_ms())),
-                Access::Link => (
-                    Icon::Link,
-                    tr!(
-                        "Only with the link · {time_left}",
-                        time_left = b.expires.map_or(String::new(), |e| time_left(e, now_ms()))
-                    ),
-                ),
-                Access::Private => (
-                    Icon::Lock,
-                    tr("Private: its page and links are off").to_string(),
-                ),
-            };
-            if busy {
-                ui.spinner();
-                crate::theme::caption(ui, tr("Saving…"));
-                return;
-            }
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-            crate::icons::paint(
-                ui.painter(),
-                r,
-                icon,
-                if b.hidden { p.warning } else { p.secondary },
-            );
-            if let Some(e) = &self.share.error {
-                ui.add(egui::Label::new(egui::RichText::new(e).color(p.error).size(12.0)).wrap());
-                return;
-            }
-            if let Some(n) = &self.share.notice {
-                crate::theme::caption(ui, n.clone());
-            } else {
-                crate::theme::caption(ui, state);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if changed && b.settings.access != Access::Private {
-                    if underlined(ui, tr("Update"))
-                        .on_hover_text(tr("Changed since it was shared: put this version up"))
-                        .clicked()
-                    {
-                        *apply = true;
-                    }
-                } else if expired && underlined(ui, tr("New link")).clicked() {
-                    s.access = Access::Link;
-                    self.share.fresh_link = true;
-                    *apply = true;
-                }
             });
-        });
+            return;
+        }
+        let update = changed && b.settings.access != Access::Private;
+        line(ui, update || expired);
+        if update {
+            ui.add_space(space::S);
+            if accent_button(ui, Icon::Refresh, if busy { tr("Saving…") } else { tr("Update") }, !busy, busy)
+                .on_hover_text(tr("Changed since it was shared: put this version up"))
+                .clicked()
+            {
+                *apply = true;
+            }
+        } else if expired {
+            ui.add_space(space::S);
+            if accent_button(ui, Icon::Link, if busy { tr("Sharing…") } else { tr("New link") }, !busy, busy).clicked() {
+                s.access = Access::Link;
+                self.share.fresh_link = true;
+                *apply = true;
+            }
+        }
         // A proof's changes asked for: what the customer said.
-        if let Some(a) = before
+        if let Some(a) = Some(b)
             .filter(|b| b.settings.proof && b.settings.access == Access::Link && !b.hidden)
             .and_then(|b| b.answer.as_ref())
             .filter(|a| !a.approved && !a.message.is_empty())
-            && !self.share.confirm_delete
         {
             ui.add_space(space::XS);
             ui.add(
                 egui::Label::new(
                     egui::RichText::new(format!("“{}”", a.message))
-                        .color(crate::theme::pal_ui(ui).secondary)
+                        .color(p.secondary)
                         .size(12.0),
                 )
                 .wrap(),
             );
+        }
+    }
+
+    /// The design's picture, wide, on a light tile (as its page shows it).
+    /// Drawn off the UI thread when the panel opens; nothing to show (no
+    /// stitches yet) and there's no tile.
+    fn share_picture(&mut self, ui: &mut egui::Ui) {
+        if let Some(rx) = &self.share.picture_job {
+            match rx.try_recv() {
+                Ok(img) => {
+                    self.share.picture_job = None;
+                    self.share.picture = img.map(|img| {
+                        ui.ctx()
+                            .load_texture("share-picture", img, egui::TextureOptions::LINEAR)
+                    });
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                // (Its drawing came to nothing: no tile, not a spinner
+                // for good.)
+                Err(mpsc::TryRecvError::Disconnected) => self.share.picture_job = None,
+            }
+        }
+        // (Stitches planned since it was drawn, or only now there at all,
+        // for a design just opened: drawn again, the last one showing
+        // meanwhile.)
+        if self.share.picture_job.is_none()
+            && self.share.picture_for != self.ed.replans
+            && !self.ed.planner.pending
+            && !self.ed.design.blocks.is_empty()
+        {
+            self.start_share_picture(false);
+        }
+        let drawing = self.share.picture_job.is_some();
+        if self.share.picture.is_none() && !drawing {
+            return;
+        }
+        if drawing {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
+        }
+        let (rect, r) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), PICTURE_H), egui::Sense::hover());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tr("The design")));
+        ui.painter().rect_filled(rect, 12.0, PICTURE_TILE);
+        let inner = rect.shrink(10.0);
+        match &self.share.picture {
+            Some(t) => {
+                let size = t.size_vec2();
+                let k = (inner.width() / size.x).min(inner.height() / size.y);
+                ui.painter().image(
+                    t.id(),
+                    egui::Rect::from_center_size(inner.center(), size * k),
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+            }
+            None => {
+                let at = egui::Rect::from_center_size(inner.center(), Vec2::splat(18.0));
+                egui::Spinner::new()
+                    .color(egui::Color32::from_gray(140))
+                    .paint_at(ui, at);
+            }
+        }
+    }
+
+    /// Draw the design's picture for the panel, on its own thread.
+    fn start_share_picture(&mut self, fresh: bool) {
+        if fresh {
+            self.share.picture = None;
+        }
+        self.share.picture_job = None;
+        self.share.picture_for = self.ed.replans;
+        if self.ed.design.blocks.is_empty() {
+            return;
+        }
+        let design = self.ed.design.clone();
+        let (tx, rx) = mpsc::channel();
+        self.share.picture_job = Some(rx);
+        std::thread::spawn(move || {
+            let opt = zigzag::formats::preview::PreviewOptions {
+                hoop_mm: None,
+                background: [PICTURE_TILE.r(), PICTURE_TILE.g(), PICTURE_TILE.b()],
+                show_jumps: false,
+                ..Default::default()
+            };
+            let img = zigzag::formats::preview::render_rgba(&design, &opt, PICTURE_PX)
+                .ok()
+                .map(|(w, h, px)| {
+                    egui::ColorImage::from_rgba_premultiplied([w as usize, h as usize], &px)
+                });
+            let _ = tx.send(img);
+        });
+    }
+
+    /// The settings under the gear: everything but who can see it.
+    fn share_settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        before: Option<&Record>,
+        s: &mut Settings,
+        apply: &mut bool,
+        set_status: &mut Option<Option<(String, String)>>,
+    ) {
+        let shared = before.is_some();
+        let now = before.map(|b| b.settings.access).unwrap_or(s.access);
+        crate::theme::form(ui, "share-more", |fm| {
+            fm.row(tr("Name"), |ui, lid| {
+                if let Some(name) = &mut self.share.renaming {
+                    let r = ui.add(egui::TextEdit::singleline(name).desired_width(200.0)).labelled_by(lid);
+                    if !r.has_focus() && !r.lost_focus() {
+                        r.request_focus();
+                    }
+                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        self.share.renaming = None;
+                    } else if r.lost_focus() {
+                        let n = name.trim().to_string();
+                        self.share.renaming = None;
+                        if !n.is_empty() && n != s.name {
+                            s.name = n;
+                            *apply = before.is_some();
+                        }
+                    }
+                } else if value_link(ui, &s.name, Icon::Pencil, tr("Name")).clicked() {
+                    self.share.renaming = Some(s.name.clone());
+                }
+            });
+            // A link: how long.
+            if s.access == Access::Link || now == Access::Link {
+                fm.row(tr("Link works"), |ui, _| {
+                    let len = tr(LINK_DAYS.iter().find(|l| l.0 == s.days).map_or("forever", |l| l.2));
+                    let how_long = value_link(ui, len, Icon::ChevronDown, tr("Link works"));
+                    peek(ui, &how_long, self.share.peek == Some("length"));
+                    egui::Popup::menu(&how_long).show(|ui| {
+                        ui.set_width(200.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        for (k, (d, title, _)) in LINK_DAYS.into_iter().enumerate() {
+                            let what = if k == 0 { tr("Recommended") } else { "" };
+                            if choice_narrow(ui, s.days == d, tr(title), what) && s.days != d {
+                                s.days = d;
+                                s.access = Access::Link;
+                                // (A new link, for the new length.)
+                                self.share.fresh_link = shared;
+                                *apply = shared;
+                            }
+                        }
+                    });
+                });
+            }
+            // (A proof gives nothing to use: no license.)
+            if !s.proof {
+            fm.row(tr("License"), |ui, _| {
+                let lic = value_link(ui, tr(license_name(&s.license)), Icon::ChevronDown, tr("License"))
+                    .on_hover_text(tr("What others may do with it"));
+                peek(ui, &lic, self.share.peek == Some("license"));
+                egui::Popup::menu(&lic).show(|ui| {
+                    options_menu(ui);
+                    for (k, (id, name, what)) in LICENSES.into_iter().enumerate() {
+                        if k > 0 {
+                            divider(ui);
+                        }
+                        let what = if k == 0 { tr!("Recommended. {what}", what = tr(what)) } else { tr(what).to_string() };
+                        if choice(ui, s.license == id, tr(name), &what) && s.license != id {
+                            s.license = id.to_string();
+                            *apply = before.is_some();
+                        }
+                    }
+                });
+            });
+            }
+            fm.row(tr("Downloads"), |ui, _| {
+                let dl = value_link(
+                    ui,
+                    if s.proof {
+                        tr("Nothing: a proof to approve")
+                    } else if s.editable {
+                        tr("Editable design and machine files")
+                    } else {
+                        tr("Machine files only")
+                    },
+                    Icon::ChevronDown,
+                    tr("Downloads"),
+                )
+                .on_hover_text(tr("What others can download"));
+                peek(ui, &dl, self.share.peek == Some("downloads"));
+                egui::Popup::menu(&dl).show(|ui| {
+                    options_menu(ui);
+                    if choice(
+                        ui,
+                        s.editable && !s.proof,
+                        tr("Editable design and machine files"),
+                        tr("Recommended. Others can open it in ZigZag and change it, as well as sew it."),
+                    ) && (!s.editable || s.proof)
+                    {
+                        s.editable = true;
+                        s.proof = false;
+                        *apply = before.is_some();
+                    }
+                    divider(ui);
+                    if choice(ui, !s.editable && !s.proof, tr("Machine files only"), tr("Others can sew it, not change it."))
+                        && (s.editable || s.proof)
+                    {
+                        s.editable = false;
+                        s.proof = false;
+                        *apply = before.is_some();
+                    }
+                    divider(ui);
+                    if choice(
+                        ui,
+                        s.proof,
+                        tr("Nothing: a proof to approve"),
+                        tr("For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."),
+                    ) && !s.proof
+                    {
+                        s.proof = true;
+                        if s.access == Access::Public {
+                            s.access = Access::Link;
+                        }
+                        *apply = before.is_some();
+                    }
+                });
+            });
+            // Shared: the order's status on its page, and a line for the customer.
+            if let Some(b) = before.filter(|b| b.settings.access != Access::Private) {
+                let cur = b.status.clone();
+                let key = cur.as_ref().map(|c| c.key.clone());
+                fm.row(tr("Status"), |ui, _| {
+                    let st = value_link(ui, tr(OrderStatus::name(key.as_deref())), Icon::ChevronDown, tr("Status"))
+                        .on_hover_text(tr("What its page says about the order. The link stays the same."));
+                    peek(ui, &st, self.share.peek == Some("status"));
+                    egui::Popup::menu(&st).show(|ui| {
+                        ui.set_width(220.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        if choice_narrow(ui, key.is_none(), tr("None"), tr("Not on its page")) && key.is_some() {
+                            *set_status = Some(None);
+                        }
+                        for (k, name) in STATUSES {
+                            if choice_narrow(ui, key.as_deref() == Some(k), tr(name), "") && key.as_deref() != Some(k) {
+                                // (A new status starts without the last one's note.)
+                                *set_status = Some(Some((k.to_string(), String::new())));
+                            }
+                        }
+                    });
+                });
+                if let Some(c) = &cur {
+                    fm.row(tr("Note"), |ui, lid| {
+                        if let Some(note) = &mut self.share.noting {
+                            let r = ui
+                                .add(egui::TextEdit::singleline(note).char_limit(140).desired_width(200.0).hint_text(tr("A line for your customer")))
+                                .labelled_by(lid);
+                            if !r.has_focus() && !r.lost_focus() {
+                                r.request_focus();
+                            }
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                                self.share.noting = None;
+                            } else if r.lost_focus() {
+                                let n = note.trim().to_string();
+                                self.share.noting = None;
+                                if n != c.note {
+                                    *set_status = Some(Some((c.key.clone(), n)));
+                                }
+                            }
+                        } else {
+                            let shown = if c.note.is_empty() { tr("Add a line for your customer") } else { c.note.as_str() };
+                            if value_link(ui, shown, Icon::Pencil, tr("Note")).clicked() {
+                                self.share.noting = Some(c.note.clone());
+                            }
+                        }
+                    });
+                }
+            }
+        });
+        if shared {
+            ui.add_space(space::S);
+            if underlined(ui, tr("Delete from zigzag.diy…")).clicked() {
+                self.share.confirm_delete = true;
+            }
         }
     }
 
@@ -1054,6 +1355,10 @@ impl Studio {
         let Some(mut s) = self.share.settings.take() else {
             return;
         };
+        // (A screenshot of a setting's menu: the settings it's among, open.)
+        if self.share.peek.is_some_and(|k| k != "who") {
+            self.share.more = true;
+        }
         // (Escape ends a rename, not the panel as well.)
         let was_renaming = self.share.renaming.is_some() || self.share.noting.is_some();
         let before = self.share.store().find(&design).cloned();
@@ -1106,10 +1411,19 @@ impl Studio {
                 .corner_radius(12.0)
                 .show(ui, |ui| {
                     ui.set_width(380.0);
-                    // Share or Export; More and close.
+                    // Share or Export; who can see it and the settings in
+                    // the corner (the design and its button are what's
+                    // looked at); close.
+                    let who_now = before.as_ref().map(|b| b.settings.access).unwrap_or(s.access);
                     ui.horizontal(|ui| {
+                        ui.set_min_height(28.0);
                         if menu {
-                            ui.label(egui::RichText::new(tr("Share")).size(15.0));
+                            ui.label(
+                                egui::RichText::new(tr("Share"))
+                                    .size(15.0)
+                                    .strong()
+                                    .color(crate::theme::pal_ui(ui).text),
+                            );
                         } else {
                             crate::theme::segmented(
                                 ui,
@@ -1122,96 +1436,25 @@ impl Studio {
                             if crate::theme::icon_button(ui, Icon::Close, tr("Close"), false, 22.0).clicked() {
                                 close = true;
                             }
-                            if self.share.tab == Tab::Share {
-                            let more = crate::theme::icon_button(ui, Icon::More, tr("More"), false, 22.0);
-                            egui::Popup::menu(&more).show(|ui| {
-                                ui.set_max_width(260.0);
-                                if ui
-                                    .add_enabled(before.is_some() && !busy, egui::Button::new(tr("Delete from zigzag.diy…")))
-                                    .clicked()
-                                {
-                                    self.share.confirm_delete = true;
-                                }
-                                ui.separator();
-                                crate::theme::caption(
-                                    ui,
-                                    match &me {
-                                        Some(e) => tr!("Shared from your account, {email}.", email = e),
-                                        None => tr("Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere.").into(),
-                                    },
-                                );
-                            });
+                            if self.share.tab != Tab::Share {
+                                return;
                             }
-                        });
-                    });
-                    ui.add_space(space::M);
-                    if self.share.tab == Tab::Export {
-                        if self.export_list(ui) {
-                            close = true;
-                        }
-                        return;
-                    }
-
-                    let expired = before.as_ref().is_some_and(|b| {
-                        b.settings.access == Access::Link && b.expires.is_none_or(|e| e <= now_ms() + 60_000)
-                    });
-
-                    // Everything else: labelled, the value underlined (a
-                    // menu, or the pencil to rename). The defaults are good.
-                    ui.add_space(space::S);
-                    ui.add_enabled_ui(!busy, |ui| {
-                        crate::theme::form(ui, "share-more", |fm| {
-                            fm.row(tr("Name"), |ui, lid| {
-                                if let Some(name) = &mut self.share.renaming {
-                                    let r = ui.add(egui::TextEdit::singleline(name).desired_width(200.0)).labelled_by(lid);
-                                    if !r.has_focus() && !r.lost_focus() {
-                                        r.request_focus();
-                                    }
-                                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                        self.share.renaming = None;
-                                    } else if r.lost_focus() {
-                                        let n = name.trim().to_string();
-                                        self.share.renaming = None;
-                                        if !n.is_empty() && n != s.name {
-                                            s.name = n;
-                                            apply = before.is_some();
-                                        }
-                                    }
-                                } else if value_link(ui, &s.name, Icon::Pencil, tr("Name")).clicked() {
-                                    self.share.renaming = Some(s.name.clone());
-                                }
-                            });
-                            fm.row(tr("Who can see it"), |ui, _| {
+                            ui.add_space(2.0);
+                            if pill(ui, Icon::Gear, None, tr("More"), self.share.more).clicked() {
+                                self.share.more = !self.share.more;
+                            }
+                            ui.add_space(2.0);
+                            ui.add_enabled_ui(!busy, |ui| {
                                 // (Before it's shared, the choice waits for Share.)
                                 let shared = before.is_some();
-                                let now = before.as_ref().map(|b| b.settings.access).unwrap_or(s.access);
-                                let label = match now {
-                                    Access::Public => tr("Anyone"),
-                                    Access::Link => tr("Anyone with the link"),
-                                    Access::Private => tr("Only you"),
+                                let now = who_now;
+                                let (icon, label) = match now {
+                                    Access::Public => (Icon::Globe, tr("Anyone")),
+                                    Access::Link => (Icon::Link, tr("Anyone with the link")),
+                                    Access::Private => (Icon::Lock, tr("Only you")),
                                 };
-                                let who = value_link(ui, label, Icon::ChevronDown, tr("Who can see it"));
+                                let who = pill(ui, icon, Some(label), tr("Who can see it"), false);
                                 peek(ui, &who, self.share.peek == Some("who"));
-                                // A link: how long, on the same line.
-                                if s.access == Access::Link || now == Access::Link {
-                                    let len = tr(LINK_DAYS.iter().find(|l| l.0 == s.days).map_or("forever", |l| l.2));
-                                    let how_long = value_link(ui, len, Icon::ChevronDown, tr("Link works"));
-                                    peek(ui, &how_long, self.share.peek == Some("length"));
-                                    egui::Popup::menu(&how_long).show(|ui| {
-                                        ui.set_width(200.0);
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        for (k, (d, title, _)) in LINK_DAYS.into_iter().enumerate() {
-                                            let what = if k == 0 { tr("Recommended") } else { "" };
-                                            if choice_narrow(ui, s.days == d, tr(title), what) && s.days != d {
-                                                s.days = d;
-                                                s.access = Access::Link;
-                                                // (A new link, for the new length.)
-                                                self.share.fresh_link = shared;
-                                                apply = shared;
-                                            }
-                                        }
-                                    });
-                                }
                                 egui::Popup::menu(&who).show(|ui| {
                                     options_menu(ui);
                                     // (A proof is only for whoever it's sent to.)
@@ -1242,130 +1485,76 @@ impl Studio {
                                     }
                                 });
                             });
-                            // (A proof gives nothing to use: no license.)
-                            if !s.proof {
-                            fm.row(tr("License"), |ui, _| {
-                                let lic = value_link(ui, tr(license_name(&s.license)), Icon::ChevronDown, tr("License"))
-                                    .on_hover_text(tr("What others may do with it"));
-                                peek(ui, &lic, self.share.peek == Some("license"));
-                                egui::Popup::menu(&lic).show(|ui| {
-                                    options_menu(ui);
-                                    for (k, (id, name, what)) in LICENSES.into_iter().enumerate() {
-                                        if k > 0 {
-                                            divider(ui);
-                                        }
-                                        let what = if k == 0 { tr!("Recommended. {what}", what = tr(what)) } else { tr(what).to_string() };
-                                        if choice(ui, s.license == id, tr(name), &what) && s.license != id {
-                                            s.license = id.to_string();
-                                            apply = before.is_some();
-                                        }
-                                    }
-                                });
-                            });
-                            }
-                            fm.row(tr("Downloads"), |ui, _| {
-                                let dl = value_link(
-                                    ui,
-                                    if s.proof {
-                                        tr("Nothing: a proof to approve")
-                                    } else if s.editable {
-                                        tr("Editable design and machine files")
-                                    } else {
-                                        tr("Machine files only")
-                                    },
-                                    Icon::ChevronDown,
-                                    tr("Downloads"),
-                                )
-                                .on_hover_text(tr("What others can download"));
-                                peek(ui, &dl, self.share.peek == Some("downloads"));
-                                egui::Popup::menu(&dl).show(|ui| {
-                                    options_menu(ui);
-                                    if choice(
-                                        ui,
-                                        s.editable && !s.proof,
-                                        tr("Editable design and machine files"),
-                                        tr("Recommended. Others can open it in ZigZag and change it, as well as sew it."),
-                                    ) && (!s.editable || s.proof)
-                                    {
-                                        s.editable = true;
-                                        s.proof = false;
-                                        apply = before.is_some();
-                                    }
-                                    divider(ui);
-                                    if choice(ui, !s.editable && !s.proof, tr("Machine files only"), tr("Others can sew it, not change it."))
-                                        && (s.editable || s.proof)
-                                    {
-                                        s.editable = false;
-                                        s.proof = false;
-                                        apply = before.is_some();
-                                    }
-                                    divider(ui);
-                                    if choice(
-                                        ui,
-                                        s.proof,
-                                        tr("Nothing: a proof to approve"),
-                                        tr("For a customer. They see it, its size and threads, and approve it or ask for changes. Only with the link."),
-                                    ) && !s.proof
-                                    {
-                                        s.proof = true;
-                                        if s.access == Access::Public {
-                                            s.access = Access::Link;
-                                        }
-                                        apply = before.is_some();
-                                    }
-                                });
-                            });
-                            // Shared: the order's status on its page, and a line for the customer.
-                            if let Some(b) = before.as_ref().filter(|b| b.settings.access != Access::Private) {
-                                let cur = b.status.clone();
-                                let key = cur.as_ref().map(|c| c.key.clone());
-                                fm.row(tr("Status"), |ui, _| {
-                                    let st = value_link(ui, tr(OrderStatus::name(key.as_deref())), Icon::ChevronDown, tr("Status"))
-                                        .on_hover_text(tr("What its page says about the order. The link stays the same."));
-                                    peek(ui, &st, self.share.peek == Some("status"));
-                                    egui::Popup::menu(&st).show(|ui| {
-                                        ui.set_width(220.0);
-                                        ui.spacing_mut().item_spacing.y = 2.0;
-                                        if choice_narrow(ui, key.is_none(), tr("None"), tr("Not on its page")) && key.is_some() {
-                                            set_status = Some(None);
-                                        }
-                                        for (k, name) in STATUSES {
-                                            if choice_narrow(ui, key.as_deref() == Some(k), tr(name), "") && key.as_deref() != Some(k) {
-                                                // (A new status starts without the last one's note.)
-                                                set_status = Some(Some((k.to_string(), String::new())));
-                                            }
-                                        }
-                                    });
-                                });
-                                if let Some(c) = &cur {
-                                    fm.row(tr("Note"), |ui, lid| {
-                                        if let Some(note) = &mut self.share.noting {
-                                            let r = ui
-                                                .add(egui::TextEdit::singleline(note).char_limit(140).desired_width(200.0).hint_text(tr("A line for your customer")))
-                                                .labelled_by(lid);
-                                            if !r.has_focus() && !r.lost_focus() {
-                                                r.request_focus();
-                                            }
-                                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                                                self.share.noting = None;
-                                            } else if r.lost_focus() {
-                                                let n = note.trim().to_string();
-                                                self.share.noting = None;
-                                                if n != c.note {
-                                                    set_status = Some(Some((c.key.clone(), n)));
-                                                }
-                                            }
-                                        } else {
-                                            let shown = if c.note.is_empty() { tr("Add a line for your customer") } else { c.note.as_str() };
-                                            if value_link(ui, shown, Icon::Pencil, tr("Note")).clicked() {
-                                                self.share.noting = Some(c.note.clone());
-                                            }
-                                        }
-                                    });
-                                }
-                            }
                         });
                     });
+                    ui.add_space(space::M);
+                    if self.share.tab == Tab::Export {
+                        if self.export_list(ui) {
+                            close = true;
+                        }
+                        return;
+                    }
+
+                    let expired = before.as_ref().is_some_and(|b| {
+                        b.settings.access == Access::Link && b.expires.is_none_or(|e| e <= now_ms() + 60_000)
+                    });
+
+                    // The design, as its page will show it.
+                    self.share_picture(ui);
+
+                    // Who can see it, in words (shared: how it is now).
+                    ui.add_space(space::S);
+                    ui.horizontal_wrapped(|ui| {
+                        let p = crate::theme::pal_ui(ui);
+                        let (line, warn) = match &before {
+                            Some(b) => (share_state(b, expired), b.hidden),
+                            None => (
+                                match s.access {
+                                    Access::Public => tr("Anyone can find it, and search engines list it."),
+                                    Access::Link => tr("Only people you send it to. Forever, unless you choose a time."),
+                                    Access::Private => tr("Its page and links stop working."),
+                                }
+                                .to_string(),
+                                false,
+                            ),
+                        };
+                        ui.label(
+                            egui::RichText::new(line)
+                                .size(12.0)
+                                .color(if warn { p.warning } else { p.secondary }),
+                        );
+                        // Never shared anything: what a share looks like.
+                        if before.is_none()
+                            && self.share.store().shares.is_empty()
+                            && underlined(ui, tr("See an example"))
+                                .on_hover_text(tr("A shared design's page on zigzag.diy"))
+                                .clicked()
+                        {
+                            crate::sew::open_url(EXAMPLE_URL);
+                        }
+                    });
+
+                    // The rest, under the gear: labelled, the value
+                    // underlined (a menu, or the pencil to rename). The
+                    // defaults are good.
+                    if self.share.more {
+                        ui.add_space(space::S);
+                        let p = crate::theme::pal_ui(ui);
+                        egui::Frame::new()
+                            .fill(if p.dark {
+                                egui::Color32::from_white_alpha(10)
+                            } else {
+                                egui::Color32::from_black_alpha(8)
+                            })
+                            .corner_radius(12.0)
+                            .inner_margin(egui::Margin::same(12))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.add_enabled_ui(!busy, |ui| {
+                                    self.share_settings(ui, before.as_ref(), &mut s, &mut apply, &mut set_status);
+                                });
+                            });
+                    }
 
                     // Lettering another device can't set as it is here.
                     if s.editable && !s.proof && !self.share.fonts_only_here.is_empty() {
@@ -1373,11 +1562,22 @@ impl Studio {
                         crate::theme::caption(ui, crate::fonts::only_here_note(&self.share.fonts_only_here));
                     }
 
-                    // The foot: Share, or how it's shared.
-                    ui.add_space(space::S);
-                    ui.separator();
-                    ui.add_space(space::S);
+                    // The foot: Share, or the link.
+                    ui.add_space(space::M);
                     self.share_foot(ui, before.as_ref(), changed, expired, &mut s, &mut apply, &mut delete, &mut copy);
+
+                    // Whose the share is.
+                    if me.is_none() && self.share.locked.is_none() {
+                        ui.add_space(space::S);
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tr("Shared without an account, so it can be changed only from this computer. Sign in in Settings › Account to change it anywhere."))
+                                    .size(11.0)
+                                    .color(crate::theme::pal_ui(ui).secondary),
+                            )
+                            .wrap(),
+                        );
+                    }
                 });
         });
         if let Some(u) = copy {
@@ -2018,6 +2218,11 @@ mod tests {
         // A proof: nothing to download, so no license, and never Anyone.
         h.state_mut().open_share();
         h.run_steps(2);
+        // The settings are under the gear.
+        if !h.state().share.more {
+            h.get_by_label("More").click();
+            h.run_steps(2);
+        }
         assert!(h.query_by_label("License: CC BY 4.0").is_some());
         h.get_by_label("Downloads: Editable design and machine files").click();
         h.run_steps(2);
@@ -2350,6 +2555,11 @@ mod tests {
         // Opening it shares nothing: a choice made now waits for Share.
         h.state_mut().open_share();
         h.run_steps(2);
+        // The settings are under the gear.
+        if !h.state().share.more {
+            h.get_by_label("More").click();
+            h.run_steps(2);
+        }
         h.get_by_label("Downloads: Editable design and machine files")
             .click();
         h.run_steps(2);
@@ -2597,6 +2807,11 @@ mod tests {
         // Signed in, a change goes as the account.
         h.state_mut().open_share();
         h.run_steps(2);
+        // The settings are under the gear.
+        if !h.state().share.more {
+            h.get_by_label("More").click();
+            h.run_steps(2);
+        }
         h.get_by_label("License: CC BY 4.0").click();
         h.run_steps(2);
         h.get_by_label("CC0 (public domain)").click();

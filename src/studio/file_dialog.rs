@@ -54,6 +54,10 @@ pub(crate) enum Then {
     BrowseFolder,
     /// The font menu's Add Fonts: a font file.
     AddFont,
+    /// Settings › Checks: a stitch limits file to read, or where to write
+    /// one.
+    ImportLimits,
+    ExportLimits,
 }
 
 /// How this system shows a panel.
@@ -332,6 +336,8 @@ impl Studio {
                     | Then::ExportsFolder
                     | Then::BrowseFolder
                     | Then::AddFont
+                    | Then::ImportLimits
+                    | Then::ExportLimits
             )
         {
             self.teach_own_design();
@@ -355,8 +361,12 @@ impl Studio {
                 | Then::ExportsFolder
                 | Then::BrowseFolder
                 | Then::AddFont
+                | Then::ImportLimits
+                | Then::ExportLimits
         );
         match then {
+            Then::ImportLimits => self.import_limits(&path),
+            Then::ExportLimits => self.export_limits(&path),
             Then::Open => self.load(&path),
             Then::Place => self.place_svg(&path),
             Then::ImportReference => self.import_reference(path),

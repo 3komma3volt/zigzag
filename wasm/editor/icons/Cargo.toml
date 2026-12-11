@@ -1,0 +1,15 @@
+# Writes the editor's icons (zigzag::editor::icon) as SVG markup, name →
+# markup in one JSON object, for a web page to draw the same ones:
+# `zigzag-embroidery/editor/icons.json`. Run natively by ../../build.sh.
+[package]
+name = "zigzag-editor-icons"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+zigzag = { path = "../../..", default-features = false, features = ["editor"] }
+epaint = { version = "0.37", default-features = false }

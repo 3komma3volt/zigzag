@@ -46,6 +46,12 @@ pub struct Studio {
     /// A picture being read for the Trace Image window, off the window's
     /// thread (a file in iCloud not yet downloaded can take minutes).
     pub(crate) reading_image: Option<crate::trace_ui::Reading>,
+    /// Designs whose files aren't on this disk yet (kept in iCloud or the
+    /// like, to be downloaded as they're read), being read off the
+    /// window's thread: each opened once it's here. (Read on the window's
+    /// thread, a slow download froze the app, at launch too when it was a
+    /// tab to reopen.)
+    pub(crate) fetching: Vec<(PathBuf, std::sync::mpsc::Receiver<std::io::Result<()>>)>,
     /// Tool group flyouts and torn-off toolbars.
     pub(crate) flyouts: crate::flyout::Flyouts,
     pub(crate) palettes: crate::palettes::Palettes,
@@ -65,6 +71,8 @@ pub struct Studio {
     pub(crate) hud_lift: f32,
     /// Open the issues list (Window › Issues) next frame.
     pub(crate) open_issues: bool,
+    /// Issues' own menu is open (see `issues_button`).
+    pub(crate) issues_menu_open: bool,
     /// What shows under the objects a gesture carries, until their
     /// stitches are planned again (see `backing`).
     pub(crate) backing: Option<crate::backing::Backing>,
@@ -215,6 +223,9 @@ impl Studio {
         // Kept from now on: what was open comes back, and a file asked for
         // opens on top of it.
         s.session = crate::session::SessionState::in_config();
+        // (Before the tabs come back: a kept plan is found by the limits
+        // it was made under, which are among these.)
+        s.prefs = crate::settings::Prefs::load();
         s.start_with(&paths, select, reopen);
         // What a later launch hands over wakes the window to open it.
         if let Some(i) = &inbox {
@@ -245,7 +256,6 @@ impl Studio {
         s.egui_ctx = Some(cc.egui_ctx.clone());
         // (An open menu is what's at a point on it, for assistive tools.)
         cc.egui_ctx.add_plugin(crate::popup_order::PopupsOnTop);
-        s.prefs = crate::settings::Prefs::load();
         // (Another version than opened here last: it says so once, in the
         // toolbar. Not while a script is taking pictures or in the tests,
         // which have no settings of their own to write.)
@@ -772,6 +782,7 @@ impl Studio {
             images: Default::default(),
             trace: None,
             reading_image: None,
+            fetching: Vec::new(),
             flyouts: Default::default(),
             palettes: Default::default(),
             recent: Default::default(),
@@ -784,6 +795,7 @@ impl Studio {
             review: Default::default(),
             hud_lift: 0.0,
             open_issues: false,
+            issues_menu_open: false,
             backing: None,
             mcp_waiting: None,
             teach: Default::default(),
@@ -853,7 +865,59 @@ impl Studio {
         s
     }
 
+    /// Read `path` off the window's thread (which downloads it, if it's a
+    /// file kept in the cloud), and open it once it's here.
+    pub(crate) fn fetch_then_open(&mut self, path: &Path) {
+        if self.fetching.iter().any(|f| f.0 == path) {
+            return;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let read = path.to_path_buf();
+        std::thread::spawn(move || {
+            let _ = tx.send(std::fs::read(&read).map(|_| ()));
+        });
+        self.fetching.push((path.to_path_buf(), rx));
+        self.ws.status = tr!("Reading {file}…", file = path.display());
+    }
+
+    /// The files being fetched that have come: opened (each frame).
+    pub(crate) fn open_fetched(&mut self, ctx: &egui::Context) {
+        if self.fetching.is_empty() {
+            return;
+        }
+        let mut here = Vec::new();
+        self.fetching.retain(|(path, rx)| match rx.try_recv() {
+            Ok(r) => {
+                here.push((path.clone(), r));
+                false
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => true,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        });
+        for (path, r) in here {
+            match r {
+                Ok(()) => self.load_here(&path),
+                Err(e) => {
+                    self.ws.status = tr!("Couldn't read {file}: {error}", file = path.display(), error = e);
+                }
+            }
+        }
+        if !self.fetching.is_empty() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        }
+    }
+
     pub fn load(&mut self, path: &Path) {
+        // Not on this disk yet: fetched first, off the window's thread.
+        if not_downloaded(path) {
+            self.fetch_then_open(path);
+            return;
+        }
+        self.load_here(path);
+    }
+
+    /// [`Studio::load`], of a file that's on this disk.
+    fn load_here(&mut self, path: &Path) {
         // A font (Embrilliance's BX, TTF, OTF): added to the fonts.
         if crate::fonts::is_addable(path) {
             self.add_font_file(path);
@@ -929,6 +993,11 @@ impl Studio {
         self.ws.reset_for_document();
         self.ws.sequence_listed.clear();
         self.ed.agent_set.remove(&self.session.rec);
+        // (Fixes tried on the last design here say nothing of this one,
+        // and one being worked out was for that.)
+        let here = self.session.rec;
+        self.dock_ui.fix_tried.retain(|t| t.tab != here);
+        self.dock_ui.auto_fixing = None;
         self.ed.replace(doc);
         // Which groups are open in Layers was the last document's.
         self.layout.expanded.clear();
@@ -1138,7 +1207,8 @@ impl Studio {
         {
             return m.clone();
         }
-        let m = std::rc::Rc::new(crate::density::DensityMap::of(&self.ed.design));
+        // (A change of the person's limits is checked again: a new plan.)
+        let m = std::rc::Rc::new(crate::density::DensityMap::of(&self.ed.design, self.ed.limits.thickest_thread));
         *slot = Some((self.ed.replans, m.clone()));
         m
     }
@@ -1909,7 +1979,7 @@ impl Studio {
             // anything below runs it (a lesson, a picture, a look at the
             // screen are taken before `answer_mcp` is reached).
             if let Some(scope) = call.remote
-                && let Some(no) = crate::tools::remote_refuses(scope, &call.name)
+                && let Some(no) = crate::tools::remote_refuses_call(scope, &call.name, &call.args)
             {
                 let result = crate::mcp::ToolResult::error(no);
                 self.mcp_ui.note(&call.name, &call.args, at, &result);
@@ -2247,6 +2317,10 @@ impl Studio {
         self.take_account_news();
         self.sync_tick(&ctx);
         crate::units::set_current(self.dock.units);
+        // (The person's limits, and the machine's longest stitch, as they
+        // are now: the machine can change from anywhere.)
+        self.settle_limits(&ctx);
+        self.apply_limits();
         // (What's drawn without the studio to hand asks the frame's layout.)
         crate::theme::set_compact(&ctx, self.prefs.compact);
         // A finger is blunter than a pointer: on a touch screen, a touch that
@@ -3462,6 +3536,7 @@ impl Studio {
         }
         self.draw_path_brackets(&painter, rect);
         self.draw_markers(&painter, rect);
+        self.draw_issue_spot(&ctx, &painter, rect);
         self.draw_snap(&painter, rect);
         self.isolation_bar(&ctx, ui.make_persistent_id("isolation-bar"), rect);
         self.task_bar(&ctx, ui.make_persistent_id("task-bar"), rect);
@@ -3675,8 +3750,7 @@ impl Setting {
                     && width(a) != width(b)
             }
             Setting::Position => {
-                kind == Kind::Satin
-                    && both(&satin_on_its_line)
+                (kind == Kind::Applique || kind == Kind::Satin && both(&satin_on_its_line))
                     && p.satin_position_pct() != q.satin_position_pct()
             }
             Setting::Motif => p.motif != q.motif,
@@ -4046,7 +4120,7 @@ impl Studio {
         args: &serde_json::Value,
     ) -> crate::mcp::ToolResult {
         // (Refused here too, before anything the window does around a call.)
-        if let Some(no) = crate::tools::remote_refuses(scope, name) {
+        if let Some(no) = crate::tools::remote_refuses_call(scope, name, args) {
             return crate::mcp::ToolResult::error(no);
         }
         self.answer_as(crate::tools::Caller::Remote(scope), |s| s.run_mcp_call(name, args))
@@ -4190,7 +4264,7 @@ impl Studio {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     #[allow(unused_imports)]
     use crate::canvas::{self, DrawOptions};
     #[allow(unused_imports)]
@@ -5157,7 +5231,7 @@ mod tests {
         assert_eq!(other.len(), 2);
     }
 
-    fn studio(select: Option<usize>) -> Harness<'static, Studio> {
+    pub(crate) fn studio(select: Option<usize>) -> Harness<'static, Studio> {
         let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400.0, 1500.0))
@@ -5794,14 +5868,31 @@ mod tests {
             assert!(s.ed.doc.path.is_none(), "{ext}: never saved over as SVG");
             same_stitches(&mut s, &pts, &format!("open {ext}"));
 
-            // Place, into an empty design.
+            // Place, into an empty design: one set to the shortest stitch
+            // there is, as an opened file is, takes every stitch where it
+            // is; one with the usual shortest sews none shorter than that.
             let mut s = Studio::with_file(None, None);
+            s.ed.doc.settings.min_stitch_mm = 0.1;
             s.place_svg(&path);
             assert!(s.ws.status.starts_with("Placed"), "{ext}: {}", s.ws.status);
             let added = s.sel_indices();
             assert_eq!(added.len(), runs, "{ext}: every run placed and selected");
             assert!(manual(&s, &added), "{ext}: placed as manual stitches");
             same_stitches(&mut s, &pts, &format!("place {ext}"));
+            let mut s = Studio::with_file(None, None);
+            s.place_svg(&path);
+            s.plan_now();
+            let shortest = s
+                .ed.design
+                .blocks
+                .iter()
+                .flat_map(|b| &b.runs)
+                .flat_map(|r| r.pts.windows(2).map(|w| w[0].dist(w[1])))
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                shortest >= zigzag::document::DEFAULT_MIN_STITCH_MM * 10.0 - 1e-3,
+                "{ext}: a {shortest} stitch placed"
+            );
 
             // Place, beside artwork that's already there: at the size it
             // was digitized, the artwork untouched, one undo step.
@@ -5926,16 +6017,23 @@ mod tests {
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
         h.run_steps(3);
         assert!(h.state().ed.doc.settings.remove_overlaps);
-        // Group threads off: sewn as listed, and back with undo.
+        // Group threads isn't there while it's on, even with Advanced.
+        assert!(h.query_by_label("Group threads").is_none());
+        // Off (by an agent, say): it shows, sewn as listed, and back with undo.
         let blocks = h.state().ed.design.blocks.len();
-        h.get_by_label("Group threads").click();
+        assert!(!h.state_mut().run_tool("set_document", &serde_json::json!({ "group_colors": false })).is_error);
         h.run_steps(3);
+        assert!(h.query_by_label("Group threads").is_some());
         assert!(!h.state().ed.doc.settings.group_colors);
         assert!(h.state().ed.design.blocks.len() >= blocks);
-        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        // Ticked again, it stays while the pointer's on it; undo turns it off.
+        h.get_by_label("Group threads").click();
         h.run_steps(3);
         assert!(h.state().ed.doc.settings.group_colors);
         assert_eq!(h.state().ed.design.blocks.len(), blocks);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(3);
+        assert!(!h.state().ed.doc.settings.group_colors);
     }
 
     /// Three fills, a blanket stitch and an open line, with nothing selected.
@@ -6300,5 +6398,23 @@ mod tests {
         // (However far round: an agent can send anything.)
         assert_eq!(normalize_angle(1e300).abs() <= 90.0, true);
         assert_eq!(normalize_angle(360.0 + 30.0), 30.0);
+    }
+}
+
+/// Whether `path` is a file kept in the cloud whose contents aren't on
+/// this disk (macOS's "dataless" files, of iCloud and other providers):
+/// reading it downloads it, which can take minutes.
+pub(crate) fn not_downloaded(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        // (`SF_DATALESS`, from `sys/stat.h`.)
+        const SF_DATALESS: u32 = 0x4000_0000;
+        std::fs::metadata(path).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
     }
 }

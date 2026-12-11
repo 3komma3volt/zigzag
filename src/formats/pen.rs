@@ -8,6 +8,7 @@
 //! flags in the low 3 bits.
 
 use crate::design::Design;
+use crate::geom::P;
 
 /// Y flag: move without stitching.
 pub const FEED: u16 = 0x01;
@@ -120,6 +121,12 @@ pub fn stitches(d: &Design) -> Vec<InStitch> {
 /// [`stitches`], with how many of the design's stitches each one has
 /// reached (counting the repeats it drops).
 fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
+    // A stitch planned at least this long (the usual shortest) isn't made
+    // shorter by rounding: the Skitch breaks its thread on runs of short
+    // stitches.
+    let keep = crate::document::DEFAULT_MIN_STITCH_MM * 10.0;
+    // (The last stitch's place before rounding.)
+    let mut last_raw: Option<P> = None;
     let mut out: Vec<InStitch> = Vec::new();
     let mut count: Vec<u32> = Vec::new();
     let mut seen = 0u32;
@@ -155,6 +162,7 @@ fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
                     cmd,
                     color: bi,
                 });
+                last_raw = Some(first);
                 seen += 1;
                 count.push(seen);
                 rest = &run.pts[first_i + 1..];
@@ -164,7 +172,11 @@ fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
                 if !q.x.is_finite() || !q.y.is_finite() {
                     continue;
                 }
-                let (x, y) = (q.x.round(), q.y.round());
+                let (mut x, mut y) = (q.x.round(), q.y.round());
+                if let (Some(s), Some(r)) = (out.last(), last_raw) {
+                    let k = super::round_keeping(P::new(s.x, s.y), r, P::new(x, y), *q, keep);
+                    (x, y) = (k.x, k.y);
+                }
                 // Respira drops exact repeats of the previous position.
                 if out.last().is_some_and(|s| s.x == x && s.y == y) {
                     if let Some(c) = count.last_mut() {
@@ -178,6 +190,7 @@ fn stitches_counted(d: &Design) -> (Vec<InStitch>, Vec<u32>) {
                     cmd: 0,
                     color: bi,
                 });
+                last_raw = Some(*q);
                 count.push(seen);
             }
         }

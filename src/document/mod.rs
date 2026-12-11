@@ -22,7 +22,7 @@ mod edit;
 mod effects;
 mod glyphs;
 mod groups;
-mod lettering;
+pub mod lettering;
 mod pathfinder;
 mod paths;
 pub mod personalise;
@@ -99,13 +99,43 @@ pub struct Settings {
     pub min_stitch_mm: f64,
     /// The lock stitches where sewing starts and before the thread is cut.
     pub lock: Lock,
-    /// Satins narrower than this on average (mm) get a warning. How narrow
-    /// a column still sews cleanly depends on the fabric and the thread.
-    pub narrow_satin_mm: f64,
     /// Which chats with the studio's agent are this design's: a random id,
     /// given the first time it has one (the chats themselves are kept on
     /// the computer, not in the file). Says nothing about anyone.
     pub chats: Option<String>,
+    /// The issues the person has said to leave alone in this design (see
+    /// `checks::issue_key`): Issues doesn't list them, and neither Fix
+    /// Issues nor an agent fixes them.
+    pub ignored: Vec<String>,
+}
+
+/// `v` as it's kept in the settings attribute: no spaces or commas.
+fn encode_ignored(v: &str) -> String {
+    let mut out = String::new();
+    for b in v.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~#:".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn decode_ignored(v: &str) -> Option<String> {
+    let mut out = Vec::new();
+    let b = v.as_bytes();
+    let mut k = 0;
+    while k < b.len() {
+        if b[k] == b'%' {
+            out.push(u8::from_str_radix(v.get(k + 1..k + 3)?, 16).ok()?);
+            k += 3;
+        } else {
+            out.push(b[k]);
+            k += 1;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 /// Whether `v` can be a design's chats id (letters and digits, 1–32).
@@ -113,15 +143,12 @@ pub fn is_chats_id(v: &str) -> bool {
     (1..=32).contains(&v.len()) && v.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// The narrowest satin that isn't warned about when a design doesn't say, mm.
-pub const DEFAULT_NARROW_SATIN_MM: f64 = 1.0;
-
-/// What the narrowest satin can be set to (mm; 0 never warns).
-pub const NARROW_SATIN_MM: std::ops::RangeInclusive<f64> = 0.0..=3.0;
-
-/// The shortest stitch when a design doesn't say, mm: what ZigZag has
-/// always kept.
-pub const DEFAULT_MIN_STITCH_MM: f64 = 0.1;
+/// The shortest stitch when a design doesn't say, mm: what a shop's
+/// pre-flight check passes. Shorter ones fray and break the thread, or
+/// put the needle back in its own hole; fill rows closer together than
+/// this are sewn in passes so their turns aren't short. (Until 0.1.21 it
+/// was 0.1 mm: a design saved then without its own is planned anew.)
+pub const DEFAULT_MIN_STITCH_MM: f64 = 0.3;
 
 /// The furthest a gap is ever sewn across for blending in (mm): a longer
 /// run of stitches across the open pulls at the cloth whatever its color.
@@ -176,8 +203,8 @@ impl Default for Settings {
             machine: None,
             min_stitch_mm: DEFAULT_MIN_STITCH_MM,
             lock: Lock::default(),
-            narrow_satin_mm: DEFAULT_NARROW_SATIN_MM,
             chats: None,
+            ignored: Vec::new(),
         }
     }
 }
@@ -215,12 +242,11 @@ impl Settings {
                 }
                 "lock" => s.lock = Lock::parse(v).unwrap_or_default(),
                 "chats" if is_chats_id(v) => s.chats = Some(v.into()),
-                "narrowsatin" => {
-                    if let Some(m) = v.parse::<f64>().ok().filter(|m| m.is_finite()) {
-                        s.narrow_satin_mm =
-                            m.clamp(*NARROW_SATIN_MM.start(), *NARROW_SATIN_MM.end());
-                    }
-                }
+                "ignore" => s.ignored = v.split(',').filter_map(decode_ignored).filter(|k| !k.is_empty()).collect(),
+                // (Until 0.1.21 a design kept how narrow a satin could be
+                // before it was warned about: `narrowsatin=`. It's the
+                // person's now, in Settings › Checks, and never changed a
+                // stitch, so what a file says is passed over.)
                 _ => {}
             }
         }
@@ -272,16 +298,23 @@ impl Settings {
         if self.lock != Lock::default() {
             s.push_str(&format!(" lock={}", self.lock.format()));
         }
-        if self.narrow_satin_mm != DEFAULT_NARROW_SATIN_MM {
-            s.push_str(&format!(
-                " narrowsatin={}",
-                crate::params::fmt_num(self.narrow_satin_mm)
-            ));
-        }
         if let Some(id) = self.chats.as_deref().filter(|v| is_chats_id(v)) {
             s.push_str(&format!(" chats={id}"));
         }
+        if !self.ignored.is_empty() {
+            let keys: Vec<String> = self.ignored.iter().map(|k| encode_ignored(k)).collect();
+            s.push_str(&format!(" ignore={}", keys.join(",")));
+        }
         s
+    }
+
+    /// Whether these settings plan the same stitches as `o`'s: all of them
+    /// but which issues are ignored.
+    pub fn same_for_plan(&self, o: &Settings) -> bool {
+        if self.ignored == o.ignored {
+            return self == o;
+        }
+        Settings { ignored: o.ignored.clone(), ..self.clone() } == *o
     }
     pub fn fabric(&self) -> Fabric {
         *Fabric::by_id(&self.fabric).unwrap_or(Fabric::standard())
@@ -290,9 +323,9 @@ impl Settings {
     pub fn export_options(&self) -> crate::formats::ExportOptions {
         crate::formats::ExportOptions {
             lock: self.lock,
-            // (The usual shortest stitch is what a file's whole units give
-            // anyway: nothing more to merge.)
-            min_stitch: if self.min_stitch_mm > DEFAULT_MIN_STITCH_MM {
+            // (The shortest there is, 0.1 mm, is what a file's whole
+            // units give anyway: nothing more to merge.)
+            min_stitch: if self.min_stitch_mm > *MIN_STITCH_MM.start() {
                 self.min_stitch_mm * 10.0
             } else {
                 0.0
@@ -410,7 +443,11 @@ impl Document {
             let bytes =
                 std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
             let file = crate::formats::read::read_stitch_file(&bytes, &ext)?;
-            return Document::from_svg(&crate::formats::read::to_svg(&file), &name, None);
+            let mut d = Document::from_svg(&crate::formats::read::to_svg(&file), &name, None)?;
+            // A file brought in is sewn as it came: its stitches aren't
+            // merged to the usual shortest, only to what a file holds.
+            d.settings.min_stitch_mm = *MIN_STITCH_MM.start();
+            return Ok(d);
         }
         if crate::trace::is_image(&ext) {
             // A raster logo is traced into shapes (default options); it gets
@@ -1444,7 +1481,6 @@ impl Document {
             // (A hair under, so a stitch that's exactly the shortest
             // allowed isn't dropped for a rounding error in its length.)
             min_stitch: self.settings.min_stitch_mm * 10.0 - 1e-6,
-            narrow_satin: self.settings.narrow_satin_mm,
             letters: self.letter_marks(),
             ..Default::default()
         }
@@ -3172,7 +3208,11 @@ mod tests {
         let mut d = Document::empty();
         let out = d.to_svg().unwrap();
         assert!(!out.contains("minst=") && !out.contains("lock="), "{out}");
-        assert_eq!(d.settings.export_options(), Default::default());
+        // (The usual shortest stitch is kept to in the file too.)
+        assert_eq!(
+            d.settings.export_options(),
+            crate::formats::ExportOptions { min_stitch: DEFAULT_MIN_STITCH_MM * 10.0, ..Default::default() }
+        );
         d.settings.min_stitch_mm = 0.4;
         d.settings.lock = Lock::new(LockStyle::Triangle, 0.5, 3);
         let out = d.to_svg().unwrap();
@@ -3181,14 +3221,10 @@ mod tests {
         assert_eq!(back.settings, d.settings);
         assert_eq!(back.settings.export_options().min_stitch, 4.0);
         assert!(back.plan_options().min_stitch < 4.0 && back.plan_options().min_stitch > 3.99);
-        // How narrow a satin may be before it's warned about, likewise.
+        // How narrow a satin may be is the person's now (Settings ›
+        // Checks): an older file that says is read as any other.
         assert!(!out.contains("narrowsatin="), "{out}");
-        d.settings.narrow_satin_mm = 0.8;
-        let out = d.to_svg().unwrap();
-        assert!(out.contains(" narrowsatin=0.8"), "{out}");
-        let back = Document::from_svg(&out, "t", None).unwrap();
-        assert_eq!(back.plan_options().narrow_satin, 0.8);
-        assert_eq!(Settings::parse("narrowsatin=9").narrow_satin_mm, 3.0);
+        assert_eq!(Settings::parse("narrowsatin=0.8 minst=0.4").min_stitch_mm, 0.4);
         // Out of range is brought in; nonsense is the usual.
         let s = Settings::parse("minst=30 lock=knot");
         assert_eq!((s.min_stitch_mm, s.lock), (1.0, Lock::default()));
@@ -3225,12 +3261,12 @@ mod tests {
                 .fold(f64::INFINITY, f64::min);
             (plan, file, d.stitch_count())
         };
+        // The usual (0.3 mm) holds; the shortest there is (0.1 mm, as
+        // ZigZag sewed before 0.1.21) lets these sources sew short ones.
+        doc.settings.min_stitch_mm = 0.1;
         let (plan, file, usual) = shortest(&doc);
-        assert!(
-            plan < 3.0 && file < 3.0,
-            "the usual plan has short stitches"
-        );
-        for mm in [0.4, 0.6] {
+        assert!(plan < 3.0 && file < 3.0, "at 0.1 mm the plan has short stitches");
+        for mm in [DEFAULT_MIN_STITCH_MM, 0.4, 0.6] {
             doc.settings.min_stitch_mm = mm;
             let (plan, file, n) = shortest(&doc);
             assert!(plan >= mm * 10.0 - 1e-6, "{mm}: {plan} in the plan");
@@ -3293,7 +3329,10 @@ mod tests {
                 );
                 assert!(
                     o["stitches"].as_u64().unwrap()
-                        >= d.per_shape[o["index"].as_u64().unwrap() as usize] as u64 - 2
+                        >= d.per_shape[o["index"].as_u64().unwrap() as usize] as u64 - 2,
+                    "{ext}: {} in the file of {} planned",
+                    o["stitches"],
+                    d.per_shape[o["index"].as_u64().unwrap() as usize]
                 );
             }
             // The line's stitches begin (with the jump to them) after the

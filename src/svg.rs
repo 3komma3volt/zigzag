@@ -644,6 +644,22 @@ pub fn add_fonts(files: &[std::path::PathBuf]) -> usize {
     added
 }
 
+/// Make a font usable for lettering from its bytes: the web build, which
+/// has no font files to name (see [`add_fonts`]). Returns how many faces
+/// were added.
+pub fn add_font_data(data: Vec<u8>) -> usize {
+    fontdb();
+    let mut cell = fonts_cell().write().unwrap_or_else(|e| e.into_inner());
+    let mut db = cell.as_deref().cloned().unwrap_or_default();
+    let before = db.len();
+    db.load_font_data(data);
+    let added = db.len() - before;
+    if added > 0 {
+        *cell = Some(std::sync::Arc::new(db));
+    }
+    added
+}
+
 /// The font database for parsing one SVG: the system fonts only when it
 /// could hold text. Scanning them takes 100 ms or more (far longer than
 /// reading and planning a typical design), and nothing else uses fonts.

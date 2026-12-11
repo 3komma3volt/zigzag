@@ -19,3 +19,5 @@ for appearance in AppIcon AppIcon-dark; do
 done
 # Windows and Linux: the window's icon, and Linux's menus (see link.rs).
 sips -z 256 256 AppIcon.png --out ../../src/studio/AppIcon-256.png >/dev/null
+# Linux desktops' larger size, shipped in the download (see packaging/linux).
+sips -z 512 512 AppIcon.png --out ../linux/AppIcon-512.png >/dev/null

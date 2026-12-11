@@ -133,6 +133,9 @@ pub enum Action {
     RemoveEffect,
     /// Object › Simplify Design…: fewer threads, small details and trims.
     SimplifyDesign,
+    /// Object › Fix Issues: every issue's first fix made, as the Issues
+    /// list's Fix All does (see `Studio::auto_fix_issues`).
+    FixIssues,
     RoundCorners,
     /// Edit › Copy / Paste Stitch Settings (Ink/Stitch's Duplicate Params).
     CopySettings,
@@ -506,6 +509,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                     ],
                 ),
                 Item(Action::SimplifyDesign, "Simplify Design…", None),
+                Item(Action::FixIssues, "Fix Issues", None),
                 Sep,
                 Item(Action::TestSwatches, "Test Swatches…", None),
             ],
@@ -814,6 +818,13 @@ impl Studio {
         }
     }
 
+    /// Every object and image in the design locked or hidden (or not).
+    pub(crate) fn flag_all(&mut self, flag: Flag, on: bool) {
+        let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
+        let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
+        self.flag_objects(&all, &images, flag, on);
+    }
+
     fn flag_objects(&mut self, of: &[usize], images: &[String], flag: Flag, on: bool) {
         if images.is_empty() {
             self.set_flag(of, flag, on);
@@ -985,6 +996,7 @@ impl Studio {
             Action::GroupColors | Action::RecolorArtwork | Action::CleanUp | Action::SimplifyDesign => {
                 !self.ed.doc.shapes.is_empty()
             }
+            Action::FixIssues => self.can_auto_fix(),
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
             Action::ExportNames => !self.ed.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
@@ -1109,6 +1121,7 @@ impl Studio {
             Action::GroupColors | Action::RecolorArtwork | Action::CleanUp | Action::SimplifyDesign => {
                 !self.ed.doc.shapes.is_empty()
             }
+            Action::FixIssues => self.can_auto_fix(),
             Action::Export(_) | Action::PrintWorksheet | Action::PlayPause => has_design,
             Action::ExportNames => !self.ed.doc.text_objects().is_empty(),
             Action::PrevStop => has_design && self.player != Some(0),
@@ -1437,6 +1450,10 @@ impl Studio {
             Action::RemoveEffect => self.remove_effect_selected(),
             Action::CleanUp => self.open_cleanup_dialog(),
             Action::SimplifyDesign => self.open_design_dialog(),
+            Action::FixIssues => {
+                // (The Issues list's Fix All: every issue's first fix.)
+                self.auto_fix_issues();
+            }
             Action::CopySettings => {
                 if let Some(i) = self.sel_index() {
                     self.layout.settings_clip = Some(self.ed.doc.shapes[i].params.clone());
@@ -1516,11 +1533,7 @@ impl Studio {
                 let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
                 self.flag_objects(&all, &images, Flag::Lock, false);
             }
-            Action::ShowAll => {
-                let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
-                let images: Vec<_> = self.image_placements().iter().map(|i| i.id.clone()).collect();
-                self.flag_objects(&all, &images, Flag::Hide, false);
-            }
+            Action::ShowAll => self.flag_all(Flag::Hide, false),
             Action::CheckForUpdates => {
                 let ctx = self.egui_ctx.clone().unwrap_or_default();
                 self.updater.check(&ctx, true);
@@ -1529,14 +1542,19 @@ impl Studio {
                 self.ws.view_tools.density = !self.ws.view_tools.density;
                 if self.ws.view_tools.density {
                     let m = self.density_map();
-                    let peak = format!("{:.1}", m.peak());
-                    self.ws.status = if m.heavy_cells() == 0 {
-                        tr!("No heavy spots: at most {peak} stitches per mm².", peak = peak)
+                    let peak = format!("{:.0}", m.peak());
+                    let (all, thick, piled) = m.counts();
+                    let (from, past) = m.bands();
+                    let share = |n: usize| format!("{:.0}", 100.0 * n as f64 / all.max(1) as f64);
+                    self.ws.status = if thick == 0 {
+                        tr!("Nothing thick: at most {peak} mm of thread a square millimetre.", peak = peak)
                     } else {
                         tr!(
-                            "Yellow to red: {heavy} to {too_heavy} stitches per mm² and up (peak {peak}). Two fills on top of each other, or dense satin over fill, get there.",
-                            heavy = crate::density::HEAVY,
-                            too_heavy = crate::density::TOO_HEAVY,
+                            "Yellow: over {thick} mm of thread a square millimetre, {yellow}% of the stitching. Red: over {piled}, where Issues says it piles up, {red}% (most {peak}).",
+                            thick = format!("{from:.0}"),
+                            yellow = share(thick - piled),
+                            piled = format!("{past:.0}"),
+                            red = share(piled),
                             peak = peak
                         )
                     };

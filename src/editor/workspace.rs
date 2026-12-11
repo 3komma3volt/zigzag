@@ -603,20 +603,28 @@ impl Workspace {
     }
 
     /// Apply a structural change as one undo step (see [`Editor::edit`]),
-    /// saying if stitches edited by hand had to go.
+    /// saying if stitches edited by hand had to go. A drag of a point, a
+    /// corner or a bracket still going ends first (a nudge by the arrow
+    /// keys, Transform Again): let go afterwards, it would write the path
+    /// it began with over this change, or onto what's selected by then.
+    /// (A drag that ends by an edit of its own is taken before it's made.)
     pub fn edit(
         &mut self,
         ed: &mut Editor,
         f: impl FnOnce(&mut Document) -> anyhow::Result<()>,
     ) -> anyhow::Result<()> {
+        self.cancel_point_drag(ed);
+        self.call_off_bracket(ed);
+        self.view_tools.curve.held = None;
         let lost = ed.edit(f)?;
         self.say_stitch_edits_lost(lost);
         Ok(())
     }
 
     /// An edit of the document as one undo step (see [`Workspace::edit`]),
-    /// after ending any drag of a point, a corner or a bracket: the undo
-    /// step keeps the shapes as they are in the file, not as a drag shows.
+    /// after ending a drag of the selection and closing the Rotate dialog
+    /// too: the undo step keeps the shapes as they are in the file, not as
+    /// a drag shows.
     pub fn structural(
         &mut self,
         ed: &mut Editor,
@@ -624,9 +632,6 @@ impl Workspace {
     ) -> anyhow::Result<()> {
         self.close_rotate_dialog(ed);
         self.cancel_drag(ed);
-        self.cancel_point_drag(ed);
-        self.call_off_bracket(ed);
-        self.view_tools.curve.held = None;
         self.edit(ed, f)
     }
 

@@ -1,10 +1,174 @@
 # Changelog
 
-## Unreleased
+## 0.1.21 — 2026-12-10
 
+- A design kept in iCloud (or another cloud folder) whose file isn't on
+  this Mac yet no longer freezes the app while it downloads: it's read in
+  the background and opens in its own tab when it's here. That includes
+  a tab reopened at launch, which could leave the window not responding
+  from the start.
+- Share looks like the iPad's: the design's picture, big, with who can
+  see it in a line under it and a wide Get Share Link button. Who can
+  see it is a button in the corner; Name, License, Downloads, how long a
+  link works and an order's status are under the gear beside it, with
+  Delete from zigzag.diy. While a design goes up the button itself
+  says Sharing…, with the spinner in it, and can't be pressed again.
+- Layers and Sequence menus have Show All and Hide All, to show or hide
+  every object in the design at once.
+- Issues show exactly what's wrong, and are put right from there. Point
+  at an issue in the list and the stitches it's about light up on the
+  canvas: each stitch too short or too long, the piece between two cuts,
+  the run of tiny stitches, the needle points piled up with the stitches
+  coming to them, the squares of thread piled thick, the jump left
+  uncut, the thread showing on top. Fix All works in the background, so the window doesn't stop while a big design is planned again after each fix. Settings › Checks: Use Usual Limits is now called Reset to Defaults. Fix All in the Issues header, Auto-Fix All in its menu and Object › Fix Issues all make every issue's first fix (the one in blue) as one undo step. The Issues menu's Show Hidden lists the issues hidden in the design too, greyed, each with Unhide. Each issue is one tidy row: its name with small icons (view, ask your agent, about, adjust limit), what's wrong, and its fixes on one line. Where the stitches themselves are wrong (pieces too short to trim, tiny or long stitches, bunched holes), viewing it opens the object's stitches to edit with the needle points at fault picked and the bad stitches lit. Click it (or its eye) to go through the issues
+  one at a time: its object is selected, the rest of the canvas fades
+  back, the view goes to the worst place (at least 10 mm across, so you
+  see where it is), and a bar at the foot of the canvas says which this
+  is and what's wrong ("3 of 7 · trace 3: 2 stitches, 2.0 mm between
+  cuts"), with arrows on to the next place, then the next issue, and
+  back. Beside it, and on each issue in the list, are the ways to fix
+  it, for you to choose: Use Run, 55% Bigger or Remove for an object too
+  small to fill; Use Satin or bigger for a narrow fill or small letters;
+  Widen for a satin too thin (a line's width, or a shape's outline
+  grown a little all round; not text, which wants a heavier font), with
+  its thin parts lit up on the canvas; Split Stitches or Use Fill for a
+  satin too wide; Remove Pieces (the slivers taken out of the object's stitches) or Connect for pieces
+  too short to trim; Turn, Bigger Hoop or Shrink to Fit for a design too
+  big for its hoop; and the rest by what they do (the usual one first,
+  in blue). Each fixes that one issue alone, as one undo step, and is
+  taken back if it leaves things worse or changes nothing (and then isn't offered for that issue again); one that leaves the issue
+  there says so (a crescent's points stay thin however wide it's made). Fix All, in the list's header,
+  makes the usual fix of every issue, as Fix did. Fix by Hand, which goes into the object's
+  stitches with the needle points at fault picked, to move or take out;
+  and Ask, your agent asked about that one issue. After a fix it goes on
+  with what's left. The Shapes view changes to Stitch Lines to show the
+  stitches. Esc, or the bar's ×, puts it away. Under each issue, About
+  Issue opens its page of the guide and Adjust Limit the limit it was
+  found by. Thanks to Nick, whose careful reports are behind this and
+  much of the Issues work in this release, and behind Edit Stitches for
+  appliqué, Break Apart Appliqué and the needle point menu before it.
+- Appliqué: the satin cover takes a Position (Stitch panel, under Cover,
+  with every setting shown), to sit a little outside or inside the cut
+  edge. It goes only as far as keeps the fabric's raw edge and the
+  tack-down under it: 25 to 75% on the stock 3 mm cover, less on a
+  narrower one. The placement line and the tack-down stay on the edge,
+  and the cover's underlay goes with the cover. From artapo's #90.
+- Settings › Checks: where Issues draws the line is yours now, for every
+  design: the narrowest and widest satin, the smallest and narrowest
+  fill, the smallest letters, the narrowest gap, the longest jump left
+  uncut, the shortest piece between cuts, the thickest thread, and the
+  room at the hoop's edge. Beside them, your machine's longest and
+  shortest stitch. Limits only decide what Issues says (and what Fix
+  Issues fixes): they never change a stitch. Each issue they decide
+  links to its limit. Import… and Export… read and write them as a
+  stitch limits file, plain JSON described in docs/stitch-limits.md, so
+  a shop can hand its limits to whoever digitizes for it, and
+  `zigzag check --limits shop.json design.svg` says whether a design is
+  within them (exit status 1 if not). Narrow satin is no longer kept in
+  each design; a file that set it is read as any other.
+- Issues: About Issue under an issue opens its section of a new guide on
+  zigzag.diy (what it is, why it matters on the machine, how to fix it,
+  with a picture of it sewn before and after), in ZigZag's language. The
+  list's menu has Hide All, for issues you've decided to leave: they're
+  kept with the design, and neither Fix Issues nor an agent touches them
+  (Unhide brings them back), and Checks Settings….
+- Issue messages are shorter: what's wrong, the numbers, and what to do.
+- The Document panel's Group threads box shows only when a design has
+  grouping off: on is what nearly everyone wants.
+- For other web projects: ZigZag's machine-file engine as a WebAssembly
+  package for JavaScript (`wasm/`). It reads, checks, fixes and converts
+  PES, PEC, DST, EXP, JEF and VP3 files in a web page, a Worker or Node,
+  with nothing uploaded: 380 KB, 127 KB compressed. Each release has it
+  attached as `zigzag-embroidery-<version>.tgz`, built and tested from
+  the release's tag (its outputs have to match the app's byte for byte).
+  Reading Coloreel's CSE files is now a build feature (`cse`, on by
+  default), which the web package leaves out for size.
+- Fix Issues: the Issues list's Fix button (and Object › Fix Issues)
+  now fixes what has a sure fix by itself, with no agent: a fill too
+  narrow for its stitch type in Satin, a speck or a thin stroke satin in
+  Run, a satin too wide split, satin needle holes spread with short
+  stitches, tiny stitches joined, overlaps not sewn twice, long uncut
+  jumps cut, and the design centered or turned to fit the hoop (or, too
+  big for it, moved to a bigger hoop of its machine). Lettering is never
+  turned into Run, stitches edited by hand are left alone, and a fix
+  that makes things worse is taken back. One undo step. With an agent
+  set up, Ask beside it has ZigZag fix those first and asks the agent
+  about the rest; agents have it as `fix_issues`, their first pass.
+- No stitch shorter than 0.3 mm by default (it was 0.1 mm), so a file
+  from ZigZag passes a shop's pre-flight check with nothing short in it.
+  Where a fill's rows would turn in a stitch under that, every other row
+  starts a hair inside the edge (still reaching it, with the pull
+  compensation), so fills are sewn as before: toward their end point,
+  with no more cuts. Other short stitches are joined to their neighbors,
+  a dot too small for a stitch is sewn as a dot of 0.3 mm stitches, and a
+  machine file rounds a stitch the other way rather than let rounding
+  make it short. A design that never set its own shortest stitch is sewn
+  this way when it's opened; set Min stitch in Settings to go back. A
+  machine file opened by itself keeps every stitch as it came.
+- View › Density Map shows thread the way Issues weighs it: yellow where
+  there's over 12 mm of thread in a square millimetre (about three
+  layers), red past 20 (your Thickest thread, in Settings › Checks),
+  where Issues says thread piles up. The status line
+  says how much of the stitching is yellow and red.
+- Issues says when a design comes within 3 mm of the hoop's edge, and
+  when a design too big for the hoop would fit turned a quarter turn.
+  Jumps over 12.1 mm left uncut (in a file brought in) are a warning.
+- An agent working from elsewhere is no longer told what's on screen in
+  the window (gui_guide's screen topic), only about the design it was let
+  in to: the window can show your account, file names and the Agent
+  panel's chat.
+- Group threads keeps together what's sewn as one: columns sewn as a
+  single satin (a letter broken into columns) are no longer parted by
+  another thread, which sewed them as separate satins, and an object set
+  to run or jump on to the next keeps the next, instead of losing the
+  join or running to something else.
+- A PES or VP3 file with a stray control character in a thread's name or
+  number opens again (it did in 0.1.19), with the text up to there.
+- An edit made while a point is still being dragged (a nudge by the
+  arrow keys, Transform Again) ends the drag, as before 0.1.20: letting
+  go no longer undoes the nudge, or reshapes the copy just made.
+- A copy built from source no longer waits 8 seconds to sew a design
+  whose lettering names a font that isn't installed, and says at once
+  that the font is missing.
+- The file that lets you change or delete pages shared while signed out
+  is on disk before it replaces the old one, so a power cut can't leave
+  it empty.
 - The Brother BP1530L is one of ZigZag's machines, sewn on from ZigZag:
   its 26 × 16 cm frame and the three smaller ones its manual lists, PES
   files, and Wireless LAN to send them.
+- Send to Machine keeps looking for a Wi-Fi machine that doesn't answer:
+  while the window's open with none found (or not the one chosen), it
+  searches the network again every 20 seconds for up to 10 minutes, as a
+  machine just switched on can take minutes to join the network (a
+  BP1530L takes several). It looks quietly: No machine found stays as it
+  is until one answers, with "Still looking…" under it while it does.
+  `zigzag wlan find --wait SECONDS` does the same.
+- A machine of yours that ZigZag now comes with stays among your
+  machines: one made in Settings under the same name (a Brother BP1530L)
+  left the list once ZigZag had its own, and ZigZag's now takes its place.
+- European machines: W6 Stickmaschine 1000 and its EU7 unit, JUKI QVP
+  SAI, Toyota EXPERT ESP9000 and 9100, BERNINA 9 Series (B 990) and E 16
+  PRO, bernette 59, and PFAFF creative icon 3, performance 950,
+  expression 750, elevate 680, sensation pro II and expect 350. BERNINA's
+  5, 7 and 8 Series name current models and gain the Small hoop.
+- A wide satin's underlay is split as its top stitches are (at the
+  longest stitch when Split is off), so no underlay stitch is longer than
+  a machine sews as one. Top stitches split automatically are never
+  longer than the split length (the stagger could leave one a third
+  over).
+- Skitch: Not paired shows in the status bar for 30 seconds, then the
+  plain machine icon, as a lost connection does.
+- Linux: the download has a menu entry, an AppStream listing and the
+  app's icons, and a file opened from the file manager opens.
+- Windows: the installer's Simplified Chinese is listed as 简体中文, no
+  longer as a second English that could set ZigZag to Chinese. An update
+  offers Windows' own language again, not the one the last install was
+  run in, so one that came up in Chinese is put right by updating.
+- The Density Map no longer takes half a gigabyte for a stray stitch far
+  from the design.
+- For web projects: the web package also has the engine app.zigzag.diy
+  runs, as `zigzag-embroidery/editor` (documents, planning, lettering,
+  machine files, Edit Colors), and each release updates the web app.
 
 ## 0.1.20 — 2026-12-08
 

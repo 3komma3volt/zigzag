@@ -18,6 +18,7 @@ pub mod editor;
 pub mod formats;
 pub mod geom;
 pub mod i18n;
+pub mod limits;
 pub mod machine;
 pub mod params;
 pub mod pathtools;

@@ -237,7 +237,7 @@ fn style_for(p: &Pal, base: &egui::Style) -> egui::Style {
     // (The most a menu or popup is laid out in the first time it's shown,
     // and kept to after: one taller than egui's 400 would have its last
     // rows scrolled out of reach. A window's size is set where it's made.)
-    sp.default_area_size = Vec2::new(600.0, 640.0);
+    sp.default_area_size = Vec2::new(600.0, 720.0);
     sp.menu_margin = Margin::same(space::XS as i8 + 2);
     sp.window_margin = pad();
     sp.icon_width = 14.0;
@@ -1164,6 +1164,26 @@ impl Form<'_> {
             self.shown.push(k);
         } else {
             self.left_out += 1;
+        }
+        show
+    }
+
+    /// Whether to show a row whose usual value is the only one most people
+    /// want: only when it's `changed` (marked, like a changed advanced
+    /// row), never among the advanced rows, so a ticked box that does
+    /// nothing for them isn't there to read. Like [`Self::advanced`], it
+    /// stays while a control is in hand, so putting it back doesn't pull
+    /// it from under the pointer.
+    #[track_caller]
+    pub fn only_changed(&mut self, changed: bool) -> bool {
+        if self.part == Part::Advanced {
+            return false;
+        }
+        let k = std::panic::Location::caller();
+        let show = changed || (self.in_hand && self.was.contains(&k));
+        self.mark = show && changed;
+        if show {
+            self.shown.push(k);
         }
         show
     }

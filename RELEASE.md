@@ -3,9 +3,9 @@
 Downloads live in [GitHub Releases](https://github.com/simpsoka/zigzag/releases).
 The README uses a stable `releases/latest/download/ZigZag.dmg` link for the
 Mac download; every release includes that filename, a versioned DMG, and
-`SHA256SUMS.txt`. GitHub Actions attach the Windows installer and zip and
-the Linux tarball to the same release — one release page and one source tag
-for all platforms.
+`SHA256SUMS.txt`. GitHub Actions attach the Windows installer and zip, the
+Linux tarball and the web package to the same release — one release page
+and one source tag for all platforms.
 Build products stay in the ignored `dist/` directory, outside Git history.
 
 ## Mac
@@ -20,8 +20,19 @@ your Mac's keychain.
 
 ### Publish
 
-1. Update `version` in `Cargo.toml` and regenerate `Cargo.lock` with Cargo.
-   If the lockfile changes, regenerate `THIRD-PARTY-NOTICES.md` with
+1. Update `version` in `Cargo.toml` and regenerate `Cargo.lock` plus the three
+   standalone WebAssembly lockfiles (`wasm/Cargo.lock`, `wasm/editor/Cargo.lock`,
+   `wasm/editor/icons/Cargo.lock`) with Cargo so `--locked` web-release builds
+   match the new version:
+
+   ```sh
+   cargo update -w
+   cargo update -w --manifest-path wasm/Cargo.toml
+   cargo update -w --manifest-path wasm/editor/Cargo.toml
+   cargo update -w --manifest-path wasm/editor/icons/Cargo.toml
+   ```
+
+   If any lockfile changes, regenerate `THIRD-PARTY-NOTICES.md` with
    `packaging/licenses/generate.sh`.
 2. Add `packaging/releases/<version>.md` with the release notes and update
    `CHANGELOG.md`.
@@ -147,7 +158,18 @@ When a release that's out turns out to be broken, in this order:
    over the one in Applications. Windows: run the earlier installer over
    it. Documents and settings are read by the earlier version as they
    are; nothing needs undoing.
-4. **Fix it in a new version** (X.Y.Z+1) and publish as usual. Nobody is
+4. **If the web package is on npm**, say so there too. Marking the GitHub
+   release a prerelease doesn't touch npm, where the version stays:
+
+   ```sh
+   npm deprecate zigzag-embroidery@X.Y.Z "Pulled: use <previous version> or a later release"
+   npm dist-tag add zigzag-embroidery@<previous version> latest
+   ```
+
+   Projects that ask for the latest get the release before, and anyone
+   installing the pulled one is told. (Skip this if only the app was
+   broken and the package is fine.)
+5. **Fix it in a new version** (X.Y.Z+1) and publish as usual. Nobody is
    ever moved to a lower version by an update, so people on the bad one
    stay there until this is out. The pulled release stays a prerelease.
 
@@ -334,6 +356,93 @@ build releases made before this workflow existed. Re-running replaces only
 the Linux archive and checksum file. Set `publish=false` to build and test
 without uploading to the release; the archive remains an Actions artifact.
 
+## Web package
+
+`.github/workflows/web-release.yml` builds `wasm/` from the published
+release tag: ZigZag's machine-file engine (read, check, fix and convert
+PES, PEC, DST, EXP, JEF and VP3) as WebAssembly with a JavaScript wrapper,
+for other web projects. Nothing needs doing by hand: publishing the
+release starts it, and the package takes ZigZag's version.
+
+The workflow uploads `zigzag-embroidery-<version>.tgz`, an npm package, and
+`SHA256SUMS-web.txt`. Before uploading it runs the engine's tests, loads
+the module every way the wrapper offers, writes every output for sample
+files in every format natively and through the WebAssembly and requires
+them to be the same byte for byte, then unpacks the tarball and runs it as
+a dependency would. A project installs it from the release:
+
+```sh
+npm install https://github.com/simpsoka/zigzag/releases/download/v<version>/zigzag-embroidery-<version>.tgz
+```
+
+### npm
+
+The package is also on the npm registry as
+[`zigzag-embroidery`](https://www.npmjs.com/package/zigzag-embroidery), so
+projects install it with `npm install zigzag-embroidery`. A release gets
+there in two steps, one of them yours:
+
+1. The workflow's last job stages the tested tarball on npm
+   (`npm stage publish`). Nothing is public yet. It runs only while the
+   repository variable `NPM_PUBLISH` is `true`
+   (`gh variable set NPM_PUBLISH --body true --repo simpsoka/zigzag`;
+   delete the variable to stop), and never in a fork.
+2. Approve it: on npmjs.com, your avatar › Staged Packages, or
+   `npm stage list zigzag-embroidery` and `npm stage approve <stage-id>`.
+   npm asks for two-factor sign-in, then the version is published as
+   `latest`.
+
+The workflow needs no token: on npm the package names this repository's
+`web-release.yml` as a trusted publisher (package › Settings › Trusted
+Publisher), allowed to stage and nothing else. Leave "Allow npm publish"
+off there: with it, anyone who could change the workflow could publish.
+
+A version on npm is there for good: it can't be replaced, and its number
+can't be used again. Re-running the workflow for a release that's already
+on npm changes nothing there. A staged version you don't want is removed
+with `npm stage reject <stage-id>`.
+
+To try a package on npm between ZigZag releases, run the workflow by hand
+with a pre-release version and no tag:
+
+```sh
+gh workflow run web-release.yml --ref main -f prerelease=<next version>-pre.1
+```
+
+It builds the branch it's run on, tests it the same way, gives the
+package that version, and stages it on npm under the `next` tag, so
+`npm install zigzag-embroidery` still gets the last release. Nothing is
+attached to a GitHub release. Approve it on npm as above.
+
+To try it on your own computer (Rust's `wasm32-unknown-unknown` target and
+Node 18 or later):
+
+```sh
+bash packaging/web/package.sh . <version>
+bash packaging/web/package.sh . <version> <next version>-pre.1   # as a pre-release
+```
+
+To add the package to an existing release or retry a build:
+
+```sh
+gh workflow run web-release.yml --ref main -f tag=v<version> -f publish=true
+```
+
+The release must already exist, and its source must have `wasm/` (releases
+from 0.1.21). Re-running replaces only the package and its checksum file.
+Set `publish=false` to build and test without uploading.
+
+## Web app
+
+The browser editor at app.zigzag.diy (kelly/zigzag-web) runs the web
+package's editor (`zigzag-embroidery/editor`) and follows releases by itself:
+once web-release.yml has attached the tested package to the release, its
+`web-app` job pings the web app, which installs the package from the release,
+builds, smoke-tests and deploys. The ping needs the secret
+`WEB_APP_DISPATCH_TOKEN` (a fine-grained token with Contents: read and write
+on kelly/zigzag-web); without it the web app finds the release within four
+hours. A failed update leaves the live app as it was.
+
 ## Verify a download
 
 Download a DMG and `SHA256SUMS.txt` from the same release, then run:
@@ -355,4 +464,10 @@ For the Linux tarball, download its checksum file alongside it and run:
 
 ```sh
 sha256sum --check SHA256SUMS-linux.txt
+```
+
+For the web package, the same with its checksum file:
+
+```sh
+sha256sum --check SHA256SUMS-web.txt
 ```

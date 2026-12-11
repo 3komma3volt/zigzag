@@ -5,7 +5,9 @@
 //! [`write`] puts the new bytes in a temporary file beside the old one and
 //! swaps it in only once they're on disk.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::PathBuf;
 
 /// Replace `path` with `bytes`, or leave it as it was.
 ///
@@ -132,7 +134,7 @@ fn fill(tmp: &Path, target: &Path, bytes: &[u8]) -> Result<(), Made> {
 /// Whether a sync failed because the volume can't do one, not because the
 /// bytes couldn't be written.
 #[cfg(not(target_arch = "wasm32"))]
-fn sync_unsupported(e: &std::io::Error) -> bool {
+pub(crate) fn sync_unsupported(e: &std::io::Error) -> bool {
     // (ENOTTY: what a Mac's full sync says where it isn't known.)
     matches!(e.kind(), std::io::ErrorKind::Unsupported | std::io::ErrorKind::InvalidInput)
         || (cfg!(unix) && e.raw_os_error() == Some(25))

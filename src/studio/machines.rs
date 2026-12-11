@@ -296,7 +296,10 @@ impl Studio {
                 ))
                 .wrap_mode(egui::TextWrapMode::Truncate)
                 .width(if narrow { ui.available_width().min(170.0) } else { 142.0 })
-                .height(560.0)
+                // (Tall enough that, the brands folded, Machine Settings at
+                // the end is in reach without scrolling; within the theme's
+                // `default_area_size`, or its last rows are cut off.)
+                .height(700.0)
                 // (Opening a brand doesn't close the list: choosing does.)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_value(ui, |ui| {
@@ -436,21 +439,6 @@ impl Studio {
         picked
     }
 
-    /// The Document panel's Narrow satin row.
-    pub(crate) fn narrow_satin_row(&mut self, fm: &mut Form) {
-        fm.row(tr("Narrow satin"), |ui, lid| {
-            let field = crate::units::field_mm(
-                ui,
-                &mut self.ed.doc.settings.narrow_satin_mm,
-                zigzag::document::NARROW_SATIN_MM,
-                0.01,
-            );
-            crate::theme::number(ui, field)
-            .labelled_by(lid)
-            .on_hover_text(tr("Satins narrower than this on average get a warning suggesting Run. How narrow a column still sews cleanly depends on your fabric and thread: set it to what does for you (0 never warns). It doesn't change the stitches."));
-        });
-    }
-
     /// The menu label for `here` if it matches the document's machine or a
     /// standard hoop (without allocating the whole hoop menu every frame).
     pub(crate) fn hoop_selected_label(&self, here: (f64, f64)) -> Option<String> {
@@ -492,6 +480,30 @@ impl Studio {
 mod tests {
     use super::*;
     use eframe::egui::Vec2;
+
+    #[test]
+    fn one_of_yours_that_zigzag_now_comes_with_stays_among_yours() {
+        // (Made before ZigZag came with it: named as ZigZag's is, it has
+        // its id. ZigZag's takes its place, still among your machines.)
+        let file = std::env::temp_dir()
+            .join(format!("zigzag-machines-taken-{}.json", std::process::id()));
+        let kept = serde_json::json!({
+            "added": ["brother-skitch"],
+            "current": "janome-550e",
+            "machines": [{"id": "janome-550e", "name": "Janome 550E", "hoops": ["200x360"]}],
+        });
+        std::fs::write(&file, kept.to_string()).unwrap();
+        let m = Machines::load_from(Some(file.clone()));
+        let _ = std::fs::remove_file(&file);
+        assert!(m.mine.is_empty());
+        assert_eq!(m.added, ["brother-skitch", "janome-550e"]);
+        assert_eq!(m.current.as_deref(), Some("janome-550e"));
+        // The same from another computer's.
+        let mut other = Machines::load_from(None);
+        other.set_mine_json(&kept);
+        assert!(other.mine.is_empty());
+        assert_eq!(other.added, ["brother-skitch", "janome-550e"]);
+    }
 
     #[test]
     fn your_machines_are_remembered_and_told_apart() {

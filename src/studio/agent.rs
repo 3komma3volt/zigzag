@@ -702,6 +702,9 @@ pub struct AgentState {
     pub(crate) set_aside: Option<String>,
     /// The Issues list's Fix, pressed then: likewise, for that document.
     fix_held: Option<u32>,
+    /// The design (its tab) whose sure fixes were just made off the
+    /// window's thread: asked about next, they aren't made again.
+    fixes_made: Option<u32>,
 }
 
 /// A prompt waiting to start (see `AgentState::deferred`).
@@ -3379,6 +3382,7 @@ pub fn activity(tool: &str) -> &'static str {
         "rename_object" => tr("Naming"),
         "group_objects" | "ungroup_objects" => tr("Grouping"),
         "simplify" | "clean_up" => tr("Tidying"),
+        "fix_issues" => tr("Fixing issues"),
         "open_file" | "new_document" | "switch_document" | "list_documents" => tr("Opening"),
         "list_machines" | "machine_status" => tr("Checking the machine"),
         "send_to_skitch" | "send_to_machine" => tr("Sending to the machine"),
@@ -3878,7 +3882,15 @@ impl Studio {
     /// message in its chat (the panel opened to show it), with the objects
     /// they're about selected for it to start on. A message being written
     /// there is kept for after, and so are the notes pinned on the canvas.
+    /// The sure fixes are made (see `Studio::fix_then_ask`): the agent is
+    /// asked about what's left, once the design is planned with them.
+    pub(crate) fn ask_after_fixes(&mut self) {
+        self.agent.fixes_made = Some(self.session.rec);
+        self.agent.fix_held = Some(self.session.rec);
+    }
+
     pub fn fix_issues_with_agent(&mut self, ctx: &egui::Context) {
+        let fixed = self.agent.fixes_made.take() == Some(self.session.rec);
         if !self.ai() || self.ed.issues.is_empty() || self.agent.running() {
             return;
         }
@@ -3888,6 +3900,21 @@ impl Studio {
             self.agent.fix_held = Some(self.session.rec);
             self.ws.status = tr("Waiting for the stitches, then asking the agent…").into();
             return;
+        }
+        // What needs no judgement first, by ZigZag itself: the agent is
+        // asked about what's left.
+        if !fixed && self.ws.has_fixes(&self.ed) {
+            // (Each fix plans the design again: one slow to plan has them
+            // worked out off the window's thread, and is asked about
+            // after.)
+            if self.ed.planner.slow {
+                self.fix_then_ask();
+                return;
+            }
+            self.fix_issues_now();
+            if self.ed.issues.is_empty() {
+                return;
+            }
         }
         let mut lines = Vec::new();
         let mut objects = Vec::new();
@@ -3904,7 +3931,7 @@ impl Studio {
             lines.push(format!("{}. {what}: {}", k + 1, issue.message));
         }
         let prompt = format!(
-            "Fix these problems the studio found in the design (its Issues list):\n\n{}\n\nChange only what each one needs, and keep the design looking as it does. If one can't be fixed without making something else worse, leave it and say why.",
+            "Fix these problems the studio found in the design (its Issues list). ZigZag has already fixed what needed no judgement (fix_issues); these are what's left:\n\n{}\n\nChange only what each one needs, and keep the design looking as it does. If one can't be fixed without making something else worse, leave it and say why.",
             lines.join("\n")
         );
         if !objects.is_empty() {
@@ -3917,6 +3944,36 @@ impl Studio {
         self.agent_send_with(ctx, false);
         // What was being written goes back in the box, sent or not (an
         // agent that didn't start says so in the chat).
+        self.agent.prompt = draft;
+    }
+
+    /// Whether the agent can be asked about an issue: one is set up, and
+    /// installed.
+    pub(crate) fn can_ask_agent(&mut self, ctx: &egui::Context) -> bool {
+        self.ai() && self.mcp.is_some() && self.agent.installed(self.agent.kind, ctx) == Some(true)
+    }
+
+    /// One issue to the agent (its row's Ask, or the one beside its place
+    /// on the canvas), with its object selected, as the issues popover's
+    /// Ask does with them all.
+    pub(crate) fn ask_agent_about_issue(&mut self, ctx: &egui::Context, issue: &zigzag::checks::Issue) {
+        if !self.ai() || self.agent.running() {
+            return;
+        }
+        let what = match issue.shape {
+            Some(i) => {
+                self.set_selection(&[i]);
+                self.ed.names.get(i).cloned().unwrap_or_default()
+            }
+            None => "The design".to_string(),
+        };
+        let prompt = format!(
+            "Fix this problem the studio found in the design (in its Issues list):\n\n{what}: {}\n\nChange only what it needs, and keep the design looking as it does. If it can't be fixed without making something else worse, leave it and say why.",
+            issue.message
+        );
+        let draft = std::mem::replace(&mut self.agent.prompt, prompt);
+        self.ask_agent();
+        self.agent_send_with(ctx, false);
         self.agent.prompt = draft;
     }
 

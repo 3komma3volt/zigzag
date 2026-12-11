@@ -4,8 +4,9 @@
 
 **[Visit zigzag.diy](https://zigzag.diy/)** · Download for
 [Mac](https://github.com/simpsoka/zigzag/releases/latest/download/ZigZag.dmg),
-[Windows](https://github.com/simpsoka/zigzag/releases/latest) or
-[Linux](https://github.com/simpsoka/zigzag/releases/latest)
+[Windows](https://github.com/simpsoka/zigzag/releases/latest),
+[Linux](https://github.com/simpsoka/zigzag/releases/latest) or
+[iPad](https://apps.apple.com/us/app/zigzag-embroidery/id6841150393)
 
 ZigZag is a visual embroidery editor built in Rust for performance, with
 built-in **MCP (Model Context Protocol)** support so AI agents can create and
@@ -371,6 +372,7 @@ zigzag convert frame.pes --place name.dst@0,25 --place heart.vp3 -o combined.pes
 zigzag skitch info | status              # needs --features ble
 zigzag skitch send logo.svg --trace
 zigzag wlan find                         # Brother / Baby Lock machines with Wireless LAN on this network
+zigzag wlan find --wait 600              # keep looking up to 10 minutes: one just switched on can take that long to join
 zigzag wlan send logo.svg --to 192.168.1.50   # as PES (or send a .pes/.dst as it is)
 zigzag usb list                          # Brother / Baby Lock machines plugged in by USB cable
 zigzag usb send logo.svg --eject         # in its machine's format, to the one machine plugged in
