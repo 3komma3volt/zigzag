@@ -124,6 +124,30 @@ jobs:
           cargo install --locked wasm-bindgen-cli --version "$v"
           npm install --global binaryen@132
 
+      # A tag from before 0.1.22 runs wasm-opt with --all-features, which can
+      # add stringref: a module Node and browsers can't load. Ahead of the
+      # real wasm-opt, this swaps it for what wasm/build.sh now passes.
+      - name: Keep wasm-opt to the features Rust's target uses
+        run: |
+          real=$(command -v wasm-opt)
+          mkdir -p "$RUNNER_TEMP/wasm-opt-bin"
+          cat > "$RUNNER_TEMP/wasm-opt-bin/wasm-opt" <<EOF
+          #!/bin/bash
+          args=()
+          for a in "\$@"; do
+              if [[ "\$a" == --all-features ]]; then
+                  args+=(--enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext
+                         --enable-mutable-globals --enable-nontrapping-float-to-int
+                         --enable-multivalue --enable-reference-types)
+              else
+                  args+=("\$a")
+              fi
+          done
+          exec "$real" "\${args[@]}"
+          EOF
+          chmod +x "$RUNNER_TEMP/wasm-opt-bin/wasm-opt"
+          echo "$RUNNER_TEMP/wasm-opt-bin" >> "$GITHUB_PATH"
+
       - name: Build, test and pack
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}

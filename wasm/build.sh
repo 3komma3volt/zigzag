@@ -17,8 +17,14 @@ cd "$here"
 cargo build --locked --release --target wasm32-unknown-unknown --lib --quiet $FEATURES
 rm -rf pkg && mkdir -p pkg
 wasm=target/wasm32-unknown-unknown/release/zigzag_wasm.wasm
+# wasm-opt may use only what Rust's wasm32 target already uses (it records
+# none of it in the module). --all-features let it add stringref, which
+# Node 22 and today's browsers can't load: 0.1.21's first web build failed.
+opt_features="--enable-bulk-memory --enable-bulk-memory-opt --enable-sign-ext \
+--enable-mutable-globals --enable-nontrapping-float-to-int --enable-multivalue \
+--enable-reference-types"
 if command -v wasm-opt >/dev/null 2>&1; then
-    if ! wasm-opt -Oz --converge --all-features \
+    if ! wasm-opt -Oz --converge $opt_features \
         --strip-debug --strip-producers "$wasm" -o pkg/zigzag.wasm; then
         echo "warning: wasm-opt failed on zigzag.wasm; using unoptimized module" >&2
         cp "$wasm" pkg/zigzag.wasm
@@ -43,7 +49,7 @@ if [ "${EDITOR:-1}" != 0 ]; then
     rm -f pkg/editor/.gitignore
     ewasm=pkg/editor/zigzag_editor_bg.wasm
     if command -v wasm-opt >/dev/null 2>&1; then
-        if wasm-opt -Oz --converge --all-features \
+        if wasm-opt -Oz --converge $opt_features \
             --strip-debug --strip-producers "$ewasm" -o "$ewasm.opt"; then
             mv "$ewasm.opt" "$ewasm"
         else
