@@ -4581,7 +4581,7 @@ msgid "Auto-Adjust"
 msgstr "Automatisch anpassen"
 
 #: src/studio/dock.rs
-msgid "Keep the stitch types to one row: those that don't fit are behind…. Off: they all show, on more rows."
+msgid "Keep the stitch types to one row: those that don't fit are behind …. Off: they all show, on more rows."
 msgstr "Die Sticharten in einer Zeile halten: was nicht passt, liegt hinter…. Aus: alle werden gezeigt, in mehreren Zeilen."
 
 #: src/studio/dock.rs
@@ -5555,7 +5555,7 @@ msgstr "Über Füllstich sticken"
 
 #: src/studio/dock.rs
 msgid "Where the thread can't get from one part of an object to the next out of sight (under stitches still to come, or under what's sewn on top): off, it's cut; on, it's sewn over the fill already there. On saves cuts, and the running stitch shows on top of the fill."
-msgstr "Wo der Faden nicht unsichtbar von einem Teil eines Objekts zum nächsten kommt (unter noch folgenden Stichen oder unter dem, was darüber gestickt wird). Deaktiviert: wird geschnitten; Aktiviert: wird über den vorhandenen Füllstich gestickt. An spart Fadenschnitte, und der Geradstich ist auf dem Füllstich zu sehen."
+msgstr "Wo der Faden nicht unsichtbar von einem Teil eines Objekts zum nächsten kommt (unter noch folgenden Stichen oder unter dem, was darüber gestickt wird). Deaktiviert: wird geschnitten; Aktiviert: wird über den vorhandenen Füllstich gestickt. Aktiviert spart Fadenschnitte, und der Geradstich ist auf dem Füllstich zu sehen."
 
 #: src/studio/dock.rs
 msgid "Preview on"
@@ -7814,11 +7814,11 @@ msgstr "Erweiterte Einstellungen anzeigen"
 
 #: src/studio/settings.rs
 msgid "Off, the Stitch and Document panels show the few settings most designs need, and the fabric sets the rest. A setting that's been changed still shows."
-msgstr "Wenn deaktiviert, werden in den Bereichen „Stich“ und „Dokument“ nur Einstellungen gezeigt, die für die meisten Designs benötigt werden."
+msgstr "Deaktiviert werden unter „Stich“ und „Dokument“ nur Einstellungen gezeigt, die für die meisten Designs benötigt werden, der Stoff bestimmt den Rest. Eine Einstellung, die geändert wurde, wird weiterhin angezeigt."
 
 #: src/studio/settings.rs
 msgid "More, at the bottom of a panel, has the rest. The Compact layout always keeps its less used settings there."
-msgstr "Aktiviert werden alle Einstellungen gezeigt."
+msgstr "„Mehr“ unten in einem Bedienfeld zeigt die übrigen. In der kompakten Anordnung liegen selten genutzte Einstellungen immer dort."
 
 #: src/studio/settings.rs
 msgid "Appearance"
