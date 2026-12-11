@@ -1110,6 +1110,12 @@ mod tests {
     #[test]
     fn windows_installer_offers_every_language() {
         let iss = std::fs::read_to_string(root().join("packaging/windows/installer.iss")).unwrap();
+        // Each install offers Windows' own language first, not the last
+        // install's (which 0.1.20 could have got wrong).
+        assert!(
+            iss.lines().any(|l| l.trim() == "UsePreviousLanguage=no"),
+            "packaging/windows/installer.iss: needs UsePreviousLanguage=no"
+        );
         for code in std::iter::once("en").chain(LANGUAGES.iter().map(|l| l.code)) {
             assert!(
                 iss.contains(&format!("Name: \"{code}\"; MessagesFile:")),

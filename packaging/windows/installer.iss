@@ -66,6 +66,10 @@ OutputBaseFilename={#OutputName}
 ; code ZigZag uses for it.
 ShowLanguageDialog=yes
 LanguageDetectionMethod=uilanguage
+; Every install starts from Windows' own language, not the one the last
+; install was run in: 0.1.20 could install as Chinese on English Windows,
+; and an update would otherwise keep offering Chinese.
+UsePreviousLanguage=no
 
 [Languages]
 ; Inno Setup's own text for each, then ZigZag's (messages\*.isl: UTF-8 with

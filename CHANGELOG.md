@@ -161,7 +161,9 @@
 - Linux: the download has a menu entry, an AppStream listing and the
   app's icons, and a file opened from the file manager opens.
 - Windows: the installer's Simplified Chinese is listed as 简体中文, no
-  longer as a second English that could set ZigZag to Chinese.
+  longer as a second English that could set ZigZag to Chinese. An update
+  offers Windows' own language again, not the one the last install was
+  run in, so one that came up in Chinese is put right by updating.
 - The Density Map no longer takes half a gigabyte for a stray stitch far
   from the design.
 - For web projects: the web package also has the engine app.zigzag.diy
