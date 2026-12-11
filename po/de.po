@@ -1,6 +1,4 @@
 # ZigZag in Deutsch (German).
-# First drafted by Claude, to be checked by someone whose language it is:
-# a translation that's been checked can lose this line.
 msgid ""
 msgstr ""
 "Language: de\n"
@@ -17,7 +15,7 @@ msgstr "Neu"
 
 #: src/studio/commands.rs
 msgid "Open…"
-msgstr "Öffnen …"
+msgstr "Öffnen…"
 
 #: src/studio/commands.rs
 msgid "Open Recent"
@@ -29,15 +27,15 @@ msgstr "Menü leeren"
 
 #: src/studio/commands.rs
 msgid "Browse…"
-msgstr "Durchsuchen …"
+msgstr "Durchsuchen…"
 
 #: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Place…"
-msgstr "Platzieren …"
+msgstr "Platzieren…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
-msgstr "Referenzbild importieren …"
+msgstr "Referenzbild importieren…"
 
 #: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
 msgid "Close"
@@ -49,11 +47,11 @@ msgstr "Speichern"
 
 #: src/studio/commands.rs
 msgid "Save As…"
-msgstr "Speichern unter …"
+msgstr "Speichern unter…"
 
 #: src/studio/commands.rs
 msgid "Open from Cloud…"
-msgstr "Aus Cloud öffnen …"
+msgstr "Aus Cloud öffnen…"
 
 #: src/studio/commands.rs
 msgid "Save to Cloud"
@@ -61,7 +59,7 @@ msgstr "In Cloud sichern"
 
 #: src/studio/commands.rs
 msgid "Share…"
-msgstr "Teilen …"
+msgstr "Teilen…"
 
 #: src/studio/commands.rs src/studio/personalise.rs src/studio/share.rs
 msgid "Export"
@@ -69,7 +67,7 @@ msgstr "Exportieren"
 
 #: src/studio/commands.rs
 msgid "Your Machine…"
-msgstr "Deine Maschine …"
+msgstr "Deine Maschine…"
 
 #: src/studio/commands.rs
 msgid "PES (Brother, Baby Lock: PE800, PE900, Skitch USB)"
@@ -101,23 +99,23 @@ msgstr "PEN (Brother Skitch über Bluetooth)"
 
 #: src/studio/commands.rs
 msgid "Production Worksheet (HTML)…"
-msgstr "Arbeitsblatt (HTML) …"
+msgstr "Arbeitsblatt (HTML)…"
 
 #: src/studio/commands.rs
 msgid "Export All Formats…"
-msgstr "Alle Formate exportieren …"
+msgstr "Alle Formate exportieren…"
 
 #: src/studio/commands.rs
 msgid "Export Names…"
-msgstr "Namen exportieren …"
+msgstr "Namen exportieren…"
 
 #: src/studio/commands.rs
 msgid "Print Worksheet…"
-msgstr "Arbeitsblatt drucken …"
+msgstr "Arbeitsblatt drucken…"
 
 #: src/studio/commands.rs
 msgid "Send to Machine…"
-msgstr "An Maschine senden …"
+msgstr "An Maschine senden…"
 
 #: src/studio/commands.rs
 msgid "Edit"
@@ -189,7 +187,7 @@ msgstr "Grafik neu färben…"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Keyboard Shortcuts…"
-msgstr "Tastenkürzel …"
+msgstr "Tastenkürzel…"
 
 #: src/studio/commands.rs
 msgid "Object"
@@ -261,7 +259,7 @@ msgstr "Drehen-Werkzeug"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
-msgstr "Drehen …"
+msgstr "Drehen…"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/reference_images.rs
 msgid "Flip Horizontal"
@@ -333,7 +331,7 @@ msgstr "Pfad"
 
 #: src/studio/commands.rs
 msgid "Offset Path…"
-msgstr "Pfad verschieben …"
+msgstr "Pfad verschieben…"
 
 #: src/studio/commands.rs src/studio/dock.rs
 msgid "Add Outline"
@@ -357,11 +355,11 @@ msgstr "Zusammengesetzten Pfad zurückwandeln"
 
 #: src/studio/commands.rs
 msgid "Simplify…"
-msgstr "Vereinfachen …"
+msgstr "Vereinfachen…"
 
 #: src/studio/commands.rs src/studio/taskbar.rs
 msgid "Round Corners…"
-msgstr "Ecken abrunden …"
+msgstr "Ecken abrunden…"
 
 #: src/studio/commands.rs
 msgid "Reverse Direction"
@@ -369,7 +367,7 @@ msgstr "Richtung umkehren"
 
 #: src/studio/commands.rs
 msgid "Clean Up…"
-msgstr "Aufräumen …"
+msgstr "Aufräumen…"
 
 #: src/studio/commands.rs
 msgid "Pathfinder"
@@ -425,31 +423,31 @@ msgstr "Verzerren und transformieren"
 
 #: src/studio/commands.rs
 msgid "Free Distort…"
-msgstr "Frei verzerren …"
+msgstr "Frei verzerren…"
 
 #: src/studio/commands.rs
 msgid "Pucker & Bloat…"
-msgstr "Zusammenziehen und aufblasen …"
+msgstr "Zusammenziehen und aufblasen…"
 
 #: src/studio/commands.rs
 msgid "Roughen…"
-msgstr "Aufrauen …"
+msgstr "Aufrauen…"
 
 #: src/studio/commands.rs
 msgid "Transform…"
-msgstr "Transformieren …"
+msgstr "Transformieren…"
 
 #: src/studio/commands.rs
 msgid "Tweak…"
-msgstr "Tweak …"
+msgstr "Tweak…"
 
 #: src/studio/commands.rs
 msgid "Twist…"
-msgstr "Wirbel …"
+msgstr "Wirbel…"
 
 #: src/studio/commands.rs
 msgid "Zig Zag…"
-msgstr "Zickzack …"
+msgstr "Zickzack…"
 
 #: src/studio/commands.rs src/studio/distort.rs
 msgid "Remove Effect"
@@ -505,7 +503,7 @@ msgstr "Fadenweg entfernen"
 
 #: src/studio/commands.rs
 msgid "Simplify Design…"
-msgstr "Design vereinfachen …"
+msgstr "Design vereinfachen…"
 
 #: src/studio/commands.rs
 msgid "Fix Issues"
@@ -513,7 +511,7 @@ msgstr "Probleme beheben"
 
 #: src/studio/commands.rs
 msgid "Test Swatches…"
-msgstr "Stichproben …"
+msgstr "Stichproben…"
 
 #: src/studio/commands.rs
 msgid "Type"
@@ -521,7 +519,7 @@ msgstr "Schrift"
 
 #: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Add Text…"
-msgstr "Text hinzufügen …"
+msgstr "Text hinzufügen…"
 
 #: src/studio/commands.rs
 msgid "Type on a Path"
@@ -693,7 +691,7 @@ msgstr "Bedienfelder zurücksetzen"
 
 #: src/studio/commands.rs
 msgid "Ask Agent…"
-msgstr "Agent fragen …"
+msgstr "Agent fragen…"
 
 #: src/studio/commands.rs
 msgid "Next Document"
@@ -761,11 +759,11 @@ msgstr "ZigZag auf GitHub"
 
 #: src/studio/commands.rs
 msgid "Report an Issue…"
-msgstr "Problem melden …"
+msgstr "Problem melden…"
 
 #: src/studio/commands.rs
 msgid "Contact Support…"
-msgstr "Support kontaktieren …"
+msgstr "Support kontaktieren…"
 
 #: src/studio/commands.rs
 msgid "Show Crash Logs"
@@ -777,11 +775,11 @@ msgstr "Über ZigZag"
 
 #: src/studio/commands.rs
 msgid "Check for Updates…"
-msgstr "Nach Updates suchen …"
+msgstr "Nach Updates suchen…"
 
 #: src/studio/commands.rs
 msgid "Settings…"
-msgstr "Einstellungen …"
+msgstr "Einstellungen…"
 
 #: src/studio/commands.rs src/studio/update.rs
 msgid "Quit ZigZag"
@@ -1405,7 +1403,7 @@ msgstr "Ein rundes Camp-Abzeichen mit einer Kiefer"
 
 #: src/studio/agent.rs
 msgid "A cat curled up asleep, for a pocket"
-msgstr "Eine zusammengerollt schlafende Katze, für eine Tasche"
+msgstr "Eine zusammengerollte, schlafende Katze, für eine Tasche"
 
 #: src/studio/agent.rs
 msgid "A wildflower bouquet tied with a ribbon"
@@ -3205,7 +3203,7 @@ msgstr "Nichts angekommen? Sieh im Spam-Ordner nach und prüfe, ob die Adresse r
 
 #: src/studio/account.rs
 msgid "Talking to zigzag.diy…"
-msgstr "Verbinde mit zigzag.diy …"
+msgstr "Verbinde mit zigzag.diy…"
 
 #: src/studio/agent.rs
 msgid "in Terminal"
@@ -3275,7 +3273,7 @@ msgstr "Öffnen"
 
 #: src/studio/agent.rs src/studio/teach.rs
 msgid "Video…"
-msgstr "Video …"
+msgstr "Video…"
 
 #: src/studio/agent.rs
 msgid "Kept it as it is."
@@ -3526,7 +3524,7 @@ msgstr "Speichern"
 
 #: src/studio/agent.rs
 msgid "Waiting for the stitches, then asking the agent…"
-msgstr "Wartet auf die Stiche, dann wird der Agent gefragt …"
+msgstr "Wartet auf die Stiche, dann wird der Agent gefragt…"
 
 #: src/studio/agent.rs src/studio/dock.rs
 msgid "Turn Off AI Features"
@@ -3564,7 +3562,7 @@ msgstr "Bild entfernen"
 
 #: src/studio/agent.rs
 msgid "Describe a design…"
-msgstr "Design beschreiben …"
+msgstr "Design beschreiben…"
 
 #: src/studio/agent.rs
 msgid "Prompt"
@@ -3728,11 +3726,11 @@ msgstr "{maker} · {account}-Konto"
 
 #: src/studio/agent.rs
 msgid "Checking the code…"
-msgstr "Code wird geprüft …"
+msgstr "Code wird geprüft…"
 
 #: src/studio/agent.rs
 msgid "Waiting for you in your browser…"
-msgstr "Warte auf dich in deinem Browser …"
+msgstr "Warte auf dich in deinem Browser…"
 
 #: src/studio/agent.rs
 msgid "Sign in to {agent}"
@@ -3816,11 +3814,11 @@ msgstr "Die Anmeldung wurde nicht abgeschlossen: {why}"
 
 #: src/studio/ai.rs
 msgid "Off, everything for AI agents is hidden, any at work stop, and none can connect. Your chats and agent settings are kept."
-msgstr "Wenn aus, ist alles für KI-Agenten ausgeblendet, arbeitende Agenten werden gestoppt und keiner kann sich verbinden. Deine Chats und Agent-Einstellungen bleiben erhalten."
+msgstr "Wenn deaktiviert, ist alles für KI-Agenten ausgeblendet, arbeitende Agenten werden gestoppt und keiner kann sich verbinden. Deine Chats und Agent-Einstellungen bleiben erhalten."
 
 #: src/studio/ai.rs
 msgid "AI features are off. Turn them on in Settings › General."
-msgstr "KI-Funktionen sind aus. Einschalten unter Einstellungen › Allgemein."
+msgstr "KI-Funktionen sind deaktiviert. Aktivieren unter Einstellungen › Allgemein."
 
 #: src/studio/ai.rs
 msgid "MCP server couldn't start on port {port}: {error}"
@@ -3984,7 +3982,7 @@ msgstr "{file} konnte nicht platziert werden: {error}"
 
 #: src/studio/app.rs
 msgid "Downloading {name}…"
-msgstr "{name} wird geladen …"
+msgstr "{name} wird geladen…"
 
 #: src/studio/app.rs
 msgid "Couldn't attach {file}."
@@ -4108,7 +4106,7 @@ msgstr "Übergeordneter Ordner"
 
 #: src/studio/browse.rs
 msgid "Choose Folder…"
-msgstr "Ordner wählen …"
+msgstr "Ordner wählen…"
 
 #: src/studio/browse.rs
 msgid "Choose a folder to see the embroidery files in it."
@@ -4116,7 +4114,7 @@ msgstr "Wähle einen Ordner, um die Stickdateien darin zu sehen."
 
 #: src/studio/browse.rs
 msgid "Looking in the folder…"
-msgstr "Ordner wird gelesen …"
+msgstr "Ordner wird gelesen…"
 
 #: src/studio/browse.rs
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
@@ -4415,7 +4413,7 @@ msgstr "~{minutes} Min."
 
 #: src/studio/chrome.rs
 msgid "Updating stitches…"
-msgstr "Aktualisiert Stiche …"
+msgstr "Aktualisiert Stiche…"
 
 #: src/studio/chrome.rs
 msgid "Estimate at {spm} stitches/min. Planned in {ms} ms."
@@ -4515,7 +4513,7 @@ msgstr "Vorschaustoff"
 
 #: src/studio/cloth_view.rs
 msgid "The fabric to preview on, in that color (saved with the design; doesn't change the stitches)"
-msgstr "Der Stoff für die Vorschau, in dieser Farbe (wird mit dem Design gespeichert; ändert die Stiche nicht)"
+msgstr "Stofffarbe für die Vorschau (wird mit dem Design gespeichert; ändert die Sticke nicht)"
 
 #: src/studio/commands.rs src/studio/tabs.rs
 msgid "New document."
@@ -4583,7 +4581,7 @@ msgstr "Es hat ein kurzes Protokoll darüber angelegt, was schiefging. Eine Meld
 
 #: src/studio/crash.rs
 msgid "Report on GitHub…"
-msgstr "Auf GitHub melden …"
+msgstr "Auf GitHub melden…"
 
 #: src/studio/crash.rs
 msgid "Not Now"
@@ -4866,7 +4864,7 @@ msgstr "Automatisch anpassen"
 
 #: src/studio/dock.rs
 msgid "Keep the stitch types to one row: those that don't fit are behind …. Off: they all show, on more rows."
-msgstr "Die Sticharten in einer Zeile halten: was nicht passt, liegt hinter …. Aus: alle werden gezeigt, in mehreren Zeilen."
+msgstr "Die Sticharten in einer Zeile halten: was nicht passt, liegt hinter…. Aus: alle werden gezeigt, in mehreren Zeilen."
 
 #: src/studio/dock.rs
 msgid "Convert Threads…"
@@ -5172,11 +5170,11 @@ msgstr "Später sticken"
 
 #: src/studio/dock.rs
 msgid "Cap order"
-msgstr "Kappen-Reihenfolge"
+msgstr "Kappenreihenfolge"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rsCap order decides the sequence (Document panel): nothing to drag to.Cap order decides the sequence (Document panel): nothing to drag to.
 msgid "Cap order decides the sequence (Document panel): nothing to drag to."
-msgstr "Die Kappen-Reihenfolge bestimmt die Abfolge (Bedienfeld Dokument): Ziehen ist nicht möglich."
+msgstr "Die Kappenreihenfolge bestimmt die Abfolge (Bedienfeld Dokument). Kein manuelles Ziehen/Umsortieren."
 
 #: src/studio/dock.rs
 msgid "{n} color block"
@@ -5398,7 +5396,7 @@ msgstr "Längster Stich in einer Reihe"
 
 #: src/studio/dock.rs
 msgid "Pull comp."
-msgstr "Zugausgl."
+msgstr "Zugausgleich"
 
 #: src/studio/dock.rs
 msgid "Extends rows at the edges to counter fabric pulling in"
@@ -5735,7 +5733,7 @@ msgstr "+ Streifen"
 
 #: src/studio/dock.rs
 msgid "The stripes repeat mirrored: a b c b a b c…"
-msgstr "Die Streifen wiederholen sich gespiegelt: a b c b a b c …"
+msgstr "Die Streifen wiederholen sich gespiegelt: a b c b a b c…"
 
 #: src/studio/dock.rs
 msgid "Row spacing within each stripe"
@@ -5881,7 +5879,7 @@ msgstr "Über Füllstich sticken"
 
 #: src/studio/dock.rs
 msgid "Where the thread can't get from one part of an object to the next out of sight (under stitches still to come, or under what's sewn on top): off, it's cut; on, it's sewn over the fill already there. On saves cuts, and the running stitch shows on top of the fill."
-msgstr "Wo der Faden nicht unsichtbar von einem Teil eines Objekts zum nächsten kommt (unter noch folgenden Stichen oder unter dem, was darüber gestickt wird): Aus wird geschnitten; an wird über den vorhandenen Füllstich gestickt. An spart Fadenschnitte, und der Geradstich ist auf dem Füllstich zu sehen."
+msgstr "Wo der Faden nicht unsichtbar von einem Teil eines Objekts zum nächsten kommt (unter noch folgenden Stichen oder unter dem, was darüber gestickt wird). Deaktiviert: wird geschnitten; Aktiviert: wird über den vorhandenen Füllstich gestickt. Aktiviert spart Fadenschnitte, und der Geradstich ist auf dem Füllstich zu sehen."
 
 #: src/studio/dock.rs
 msgid "Preview on"
@@ -5983,7 +5981,7 @@ msgstr "{file} konnte nicht exportiert werden: {error}"
 
 #: src/studio/export_all.rs
 msgid "Exporting every format to {file}…"
-msgstr "Alle Formate werden nach {file} exportiert …"
+msgstr "Alle Formate werden nach {file} exportiert…"
 
 #: src/studio/export_all.rs
 msgid "it stopped before it was done"
@@ -6005,15 +6003,15 @@ msgstr "{file} exportiert"
 
 #: src/studio/flyout.rs src/studio/teach.rs
 msgid "{tool} Tool"
-msgstr "{tool}-Werkzeug"
+msgstr "{tool}"
 
 #: src/studio/flyout.rs
 msgid "{tool} · hold or right-click for the group"
-msgstr "{tool} · gedrückt halten oder rechtsklicken für die Gruppe"
+msgstr "{tool} · gedrückt halten oder rechtsklicken um das Menü zu erweitern"
 
 #: src/studio/flyout.rs
 msgid "{tool} ({key}) · hold or right-click for the group"
-msgstr "{tool} ({key}) · gedrückt halten oder rechtsklicken für die Gruppe"
+msgstr "{tool} ({key}) · gedrückt halten oder rechtsklicken um das Menü zu erweitern"
 
 #: src/studio/flyout.rs
 msgid "Tear Off"
@@ -6041,7 +6039,7 @@ msgstr "ZigZag kann es nicht als Schrift lesen"
 
 #: src/studio/fonts.rs
 msgid "Downloading the font {font}…"
-msgstr "Schrift {font} wird geladen …"
+msgstr "Schrift {font} wird geladen…"
 
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
@@ -6758,7 +6756,7 @@ msgstr "{name} ist bereits offen."
 
 #: src/studio/library.rs
 msgid "Opening {name}…"
-msgstr "{name} wird geöffnet …"
+msgstr "{name} wird geöffnet…"
 
 #: src/studio/library.rs
 msgid "Opened theirs. Yours is kept beside it as {file}."
@@ -6790,11 +6788,11 @@ msgstr "Kostenlos mit einem zigzag.diy-Konto: {size} für deine Designs, zum Öf
 
 #: src/studio/library.rs
 msgid "Sign In…"
-msgstr "Anmelden …"
+msgstr "Anmelden…"
 
 #: src/studio/library.rs
 msgid "Getting your designs…"
-msgstr "Lade deine Designs …"
+msgstr "Lade deine Designs…"
 
 #: src/studio/library.rs
 msgid "Nothing here yet. Save to Cloud puts the design in front here, to open anywhere you're signed in."
@@ -6802,7 +6800,7 @@ msgstr "Noch nichts hier. „In Cloud sichern“ legt das vordere Design hier ab
 
 #: src/studio/library.rs
 msgid "Delete from Cloud…"
-msgstr "Aus Cloud löschen …"
+msgstr "Aus Cloud löschen…"
 
 #: src/studio/library.rs
 msgid "{account} · {used} of {quota} used"
@@ -6826,7 +6824,7 @@ msgstr "Es wird von zigzag.diy entfernt, mit seinen früheren Versionen und jede
 
 #: src/studio/library.rs
 msgid "Delete “{name}” from the cloud…"
-msgstr "„{name}“ aus der Cloud löschen …"
+msgstr "„{name}“ aus der Cloud löschen…"
 
 #: src/studio/library.rs
 msgid "This design was changed on another computer"
@@ -6992,7 +6990,7 @@ msgstr "{doing} hat nicht funktioniert: {error}"
 
 #: src/studio/machine_export.rs
 msgid "{format} ({machine})…"
-msgstr "{format} ({machine}) …"
+msgstr "{format} ({machine})…"
 
 #: src/studio/machines.rs
 msgid "Your machines"
@@ -7044,7 +7042,7 @@ msgstr "Beliebige Maschine"
 
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Machine Settings…"
-msgstr "Maschineneinstellungen …"
+msgstr "Maschineneinstellungen…"
 
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
@@ -7464,7 +7462,7 @@ msgstr "Namen"
 
 #: src/studio/personalise.rs
 msgid "Open CSV…"
-msgstr "CSV öffnen …"
+msgstr "CSV öffnen…"
 
 #: src/studio/personalise.rs
 msgid "{n} name"
@@ -7490,7 +7488,7 @@ msgstr "Ordner"
 
 #: src/studio/personalise.rs src/studio/settings.rs
 msgid "Choose…"
-msgstr "Wählen …"
+msgstr "Wählen…"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7506,7 +7504,7 @@ msgstr "Namen (CSV oder Text)"
 
 #: src/studio/personalise.rs
 msgid "Stitching the preview…"
-msgstr "Vorschau wird gestickt …"
+msgstr "Vorschau wird gestickt…"
 
 #: src/studio/personalise.rs
 msgid "The widest name shows here"
@@ -7692,7 +7690,7 @@ msgstr "Melde dich unter Konto an, um Agenten hereinzulassen"
 
 #: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Connecting…"
-msgstr "Verbinde …"
+msgstr "Verbinde…"
 
 #: src/studio/remote.rs
 msgid "Can't reach zigzag.diy ({error}). Trying again."
@@ -7732,7 +7730,7 @@ msgstr "Notiz entfernen"
 
 #: src/studio/review.rs
 msgid "Add a comment…"
-msgstr "Kommentar hinzufügen …"
+msgstr "Kommentar hinzufügen…"
 
 #: src/studio/review.rs
 msgid "Compare {n} Version"
@@ -7854,11 +7852,11 @@ msgstr "{version} wird verwendet."
 
 #: src/studio/review.rs
 msgid "Making {letter}…"
-msgstr "Erstellt {letter} …"
+msgstr "Erstellt {letter}…"
 
 #: src/studio/review.rs
 msgid "Being made…"
-msgstr "Entsteht …"
+msgstr "Entsteht…"
 
 #: src/studio/review.rs
 msgid "Keep Original"
@@ -7982,7 +7980,7 @@ msgstr "Agenten"
 
 #: src/studio/settings.rs
 msgid "Looking…"
-msgstr "Wird geladen …"
+msgstr "Wird geladen…"
 
 #: src/studio/settings.rs
 msgid "No agents yet"
@@ -8046,7 +8044,7 @@ msgstr "Diese Maschine aus deinen Maschinen entfernen. Designs, die für sie ein
 
 #: src/studio/settings.rs
 msgid "Add Machine…"
-msgstr "Maschine hinzufügen …"
+msgstr "Maschine hinzufügen…"
 
 #: src/studio/settings.rs
 msgid "Add a machine: one ZigZag knows, or one of your own"
@@ -8054,7 +8052,7 @@ msgstr "Eine Maschine hinzufügen: eine, die ZigZag kennt, oder eine eigene"
 
 #: src/studio/settings.rs
 msgid "Custom Machine…"
-msgstr "Eigene Maschine …"
+msgstr "Eigene Maschine…"
 
 #: src/studio/settings.rs
 msgid "One of your own, starting with this document's hoop"
@@ -8216,11 +8214,11 @@ msgstr "Erweiterte Einstellungen anzeigen"
 
 #: src/studio/settings.rs
 msgid "Off, the Stitch and Document panels show the few settings most designs need, and the fabric sets the rest. A setting that's been changed still shows."
-msgstr "Aus zeigen die Bedienfelder „Stich“ und „Dokument“ nur die wenigen Einstellungen, die die meisten Designs brauchen; den Rest bestimmt der Stoff. Eine geänderte Einstellung bleibt sichtbar."
+msgstr "Deaktiviert werden unter „Stich“ und „Dokument“ nur Einstellungen gezeigt, die für die meisten Designs benötigt werden, der Stoff bestimmt den Rest. Eine Einstellung, die geändert wurde, wird weiterhin angezeigt."
 
 #: src/studio/settings.rs
 msgid "More, at the bottom of a panel, has the rest. The Compact layout always keeps its less used settings there."
-msgstr "„Mehr“ unten in einem Bedienfeld zeigt die übrigen. In der kompakten Anordnung sind selten genutzte Einstellungen immer dort."
+msgstr "„Mehr“ unten in einem Bedienfeld zeigt die übrigen. In der kompakten Anordnung liegen selten genutzte Einstellungen immer dort."
 
 #: src/studio/settings.rs
 msgid "Appearance"
@@ -8244,11 +8242,11 @@ msgstr "Wie groß alles im Fenster dargestellt wird"
 
 #: src/studio/settings.rs
 msgid "Shown at {size}%, the most this display has room for. Panels, text, buttons and the handles on the canvas; your design stays the size it is."
-msgstr "Angezeigt mit {size} %, dem Größten, wofür dieser Bildschirm reicht. Bedienfelder, Text, Schaltflächen und die Griffe auf der Arbeitsfläche; dein Design behält seine Größe."
+msgstr "Angezeigt mit {size} %, dem Größten, wofür dieser Bildschirm reicht. Bedienfelder, Text, Schaltflächen und die Griffe auf der Arbeitsfläche. Die Größe des Designs ist davon unabhängig."
 
 #: src/studio/settings.rs
 msgid "Panels, text, buttons and the handles on the canvas. Your design stays the size it is."
-msgstr "Bedienfelder, Text, Schaltflächen und die Griffe auf der Arbeitsfläche. Dein Design behält seine Größe."
+msgstr "Bedienfelder, Text, Schaltflächen und die Griffe auf der Arbeitsfläche. Die Größe des Designs ist davon unabhängig."
 
 #: src/studio/settings.rs
 msgid "Standard"
@@ -8288,7 +8286,7 @@ msgstr "Funktionen"
 
 #: src/studio/settings.rs
 msgid "Use AI features"
-msgstr "KI-Funktionen verwenden"
+msgstr "KI-Funktionen aktivieren"
 
 #: src/studio/settings.rs
 msgid "Performance"
@@ -8344,7 +8342,7 @@ msgstr "Fragt GitHub nach der neuesten Version von ZigZag, beim Öffnen und einm
 
 #: src/studio/settings.rs
 msgid "Download updates so they're ready"
-msgstr "Updates laden, damit sie bereitstehen"
+msgstr "Updates herunterladen sobald sie bereitstehen"
 
 #: src/studio/settings.rs
 msgid "Downloads an update that's found and checks it, without asking. Nothing changes until you choose Relaunch to Update. Off: the toolbar offers the update, and downloads it when you ask."
@@ -8424,7 +8422,7 @@ msgstr "Zurück zu Dokumente/ZigZag"
 
 #: src/studio/settings.rs
 msgid "Where agents put the files they save or export when you don't say where: the Agent panel's and those connected to the Agent Server."
-msgstr "Wohin Agenten die Dateien legen, die sie speichern oder exportieren, wenn du keinen Ort nennst: der Agent im Agent-Bedienfeld und die über den Agent-Server verbundenen."
+msgstr "Wohin Agenten die Dateien legen, die sie speichern oder exportieren. Wenn du keinen Ort nennst: der Agent im Agent-Bedienfeld und die über den Agent-Server verbundenen."
 
 #: src/studio/settings.rs
 msgid "Agent Server"
@@ -8505,7 +8503,7 @@ msgstr "Halte das Fadenende beim Start leicht fest. Drücke nach 5 oder 6 Stiche
 
 #: src/studio/sew.rs
 msgid "Looking for the Skitch…"
-msgstr "Suche die Skitch …"
+msgstr "Suche die Skitch…"
 
 #: src/studio/sew.rs
 msgid "Connection lost"
@@ -8649,7 +8647,7 @@ msgstr "Schalte die Maschine ein."
 
 #: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Sending…"
-msgstr "Sendet …"
+msgstr "Sendet…"
 
 #: src/studio/sew.rs
 msgid "Send the design"
@@ -8713,7 +8711,7 @@ msgstr "Um den Probelauf zu starten."
 
 #: src/studio/sew.rs
 msgid "Trial run…"
-msgstr "Probelauf …"
+msgstr "Probelauf…"
 
 #: src/studio/sew.rs
 msgid "Check the needle clears the frame's magnets, seams and the brim."
@@ -9010,8 +9008,12 @@ msgid "Keep"
 msgstr "Behalten"
 
 #: src/studio/share.rs
-msgid "The design's page"
-msgstr "Die Seite des Designs"
+msgid "Sharing…"
+msgstr "Teile…"
+
+#: src/studio/share.rs
+msgid "Not shared yet."
+msgstr "Noch nicht geteilt."
 
 #: src/studio/share.rs
 msgid "Saving…"
@@ -9219,7 +9221,7 @@ msgstr "Keine passenden Befehle."
 
 #: src/studio/shortcuts.rs
 msgid "Type keys…"
-msgstr "Tasten drücken …"
+msgstr "Tasten drücken…"
 
 #: src/studio/shortcuts.rs
 msgid "Copy and Paste keys are the system's."
@@ -9805,7 +9807,7 @@ msgstr "Punkte bearbeiten (Direktauswahl, A)"
 
 #: src/studio/taskbar.rs
 msgid "Simplify… (fewer points, smoother curves)"
-msgstr "Vereinfachen … (weniger Punkte, glattere Kurven)"
+msgstr "Vereinfachen… (weniger Punkte, glattere Kurven)"
 
 #: src/studio/taskbar.rs
 msgid "Unite into one shape (Pathfinder)"
@@ -9926,7 +9928,7 @@ msgstr "Noch etwa {n} Minuten"
 
 #: src/studio/teach/unseen.rs
 msgid "Making the lesson's video…"
-msgstr "Das Video der Lektion wird erstellt …"
+msgstr "Das Video der Lektion wird erstellt…"
 
 #: src/studio/teach.rs src/studio/teach/unseen.rs
 msgid "The lesson's video wasn't saved."
@@ -10051,7 +10053,7 @@ msgstr "Mehr"
 
 #: src/studio/teach.rs
 msgid "Saving the lesson's video…"
-msgstr "Video der Lektion wird gespeichert …"
+msgstr "Video der Lektion wird gespeichert…"
 
 #: src/studio/teach.rs
 msgid "{kind} is its stitch type already. Clicking it again would turn its stitching off."
@@ -10080,7 +10082,7 @@ msgstr "Sie läuft von Anfang an. Esc bricht ab, ohne zu speichern."
 
 #: src/studio/teach.rs
 msgid "That step didn't work. {agent} is finding another way to show it…"
-msgstr "Der Schritt hat nicht geklappt. {agent} sucht einen anderen Weg, ihn zu zeigen …"
+msgstr "Der Schritt hat nicht geklappt. {agent} sucht einen anderen Weg, ihn zu zeigen…"
 
 #: src/studio/teach.rs
 msgid "The teacher couldn't show this step."
@@ -10088,7 +10090,7 @@ msgstr "Der Lehrer konnte diesen Schritt nicht zeigen."
 
 #: src/studio/teach.rs
 msgid "That part is shown. {agent} is still working…"
-msgstr "Dieser Teil ist gezeigt. {agent} arbeitet noch …"
+msgstr "Dieser Teil ist gezeigt. {agent} arbeitet noch…"
 
 #: src/studio/teach.rs
 msgid "That's the whole lesson."
@@ -10352,12 +10354,16 @@ msgid "One thread in rows across the photo: wide where it's dark, a single line 
 msgstr "Ein Garn in Reihen über das Foto: breit, wo es dunkel ist, eine einzelne Linie, wo es hell ist. Ändere die Größe oder diese Einstellungen im Bereich „Stich“, und es wird neu gestickt."
 
 #: src/studio/trace_ui.rs
+msgid "Reading {file}…"
+msgstr "Lese {file}…"
+
+#: src/studio/trace_ui.rs
 msgid "Pasted image"
 msgstr "Eingefügtes Bild"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing {file}…"
-msgstr "Zeichnet {file} nach …"
+msgstr "Zeichnet {file} nach…"
 
 #: src/studio/trace_ui.rs
 msgid "couldn't draw the preview"
@@ -10399,7 +10405,7 @@ msgstr[1] "{n} Garnwechsel"
 
 #: src/studio/trace_ui.rs
 msgid "Tracing…"
-msgstr "Zeichnet nach …"
+msgstr "Zeichnet nach…"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
@@ -10643,7 +10649,7 @@ msgstr "Das Update wird geladen. ZigZag bleibt, wie es ist, bis du neu startest.
 
 #: src/studio/update.rs
 msgid "Checking…"
-msgstr "Prüft …"
+msgstr "Prüft…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -10683,7 +10689,7 @@ msgstr "ZigZag {version} (du hast {current}): Neuigkeiten und mehr"
 
 #: src/studio/update.rs
 msgid "What's New in {version}…"
-msgstr "Neu in {version} …"
+msgstr "Neu in {version}…"
 
 #: src/studio/update.rs
 msgid "Manual Download"
@@ -10735,7 +10741,7 @@ msgstr "Setzt die Version, die du vorher hattest, wieder an die Stelle dieser un
 
 #: src/studio/update.rs
 msgid "Looking for updates…"
-msgstr "Suche nach Updates …"
+msgstr "Suche nach Updates…"
 
 #: src/studio/update.rs
 msgid "Asking GitHub for ZigZag's latest release."
@@ -10751,7 +10757,7 @@ msgstr "{version} ist die neueste Version."
 
 #: src/studio/update.rs
 msgid "Going back to ZigZag {version}…"
-msgstr "Zurück zu ZigZag {version} …"
+msgstr "Zurück zu ZigZag {version}…"
 
 #: src/studio/update.rs
 msgid "Checking it and putting it in place. ZigZag will reopen."
@@ -10799,15 +10805,15 @@ msgstr "Du hast {version}. Das Update ist geladen und geprüft."
 
 #: src/studio/update.rs
 msgid "Downloading ZigZag {version}…"
-msgstr "ZigZag {version} wird geladen …"
+msgstr "ZigZag {version} wird geladen…"
 
 #: src/studio/update.rs
 msgid "Installing ZigZag {version}…"
-msgstr "ZigZag {version} wird installiert …"
+msgstr "ZigZag {version} wird installiert…"
 
 #: src/studio/update.rs
 msgid "Reopening ZigZag…"
-msgstr "Öffnet ZigZag neu …"
+msgstr "Öffnet ZigZag neu…"
 
 #: src/studio/update.rs
 msgid "ZigZag {version} is in place"
@@ -11095,7 +11101,7 @@ msgstr "{thread} · {stitches} · {times}-mal gestickt"
 
 #: src/studio/wlan.rs
 msgid "Sending to another machine…"
-msgstr "Sendet an eine andere Maschine …"
+msgstr "Sendet an eine andere Maschine…"
 
 #: src/studio/wlan.rs
 msgid "Sent. Click to send it again"
@@ -11147,7 +11153,7 @@ msgstr "Maschine hinzufügen"
 
 #: src/studio/wlan.rs
 msgid "Asking {host}…"
-msgstr "Frage {host} …"
+msgstr "Frage {host}…"
 
 #: src/studio/wlan.rs
 msgid "A machine not found by itself, added by the address it shows in its Settings, under Wireless LAN › Others."
@@ -11185,11 +11191,11 @@ msgstr[1] "{n} entfernte Maschinen zeigen"
 
 #: src/studio/wlan.rs
 msgid "Sending {file}…"
-msgstr "Sendet {file} …"
+msgstr "Sendet {file}…"
 
 #: src/studio/wlan.rs
 msgid "A machine asleep can take a little while to answer."
-msgstr "Eine schlafende Maschine braucht etwas, bis sie antwortet."
+msgstr "Eine Maschine im Standby braucht etwas, bis sie antwortet."
 
 #: src/studio/wlan.rs
 msgid "Sent to {machine}"
@@ -11233,7 +11239,7 @@ msgstr "Ausgeworfen: Du kannst das Kabel abziehen."
 
 #: src/studio/wlan.rs
 msgid "Ejecting…"
-msgstr "Wirft aus …"
+msgstr "Wirft aus…"
 
 #: src/studio/wlan.rs
 msgid "Eject"
