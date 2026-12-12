@@ -21,6 +21,11 @@ const LINE_HIT: f32 = 10.0;
 /// With Direct Selection, where the outline is there to take hold of too.
 const DIRECT_HANDLE_HIT: f32 = 8.0;
 const DIRECT_LINE_HIT: f32 = 6.0;
+/// On a touch screen, where a finger covers what it's after: the nearest
+/// of the lines within reach is the one meant.
+const TOUCH_HANDLE_HIT: f32 = 22.0;
+const TOUCH_LINE_HIT: f32 = 16.0;
+const TOUCH_DIRECT_HIT: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GuideHit {
@@ -504,10 +509,12 @@ impl Workspace {
         at: Pos2,
         slice: bool,
     ) -> Option<GuideHit> {
-        let (handle_hit, line_hit) = if matches!(self.tool, Tool::Direct | Tool::Select) {
-            (DIRECT_HANDLE_HIT, DIRECT_LINE_HIT)
-        } else {
-            (HANDLE_HIT, LINE_HIT)
+        let touch = self.window().touch;
+        let (handle_hit, line_hit) = match matches!(self.tool, Tool::Direct | Tool::Select) {
+            true if touch => (TOUCH_DIRECT_HIT, TOUCH_DIRECT_HIT),
+            true => (DIRECT_HANDLE_HIT, DIRECT_LINE_HIT),
+            false if touch => (TOUCH_HANDLE_HIT, TOUCH_LINE_HIT),
+            false => (HANDLE_HIT, LINE_HIT),
         };
         let own = lines(g, slice);
         let mut ends = Vec::new();
