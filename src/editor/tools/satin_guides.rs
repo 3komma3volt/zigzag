@@ -25,7 +25,8 @@ const DIRECT_LINE_HIT: f32 = 6.0;
 /// of the lines within reach is the one meant.
 const TOUCH_HANDLE_HIT: f32 = 22.0;
 const TOUCH_LINE_HIT: f32 = 16.0;
-const TOUCH_DIRECT_HIT: f32 = 12.0;
+const TOUCH_DIRECT_HANDLE_HIT: f32 = 18.0;
+const TOUCH_DIRECT_LINE_HIT: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GuideHit {
@@ -511,7 +512,7 @@ impl Workspace {
     ) -> Option<GuideHit> {
         let touch = self.window().touch;
         let (handle_hit, line_hit) = match matches!(self.tool, Tool::Direct | Tool::Select) {
-            true if touch => (TOUCH_DIRECT_HIT, TOUCH_DIRECT_HIT),
+            true if touch => (TOUCH_DIRECT_HANDLE_HIT, TOUCH_DIRECT_LINE_HIT),
             true => (DIRECT_HANDLE_HIT, DIRECT_LINE_HIT),
             false if touch => (TOUCH_HANDLE_HIT, TOUCH_LINE_HIT),
             false => (HANDLE_HIT, LINE_HIT),

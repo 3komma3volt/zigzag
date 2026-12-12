@@ -957,12 +957,17 @@ impl Workspace {
             if let Some(at) = self.corner_at(ed, q) {
                 return Hit::Corner(at);
             }
+            let anchor = bezier::hit_anchor(path, q, tol);
+            // (A finger reaches further, to a point and the handles close
+            // by it at once: the point, where it's the nearer.)
+            let nearer = anchor.filter(|_| self.window().touch).map(|(s, k)| (path[s].anchors[k].p - q).len());
             for (a, out) in self.shown_handles(path) {
-                if (handle_pos(path, a, out) - q).len() <= tol {
+                let d = (handle_pos(path, a, out) - q).len();
+                if d <= tol && nearer.is_none_or(|n| d <= n) {
                     return Hit::Handle(a, out);
                 }
             }
-            if let Some(a) = bezier::hit_anchor(path, q, tol) {
+            if let Some(a) = anchor {
                 return Hit::Anchor(a);
             }
             // (The middle of a connection's straight stretch: a point
