@@ -6316,6 +6316,17 @@ impl Studio {
             Mixed::of(&shapes[i], &rest, &f)
         };
         let guided_satin = self.ed.doc.shapes[i].satin_guides.is_some();
+        // (Its stitch directions: one satin's at a time.)
+        let directs = count == 1 && self.ws.selected_satin_guides(&self.ed) == Some(i);
+        let suggested = directs.then(|| self.ws.suggested_satin_guides(&self.ed, i)).flatten();
+        let stored = self.ed.doc.shapes[i].satin_guides.as_ref();
+        let line_count = suggested.as_deref().or(stored).map_or(0, |g| g.angle_lines.len());
+        let divided = stored.is_some_and(|g| !g.slice_lines.is_empty());
+        let resettable = stored.is_some_and(|g| {
+            divided || !g.angle_lines.is_empty() || g.unread.is_some() || g.invalid
+        });
+        let drawing = directs && self.ws.active_satin_guide_tool(&self.ed, i) == Some(false);
+        let mut direction = None;
         let pr = &mut self.ed.doc.shapes[i].params;
         let mut rows = |fm: &mut Form| match current {
             Kind::Fill => {
@@ -6666,6 +6677,35 @@ impl Studio {
             }
             Kind::Satin => {
                 if fm.basic() {
+                    if directs {
+                        fm.row(tr("Direction"), |ui, _| {
+                            // Keep Add Line in the same spot on every press. The
+                            // adjacent Angle tool places one at the pointer.
+                            let add = ui.button(tr("Add Line")).on_hover_text(tr(
+                                "Add a direction in the widest gap. Drag an end to tilt the line or its middle to move it.",
+                            ));
+                            if add.clicked() {
+                                direction = Some(true);
+                            }
+                            let tip = tr("Click the satin to place a line or drag across it to set the angle (G)");
+                            if icon_button(ui, Icon::Angle, tip, drawing, 22.0).clicked() {
+                                to_angle_tool = true;
+                            }
+                            if resettable {
+                                let (reset, tip) = if divided {
+                                    (tr("Clear All"), tr("Remove both directions and virtual divisions from this satin"))
+                                } else {
+                                    (tr("Reset"), tr("Restore automatic stitch directions"))
+                                };
+                                if ui.button(reset).on_hover_text(tip).clicked() {
+                                    direction = Some(false);
+                                }
+                            }
+                            if !theme::snug(ui) && line_count > 0 {
+                                caption(ui, trn!("{n} line", "{n} lines", n = line_count));
+                            }
+                        });
+                    }
                     if filled && !guided_satin {
                         fm.row(tr("Shape"), |ui, _| {
                             let mut border = pr.is_border();
@@ -7364,8 +7404,15 @@ impl Studio {
                 self.ed.doc.turn_line(j, from);
             }
         }
+        if let Some(add) = direction {
+            self.satin_direction_asked(i, add);
+        }
         if to_angle_tool {
-            self.set_tool(Tool::Angle);
+            if directs {
+                self.activate_satin_editor(false);
+            } else {
+                self.set_tool(Tool::Angle);
+            }
         }
         if follow_shape {
             self.follow_shape_selected();

@@ -367,7 +367,10 @@ mod tests {
             .filter(|p| p.tested)
             .map(|p| p.id.as_str())
             .collect();
-        assert_eq!(tested, ["brother-skitch", "brother-bp1530l"]);
+        assert_eq!(
+            tested,
+            ["brother-skitch", "brother-innov-is-f580", "brother-bp1530l"]
+        );
     }
 
     #[test]

@@ -73,9 +73,6 @@ pub struct Studio {
     pub(crate) open_issues: bool,
     /// Issues' own menu is open (see `issues_button`).
     pub(crate) issues_menu_open: bool,
-    /// What shows under the objects a gesture carries, until their
-    /// stitches are planned again (see `backing`).
-    pub(crate) backing: Option<crate::backing::Backing>,
     /// An MCP call whose edit is made, its answer waiting for the worker's
     /// plan (see `handle_mcp`).
     pub(crate) mcp_waiting: Option<WaitingCall>,
@@ -796,7 +793,6 @@ impl Studio {
             hud_lift: 0.0,
             open_issues: false,
             issues_menu_open: false,
-            backing: None,
             mcp_waiting: None,
             teach: Default::default(),
             menu_synced: f64::NEG_INFINITY,
@@ -1003,7 +999,6 @@ impl Studio {
         self.layout.expanded.clear();
         self.layout.open_runs.clear();
         self.open_lone_groups();
-        self.backing = None;
         self.player = None;
         self.playing = false;
         // (A design with a lot to plan is planned on the worker from the
@@ -1053,6 +1048,23 @@ impl Studio {
                 );
             }
         }
+    }
+
+    /// Keep the last plan visible if planning failed, but never send or
+    /// write it as the stitches of the edited document.
+    pub(crate) fn require_plan(&mut self) -> anyhow::Result<()> {
+        self.plan_now();
+        if let Some(reason) = self.plan_problem() {
+            anyhow::bail!(reason);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn plan_problem(&self) -> Option<String> {
+        (!self.plan_is_current()).then(|| {
+            let reason = if self.ed.planner.failed { "internal error" } else { "edit in progress" };
+            tr!("Couldn't update the stitches ({error}); showing the last plan.", error = reason)
+        })
     }
 
     /// The stitch position after a new plan, whose last had `was`
@@ -1274,8 +1286,12 @@ impl Studio {
     /// Save the document; false if it couldn't be written (the status says why).
     pub fn save(&mut self, path: Option<&Path>) -> bool {
         self.teach_own_design();
-        // (What's kept as saved is the document, not a corner drag's preview.)
+        // A preview can restore its old document on release, including
+        // its old file name. Save the committed artwork and any drawn path.
+        self.cancel_previews();
+        self.ws.cancel_drag(&mut self.ed);
         self.cancel_point_drag();
+        self.finish_document_input();
         let before = self.ed.doc.clone();
         match self.ed.doc.save(path) {
             Ok(p) => {
@@ -1300,6 +1316,10 @@ impl Studio {
     }
 
     pub(crate) fn save_as_dialog(&mut self) {
+        self.save_as_then(crate::tabs::AfterSave::Stay);
+    }
+
+    pub(crate) fn save_as_then(&mut self, after: crate::tabs::AfterSave) {
         let name = format!(
             "{}.svg",
             if self.ed.doc.name.is_empty() {
@@ -1312,7 +1332,8 @@ impl Studio {
             .filter("SVG", &["svg"])
             .file_name(name)
             .directory(self.doc_dir());
-        self.file_dialog(req, crate::file_dialog::Then::SaveAs);
+        let tab = self.session.rec;
+        self.file_dialog(req, crate::file_dialog::Then::SaveAs { tab, after });
     }
 
     /// The open document's folder, where its panels start.
@@ -1326,9 +1347,9 @@ impl Studio {
 
     pub fn export_to(&mut self, ext: &str, path: &Path) -> anyhow::Result<()> {
         self.teach_own_design();
-        self.plan_now();
+        self.require_plan()?;
         if ext == "html" {
-            std::fs::write(path, self.worksheet_html()?)?;
+            zigzag::safe_write::write(path, self.worksheet_html()?.as_bytes())?;
         } else {
             // (With the files that go beside it: BERNINA's colors for EXP.)
             zigzag::formats::write_file_with(
@@ -1345,7 +1366,10 @@ impl Studio {
     /// and open it in the browser, whose Print button (or the browser's own
     /// print) prints it or saves it as a PDF.
     pub(crate) fn print_worksheet(&mut self) {
-        self.plan_now();
+        if let Err(e) = self.require_plan() {
+            self.ws.status = e.to_string();
+            return;
+        }
         let name: String = match self.ed.doc.name.as_str() {
             "" => "design".into(),
             n => n
@@ -1920,7 +1944,7 @@ pub(crate) struct WaitingCall {
     call: crate::mcp::Call,
     at: Instant,
     result: crate::mcp::ToolResult,
-    before: Vec<(Option<String>, String)>,
+    before: crate::tools::Problems,
     tab: usize,
     rec: u32,
 }
@@ -1974,7 +1998,7 @@ impl Studio {
         // (Paused mid-step to ask the teacher: its answer, a lesson going
         // on `from` this one, is what the person is waiting for.)
         let goes_on = |c: &crate::mcp::Call| c.name == "teach" && c.args.get("from").is_some_and(|v| !v.is_null());
-        let mut released = if frozen_lesson && self.teach.held.as_ref().is_some_and(goes_on) {
+        let mut released = if frozen_lesson {
             self.teach.held.take()
         } else {
             None
@@ -2017,6 +2041,12 @@ impl Studio {
                 && !(frozen_lesson && goes_on(&call))
                 && self.teach_waits_its_turn(&call.args)
             {
+                if frozen_lesson {
+                    let _ = call.reply.send(crate::mcp::ToolResult::error(
+                        "Paused mid-step. Use from to revise this lesson, answer in words, or ask the person to end it before a new lesson.",
+                    ));
+                    continue;
+                }
                 self.teach.held = Some(call);
                 continue;
             }
@@ -2207,13 +2237,7 @@ impl Studio {
             && let Ok(mut v @ serde_json::Value::Object(_)) =
                 serde_json::from_str::<serde_json::Value>(text)
         {
-            if self.ed.planner.failed {
-                // (No plan of the edit to check: said, not passed off as
-                // nothing new being wrong.)
-                v["plan_failed"] = "The stitches couldn't be planned after this edit, so its problems aren't known. Undo it, or change the object and try again.".into();
-            } else {
-                v["new_problems"] = serde_json::Value::Array(self.new_problems(&w.before));
-            }
+            self.ws.report_new_problems(&self.ed, &mut v, &w.before);
             *text = v.to_string();
         }
         let call = w.call;
@@ -2648,6 +2672,7 @@ impl Studio {
         // A lesson, over all of it: the teacher's next move, then its
         // bar, pointer and notes.
         self.teach_tick(&ctx);
+        self.teach.options_rect = None;
         self.teach_overlay(&ctx);
 
         // (Not on every frame of dragging a panel or a divider: when it's let go.)
@@ -3419,18 +3444,12 @@ impl Studio {
             };
             self.paint_stitches(&painter, rect, d, &sewn_opts, 1, generation)
         } else if self.shows_shapes() {
-            self.backing = None;
             self.draw_shapes(&painter, rect);
             None
         } else {
-            // (Under the stitches: the color of what a moved object was over.)
-            self.draw_backing(&painter, rect);
-            // (Recolor Artwork's new colors, while it previews them.)
             self.recolor_preview();
-            match self.recolor_shown() {
-                Some((k, d)) => self.paint_stitches(&painter, rect, d, &opts, 0, k),
-                None => self.paint_stitches(&painter, rect, &self.ed.design, &opts, 0, self.ed.replans),
-            }
+            let (plan, generation) = self.canvas_plan();
+            self.paint_stitches(&painter, rect, plan, &opts, 0, generation)
         };
         crate::profile::mark("c:stitches");
         // What a Sequence row's command place is about, while it's
@@ -3533,6 +3552,8 @@ impl Studio {
                     rect,
                     tr("Lettering is edited with its text settings, not point by point."),
                 );
+            } else if let Some(why) = self.ws.satin_guides_unused(&self.ed) {
+                self.hud(&painter, rect, &satin_guides_unused(why));
             }
         }
         if self.ws.view_tools.grid {
@@ -3562,12 +3583,16 @@ impl Studio {
             painter.circle_filled(n, 2.0, Color32::from_rgb(255, 60, 60));
         }
         if self.ws.tool == Tool::Angle && self.ws.borrowed.is_none() {
+            let unused;
             let msg = if self.ws.selected_satin_guides(&self.ed).is_some() {
                 self.show_tool_bar(&ctx, ui.make_persistent_id("satin-guide-options"), rect);
-                if self.ws.satin_guides.slice {
+                if let Some(why) = self.ws.satin_guides_unused(&self.ed) {
+                    unused = satin_guides_unused(why);
+                    unused.as_str()
+                } else if self.ws.satin_guides.slice {
                     tr("Drag near the outline to add a line. Drag its handles to edit.")
                 } else {
-                    tr("Drag across the satin to set its stitch direction. Drag its handles to edit.")
+                    tr("Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish")
                 }
             } else if self.selected_fill().is_some() {
                 tr("Drag across the fill to set its stitch direction · Click the line to add a point, drag a point to bend it · Shift: 15° steps · Esc to finish")
@@ -4121,7 +4146,7 @@ impl Studio {
             .filter(|_| !result.is_error)
             .map(|review| crate::agent_turn::Checked {
                 rec: self.session.rec,
-                problems: self.problems(),
+                problems: self.named_problems(),
                 review,
                 version: self.review.turns.iter().any(|t| t.collecting && t.tab == self.session.rec),
             });
@@ -5404,6 +5429,55 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn fill_angle_delete_stays_on_the_line_for_menu_and_keyboard() {
+        for via_menu in [false, true] {
+            let mut h = studio(None);
+            let i = index_of(&h, "sun");
+            let uid = h.state().ed.doc.shapes[i].uid;
+            h.state_mut().select_index(Some(i));
+            h.state_mut().set_tool(Tool::Angle);
+            h.run_steps(3);
+            let p = screen_center(&h, i);
+            drag_through(&mut h, &[p, p + Vec2::new(0.0, -12.0), p + Vec2::new(0.0, -34.0)]);
+            assert!(h.state().ed.doc.shapes[i].params.guide.is_some());
+            for _ in 0..2 {
+                if via_menu {
+                    h.state_mut().run_action(crate::commands::Action::Delete);
+                } else {
+                    h.key_press(Key::Delete);
+                }
+                h.run_steps(3);
+                assert_eq!(h.state().ed.doc.shapes[i].uid, uid);
+                assert!(h.state().ed.doc.shapes[i].params.guide.is_none());
+                assert_eq!(h.state().ed.undo.len(), 2);
+            }
+            assert!(h.state_mut().apply_history(History::Undo));
+            h.run_steps(3);
+            assert!(h.state().ed.doc.shapes[i].params.guide.is_some());
+        }
+    }
+
+    #[test]
+    fn nudging_the_straight_fill_midpoint_bends_it_as_dragging_does() {
+        let mut h = studio(None);
+        let i = index_of(&h, "sun");
+        h.state_mut().select_index(Some(i));
+        h.state_mut().set_tool(Tool::Angle);
+        h.run_steps(3);
+        let p = screen_center(&h, i);
+        drag_through(&mut h, &[p]);
+        h.key_press(Key::ArrowUp);
+        h.run_steps(3);
+        let line = zigzag::design::fill_line_path(&h.state().ed.doc.shapes[i]).unwrap();
+        assert_eq!(line.anchors.len(), 3);
+        assert!(line.anchors[1].has_handles());
+        assert_eq!(h.state().ed.undo.len(), 1);
+        assert!(h.state_mut().apply_history(History::Undo));
+        h.run_steps(3);
+        assert!(h.state().ed.doc.shapes[i].params.guide.is_none());
+    }
+
+    #[test]
     fn angle_tool_drag_sets_fill_angle() {
         let mut h = studio(None);
         let sun = index_of(&h, "sun");
@@ -6436,4 +6510,9 @@ pub(crate) fn not_downloaded(path: &Path) -> bool {
         let _ = path;
         false
     }
+}
+/// Said on the canvas while the selected satin isn't sewn along its
+/// directions (see `Workspace::satin_guides_unused`).
+fn satin_guides_unused(why: &str) -> String {
+    tr!("Not all of these lines are used yet. {reason}", reason = why)
 }

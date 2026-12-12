@@ -53,6 +53,50 @@ pub(crate) struct Ask {
     pub(crate) page: Option<usize>,
 }
 
+/// Send whole steps nearest the current one. A single long drawing can
+/// exceed the budget on its own, so keep its caption and action count.
+fn lesson_context(steps: &[Step], at: usize) -> String {
+    let full = Value::Array(steps.iter().map(|s| s.given.clone()).collect()).to_string();
+    if full.len() <= STEPS_TOLD {
+        return full;
+    }
+    let mut budget = STEPS_TOLD;
+    let mut kept = Vec::new();
+    let mut order: Vec<_> = (0..steps.len()).collect();
+    order.sort_by_key(|i| i.abs_diff(at));
+    for i in order {
+        let step = &steps[i];
+        let mut entry = serde_json::json!({"number": i+1, "step": step.given}).to_string();
+        if entry.len() + 1 > budget {
+            if i != at { continue; }
+            entry = serde_json::json!({
+                "number": i+1, "say": step.say.chars().take(300).collect::<String>(),
+                "actions_omitted": step.acts.len()
+            }).to_string();
+        }
+        budget -= entry.len() + 1;
+        kept.push((i, entry));
+    }
+    kept.sort_by_key(|(i, _)| *i);
+    let entries: Vec<_> = kept.into_iter().map(|(_, entry)| entry).collect();
+    format!("Partial list of {} steps with original numbers. Unlisted steps are omitted. [{}]", steps.len(), entries.join(","))
+}
+
+#[test]
+fn long_lesson_context_keeps_whole_steps_near_the_question() {
+    use serde_json::json;
+    let steps: Vec<_> = (1..=40).map(|i| json!({
+        "say": format!("Step {i}"), "do": [{"type": "é".repeat(160)}]
+    })).collect();
+    let lesson = Lesson::parse(&json!({"steps":steps})).unwrap();
+    let sent = lesson_context(&lesson.steps, 38);
+    let entries: Value = serde_json::from_str(&sent[sent.find('[').unwrap()..]).unwrap();
+    let entries = entries.as_array().unwrap();
+    assert!(entries.len() < 40);
+    assert!(entries.iter().any(|e| e["number"] == 39 && e["step"] == steps[38]));
+    assert!(entries.iter().any(|e| e["number"] == 40));
+}
+
 impl Studio {
     /// What the teacher is told of the open lesson with a message about it.
     /// None where none is open here.
@@ -69,12 +113,7 @@ impl Studio {
             _ => format!("it's paused at step {} of {n}", at + 1),
         };
         let step = run.lesson.steps.get(at).map(|s| format!(" (step {}: \"{}\")", at + 1, s.say)).unwrap_or_default();
-        let mut steps = Value::Array(run.lesson.steps.iter().map(|s| s.given.clone()).collect()).to_string();
-        if steps.len() > STEPS_TOLD {
-            let cut = (0..=STEPS_TOLD).rev().find(|&i| steps.is_char_boundary(i)).unwrap_or(0);
-            steps.truncate(cut);
-            steps.push_str("…");
-        }
+        let steps = lesson_context(&run.lesson.steps, at);
         let title = if run.lesson.title.is_empty() { String::new() } else { format!(" \"{}\"", run.lesson.title) };
         let n_after = n + 1;
         Some(format!(
@@ -82,7 +121,7 @@ impl Studio {
              If they say the lesson leaves out something they asked for, or that something in it is wrong or doesn't look right (\"I don't see fade fills\"), that's asking for it to be put right: change the lesson (below), adding the steps that do it; don't answer in words, or say you'll do it, without doing it. \
              To answer a question about it, reply in a sentence or two, and don't call teach: your answer is shown on the lesson's bar, where they go on from. \
              To change the lesson (another way of doing a step, another value, a part redone), call teach with `from`, the number of the first step to change (this one or an earlier one; one more than its last, {n_after}, to add steps after the last), and the steps from there: the design goes back to how it was before that step, the new steps replace it and the ones after it, and it stays the same lesson. \
-             Only for something else altogether, call teach without `from`: a new lesson."
+             For an unrelated request while paused, ask the person to end the current lesson before starting another. Never discard unfinished steps to answer a question."
         ))
     }
 
@@ -229,6 +268,9 @@ impl Studio {
             return Err(format!("`from` is a step of the lesson, 1 to {n} (or {} to add steps after its last).", n + 1));
         }
         let k = from - 1;
+        if k > run.at && matches!(run.state, State::Failed(_)) {
+            return Err(format!("The lesson stopped at step {}. Correct that step or an earlier one first.", run.at + 1));
+        }
         // The design before step `k`: kept from when it was shown, or the
         // design as it is, where it hasn't been yet.
         let kept = run.before.iter().position(|(step, _)| *step == k);
@@ -240,9 +282,14 @@ impl Studio {
             ));
         }
         let mut r = self.teach.open.take().unwrap();
-        r.let_go(0.0);
-        self.teach.file = None;
-        if let Some(i) = kept {
+        // An edit to a future step changes the queue, never the cursor.
+        // A paused drag must retain its pointer and unfinished operations.
+        let future = k > r.at;
+        if !future {
+            r.let_go(0.0);
+            self.teach.file = None;
+        }
+        if let Some(i) = kept.filter(|_| !future) {
             // (On the teacher's copy, beside the person's own design.)
             self.teach_side(true);
             self.teach_restore(&r.before[i].1);
@@ -252,14 +299,19 @@ impl Studio {
         r.lesson.steps.extend(lesson.steps);
         r.took.truncate(k);
         r.nothing.truncate(k);
-        r.at = k;
+        r.ended.retain(|end| end.step < k);
+        if !future {
+            r.at = k;
+            r.state = State::Gap(0.0);
+            r.mark = None;
+            r.tip = None;
+        } else if matches!(r.state, State::Idle) {
+            r.state = State::Gap(0.0);
+        }
         r.more = lesson.more.then(std::time::Instant::now);
         r.playing = !self.teach.start_paused;
         r.frozen = false;
         r.rush = false;
-        r.state = State::Gap(0.0);
-        r.mark = None;
-        r.tip = None;
         self.teach.menus |= r.lesson.steps.iter().flat_map(|s| &s.acts).any(|a| matches!(&a.what, What::Menu(path, ..) if path[0] != APP_MENU));
         self.teach.open = Some(r);
         self.teach.ask.waiting = None;

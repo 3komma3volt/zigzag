@@ -324,6 +324,14 @@ msgid "Sew Appliqué Steps Together"
 msgstr "Ricama insieme i passaggi delle toppe"
 
 #: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "Tutto il tessuto insieme"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "Un pezzo alla volta"
+
+#: src/studio/commands.rs
 msgid "Use as Motif"
 msgstr "Usa come motivo"
 
@@ -2095,8 +2103,8 @@ msgid "Sewn as a fill, not satin"
 msgstr "Ricamato come riempimento anziché a punto raso"
 
 #: src/checks.rs
-msgid "Invalid satin guides; using automatic satin"
-msgstr "Guide del punto raso non valide; viene usato il punto raso automatico"
+msgid "Some satin guides aren't used"
+msgstr "Alcune guide del raso non sono usate"
 
 #: src/cloud/designs.rs
 msgid "Recent"
@@ -2920,13 +2928,17 @@ msgstr "Fai clic su un oggetto per ruotarlo"
 msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
 msgstr "Fai clic per impostare il punto di riferimento · trascina per ruotare · Maiusc: passi di 45° · Opzione: una copia · Opzione-clic per un angolo esatto"
 
-#: src/editor/tools/satin_guides.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Avvia"
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "Qui non c’è spazio per una linea. Trascina attraverso il raso per impostare una direzione."
 
-#: src/editor/tools/satin_guides.rs src/studio/dock.rs
-msgid "End"
-msgstr "Fine"
+#: src/editor/tools/satin_guides.rs
+msgid "A division goes through the shape, from one side to the other."
+msgstr "Una divisione attraversa la forma, da un lato all’altro."
+
+#: src/editor/tools/select.rs
+msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
+msgstr "Trascina un punto di una linea gialla per ruotare i punti. Trascina attraverso il raso per aggiungere una linea."
 
 #: src/editor/tools/select.rs
 msgid "Drag a point of the line to bend it, or an end to turn it."
@@ -3591,16 +3603,16 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Invio invia · Maiusc-Invio per andare a capo"
 
 #: src/studio/agent.rs
-msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
-msgstr "Modalità lezione: l'agente ti mostra nella finestra come farlo, un passo alla volta, invece di farlo e basta"
+msgid "Teaching mode shows each step in this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "La modalità lezione mostra ogni passaggio su questo disegno. Chiedi di esercitarti su una copia per mantenere intatto l’originale."
 
 #: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "Annota: fai clic sull'area di lavoro per fissare un commento per l'agente, o trascina un riquadro intorno a una zona (N)"
 
 #: src/studio/agent.rs
-msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
-msgstr "La modalità lezione è attiva: chiedi qualcosa e l'agente ti mostra come si fa."
+msgid "Teaching mode is on. Lesson steps edit this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "La modalità lezione è attiva. I passaggi della lezione modificano questo disegno. Chiedi di esercitarti su una copia per mantenere intatto l’originale."
 
 #: src/studio/agent.rs
 msgid "Teaching mode is off."
@@ -3623,8 +3635,8 @@ msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "è disattivato (in Impostazioni, o avviato con --no-mcp)"
 
 #: src/studio/agent.rs
-msgid "The teacher answers from here: it shows how, and changes nothing itself."
-msgstr "Da qui risponde l'insegnante: mostra come si fa e non modifica nulla da sé."
+msgid "The teacher answers from here. Lesson steps edit this design unless you use Split to practice on a copy."
+msgstr "Da qui risponde l’insegnante. I passaggi della lezione modificano questo disegno, a meno che tu non usi «Dividi» per esercitarti su una copia."
 
 #: src/studio/agent.rs
 msgid "The work agent answers from here."
@@ -4055,8 +4067,8 @@ msgid "Drag near the outline to add a line. Drag its handles to edit."
 msgstr "Trascina vicino al contorno per aggiungere una linea. Trascina le maniglie per modificarla."
 
 #: src/studio/app.rs
-msgid "Drag across the satin to set its stitch direction. Drag its handles to edit."
-msgstr "Trascina sul raso per impostare la direzione dei punti. Trascina le maniglie per modificarla."
+msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
+msgstr "Fai clic sul raso per aggiungere una linea · Trascina un’estremità per ruotarla o il centro per spostarla · Esc per finire"
 
 #: src/studio/app.rs
 msgid "Drag across the fill to set its stitch direction · Click the line to add a point, drag a point to bend it · Shift: 15° steps · Esc to finish"
@@ -4077,6 +4089,16 @@ msgstr "Doppio clic per modificare la direzione dei punti"
 #: src/studio/app.rs
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} sta lavorando qui, dalla chat in “{document}”."
+
+#: src/studio/app.rs
+msgid "Not all of these lines are used yet. {reason}"
+msgstr "Non tutte queste linee sono ancora usate. {reason}"
+
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgstr[0] "{n} passaggio ricamato insieme: tutte le linee di posizionamento, una fermata, poi ogni imbastitura seguita da una fermata, poi tutte le coperture. Posa ogni pezzo di tessuto alla sua fermata."
+msgstr[1] "{n} passaggi ricamati insieme: tutte le linee di posizionamento, una fermata, poi ogni imbastitura seguita da una fermata, poi tutte le coperture. Posa ogni pezzo di tessuto alla sua fermata."
 
 #: src/studio/applique_steps.rs
 msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
@@ -4308,6 +4330,14 @@ msgstr "Limiti esportati in {file}."
 msgid "Couldn't write {file}: {error}."
 msgstr "Impossibile scrivere {file}: {error}."
 
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Virtual Divisions"
+msgstr "Divisioni virtuali"
+
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Stitch Direction"
+msgstr "Direzione dei punti"
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Mostra o nascondi livelli"
@@ -4385,19 +4415,11 @@ msgctxt "tool"
 msgid "Rotate"
 msgstr "Ruota"
 
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Virtual Divisions"
-msgstr "Divisioni virtuali"
-
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Stitch Direction"
-msgstr "Direzione dei punti"
-
 #: src/studio/chrome.rs
 msgid "Thread Color: several"
 msgstr "Colore filo: più colori"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach/drawing.rs
 msgid "Thread Color"
 msgstr "Colore filo"
 
@@ -5517,6 +5539,40 @@ msgstr "Quanta parte dell'immagine conta come sfondo: di più, quando non è del
 msgid "Longest stitch along the motif"
 msgstr "Punto più lungo lungo il motivo"
 
+#: src/studio/dock.rs src/studio/lettering.rs
+msgid "Direction"
+msgstr "Direzione"
+
+#: src/studio/dock.rs
+msgid "Add Line"
+msgstr "Aggiungi"
+
+#: src/studio/dock.rs
+msgid "Add a direction in the widest gap. Drag an end to tilt the line or its middle to move it."
+msgstr "Aggiunge una direzione nello spazio più ampio. Trascina un’estremità per inclinare la linea o il centro per spostarla."
+
+#: src/studio/dock.rs
+msgid "Click the satin to place a line or drag across it to set the angle (G)"
+msgstr "Fai clic sul raso per mettere una linea o trascina attraverso per impostare l’angolo (G)"
+
+#: src/studio/dock.rs
+msgid "Clear All"
+msgstr "Cancella tutto"
+
+#: src/studio/dock.rs
+msgid "Remove both directions and virtual divisions from this satin"
+msgstr "Toglie le direzioni e le divisioni virtuali da questo raso"
+
+#: src/studio/dock.rs
+msgid "Restore automatic stitch directions"
+msgstr "Ripristina le direzioni automatiche dei punti"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} line"
+msgid_plural "{n} lines"
+msgstr[0] "{n} linea"
+msgstr[1] "{n} linee"
+
 #: src/studio/dock.rs
 msgid "Shape"
 msgstr "Forma"
@@ -5799,6 +5855,10 @@ msgid "Start"
 msgstr "Inizio"
 
 #: src/studio/dock.rs
+msgid "End"
+msgstr "Fine"
+
+#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "Lascia che il pianificatore scelga dove iniziare e finire"
 
@@ -6022,6 +6082,10 @@ msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "Esportato {n} file in {file}"
 msgstr[1] "Esportati {n} file in {file}"
+
+#: src/studio/export_all.rs
+msgid "Skipped {formats}. See README.txt for format limits."
+msgstr "Formati esclusi ({formats}). Consulta README.txt per i limiti dei formati."
 
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
@@ -6552,6 +6616,14 @@ msgid "How far apart letters may be and still be joined"
 msgstr "Quanto possono distare le lettere per essere ancora unite"
 
 #: src/studio/lettering.rs
+msgid "By Letter"
+msgstr "Per lettera"
+
+#: src/studio/lettering.rs
+msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
+msgstr "Trasforma ogni lettera in una forma a sé, con la direzione dei punti data dalla linea gialla che la attraversa. Dopo il testo non si può riscrivere; Annulla lo ripristina."
+
+#: src/studio/lettering.rs
 msgid "Kern"
 msgstr "Crenatura"
 
@@ -6651,14 +6723,18 @@ msgid "Couldn't convert to text: {error}"
 msgstr "Impossibile convertire in testo: {error}"
 
 #: src/studio/lettering.rs
-msgid "Outlines made: {n} object can be edited point by point now, not as text."
-msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
-msgstr[0] "Contorni creati: {n} oggetto ora si modifica punto per punto, non come testo."
-msgstr[1] "Contorni creati: {n} oggetti ora si modificano punto per punto, non come testo."
+msgid "Each letter is a shape now. Drag the yellow line to turn its stitches, or draw one across it; pick the next letter in Layers."
+msgstr "Ogni lettera ora è una forma. Trascina la linea gialla per ruotarne i punti, o disegnane una attraverso; scegli la lettera successiva in Livelli."
 
 #: src/studio/lettering.rs
 msgid "Couldn't create outlines: {error}"
 msgstr "Impossibile creare i contorni: {error}"
+
+#: src/studio/lettering.rs
+msgid "Outlines made: {n} object can be edited point by point now, not as text."
+msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
+msgstr[0] "Contorni creati: {n} oggetto ora si modifica punto per punto, non come testo."
+msgstr[1] "Contorni creati: {n} oggetti ora si modificano punto per punto, non come testo."
 
 #: src/studio/lettering.rs
 msgid "Couldn't change the text: {error}"
@@ -6771,6 +6847,10 @@ msgstr "Cloud: {why}"
 #: src/studio/library.rs
 msgid "{file} was saved again while it went up: save it once more to put that in the cloud too."
 msgstr "{file} è stato salvato di nuovo durante il caricamento: salvalo ancora una volta per mettere anche quello nel cloud."
+
+#: src/studio/library.rs
+msgid "the stitches couldn't be planned"
+msgstr "non è stato possibile calcolare i punti"
 
 #: src/studio/library.rs
 msgid "Saved to the cloud, but not all of it: {why}"
@@ -7532,7 +7612,7 @@ msgstr "Esportati {n} di {total}"
 msgid "Names (CSV or text)"
 msgstr "Nomi (CSV o testo)"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Stitching the preview…"
 msgstr "Ricamo l'anteprima…"
 
@@ -7915,6 +7995,10 @@ msgstr "Copia (crea una copia trasformata)"
 #: src/studio/rotate.rs
 msgid "Preview"
 msgstr "Anteprima"
+
+#: src/studio/satin_guides.rs
+msgid "No room for another line here. Drag across the satin to set a direction."
+msgstr "Qui non c’è spazio per un’altra linea. Trascina attraverso il raso per impostare una direzione."
 
 #: src/studio/session.rs
 msgid "your {n} document"
@@ -8675,6 +8759,22 @@ msgstr "Connettiti alla tua Skitch"
 msgid "Turn the machine on."
 msgstr "Accendi la macchina."
 
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "There's nothing to sew yet."
+msgstr "Ancora niente da ricamare."
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for this machine: it sews up to {size}."
+msgstr "Troppo grande per questa macchina: ricama fino a {size}."
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for the hoop."
+msgstr "Troppo grande per il telaio."
+
+#: src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "Una parte è fuori dal telaio: spostala dentro, o scegli Centrato."
+
 #: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Sending…"
 msgstr "Invio…"
@@ -8682,18 +8782,6 @@ msgstr "Invio…"
 #: src/studio/sew.rs
 msgid "Send the design"
 msgstr "Invia il disegno"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for this machine: it sews up to {size}."
-msgstr "Troppo grande per questa macchina: ricama fino a {size}."
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "Una parte è fuori dal telaio: spostala dentro, o scegli Centrato."
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "Troppo grande per il telaio."
 
 #: src/studio/sew.rs
 msgid "Placement"
@@ -8812,6 +8900,10 @@ msgstr "Riprendi"
 #: src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Ricama di nuovo"
+
+#: src/studio/sew.rs
+msgid "Start"
+msgstr "Avvia"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -9924,6 +10016,10 @@ msgstr "Contorno: attivo (fai clic per aprire la sua riga)"
 msgid "Move Task Bar"
 msgstr "Sposta barra attività"
 
+#: src/studio/teach/drawing.rs
+msgid "Zoom in to place the points accurately."
+msgstr "Ingrandisci la vista per posizionare i punti con precisione."
+
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"
 msgstr "Lezione"
@@ -10404,26 +10500,20 @@ msgid "Traced"
 msgstr "Ricalcato"
 
 #: src/studio/trace_ui.rs
+msgid "Tracing…"
+msgstr "Ricalco…"
+
+#: src/studio/trace_ui.rs
 msgid "{n} shape"
 msgid_plural "{n} shapes"
 msgstr[0] "{n} forma"
 msgstr[1] "{n} forme"
 
 #: src/studio/trace_ui.rs
-msgid "{n} line"
-msgid_plural "{n} lines"
-msgstr[0] "{n} linea"
-msgstr[1] "{n} linee"
-
-#: src/studio/trace_ui.rs
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} cambio di filo"
 msgstr[1] "{n} cambi di filo"
-
-#: src/studio/trace_ui.rs
-msgid "Tracing…"
-msgstr "Ricalco…"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
@@ -11012,10 +11102,6 @@ msgstr "Scegli prima la macchina a cui inviare."
 #: src/studio/wlan.rs
 msgid "This machine's file isn't known: set it in Settings › Machines."
 msgstr "Il file di questa macchina non è noto: impostalo in Impostazioni › Macchine."
-
-#: src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "Ancora niente da ricamare."
 
 #: src/studio/wlan.rs
 msgid "This document's machine isn't one ZigZag sends to over Wi-Fi or by USB (choose one in the Document panel, or set the file it reads in Settings › Machines)."

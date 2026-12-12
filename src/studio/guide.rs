@@ -22,7 +22,11 @@
 //! the window is in another language, each tool, command and panel also
 //! has its name as the person sees it (`shown_as`).
 
-use crate::commands::{self, Entry, Sc};
+pub(crate) mod workflows;
+
+use crate::app::{Studio, Tool};
+use crate::commands::{self, Action, Entry, Sc};
+use crate::shortcuts::Target;
 use crate::dock::{self, PanelId};
 use crate::glossary;
 use serde_json::{Value, json};
@@ -110,7 +114,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("trace_image", "Open, drop or place an image (**File › Open…**, **File › Place…**): the Trace Image window traces it into shapes, with the number of colors, the detail and the thread chart to choose there."),
     ("add_outline", "**Object › Path › Add Outline**; **Object › Path › Remove Outline** takes it off."),
     ("break_into_columns", "**Object › Break into Columns**, with the satin shape selected. Afterwards **Direct Selection** moves a rung's ends or a rail's points. A new column is drawn with the **Satin Column** tool, each pair of clicks a rung."),
-    ("break_apart_applique", "**Object › Break Apart Appliqué**, with the appliqué selected; with several selected, **Object › Sew Appliqué Steps Together** sews every placement line, then every tack-down, then every cover."),
+    ("break_apart_applique", "**Object › Break Apart Appliqué**, with the appliqué selected; with several selected, **Object › Sew Appliqué Steps Together › All Fabric at Once** sews every placement line, then every tack-down, then every cover; **Object › Sew Appliqué Steps Together › One Piece at a Time** stops after each tack-down too, for fabric laid down a piece at a time."),
     ("measure_stitching", "The agent's own count: there's no such list by hand. Zoomed in, **View › Needle Points** and **View › Density Map** show where stitches crowd."),
     ("create_outlines", "**Type › Create Outlines**."),
     ("get_path", "**Direct Selection**: click the object to see its points and handles."),
@@ -135,7 +139,7 @@ const BY_HAND: &[(&str, &str)] = &[
 /// Where each of `set_object`'s settings is in the window.
 const SETTINGS: &[(&str, &str)] = &[
     ("kind", "The stitch type tiles at the top of the **Stitch** panel, or **Object › Stitch Type**, where each type's key is shown."),
-    ("angle", "**Stitch** panel, [[Angle]] (a fill's rows, a tartan's). Or the **Fill Angle** tool: drag across the fill. It does nothing to a satin, whose stitches lie across its column: see lean."),
+    ("angle", "**Stitch** panel, [[Angle]] (a fill's rows, a tartan's). Or the **Fill Angle** tool: drag across the fill. On a selected satin fill in Column mode, **Fill Angle** edits Stitch Direction and Virtual Divisions. See workflows for guided satin. Lean tilts the stitches."),
     ("direction_mm", "The **Fill Angle** tool: drag across the fill for a straight line, then drag the line's middle point to bend it, or click the line for another point. In the **Stitch** panel's [[Angle]] row, [[Follow Shape]] lays the line down the middle of the shape and [[Sew Straight]] takes it off."),
     ("spacing_mm", "**Stitch** panel, [[Spacing]]. On a satin, and on an appliqué's cover, the row is [[Density]]: the same setting, mm from one stitch to the next, so a smaller number is denser."),
     ("length_mm", "**Stitch** panel, [[Length]]."),
@@ -203,10 +207,10 @@ pub(crate) fn shortcut(sc: Sc) -> String {
     let key = sc.key.symbol_or_name();
     if cfg!(target_os = "macos") {
         let (shift, cmd) = (if sc.shift { "⇧" } else { "" }, if sc.cmd { "⌘" } else { "" });
-        format!("{shift}{cmd}{key}")
+        format!("{}{shift}{cmd}{key}", if sc.alt { "⌥" } else { "" })
     } else {
         let (cmd, shift) = (if sc.cmd { "Ctrl+" } else { "" }, if sc.shift { "Shift+" } else { "" });
-        format!("{cmd}{shift}{key}")
+        format!("{cmd}{}{shift}{key}", if sc.alt { "Alt+" } else { "" })
     }
 }
 
@@ -217,6 +221,7 @@ struct MenuPath {
     /// The same as the person sees it, in the language in use.
     shown: String,
     sc: Option<Sc>,
+    action: Option<Action>,
     submenu: bool,
 }
 
@@ -240,6 +245,11 @@ fn menu_paths() -> Vec<MenuPath> {
             out.push(MenuPath {
                 path,
                 shown: seen,
+                action: match e {
+                    Entry::Item(a, ..) => Some(*a),
+                    Entry::Machine => Some(commands::MACHINE_ITEM.0),
+                    _ => None,
+                },
                 sc,
                 submenu: sub.is_some() || matches!(e, Entry::Recent),
             });
@@ -271,14 +281,33 @@ fn with_shown(mut v: Value, english: &str, shown: &str) -> Value {
     v
 }
 
-fn tools_json(full: bool) -> Vec<Value> {
+pub(crate) fn command_path(action: Action) -> Option<Vec<String>> {
+    menu_paths().into_iter().find(|m| m.action == Some(action))
+        .map(|m| m.shown.split(" › ").map(str::to_owned).collect())
+}
+
+fn tools_json(full: bool, studio: Option<&Studio>) -> Vec<Value> {
     glossary::TOOLS
         .iter()
         .map(|&t| {
             let e = glossary::tool(t);
             let mut v = json!({ "tool": e.name, "for": plain(e.summary) });
-            if !e.key.is_empty() {
-                v["key"] = json!(e.key);
+            let target = if t == Tool::Shape {
+                Target::Shape(crate::shapes::ShapeKind::Rect)
+            } else {
+                Target::Action(Action::Tool(t))
+            };
+            let key = studio.map_or_else(|| e.key.to_string(), |s| s.shortcut_label(target));
+            if !key.is_empty() {
+                v["key"] = json!(key);
+            }
+            if t == Tool::Shape {
+                v["shapes"] = json!(crate::shapes::KINDS.map(|shape| {
+                    let mut item = with_shown(json!({"tool": shape.name()}), shape.name(), tr(shape.name()));
+                    let key = studio.map_or_else(|| shape.key().to_string(), |s| s.shortcut_label(Target::Shape(shape)));
+                    if !key.is_empty() { item["key"] = json!(key); }
+                    item
+                }));
             }
             if let Some(g) = e.group {
                 v["in_group"] = json!(g);
@@ -286,12 +315,13 @@ fn tools_json(full: bool) -> Vec<Value> {
             if full {
                 v["how"] = json!(e.how.iter().map(|s| plain(s)).collect::<Vec<_>>());
             }
-            with_shown(v, e.name, trc("tool", e.name))
+            let label = studio.map_or_else(|| trc("tool", e.name), |s| s.strip_label(t, e.name));
+            with_shown(v, e.name, label)
         })
         .collect()
 }
 
-fn stitch_types_json() -> Vec<Value> {
+fn stitch_types_json(studio: Option<&Studio>) -> Vec<Value> {
     glossary::STITCHES
         .iter()
         .map(|&k| {
@@ -302,7 +332,14 @@ fn stitch_types_json() -> Vec<Value> {
                 "use_for": plain(e.use_for),
                 "set_with": format!("Object › Stitch Type › {}, or its tile in the Stitch panel", e.name),
             });
-            if !e.key.is_empty() {
+            if let Some(s) = studio {
+                let action = Action::Kind(k);
+                let default = commands::all_actions().iter().find(|(a, ..)| *a == action).and_then(|x| x.2);
+                if let Some(sc) = s.shortcut_for_action(action, default) {
+                    v["key"] = json!(shortcut(sc));
+                }
+                v["available_now"] = json!(s.action_enabled(action));
+            } else if !e.key.is_empty() {
                 v["key"] = json!(e.key);
             }
             with_shown(v, e.name, tr(e.name))
@@ -310,13 +347,20 @@ fn stitch_types_json() -> Vec<Value> {
         .collect()
 }
 
-fn menus_json() -> Vec<Value> {
+fn menus_json(studio: Option<&Studio>) -> Vec<Value> {
     menu_paths()
         .into_iter()
         .filter(|m| !m.submenu)
         .map(|m| {
             let mut v = json!({ "command": m.path });
-            if let Some(sc) = m.sc {
+            let sc = if let (Some(s), Some(a)) = (studio, m.action) {
+                v["enabled"] = json!(s.action_enabled(a));
+                if let Some(on) = s.action_checked(a) {
+                    v["on"] = json!(on);
+                }
+                s.shortcut_for_action(a, m.sc)
+            } else { m.sc };
+            if let Some(sc) = sc {
                 v["key"] = json!(shortcut(sc));
             }
             with_shown(v, &m.path, &m.shown)
@@ -366,6 +410,7 @@ fn by_hand_json() -> Vec<Value> {
 /// controls show, and how it's closed. (A lesson's answer lists what a
 /// window it left open holds; this is for knowing before it's opened.)
 const WINDOWS: &[(&str, &str)] = &[
+    ("Keyboard Shortcuts", "**Edit › Keyboard Shortcuts…** lists Tools and Menu Commands. Select an entry to record a combination, check for conflicts and use Undo or Cancel to revert. The guide shows current keys. Use the menu or tool name when the shortcut is unassigned."),
     ("In any dialog", "A dialog (Settings, Simplify Design, Simplify, Rotate, Round Corners) has to be answered before anything behind it can be used: its OK or Done, or Cancel. Enter is its main button and Escape its Cancel, so a value typed into one of its fields is entered with Tab. A window that floats (Trace Image, Clean Up, Test Swatches, Add Text, Offset Path) leaves the rest usable, but covers what's under it."),
     ("Settings", "Settings… is in the ZigZag menu on a Mac and at the foot of the Edit menu elsewhere. A dialog with its parts listed at the left: Machines, General, Agent, Account. Done closes it. Machines: Your Machines, with Add Machine… (a menu of brands, then the brand's models; Custom Machine… for one of your own) and Remove Machine. The machine picked in the list shows three parts below, Machine (Name, File format, Connection), Hoops (Sizes) and Stitches (Min stitch, Locks), each with a pencil at the right of its heading that shows while the pointer is over that part (Edit Machine, Edit Hoops, Edit Stitches): it turns the part's values into fields, and Done Editing Machine / Hoops / Stitches ends that. Min stitch: no stitch shorter than this, 0.3 mm unless the machine says otherwise (what a shop's pre-flight check passes); lower, tiny stitches one after another can break the thread, which the Tiny stitches issue says. A machine's settings apply to a document once it's the document's machine: Machine, at the top of the **Document** panel (Any machine has none of its own). General: Language, Units, Show advanced settings, Theme (Match System, Light, Dark), Interface size, Layout (Standard, Compact), Use AI features, Draw stitches on the GPU, and updates. Agent: the agent the **Agent** panel talks to (Codex, Claude Code, Antigravity), Model, Effort, chat history, and the server other agents connect to (Let agents connect, Port)."),
     ("Issues", "**Window › Issues**, or the warning sign at the right end of the status bar: a list that opens over the panels at the right, a row for each problem under its object's name; a click on a row selects that object. Its header has a Fix button when ZigZag can fix some of them by itself, with no agent: what each one's own words say to do, the same every time (a narrow fill in Satin, a speck in Run, a wide satin split, the shortest stitch back to 0.3 mm, the design centered or turned to fit the hoop), all in one undo step; the rest are left for a closer look. Ask and the agent's name, a button beside it when an agent is set up, has ZigZag fix those first and then asks the agent about what's left. It isn't a panel: it stays open, covering what's under it, until Escape or a click somewhere else. Escape also lets go of the selection, so select again after."),
@@ -403,19 +448,20 @@ fn strings<'a>(v: &'a Value, out: &mut Vec<&'a str>) {
     }
 }
 
-const TOPICS: [&str; 7] = ["tools", "menus", "panels", "stitch_types", "settings", "by_hand", "windows"];
+const TOPICS: [&str; 8] = ["workflows", "tools", "menus", "panels", "stitch_types", "settings", "by_hand", "windows"];
 // (Its `screen` topic is the window itself, read by the studio: see
 // `Studio::teach_screen`.)
 
-fn topic_json(topic: &str) -> Option<Vec<Value>> {
+fn topic_json(topic: &str, studio: Option<&Studio>) -> Option<Vec<Value>> {
     Some(match topic {
-        "tools" => tools_json(true),
-        "menus" => menus_json(),
+        "tools" => tools_json(true, studio),
+        "menus" => menus_json(studio),
         "panels" => panels_json(),
-        "stitch_types" => stitch_types_json(),
+        "stitch_types" => stitch_types_json(studio),
         "settings" => settings_json(),
         "by_hand" => by_hand_json(),
         "windows" => windows_json(),
+        "workflows" => workflows::workflows(),
         _ => return None,
     })
 }
@@ -432,7 +478,12 @@ fn names_note() -> Option<String> {
 
 /// The `gui_guide` tool: the window as a whole, one part of it in full
 /// (`topic`), or everything that matches a word (`find`).
+#[cfg(test)]
 pub fn gui_guide(args: &Value) -> Result<Value, String> {
+    window_guide(args, None)
+}
+
+pub fn window_guide(args: &Value, studio: Option<&Studio>) -> Result<Value, String> {
     let find = args.get("find").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let topic = args.get("topic").and_then(Value::as_str);
     if let Some(t) = topic
@@ -458,7 +509,7 @@ pub fn gui_guide(args: &Value) -> Result<Value, String> {
         // (Nothing to look for, of what was asked: a mark or two with no
         // word in it finds nothing, not all there is.)
         for t in TOPICS.iter().filter(|t| !asked.is_empty() && topic.is_none_or(|only| only == **t)) {
-            let hits: Vec<Value> = topic_json(t).unwrap().into_iter().filter(|v| matches(v)).collect();
+            let hits: Vec<Value> = topic_json(t, studio).unwrap().into_iter().filter(|v| matches(v)).collect();
             if !hits.is_empty() {
                 found += hits.len();
                 out.insert((*t).into(), Value::Array(hits));
@@ -476,13 +527,13 @@ pub fn gui_guide(args: &Value) -> Result<Value, String> {
         return Ok(Value::Object(out));
     }
     if let Some(t) = topic {
-        out.insert(t.into(), Value::Array(topic_json(t).unwrap()));
+        out.insert(t.into(), Value::Array(topic_json(t, studio).unwrap()));
         return Ok(Value::Object(out));
     }
     // The window as a whole: enough to say where anything is, with the
     // steps a `find` or a `topic` away.
     out.insert("window".into(), json!(plain(WINDOW)));
-    out.insert("tools".into(), Value::Array(tools_json(false)));
+    out.insert("tools".into(), Value::Array(tools_json(false, studio)));
     out.insert(
         "menus".into(),
         json!(commands::menus().iter().map(|(title, _)| *title).collect::<Vec<_>>()),
@@ -499,7 +550,7 @@ pub fn gui_guide(args: &Value) -> Result<Value, String> {
     );
     out.insert(
         "more".into(),
-        json!("`find` with a word gives everything about it: a tool's steps, a menu command's path and key, the panel row a setting is in, and what an agent tool is by hand. `topic` gives one part in full: tools (with their steps), menus (every command with its key), panels, stitch_types, settings (each of set_object's settings, by hand), by_hand (each agent tool, by hand), windows (what each of the app's own windows and dialogs holds, and how it's closed: Settings, Issues, Simplify Design, Trace Image…)."),
+        json!("`find` with a word gives everything about it: a tool's steps, a menu command's path and key, the panel row a setting is in, and what an agent tool is by hand. `topic` gives one part in full: workflows (multi-tool examples with checks), tools (with their steps), menus (every command with its key), panels, stitch_types, settings (each of set_object's settings, by hand), by_hand (each agent tool, by hand), windows (what each of the app's own windows and dialogs holds, and how it's closed: Settings, Issues, Simplify Design, Trace Image…)."),
     );
     Ok(Value::Object(out))
 }
@@ -635,7 +686,7 @@ mod tests {
         let said = plain("{alt}-drag, {cmd}-click or {Shift}-click **Object › Group** in [[Angle]]");
         let (alt, cmd) = if cfg!(target_os = "macos") { ("Option", "⌘") } else { ("Alt", "Ctrl") };
         assert_eq!(said, format!("{alt}-drag, {cmd}-click or Shift-click Object › Group in Angle"));
-        let mut all: Vec<Value> = TOPICS.iter().map(|t| Value::Array(topic_json(t).unwrap())).collect();
+        let mut all: Vec<Value> = TOPICS.iter().map(|t| Value::Array(topic_json(t, None).unwrap())).collect();
         all.push(gui_guide(&json!({})).unwrap());
         let mut said = Vec::new();
         all.iter().for_each(|v| strings(v, &mut said));
@@ -673,7 +724,7 @@ mod tests {
         let tool = angle["tools"].as_array().unwrap().iter().find(|t| t["tool"] == "Fill Angle").unwrap();
         assert_eq!(tool["key"], "G");
         let setting = angle["settings"].as_array().unwrap().iter().find(|s| s["setting"] == "angle").unwrap();
-        assert!(setting["by_hand"].as_str().unwrap().contains("nothing to a satin"), "{setting}");
+        assert!(setting["by_hand"].as_str().unwrap().contains("Stitch Direction and Virtual Divisions"), "{setting}");
 
         let columns = gui_guide(&json!({ "find": "Break into Columns", "topic": "menus" })).unwrap();
         assert_eq!(columns["menus"][0]["command"], "Object › Break into Columns");

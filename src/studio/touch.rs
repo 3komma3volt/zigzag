@@ -135,10 +135,7 @@ impl Studio {
     /// the document and the path being drawn as they were before it.
     pub(crate) fn call_off_gesture(&mut self) {
         // Something being moved, sized or turned.
-        if let Some(d) = self.ws.drag.take() {
-            self.ed.doc = d.base;
-            self.ed.dirty |= d.split;
-        }
+        self.ws.cancel_drag(&mut self.ed);
         // A point, a handle or a corner.
         self.cancel_point_drag();
         self.ws.marquee = None;

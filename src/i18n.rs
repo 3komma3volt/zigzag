@@ -743,7 +743,7 @@ msgstr ""
     #[test]
     fn german_menus_are_german() {
         set_thread_language(Some("de"));
-        assert_eq!(tr("Save As…"), "Speichern unter …");
+        assert_eq!(tr("Save As…"), "Speichern unter…");
         assert_eq!(tr("Not a string ZigZag has"), "Not a string ZigZag has");
         set_thread_language(None);
         assert_eq!(tr("Save As…"), "Save As…");

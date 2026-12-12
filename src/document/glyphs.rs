@@ -15,6 +15,21 @@ pub struct GlyphBox {
     pub chars: std::ops::Range<usize>,
     pub left: (P, P),
     pub right: (P, P),
+    /// How many outlines it's drawn with (none said for a BX font's).
+    pub rings: usize,
+}
+
+/// Counts a glyph's outlines.
+struct Outlines(usize);
+
+impl ttf_parser::OutlineBuilder for Outlines {
+    fn move_to(&mut self, _: f32, _: f32) {
+        self.0 += 1;
+    }
+    fn line_to(&mut self, _: f32, _: f32) {}
+    fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+    fn close(&mut self) {}
 }
 
 impl GlyphBox {
@@ -93,6 +108,7 @@ impl Document {
                     chars: i..i + 1,
                     left: (lt - offset, lb - offset),
                     right: (rt - offset, rb - offset),
+                    rings: 0,
                 })
                 .collect();
         }
@@ -175,10 +191,13 @@ impl Document {
                         let start = found.unwrap_or(pos);
                         let end = (start + n).min(chars.len().max(start + 1));
                         pos = end;
+                        let mut drawn = Outlines(0);
+                        let _ = face.outline_glyph(ttf_parser::GlyphId(gid_u16), &mut drawn);
                         out.push(GlyphBox {
                             chars: start..end,
                             left,
                             right,
+                            rings: drawn.0,
                         });
                     }
                 });

@@ -290,7 +290,7 @@ impl Studio {
 
     /// Take a change made in the task bar. (Its threads are the window's
     /// to show a picker for: see `task_bar`.)
-    pub fn set_task_option(&mut self, change: &crate::tool_options::Change) {
+    pub fn set_task_option(&mut self, ctx: &egui::Context, change: &crate::tool_options::Change) {
         use crate::tool_options::Change;
         use zigzag::params::Kind;
         let idx = self.subjects();
@@ -321,8 +321,9 @@ impl Studio {
                     },
                     _ => return,
                 }
-                if let Err(e) = self.update_lettering(i, &spec) {
-                    self.ws.status = tr!("Couldn't update the text: {error}", error = format!("{e:#}"));
+                match self.update_lettering(i, &spec) {
+                    Ok(()) => self.plan_lettering(ctx),
+                    Err(e) => self.ws.status = tr!("Couldn't update the text: {error}", error = format!("{e:#}")),
                 }
             }
             Change::Press("edit-points") => act = Some(Action::Tool(Tool::Direct)),
@@ -581,7 +582,7 @@ impl Studio {
                         self.open_picker(at, Some(uid));
                     }
                 }
-                change => self.set_task_option(&change),
+                change => self.set_task_option(ctx, &change),
             }
         }
         let place = &mut self.layout.task_bar_place;

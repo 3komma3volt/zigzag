@@ -159,7 +159,7 @@ impl<'a> Arc<'a> {
 /// centerline) each rail is followed in proportion, so stitches stay square
 /// to the column even where one rail is much longer than the other (round
 /// a bend).
-struct Along<'a> {
+pub(super) struct Along<'a> {
     a: Arc<'a>,
     b: Arc<'a>,
     /// Sync points as arc lengths on (a, b), first to last.
@@ -169,11 +169,11 @@ struct Along<'a> {
     /// The distance along the longer rail at each sync point: of each
     /// stretch between sync points, whichever rail is longer there.
     long: Vec<f64>,
-    closed: bool,
+    pub(super) closed: bool,
 }
 
 impl<'a> Along<'a> {
-    fn new(r: &'a Rails) -> Option<Along<'a>> {
+    pub(super) fn new(r: &'a Rails) -> Option<Along<'a>> {
         if r.a.len() < 2 || r.b.len() < 2 {
             return None;
         }
@@ -202,7 +202,7 @@ impl<'a> Along<'a> {
         })
     }
 
-    fn total(&self) -> f64 {
+    pub(super) fn total(&self) -> f64 {
         *self.at.last().unwrap()
     }
 
@@ -257,6 +257,35 @@ impl<'a> Along<'a> {
         };
         let ((a0, b0), (a1, b1)) = (self.syncs[i - 1], self.syncs[i]);
         (a0 + t * (a1 - a0), b0 + t * (b1 - b0))
+    }
+
+    /// The center distance at each sync point, first to last.
+    pub(super) fn places(&self) -> &[f64] {
+        &self.at
+    }
+
+    /// The center distances `sa` along rail a and `sb` along rail b are at.
+    pub(super) fn center_of(&self, sa: f64, sb: f64) -> (f64, f64) {
+        let find = |s: f64, of: &dyn Fn(&(f64, f64)) -> f64| {
+            let n = self.syncs.len();
+            let i = self.syncs.partition_point(|x| of(x) <= s).clamp(1, n - 1);
+            let (s0, s1) = (of(&self.syncs[i - 1]), of(&self.syncs[i]));
+            let t = if s1 - s0 > 1e-12 { ((s - s0) / (s1 - s0)).clamp(0.0, 1.0) } else { 0.0 };
+            self.at[i - 1] + t * (self.at[i] - self.at[i - 1])
+        };
+        (find(sa, &|x| x.0), find(sb, &|x| x.1))
+    }
+
+    /// [`Along::arcs`], counting on past a closed column's start: a way
+    /// round and a bit is more than its length.
+    pub(super) fn arcs_round(&self, s: f64) -> (f64, f64) {
+        let total = self.total();
+        let (a, b) = self.arcs(s);
+        if !self.closed || total <= 0.0 {
+            return (a, b);
+        }
+        let times = (s / total).floor();
+        (a + times * self.a.len(), b + times * self.b.len())
     }
 
     /// The matched points on the rails at center distance `s`.
@@ -329,30 +358,47 @@ pub fn flat_ends(r: &Rails, comp: &[Polyline]) -> Option<Rails> {
     if r.closed {
         return None;
     }
-    let turned = |r: &Rails| -> Rails {
-        let (la, lb) = (polyline_length(&r.a), polyline_length(&r.b));
-        Rails {
-            a: r.a.iter().rev().copied().collect(),
-            b: r.b.iter().rev().copied().collect(),
-            closed: false,
-            sync: r
-                .sync
-                .iter()
-                .rev()
-                .map(|&(a, b)| (la - a, lb - b))
-                .collect(),
-        }
+    let start = flat_start(r, comp);
+    let back = reversed(start.as_ref().unwrap_or(r));
+    let end = flat_start(&back, comp);
+    (start.is_some() || end.is_some()).then(|| reversed(end.as_ref().unwrap_or(&back)))
+}
+
+/// A tip sampled partway along a flat end (the top of a J, for
+/// example). Both rails run back along the same edge before turning
+/// down the stroke. Start them at those corners, retaining any rungs
+/// beyond the end. A real point or a rounded cap has no such edge.
+fn split_face(r: &Rails, al: &Along) -> Option<Rails> {
+    let across = (r.a[1] - r.a[0]).norm();
+    let corner = |rail: &Arc, dir: P| {
+        let k = rail.pts.windows(2).position(|w| {
+            let v = w[1] - w[0];
+            v.dot(dir) <= 0.0 || cross(dir, v).abs() > 1e-6
+        })?;
+        (k > 0).then_some(k)
     };
-    let mut out = r.clone();
-    let mut changed = false;
-    for _ in 0..2 {
-        if let Some(flat) = flat_start(&out, comp) {
-            out = flat;
-            changed = true;
-        }
-        out = turned(&out);
+    let (i, j) = (corner(&al.a, across)?, corner(&al.b, -across)?);
+    let (da, db) = (al.a.cum[i], al.b.cum[j]);
+    let width = da + db;
+    if !(1.0..=AUTO_MAX_WIDTH).contains(&width) {
+        return None;
     }
-    changed.then_some(out)
+    let side = |rail: &Arc, s: f64| (rail.at(s + 0.5 * width) - rail.at(s)).norm();
+    let (a, b) = (side(&al.a, da), side(&al.b, db));
+    if a.dot(b) < 0.9 || across.dot(a).abs().max(across.dot(b).abs()) > 0.3 {
+        return None;
+    }
+    Some(Rails {
+        a: r.a[i..].to_vec(),
+        b: r.b[j..].to_vec(),
+        closed: false,
+        sync: r
+            .sync
+            .iter()
+            .map(|&(a, b)| (a - da, b - db))
+            .filter(|&(a, b)| a > 0.0 && b > 0.0)
+            .collect(),
+    })
 }
 
 /// [`flat_ends`], for the end a column starts at.
@@ -456,6 +502,7 @@ fn flat_start(r: &Rails, comp: &[Polyline]) -> Option<Rails> {
         (Some(a), Some(b)) if b.1 > 1.5 * a.1 => (false, b),
         (Some(a), None) => (true, a),
         (None, Some(b)) => (false, b),
+        _ if tip < 1e-6 && on_outline => return split_face(r, &al),
         _ => return None,
     };
     // The rail the cut was on, from the cut's far corner; and the other
@@ -2079,6 +2126,34 @@ pub fn components(rings: &[Polyline], rule: FillRule) -> Vec<Vec<Polyline>> {
     comps
 }
 
+/// A rectangular stem or dot already gives us both rails. Splitting its
+/// resampled outline at the middle of each end would instead sew a fan
+/// into each tip, sometimes stacking several stitches along the end.
+pub(crate) fn rectangular_column(ring: &[P]) -> Option<Rails> {
+    let &[a, b, c, d] = ring else { return None };
+    let (u, v) = (b - a, d - a);
+    let width = u.len().min(v.len());
+    // Allow for rounding in transformed font outlines. A slanted end
+    // still needs the usual rung placement, as does a tapered stroke.
+    if !(1.0..=AUTO_MAX_WIDTH).contains(&width)
+        || (a + u + v).dist(c) > 1e-4
+        || u.dot(v).abs() > 1e-6 * u.len() * v.len()
+    {
+        return None;
+    }
+    let (a, b) = if u.dot(u) >= v.dot(v) {
+        (vec![a, b], vec![d, c])
+    } else {
+        (vec![b, c], vec![a, d])
+    };
+    Some(Rails {
+        a,
+        b,
+        closed: false,
+        sync: Vec::new(),
+    })
+}
+
 /// Rails for one filled component (outer ring + holes).
 pub fn auto_rails(comp: &[Polyline]) -> Result<Rails, AutoSatinError> {
     let rails = whole_rails(comp)?;
@@ -2362,6 +2437,63 @@ mod tests {
         assert!((inner(12.0, 8.0) - 3.0).abs() < 1e-9);
         // None (the stock inset) is what it always was.
         assert!((inner(40.0, UNDERLAY_INSET) - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_flat_end_split_between_both_rails_sews_corner_to_corner() {
+        // A resampled tip off centre on the end of a stem. Keep the
+        // rung down the stroke in place, dropping one on the end itself.
+        let tip = P::new(6.0, 0.0);
+        let r = Rails {
+            a: vec![tip, P::new(3.0, 0.0), P::new(0.0, 0.0), P::new(0.0, 60.0)],
+            b: vec![tip, P::new(20.0, 0.0), P::new(20.0, 60.0)],
+            sync: vec![(3.0, 7.0), (36.0, 44.0)],
+            closed: false,
+        };
+        let outline = r.outline();
+        for rails in [r.clone(), reversed(&r)] {
+            let flat = flat_ends(&rails, &outline).unwrap();
+            assert_eq!(flat.sync, [(30.0, 30.0)]);
+            assert!(
+                pairs(&flat, 4.0)
+                    .iter()
+                    .all(|(a, b)| (a.dist(*b) - 20.0).abs() < 1e-8)
+            );
+            assert!(
+                column(&flat, &params(0))
+                    .windows(2)
+                    .all(|w| w[0].dist(w[1]) >= 20.0)
+            );
+        }
+        // The same line inside a larger shape is a join, not a free end.
+        let bigger = vec![
+            P::new(-10.0, -10.0),
+            P::new(30.0, -10.0),
+            P::new(30.0, 70.0),
+            P::new(-10.0, 70.0),
+        ];
+        assert!(flat_ends(&r, &[bigger]).is_none());
+    }
+
+    #[test]
+    fn rectangular_stems_work_in_any_orientation_but_exclude_slanted_ends() {
+        let bar = [
+            P::new(0.0, 0.0),
+            P::new(12.0, 16.0),
+            P::new(92.0, -44.0),
+            P::new(80.0, -60.0),
+        ];
+        let mut ring = bar;
+        for _ in 0..4 {
+            let rails = rectangular_column(&ring).unwrap();
+            assert_eq!(rails.a[0].dist(rails.a[1]), 100.0);
+            assert_eq!(rails.a[0].dist(rails.b[0]), 20.0);
+            ring.rotate_left(1);
+        }
+        ring[0].x += 1.0;
+        assert!(rectangular_column(&ring).is_none());
+        ring[3].x += 1.0;
+        assert!(rectangular_column(&ring).is_none());
     }
 
     #[test]

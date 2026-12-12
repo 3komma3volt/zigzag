@@ -1702,7 +1702,7 @@ impl Studio {
 impl Studio {
     /// `Workspace::moving_blocks` (in `zigzag::editor::tools::select`).
     pub(crate) fn moving_blocks(&self) -> Option<(Vec<bool>, Affine)> {
-        self.ws.moving_blocks(&self.ed)
+        self.ws.moving_blocks_for(self.canvas_plan().0)
     }
 }
 
@@ -2407,6 +2407,47 @@ mod tests {
             !h.state()
                 .action_enabled(Action::Pathfinder(Pathfinder::Divide))
         );
+    }
+
+    #[test]
+    fn drag_guides_ignore_hidden_objects_and_the_moving_outline() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+          <rect id="a" x="10" y="10" width="20" height="20" fill="#c00" stroke="#024" stroke-width="2"/>
+          <rect id="b" x="40" y="40" width="20" height="20" fill="#080"/>
+        </svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "t", None).unwrap());
+        let a =
+            s.ed.doc
+                .shapes
+                .iter()
+                .position(|x| x.id == "a" && !x.outline)
+                .unwrap();
+        let b = s.ed.doc.shapes.iter().position(|x| x.id == "b").unwrap();
+        s.ed.doc.shapes[b].params.hide = Some(true);
+        s.set_selection(&[a]);
+        let at = shape_bounds(&s.ed.doc.shapes[a]).center();
+        s.begin_drag(None, at);
+        let drag = s.ws.drag.as_ref().unwrap();
+        assert_eq!(drag.carried.len(), 2);
+        assert_eq!(drag.targets.len(), 1, "only the hoop");
+        let mods = DragMods {
+            snap: true,
+            tol: 5.0,
+            ..Default::default()
+        };
+        s.update_drag(at + P::new(2.0, 3.0), mods);
+        let m = s.ws.drag.as_ref().unwrap().m;
+        assert_eq!((m[4], m[5]), (2.0, 3.0));
+        // The next preview is relative to the press, including the outline.
+        let delta = P::new(21.0, 32.0);
+        s.update_drag(at + delta, DragMods::default());
+        let drag = s.ws.drag.as_ref().unwrap();
+        for (now, base) in s.ed.doc.shapes.iter().zip(&drag.base.shapes) {
+            let start = shape_bounds(base).center();
+            let want = if base.id == "a" { start + delta } else { start };
+            assert!(shape_bounds(now).center().dist(want) < 1e-6);
+        }
     }
 
     #[test]

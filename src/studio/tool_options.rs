@@ -65,9 +65,15 @@ impl Studio {
             (egui::Margin::symmetric(space::S as i8, space::XS as i8), space::S)
         };
         let mut changes = Vec::new();
-        egui::Area::new(id)
+        // Leave the lesson controls anchored as tools change. Options need
+        // to be both visible and clickable while the teacher demonstrates them.
+        let mut top = rect.center_top() + Vec2::new(0.0, space::M);
+        if let Some(bottom) = self.teach.bar_bottom() {
+            top.y = top.y.max(bottom + space::S);
+        }
+        let area = egui::Area::new(id)
             .pivot(egui::Align2::CENTER_TOP)
-            .fixed_pos(rect.center_top() + Vec2::new(0.0, space::M))
+            .fixed_pos(top)
             // (On the canvas, never over the docks beside it.)
             .constrain_to(rect)
             .show(ctx, |ui| {
@@ -89,6 +95,7 @@ impl Studio {
                         });
                     });
             });
+        self.teach.options_rect = Some(area.response.rect);
         changes
     }
 
@@ -432,6 +439,7 @@ mod tests {
 #[cfg(test)]
 mod task_bar_tests {
     use super::*;
+    use eframe::egui;
     use zigzag::params::Kind;
 
     fn ids(bar: &Bar) -> Vec<&'static str> {
@@ -466,21 +474,21 @@ mod task_bar_tests {
             panic!("not a menu");
         };
         let contour = options.iter().position(|o| o.kind == Some(Kind::Contour)).unwrap();
-        s.set_task_option(&Change::Choose("kind", contour));
+        s.set_task_option(&egui::Context::default(), &Change::Choose("kind", contour));
         assert_eq!(s.ed.doc.shapes[0].params.kind, Some(Kind::Contour));
     }
 
     #[test]
     fn an_outline_added_from_the_task_bar_has_a_row_of_its_own() {
         let mut s = with_square();
-        s.set_task_option(&Change::Press("outline"));
+        s.set_task_option(&egui::Context::default(), &Change::Press("outline"));
         let bar = s.task_bar_content().unwrap();
         let row = bar.outline.expect("the outline's row");
         assert_eq!(ids(&row), ["outline-kind", "outline-thread", "passes", "remove-outline"]);
-        s.set_task_option(&Change::Choose("outline-kind", 1));
+        s.set_task_option(&egui::Context::default(), &Change::Choose("outline-kind", 1));
         let row = s.task_bar_content().unwrap().outline.unwrap();
         assert_eq!(ids(&row), ["outline-kind", "outline-thread", "outline-width", "remove-outline"]);
-        s.set_task_option(&Change::Press("remove-outline"));
+        s.set_task_option(&egui::Context::default(), &Change::Press("remove-outline"));
         assert_eq!(s.task_bar_content().unwrap().outline, None);
     }
 }

@@ -424,12 +424,16 @@ const TABLE_H: f32 = 380.0;
 const ROW_H: f32 = 28.0;
 const CAP_W: f32 = 112.0;
 
+pub(crate) fn shortcut_for_action(overrides: &Overrides, action: Action, default: Option<Sc>) -> Option<Sc> {
+    match overrides.get(&Target::Action(action).id()) {
+        Some(s) => decode(s),
+        None => default,
+    }
+}
+
 impl Studio {
     pub fn shortcut_for_action(&self, action: Action, default: Option<Sc>) -> Option<Sc> {
-        match self.prefs.shortcuts.get(&Target::Action(action).id()) {
-            Some(s) => decode(s),
-            None => default,
-        }
+        shortcut_for_action(&self.prefs.shortcuts, action, default)
     }
 
     /// The tool's or shape's key as the tool strip shows it ("" for none).

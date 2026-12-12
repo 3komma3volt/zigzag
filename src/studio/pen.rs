@@ -476,4 +476,62 @@ mod tests {
         assert_eq!(h.state().ed.undo.len(), undo + 1);
         assert!(h.state().ws.view_tools.pen.is_empty(), "no new path started");
     }
+
+    #[test]
+    fn satin_pen_guides_survive_pen_and_direct_edits_and_reopen() {
+        let mut h = studio();
+        h.state_mut()
+            .set_tool_option(&zigzag::editor::bars::Change::Choose("mode", 2));
+        h.run_steps(2);
+        let c = h.state().ws.canvas_rect.center();
+        let pt = |x, y| c + Vec2::new(x, y);
+        for (x, y) in [(-45., -125.), (45., -125.), (45., 125.), (-45., 125.)] {
+            click(&mut h, pt(x, y));
+        }
+        h.key_press(Key::Enter);
+        h.run_steps(4);
+        assert_eq!(h.state().ws.tool, Tool::Angle);
+        assert_eq!(h.state().ed.doc.shapes[0].params.kind, Some(Kind::Satin));
+        drag(&mut h, pt(-65., 0.), pt(65., 0.));
+        let before = h.state().ed.doc.shapes[0].guides().unwrap().clone();
+        assert!(before.rails().is_ok());
+        h.state_mut().set_tool(Tool::Pen);
+        h.run_steps(2);
+        click(&mut h, pt(45., 0.));
+        let after = h.state().ed.doc.shapes[0].guides().unwrap().clone();
+        assert_eq!(after.outline[0].anchors.len(), 5);
+        assert_eq!(after.angle_lines, before.angle_lines);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(2);
+        drag(&mut h, pt(45., 0.), pt(75., 0.));
+        let moved = h.state().ed.doc.shapes[0].guides().unwrap().clone();
+        assert_ne!(after.outline, moved.outline);
+        assert_eq!(moved.angle_lines, before.angle_lines);
+        assert!(moved.rails().is_ok(), "{:?}", moved.rails());
+        h.state_mut().set_tool(Tool::Angle);
+        h.run_steps(2);
+        drag(&mut h, pt(-65., 0.), pt(-70., 25.));
+        let saved = h.state_mut().ed.doc.to_svg().unwrap();
+        let loaded = zigzag::document::Document::from_svg(&saved, "review", None).unwrap();
+        let g = loaded.shapes[0].guides().unwrap();
+        assert_ne!(g.angle_lines, moved.angle_lines);
+        assert!(g.rails().is_ok(), "{:?}", g.rails());
+        assert!(loaded.plan().stitch_count() > 0);
+    }
+
+    #[test]
+    fn satin_pen_respects_an_explicit_tool_change() {
+        let mut h = studio();
+        h.state_mut()
+            .set_tool_option(&zigzag::editor::bars::Change::Choose("mode", 2));
+        h.run_steps(2);
+        let c = h.state().ws.canvas_rect.center();
+        for (x, y) in [(-45., -125.), (45., -125.), (45., 125.), (-45., 125.)] {
+            click(&mut h, c + Vec2::new(x, y));
+        }
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(3);
+        assert_eq!(h.state().ws.tool, Tool::Direct);
+        assert_eq!(h.state().ed.doc.shapes[0].params.kind, Some(Kind::Satin));
+    }
 }

@@ -62,6 +62,15 @@ pub fn bars(ctx: &egui::Context) -> Bars {
 }
 
 impl Studio {
+    pub(crate) fn strip_label<'a>(&self, tool: Tool, label: &'a str) -> &'a str {
+        if tool == Tool::Angle && self.ws.selected_satin_guides(&self.ed).is_some() {
+            if self.ws.satin_guides.slice { tr("Virtual Divisions") } else { tr("Stitch Direction") }
+        } else {
+            trc("tool", label)
+        }
+    }
+
+
     pub fn titlebar(&mut self, ui: &mut egui::Ui) {
         let p = pal_ui(ui);
         let ctx = ui.ctx().clone();
@@ -325,9 +334,7 @@ impl Studio {
                     _ => continue,
                 };
                 // (The names in `TOOLS`, translated here: see its note.)
-                let label = if t == Tool::Angle && self.ws.selected_satin_guides(&self.ed).is_some() {
-                    if self.ws.satin_guides.slice { tr("Virtual Divisions") } else { tr("Stitch Direction") }
-                } else { trc("tool", label) };
+                let label = self.strip_label(t, label);
                 let tip = format!(
                     "{label} ({})",
                     self.shortcut_label(crate::shortcuts::Target::Action(Action::Tool(t)))

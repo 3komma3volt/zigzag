@@ -1430,11 +1430,11 @@ Finish with one or two sentences on what you made.";
 const IMAGE_BRIEF: &str = "For a pictorial subject (an animal, a person or character, a scene, a detailed object), generate an image and trace it rather than writing its SVG yourself: traced shapes are far more natural and detailed than hand-written ones. That goes for a picture already in the design that should be more detailed or more natural too: generate a new image that matches it (its pose, proportions and colors, from a close look at it), trace it at the old one's size and place, and delete the old one once the new one is in. Make the image for sewing, not for the screen. Every color is a thread change and every separate piece of a color is a jump the machine trims, so first read the design's threads (get_design) and ask for the picture in those exact colors, giving their hex values; add a new color only where the subject can't do without it, and then a shade near one already in the design where you can (a tan beside a cream, not a new brown). Shading and highlights are wanted: they're what makes a picture look drawn rather than cut out. Ask for them as solid shapes in darker and lighter shades of its base colors (a design thread a shade off where there is one), such as a shadow down a flank, a lighter muzzle or the far legs in a darker tone, each a clear shape of its own rather than a gradient, mottling or many small flecks. Ask for a flat illustration in solid colors, at most 6 to 8 in all, no gradients, textures, cast shadows, outlines in a color of their own or fine hatching; each color in clear shapes, not scattered specks; bold shapes with clean edges; the subject alone on a plain white background. Then call trace_image with the image's absolute path, palette \"design\" (so its colors become the design's threads), threads for the machine's thread chart (for any new color), lines true if it has line details, and width_mm, x_mm and y_mm for its size and place. Its answer gives new_colors and the trims before and after: recolor a piece in a color that isn't needed to the design thread it's nearest (set_object color). To bring trims down, delete only stray bits and specks too small to sew; never take out shading, highlights or features to save trims: a few more trims for a picture that reads well is the right trade. Change the document's connect_mm or blend_mm only as review_design's what_ifs say (never over_sewn on your own): one that saves trims without showing (shows false) you set, and say so; one whose thread shows is the person's to choose, so offer it with offer_choices, saying what it saves and what shows. Then look at it close up with render_preview's artwork and region, and fix what the trace got wrong (stray bits, colors, stitch types). When the person asks for faded fills, a fade, a gradient or a blend by name, the picture still starts as a traced image, but its shading is finished with faded fills (when they only talk of shading, trace it as usual and offer the same as a choice, as said above): after tracing, give fade to the shadow and highlight shapes that lie on a base shape (the tones the trace laid over another), each with its angle across the way it should fall away, and where the picture needs a soft shadow or highlight the trace didn't give, draw it yourself on top of the base shape (add_svg, in a darker or lighter thread, kept inside the shape it shades) and fade that. A traced tone usually lies in a hole in the tone around it, not on it, so faded as it is it would show cloth: give it something to fade over by making the base whole beneath it. Unite the base shape with a copy of each shape to be faded on it (duplicate_objects, then combine_shapes unite of the base and the copies; the result takes the thread and settings of the one in front, so set its color and stitch settings back to the base's and move it to where the base was), so the base is one fill that runs under them all. Never add the patches under them as a separate object: every patch is an island of its own, cut to and from, and that costs a trim for each (dozens, on a face). Then check each close up with render_preview: a faded shape that still shows cloth has nothing under it, so make it solid again. Write SVG yourself for logos, badges, lettering and simple geometric shapes, where exact shapes matter. None of this is for a lesson: asked to be taught or shown how to design, draw or make something, don't trace an image in place of it; teach it drawn with the app's own tools (see teach), over a reference picture where it's pictorial.";
 
 /// For a teacher that can't make images (Claude): zigzag.diy makes them.
-const TEACHER_PICTURES: &str = "You can't make images yourself, but make_picture has one made: for a lesson that draws something pictorial, call it before anything else with the subject (what it is, its pose and colors; the design's threads by name where it has some) and colors 4 to 6, look at the picture, then give its path to reference_shapes (with the same colors) and to the lesson's import step. If make_picture can't (this computer isn't signed in to zigzag.diy, or the day's pictures are used up), say so in a sentence and draw the subject from simple shapes without a picture.";
+const TEACHER_PICTURES: &str = "Use a supplied reference first. Only if a pictorial lesson needs a new reference, read the palette with get_design and call make_picture with the subject (what it is, its pose and colors; the design's threads by name where it has some) and colors 4 to 6, look at the picture, then give its path to reference_shapes (with the same colors) and use the returned reference_drawing plan. If make_picture can't (this computer isn't signed in to zigzag.diy, or the day's pictures are used up), say so in a sentence and draw the subject from simple shapes without a picture.";
 
 /// What the teacher is told of making a picture to draw from, where its
 /// agent can make one (Codex).
-const TEACHER_IMAGES: &str = "You can make images: for a lesson that draws something pictorial, generate the picture it's drawn over before anything else (see reference_shapes), with your image tool straight away (don't read a skill's or the tool's instructions first: the person is waiting). Ask for a flat illustration in solid colors, 4 to 6 of them (the design's threads where it has some, by their hex values), bold simple shapes with clean edges that a hand can draw in a few clicks each, few small details, no gradients, textures, shadows or outlines in a color of their own, the subject alone on a plain white background, in the proportions it's to be sewn at. Save it, and give its absolute path to reference_shapes (with `colors` as many as you asked for) and to the lesson's import step.";
+const TEACHER_IMAGES: &str = "Use a supplied reference first. Only if a pictorial lesson needs a new reference, read the design's palette with get_design, then generate one with your image tool. Ask for a flat illustration in solid colors, 4 to 6 of them (the design's threads where it has some, by their hex values), bold simple shapes with clean edges that a hand can draw in a few clicks each, few small details, no gradients, textures, shadows or outlines in a color of their own, the subject alone on a plain white background, in the proportions it's to be sewn at. Save it, and give its absolute path to reference_shapes (with `colors` as many as you asked for) and use the returned reference_drawing plan.";
 
 impl AgentKind {
     /// The brief for this agent in `role`: what it's there for, on top of
@@ -1918,7 +1918,7 @@ impl AgentState {
                 "Since you last had this chat, the person has been with ZigZag's work agent (another agent, which makes what they ask for and changes the design; it shares no conversation with you, and this note is all you know of it). {turns} The design may not be as you last read it: read it again (get_design) before a lesson."
             ),
             Role::Work => format!(
-                "Since you last had this chat, the person has been with ZigZag's teacher (another agent, which shows how things are done by hand in lessons and can't change the design itself; it shares no conversation with you, and this note is all you know of it). {turns} A lesson's steps are carried out in the window, so the design may not be as you last read it (unless the lesson was shown on a copy beside it): read it again (get_design) before changing anything."
+                "Since you last had this chat, the person has been with ZigZag's teacher (another agent, which demonstrates real actions in the window; it shares no conversation with you, and this note is all you know of it). {turns} A lesson's steps are carried out in the window, so the design may not be as you last read it (unless the lesson was shown on a copy beside it): read it again (get_design) before changing anything."
             ),
         })
     }
@@ -4608,7 +4608,7 @@ impl Studio {
                     let running = a.running();
                     // Teaching mode: shown how, not only done.
                     if crate::review::teach_button(ui, teaching)
-                        .on_hover_text(tr("Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"))
+                        .on_hover_text(tr("Teaching mode shows each step in this design. Ask to practice on a copy to keep the original unchanged."))
                         .clicked()
                     {
                         teach = true;
@@ -4673,7 +4673,7 @@ impl Studio {
             self.prefs.teaching = !teaching;
             self.prefs.save();
             self.ws.status = if self.prefs.teaching {
-                tr("Teaching mode is on: ask for something and the agent shows you how it's done.").into()
+                tr("Teaching mode is on. Lesson steps edit this design. Ask to practice on a copy to keep the original unchanged.").into()
             } else {
                 tr("Teaching mode is off.").into()
             };
@@ -4824,8 +4824,16 @@ impl Studio {
             (Some(e), None) => tr!("couldn't start ({error})", error = e),
             (None, _) => tr("is off (in Settings, or started with --no-mcp)").to_string(),
         });
+        // An explicit choice on the card takes precedence over message wording.
+        // Resolve the role before adding tool instructions for pinned notes.
+        let lesson = self.teach_lesson_note();
+        let chose = self.agent.chose.take();
+        let teaching = chose.unwrap_or_else(|| {
+            self.prefs.teaching || lesson.is_some() || crate::teach::asks_to_be_taught(&self.agent.prompt)
+        });
+        let role = if teaching { Role::Teacher } else { Role::Work };
         let (shown, mut extra) = if notes {
-            self.notes_for_prompt()
+            self.notes_for_prompt(role)
         } else {
             (Vec::new(), String::new())
         };
@@ -4851,27 +4859,20 @@ impl Studio {
         // of one that's open.)
         self.teach.asked_anew = true;
         self.teach.ended = false;
-        let chose = self.agent.chose.take();
         // (A message while a lesson is open is about it, and the
         // teacher's: from the lesson's bar, or the panel.)
-        let lesson = self.teach_lesson_note();
-        if let Some(note) = &lesson {
+        if let Some(note) = &lesson.filter(|_| teaching) {
             if !extra.is_empty() {
                 extra.push_str("\n\n");
             }
             extra.push_str(note);
         }
-        let teaching = self.prefs.teaching
-            || lesson.is_some()
-            || chose == Some(true)
-            || crate::teach::asks_to_be_taught(&self.agent.prompt);
-        let role = if teaching { Role::Teacher } else { Role::Work };
         // (A quiet line in the chat where the agent answering changes:
         // the two are one chat to read, and two to talk to.)
-        if self.agent.last_turn.is_some_and(|was| was != role) {
+        if self.agent.last_turn.map_or(teaching, |was| was != role) {
             self.agent.log.push(Entry::Info(
                 match role {
-                    Role::Teacher => tr("The teacher answers from here: it shows how, and changes nothing itself."),
+                    Role::Teacher => tr("The teacher answers from here. Lesson steps edit this design unless you use Split to practice on a copy."),
                     Role::Work => tr("The work agent answers from here."),
                 }
                 .into(),
@@ -7550,7 +7551,7 @@ mod tests {
     }
 
     /// A call for a tool that isn't its role's is refused, whatever the
-    /// agent was listed: the teacher changes nothing, and the work agent
+    /// agent was listed: the teacher edits only through lessons, and the work agent
     /// gives no lessons. An agent that isn't the panel's has every tool.
     #[test]
     fn a_call_outside_its_role_is_refused() {
@@ -8428,7 +8429,7 @@ mod tests {
                 assert_eq!(s.agent.turn.time_note(now), None);
                 let seen = crate::agent_turn::Checked {
                     rec: s.session.rec,
-                    problems: s.problems(),
+                    problems: s.named_problems(),
                     review: false,
                     version: false,
                 };

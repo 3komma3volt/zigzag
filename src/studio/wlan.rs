@@ -987,7 +987,7 @@ impl Studio {
     /// The file for the machine on Wi-Fi: its name and bytes (why not,
     /// in the language in use when `shown`).
     pub(crate) fn wlan_file(&mut self, shown: bool) -> Result<(String, Vec<u8>), String> {
-        self.plan_now();
+        self.require_plan().map_err(|e| couldnt_write(shown, &e))?;
         let profile_format = self
             .ed.doc
             .settings
@@ -1008,7 +1008,7 @@ impl Studio {
     /// The files for a USB drive, in the machine's format, with what goes
     /// beside it (BERNINA's `.inf` colors beside an `.exp`).
     fn usb_files(&mut self, shown: bool) -> Result<Vec<(&'static str, Vec<u8>)>, String> {
-        self.plan_now();
+        self.require_plan().map_err(|e| couldnt_write(shown, &e))?;
         let ext = self.usb_format().ok_or_else(|| {
             said!(
                 shown,
@@ -1080,7 +1080,7 @@ impl Studio {
             ));
         }
         // (The stitches as the design is now, before checking they fit.)
-        self.plan_now();
+        self.require_plan().map_err(|e| couldnt_write(shown, &e))?;
         let s = self.wlan.snapshot();
         let ctx = self.egui_ctx.clone().unwrap_or_default();
         match self.wlan_dest(&s) {

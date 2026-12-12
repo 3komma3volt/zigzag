@@ -1,11 +1,20 @@
 //! ZigZag's editor for the web: the engine's document, planner and
 //! writers behind a small API the page calls. Lengths cross the boundary in millimetres
 //! (+y down, the hoop's center at 0, 0); the engine's own unit is 0.1 mm.
+//!
+//! The document is held by the core's editor (`zigzag::editor`), the one
+//! the desktop and iPad apps share: its undo, its plans and its issues,
+//! and every one of its commands through [`Studio::run_tool`] (the agent
+//! tools: pathfinders, align, distort, simplify, fix issues…). It plans
+//! here and now, on whatever thread the page runs this on (a worker).
 
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 use zigzag::checks;
-use zigzag::design::{Design, PlanCache};
+use zigzag::design::Design;
+use zigzag::editor::tools::agent::{Content, Core, run_tool};
+use zigzag::editor::workspace::Workspace;
+use zigzag::editor::{Editor, History};
 use zigzag::document::lettering::TextSpec;
 use zigzag::document::{Document, Placement};
 use zigzag::geom::{Bounds, FillRule, P};
@@ -14,7 +23,6 @@ use zigzag::recolor;
 use zigzag::svg::{Geometry, Part, Shape};
 
 const MM: f64 = 10.0;
-const UNDO_MOST: usize = 60;
 
 fn err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&format!("{e:#}"))
@@ -101,11 +109,18 @@ pub fn thread_chart(id: &str) -> String {
 
 #[wasm_bindgen]
 pub struct Studio {
-    doc: Document,
-    design: Option<Design>,
-    cache: PlanCache,
-    undo: Vec<Document>,
-    redo: Vec<Document>,
+    ed: Editor,
+    ws: Workspace,
+    revision: u64,
+    // Last committed edit, undo/redo positions and geometry revision.
+    observed: (u64, usize, usize, u64),
+    /// Fixes made that didn't help: not offered again for that issue.
+    fix_tried: Vec<(checks::Issue, checks::Fix)>,
+    /// What Copy or Cut took, and pastes since (each lands a step further).
+    clipboard: Vec<zigzag::document::Fragment>,
+    pastes: usize,
+    /// How the object last copied with Copy Style is sewn.
+    style: Option<zigzag::editor::objects::Style>,
 }
 
 fn shape_bounds(s: &Shape) -> Bounds {
@@ -162,47 +177,92 @@ fn default_kind(s: &Shape) -> Kind {
 }
 
 impl Studio {
-    fn checkpoint(&mut self) {
-        self.undo.push(self.doc.clone());
-        if self.undo.len() > UNDO_MOST {
-            self.undo.remove(0);
-        }
-        self.redo.clear();
-    }
-
-    fn changed(&mut self) {
-        self.design = None;
+    fn doc(&self) -> &Document {
+        &self.ed.doc
     }
 
     /// Run an edit as one undo step; a failed edit leaves the document as it was.
     fn edit<R>(&mut self, f: impl FnOnce(&mut Document) -> anyhow::Result<R>) -> Result<R, JsError> {
-        let before = self.doc.clone();
-        match f(&mut self.doc) {
-            Ok(r) => {
-                self.undo.push(before);
-                if self.undo.len() > UNDO_MOST {
-                    self.undo.remove(0);
-                }
-                self.redo.clear();
-                self.changed();
-                Ok(r)
-            }
-            Err(e) => {
-                self.doc = before;
-                Err(err(e))
-            }
-        }
+        let mut out = None;
+        self.ed
+            .edit(|d| {
+                out = Some(f(d)?);
+                Ok(())
+            })
+            .map_err(err)?;
+        self.after();
+        Ok(out.expect("an edit that succeeded"))
     }
 
-    fn design(&mut self) -> &Design {
-        if self.design.is_none() {
-            self.design = Some(self.doc.plan_cached(&mut self.cache));
+    /// A new document in place of this one, as one undo step.
+    fn swap_in(&mut self, doc: Document) {
+        let _ = self.ed.edit(|d| {
+            *d = doc;
+            Ok(())
+        });
+        self.ed.set_selection(&[]);
+        self.ed.plan_cache = Default::default();
+        self.ed.clear_memos();
+        self.fix_tried.clear();
+        self.after();
+    }
+
+    fn change_key(ed: &Editor) -> (u64, usize, usize, u64) {
+        // In-place edits can leave the SVG unchanged. Even at the history
+        // limit, every committed edit clears redo (including an empty redo).
+        (ed.redo_cleared, ed.undo.len(), ed.redo.len(), ed.doc.plan_rev())
+    }
+
+    fn after(&mut self) {
+        let key = Self::change_key(&self.ed);
+        if key != self.observed {
+            self.observed = key;
+            self.revision += 1;
         }
-        self.design.as_ref().unwrap()
+        self.ws.planned = None;
+        self.ed.names = self.ed.doc.object_names();
+    }
+
+    /// The stitches of the document as it is now (planned if owed).
+    fn design(&mut self) -> &Design {
+        self.ws.plan_now(&mut self.ed);
+        self.ws.planned = None;
+        &self.ed.design
+    }
+
+    /// The stitches to write out: never an older plan's, when the design as
+    /// it is now couldn't be planned.
+    fn design_to_write(&mut self) -> Result<&Design, JsError> {
+        self.design();
+        if !self.ed.plan_is_current() {
+            return Err(JsError::new("The stitches couldn't be worked out for the design as it is now. Undo the last change and try again."));
+        }
+        Ok(&self.ed.design)
     }
 
     fn idx(&self, indices: &[u32]) -> Vec<usize> {
-        indices.iter().map(|&i| i as usize).filter(|&i| i < self.doc.shapes.len()).collect()
+        indices.iter().map(|&i| i as usize).filter(|&i| i < self.doc().shapes.len()).collect()
+    }
+
+    /// The first fix `issue` can still be given (not one tried already
+    /// that didn't help), with what it would do.
+    fn first_fix(&self, issue: &checks::Issue) -> Option<(checks::Fix, String)> {
+        self.ws
+            .fix_options(&self.ed, issue)
+            .into_iter()
+            .find(|f| !self.fix_tried.iter().any(|t| t.0 == *issue && t.1 == f.0))
+    }
+
+    /// Make `issue`'s first fix, as the person's own: what was done. One
+    /// that does nothing isn't offered again.
+    fn fix_first(&mut self, issue: &checks::Issue) -> Vec<String> {
+        let Some((fix, _)) = self.first_fix(issue) else { return Vec::new() };
+        let made = self.ws.fix_issue_by_person(&mut self.ed, issue, fix).made;
+        if made.is_empty() {
+            self.fix_tried.push((issue.clone(), fix));
+        }
+        self.after();
+        made
     }
 }
 
@@ -210,22 +270,25 @@ impl Studio {
 impl Studio {
     #[wasm_bindgen(constructor)]
     pub fn new() -> Studio {
+        let mut ed = Editor::new(Document::empty());
+        ed.names = ed.doc.object_names();
         Studio {
-            doc: Document::empty(),
-            design: None,
-            cache: PlanCache::default(),
-            undo: Vec::new(),
-            redo: Vec::new(),
+            observed: Self::change_key(&ed),
+            revision: 0,
+            ed,
+            ws: Workspace::default(),
+            fix_tried: Vec::new(),
+            clipboard: Vec::new(),
+            pastes: 0,
+            style: None,
         }
     }
 
     /// Start over with an empty document (one undo step).
     pub fn clear(&mut self) {
-        self.checkpoint();
-        let hoop = self.doc.settings.hoop;
-        self.doc = Document::empty();
-        self.doc.settings.hoop = hoop;
-        self.changed();
+        let mut doc = Document::empty();
+        doc.settings.hoop = self.doc().settings.hoop;
+        self.swap_in(doc);
     }
 
     /// Open a file's bytes as the document: an SVG, a machine file
@@ -274,9 +337,17 @@ impl Studio {
             }
         }
         .map_err(err)?;
-        self.checkpoint();
-        self.doc = doc;
-        self.changed();
+        self.swap_in(doc);
+        Ok(())
+    }
+
+    /// Put back a design kept from before (`to_svg`'s text) as if it had
+    /// been open all along: there's nothing to undo back to.
+    pub fn restore(&mut self, svg: &str, name: &str) -> Result<(), JsError> {
+        let doc = Document::from_svg(svg, name, None).map_err(err)?;
+        self.ed.replace(doc);
+        self.fix_tried.clear();
+        self.after();
         Ok(())
     }
 
@@ -322,7 +393,7 @@ impl Studio {
     pub fn set_text(&mut self, index: u32, json: &str) -> Result<(), JsError> {
         let v: Value = serde_json::from_str(json).map_err(err)?;
         let i = index as usize;
-        let mut spec = self.doc.lettering(i).ok_or_else(|| JsError::new("that object isn't lettering"))?;
+        let mut spec = self.doc().lettering(i).ok_or_else(|| JsError::new("that object isn't lettering"))?;
         if let Some(t) = v.get("text").and_then(Value::as_str) {
             spec.text = t.to_string();
         }
@@ -337,10 +408,12 @@ impl Studio {
 
     /// The objects, in layer order (first is at the bottom), as JSON.
     pub fn shapes(&self) -> String {
-        let names = zigzag::svg::display_names(&self.doc.shapes);
-        let fabric = self.doc.settings.fabric();
+        let names = zigzag::svg::display_names(&self.doc().shapes);
+        let fabric = self.doc().settings.fabric();
+        // (The group a click on each selects, as on the desktop.)
+        let groups = self.ed.click_groups(&(0..self.doc().shapes.len()).collect::<Vec<_>>());
         let out: Vec<Value> = self
-            .doc
+            .doc()
             .shapes
             .iter()
             .enumerate()
@@ -348,7 +421,7 @@ impl Studio {
                 let b = shape_bounds(s);
                 let p = &s.params;
                 let kind = default_kind(s);
-                let text = self.doc.lettering(i).map(|t| {
+                let text = self.doc().lettering(i).map(|t| {
                     json!({"text": t.text, "font": t.font, "size": t.size_mm})
                 });
                 let (spacing, len) = match kind {
@@ -362,6 +435,7 @@ impl Studio {
                 json!({
                     "i": i,
                     "uid": s.uid,
+                    "group": groups.get(i).cloned().flatten(),
                     "name": names.get(i).cloned().unwrap_or_default(),
                     "part": match s.part { Part::Fill => "fill", Part::Stroke => "stroke" },
                     "kind": kind.name(),
@@ -396,7 +470,7 @@ impl Studio {
     /// [`Studio::outline_index`] says which points are whose.
     pub fn outlines(&self) -> Vec<f32> {
         let mut out = Vec::new();
-        for s in &self.doc.shapes {
+        for s in &self.doc().shapes {
             let mut put = |l: &[P]| l.iter().for_each(|p| out.extend([(p.x / MM) as f32, (p.y / MM) as f32]));
             match &s.geometry {
                 Geometry::Fill { rings, .. } => rings.iter().for_each(|r| put(r)),
@@ -410,7 +484,7 @@ impl Studio {
     pub fn outline_index(&self) -> Vec<u32> {
         let mut out = Vec::new();
         let mut at = 0u32;
-        for (i, s) in self.doc.shapes.iter().enumerate() {
+        for (i, s) in self.doc().shapes.iter().enumerate() {
             let mut put = |n: usize, closed: bool| {
                 out.extend([i as u32, at, n as u32, closed as u32]);
                 at += n as u32;
@@ -427,7 +501,7 @@ impl Studio {
     pub fn hit(&self, x: f64, y: f64, tol: f64) -> i32 {
         let q = P::new(x * MM, y * MM);
         let tol = tol * MM;
-        for (i, s) in self.doc.shapes.iter().enumerate().rev() {
+        for (i, s) in self.doc().shapes.iter().enumerate().rev() {
             if s.params.hidden() || s.params.locked() {
                 continue;
             }
@@ -459,11 +533,8 @@ impl Studio {
 
     /// Plan the stitches (if the document changed) and summarize them as JSON.
     pub fn plan(&mut self) -> String {
-        let hoop = self.doc.settings.hoop;
-        let cloth = self.doc.settings.cloth;
-        let opt = self.doc.plan_options();
         self.design();
-        let d = self.design.as_ref().unwrap();
+        let d = &self.ed.design;
         let b = d.bounds();
         let mut trims = 0usize;
         let mut length = 0.0f64;
@@ -480,8 +551,12 @@ impl Studio {
                 json!({"color": hex(bl.color), "stitches": n})
             })
             .collect();
-        let issues: Vec<Value> = checks::check(&self.doc.shapes, d, &opt, Some(hoop), cloth)
-            .into_iter()
+        // (The editor's issues, those not ignored, worst first: what
+        // `issue_fixes` and `fix_issue` count by.)
+        let issues: Vec<Value> = self
+            .ed
+            .issues
+            .iter()
             .map(|i| {
                 json!({
                     "shape": i.shape,
@@ -491,7 +566,7 @@ impl Studio {
                         checks::Level::Error => "error",
                     },
                     "brief": checks::brief(&i.message),
-                    "message": i.message,
+                    "message": i.message.clone(),
                 })
             })
             .collect();
@@ -706,7 +781,7 @@ impl Studio {
     fn threads_in_design(&mut self) -> Vec<recolor::Thread> {
         let per_shape = self.design().per_shape.clone();
         let mut out: Vec<recolor::Thread> = Vec::new();
-        for (i, s) in self.doc.shapes.iter().enumerate() {
+        for (i, s) in self.doc().shapes.iter().enumerate() {
             if s.params.kind == Some(Kind::Skip) || s.params.hidden() {
                 continue;
             }
@@ -721,9 +796,9 @@ impl Studio {
 
     /// The document's settings, as JSON.
     pub fn settings(&self) -> String {
-        let s = &self.doc.settings;
+        let s = &self.doc().settings;
         json!({
-            "name": self.doc.name,
+            "name": self.doc().name,
             "fabric": s.fabric,
             "hoop": [s.hoop.0, s.hoop.1],
             "cloth": hex(s.cloth),
@@ -766,8 +841,8 @@ impl Studio {
 
     /// The design as a machine file: `pes`, `dst`, `exp`, `jef`, `vp3` or `pec`.
     pub fn export(&mut self, ext: &str) -> Result<Vec<u8>, JsError> {
-        let opt = self.doc.settings.export_options();
-        let d = self.design();
+        let opt = self.doc().settings.export_options();
+        let d = self.design_to_write()?;
         if d.stitch_count() == 0 {
             return Err(JsError::new("There are no stitches to export yet"));
         }
@@ -778,8 +853,8 @@ impl Studio {
     /// keeps beside a saved design: share pages play it and write machine
     /// files from it.
     pub fn plan_file(&mut self) -> Result<Vec<u8>, JsError> {
-        let opt = self.doc.settings.export_options();
-        let d = self.design();
+        let opt = self.doc().settings.export_options();
+        let d = self.design_to_write()?;
         if d.stitch_count() == 0 {
             return Err(JsError::new("There are no stitches yet"));
         }
@@ -788,29 +863,161 @@ impl Studio {
 
     /// The document as an SVG, its stitch settings saved in it.
     pub fn to_svg(&mut self) -> Result<String, JsError> {
-        self.doc.sync().map_err(err)?;
-        self.doc.to_svg().map_err(err)
+        self.ed.doc.sync().map_err(err)?;
+        self.ed.doc.to_svg().map_err(err)
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some(d) = self.undo.pop() else { return false };
-        self.redo.push(std::mem::replace(&mut self.doc, d));
-        self.changed();
-        true
+        let done = self.ws.apply_history(&mut self.ed, History::Undo);
+        self.after();
+        done
     }
 
     pub fn redo(&mut self) -> bool {
-        let Some(d) = self.redo.pop() else { return false };
-        self.undo.push(std::mem::replace(&mut self.doc, d));
-        self.changed();
-        true
+        let done = self.ws.apply_history(&mut self.ed, History::Redo);
+        self.after();
+        done
+    }
+
+    /// Changes with edits, Undo and Redo. Read-only commands leave it alone.
+    pub fn revision(&self) -> f64 {
+        self.revision as f64
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        !self.ed.undo.is_empty()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        !self.ed.redo.is_empty()
+    }
+
+    /// Select objects (indices), as the page has them selected: the
+    /// commands that work on "what's selected" (Copy, Paste Style) go by
+    /// it. The agent tools are given their objects instead.
+    pub fn select(&mut self, indices: Vec<u32>) {
+        let idx = self.idx(&indices);
+        self.ed.set_selection(&idx);
+    }
+
+    /// One of the core's commands, as the agent and the iPad call them
+    /// (`name`, arguments as JSON; objects by index): `{text, error}`,
+    /// `text` the tool's answer (often JSON itself). Pictures it gives
+    /// are left out.
+    pub fn run_tool(&mut self, name: &str, args: &str) -> String {
+        let args: Value = match serde_json::from_str(args) {
+            Ok(v) => v,
+            Err(e) => return json!({"text": format!("arguments aren't JSON: {e}"), "error": true}).to_string(),
+        };
+        let r = run_tool(&mut Core { ws: &mut self.ws, ed: &mut self.ed }, name, &args);
+        self.after();
+        let text: Vec<&str> = r
+            .content
+            .iter()
+            .filter_map(|c| match c {
+                Content::Text(t) => Some(t.as_str()),
+                Content::Image(_) => None,
+            })
+            .collect();
+        json!({"text": text.join("\n"), "error": r.is_error}).to_string()
+    }
+
+    /// For each issue `plan` lists (in its order), what its first fix
+    /// would do, in a sentence; "" for one with no fix of its own.
+    pub fn issue_fixes(&mut self) -> String {
+        self.design();
+        let v: Vec<String> =
+            self.ed.issues.iter().map(|i| self.first_fix(i).map(|f| f.1).unwrap_or_default()).collect();
+        json!(v).to_string()
+    }
+
+    /// Make the first fix of the issue at `index` (one undo step, taken
+    /// back if it leaves things worse): what was done, as a JSON list
+    /// (empty: nothing was).
+    pub fn fix_issue(&mut self, index: u32) -> String {
+        self.design();
+        let Some(issue) = self.ed.issues.get(index as usize).cloned() else { return "[]".into() };
+        json!(self.fix_first(&issue)).to_string()
+    }
+
+    /// The desktop's Auto-Fix All: every issue given its first fix, one
+    /// after another as the list changes, till none has one left that
+    /// helps. One undo step. JSON `{made, left}`: fixes made, issues left.
+    pub fn auto_fix_issues(&mut self) -> String {
+        self.design();
+        // No fix may evict the pre-batch snapshot, even at the history cap.
+        let was_batching = std::mem::replace(&mut self.ed.batching, true);
+        let undo0 = self.ed.undo.len();
+        let mut made = 0;
+        for _ in 0..200 {
+            let Some(issue) = self.ed.issues.iter().find(|i| self.first_fix(i).is_some()).cloned() else { break };
+            if !self.fix_first(&issue).is_empty() {
+                made += 1;
+                self.ed.undo.truncate(undo0 + 1);
+            }
+        }
+        self.ed.batching = was_batching;
+        self.ed.trim_history();
+        self.after();
+        self.design();
+        json!({"made": made, "left": self.ed.issues.len()}).to_string()
+    }
+
+    /// Copy what's selected, kept here to paste; given back as SVG for
+    /// the system's clipboard ("" if nothing's selected).
+    pub fn copy(&mut self) -> String {
+        let Some((frags, svg)) = self.ws.copy_selection(&mut self.ed) else { return String::new() };
+        self.clipboard = frags;
+        self.pastes = 0;
+        svg
+    }
+
+    /// Something copied here to paste.
+    pub fn can_paste(&self) -> bool {
+        !self.clipboard.is_empty()
+    }
+
+    /// Paste what was copied, a step down and right of the last paste:
+    /// the new objects' indices (they're selected).
+    pub fn paste(&mut self) -> Vec<u32> {
+        if self.clipboard.is_empty() {
+            return Vec::new();
+        }
+        self.pastes += 1;
+        let had: std::collections::HashSet<usize> = self.doc().shapes.iter().map(|s| s.uid).collect();
+        let frags = self.clipboard.clone();
+        self.ws.paste_fragments(&mut self.ed, &frags, zigzag::editor::tools::layout::PasteAt::Offset, self.pastes);
+        self.after();
+        let shapes = &self.doc().shapes;
+        (0..shapes.len()).filter(|&i| !had.contains(&shapes[i].uid)).map(|i| i as u32).collect()
+    }
+
+    /// Copy Style: remember how object `index` is sewn (its stitch
+    /// settings and thread).
+    pub fn copy_style(&mut self, index: u32) -> bool {
+        self.style = self.ed.style_of(index as usize);
+        self.style.is_some()
+    }
+
+    pub fn has_style(&self) -> bool {
+        self.style.is_some()
+    }
+
+    /// Paste Style: sew objects `indices` as the copied one is (the
+    /// core's `Editor::paste_style`). How many took it.
+    pub fn paste_style(&mut self, indices: Vec<u32>) -> Result<u32, JsError> {
+        let Some(style) = self.style.clone() else { return Ok(0) };
+        let idx = self.idx(&indices);
+        let n = self.ed.paste_style(&idx, &style).map_err(err)?;
+        self.after();
+        Ok(n as u32)
+    }
+
+    /// Fonts were added (`add_font`): lettering set in them is set again.
+    pub fn reload_fonts(&mut self) {
+        if self.ed.doc.reload_fonts().is_ok() {
+            self.ed.dirty = true;
+        }
+        self.after();
     }
 }

@@ -383,6 +383,8 @@ impl Workspace {
         }
         if self.tool == Tool::Pen && !self.view_tools.pen.is_empty() {
             self.finish_pen(ed, false);
+            // An explicit choice wins over the Satin Pen's automatic switch to Angle.
+            self.tool_request = None;
         }
         if self.tool == Tool::Curvature {
             self.finish_curvature(ed, false);
@@ -394,6 +396,10 @@ impl Workspace {
         // and the other way round.)
         let keep_points = matches!((self.tool, t), (Tool::Lasso, Tool::Direct) | (Tool::Direct, Tool::Lasso));
         self.tool = t;
+        // (A line picked is let go of with the tools that show it picked.)
+        if !matches!(t, Tool::Angle | Tool::Direct) {
+            self.satin_guides.selected.clear();
+        }
         self.satin_guides.drag=None;
         self.satin_guides.hover=None;
         self.satin_guides.snap=None;
@@ -461,7 +467,7 @@ impl Workspace {
             self.cancel_drag(ed);
             return true;
         }
-        if self.marquee.take().is_some() {
+        if self.satin_guides.drag.take().is_some() || self.marquee.take().is_some() {
             self.repaint = true;
             return true;
         }

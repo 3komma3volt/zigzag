@@ -44,6 +44,7 @@ pub(crate) struct Kept {
 fn given(l: &Lesson) -> Value {
     json!({
         "title": l.title,
+        "practice": l.practice,
         "video_title": l.video_title,
         "steps": l.steps.iter().map(|s| s.given.clone()).collect::<Vec<_>>(),
     })
@@ -167,7 +168,7 @@ impl Studio {
         let end = if !here {
             self.teach.kept.iter().find(|k| k.id == id).and_then(|k| k.end)
         } else {
-            self.teach.split.is_none().then(|| crate::review::doc_key(&self.ed.doc))
+            self.teach.split.is_none().then(|| lesson_key(&self.ed.doc))
         };
         let lesson = given(&run.lesson);
         let steps = run.lesson.steps.len();
@@ -176,7 +177,11 @@ impl Studio {
         }
         if let Some(dir) = self.teach.kept_dir() {
             let doc = start.doc.clone();
-            let file = json!({ "lesson": lesson, "end": end.map(|k| k.to_string()) });
+            let file = json!({
+                "lesson": lesson, "end": end.map(|k| k.to_string()),
+                "controls": start.controls, "selection": start.indices(),
+                "tool": crate::glossary::tool(start.tool).name,
+            });
             let id = id.clone();
             // Serialize disk writes and pruning on a single worker so rapid
             // updates for the same lesson never race on `lesson.json.part`.
@@ -209,6 +214,11 @@ impl Studio {
         if self.teach.open_card() == Some(id) {
             return true;
         }
+        // (Another lesson opened from its card is over: what it set is put
+        // back before this one sets its own.)
+        if let Some((own, set)) = self.teach.open.as_mut().and_then(|r| r.own_controls.take()) {
+            self.lesson_controls_back(&own, &set);
+        }
         let kept = match self.teach.kept.iter().position(|k| k.id == id) {
             Some(i) => self.teach.kept.remove(i),
             None => match self.teach.kept_dir().and_then(|d| read(&d, id, self.ws.tool)) {
@@ -219,13 +229,13 @@ impl Studio {
                 }
             },
         };
-        let Ok(mut lesson) = Lesson::parse(&kept.lesson) else {
+        let Ok(mut lesson) = Lesson::with_keys(&kept.lesson, &self.prefs.shortcuts) else {
             self.teach.kept_seen.insert(id.to_string(), None);
             return false;
         };
         lesson.more = false;
         let n = lesson.steps.len();
-        let now = crate::review::doc_key(&self.ed.doc);
+        let now = lesson_key(&self.ed.doc);
         let start = kept.start.clone();
         let end = kept.end;
         let at_end = end == Some(now) && n > 0 && now != start.key;
@@ -241,10 +251,24 @@ impl Studio {
         }
         // A lesson of its own, not more of the one that's open.
         self.teach.asked_anew = true;
+        // (How the person has the window, before the lesson's own tool and
+        // view controls are taken: theirs again at its end.)
+        let own = self.lesson_controls();
+        if self.teach.was.is_none() {
+            self.teach.was = Some(Was {
+                tool: self.ws.tool,
+                dock: self.dock.clone(),
+                folds: self.prefs.folds.clone(),
+            });
+        }
+        if !at_end {
+            self.teach_restore(&start);
+        }
         self.teach_start(lesson);
         self.teach.kept.push(kept);
         let Some(run) = &mut self.teach.open else { return false };
         run.card = Some(id.to_string());
+        run.own_controls = Some((own, start.controls.clone()));
         run.start = Some(start.clone());
         run.before = vec![(0, start.clone())];
         if at_end {
@@ -307,8 +331,12 @@ fn read(dir: &Path, id: &str, tool: Tool) -> Option<Kept> {
     let lesson = v["lesson"].clone();
     let steps = lesson["steps"].as_array()?.len();
     let end = v["end"].as_str().and_then(|s| s.parse().ok());
-    let key = crate::review::doc_key(&doc);
-    Some(Kept { id: id.to_string(), lesson, steps, start: Before { doc, key, tool, selected: Vec::new() }, end })
+    let key = lesson_key(&doc);
+    let tool = v["tool"].as_str().and_then(tool_named).unwrap_or(tool);
+    let selected = v["selection"].as_array().into_iter().flatten()
+        .filter_map(|i| doc.shapes.get(i.as_u64()? as usize).map(|s| s.uid)).collect();
+    let start = Before { doc, key, tool, selected, controls: v["controls"].clone() };
+    Some(Kept { id: id.to_string(), lesson, steps, start, end })
 }
 
 impl Studio {

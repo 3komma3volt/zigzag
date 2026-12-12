@@ -140,6 +140,8 @@ pub struct Editor {
     /// The document as of the last completed edit (what undo returns to).
     pub stable: Document,
     pub design: Design,
+    /// Canvas only. Fills exposed by a transform, until its final plan arrives.
+    pub drag_preview: Option<crate::design::DragPreview>,
     /// What the checks found, but what the person has ignored (see
     /// `Settings::ignored`): what Issues lists, Fix Issues fixes and agents
     /// are told of.
@@ -234,6 +236,7 @@ impl Editor {
             stable: doc.clone(),
             doc,
             design: Design::default(),
+            drag_preview: None,
             issues: Vec::new(),
             ignored: Vec::new(),
             deleted_names: Vec::new(),

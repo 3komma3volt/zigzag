@@ -57,11 +57,23 @@ impl Editor {
 
     /// Select the objects with these uids (those still there).
     pub fn restore_selection(&mut self, uids: &[usize]) {
-        let idx: Vec<usize> = uids
-            .iter()
-            .filter_map(|u| self.doc.shapes.iter().position(|s| s.uid == *u))
-            .collect();
-        self.set_selection(&idx);
+        self.images.clear();
+        self.selected = uids.first().copied();
+        self.multi.clear();
+        self.multi.extend(uids.iter().skip(1).copied());
+        self.prune_selected_shapes();
+    }
+
+    /// Preserve the order of the selection when some objects disappeared.
+    pub(super) fn prune_selected_shapes(&mut self) {
+        if !self.multi.is_empty() {
+            let live: std::collections::HashSet<_> =
+                self.doc.shapes.iter().map(|s| s.uid).collect();
+            self.multi.retain(|uid| live.contains(uid));
+        }
+        if self.sel_index().is_none() {
+            self.selected = (!self.multi.is_empty()).then(|| self.multi.remove(0));
+        }
     }
 
     /// Shift-click: add or remove an object from the selection (the
@@ -283,20 +295,28 @@ impl Editor {
     /// (⌘-click). `add` (Shift) adds to or removes from the selection.
     /// Clicking outside the entered group leaves it: true if it did.
     pub fn click_select(&mut self, i: usize, add: bool, direct: bool) -> bool {
+        if !self.free(i) {
+            return false;
+        }
         let left = !self.in_scope(i) && self.exit_isolation();
-        let pick = match (direct, self.click_group(i)) {
-            (false, Some(g)) => self.group_run(&g, i),
-            _ => vec![i],
+        let pick = if !direct && let Some(g) = self.click_group(i) {
+            let mut run = self.group_run(&g, i);
+            run.retain(|&j| self.free(j));
+            run
+        } else {
+            vec![i]
         };
         if !add {
             self.set_selection(&pick);
             return left;
         }
         let mut sel = self.sel_indices();
-        if pick.iter().all(|j| sel.contains(j)) {
-            sel.retain(|j| !pick.contains(j));
+        let selected: std::collections::HashSet<_> = sel.iter().copied().collect();
+        if pick.iter().all(|j| selected.contains(j)) {
+            let remove: std::collections::HashSet<_> = pick.into_iter().collect();
+            sel.retain(|j| !remove.contains(j));
         } else {
-            sel.extend(pick.into_iter().filter(|j| !sel.contains(j)).collect::<Vec<_>>());
+            sel.extend(pick.into_iter().filter(|j| !selected.contains(j)));
         }
         let images = std::mem::take(&mut self.images);
         self.set_selection(&sel);
@@ -319,7 +339,8 @@ impl Editor {
     /// Leave the innermost entered group, selecting it: the group left.
     pub fn exit_group(&mut self) -> Option<String> {
         let g = self.isolated.pop()?;
-        let members = self.group_members(&g);
+        let mut members = self.group_members(&g);
+        members.retain(|&i| self.free(i));
         self.set_selection(&members);
         Some(g)
     }
@@ -382,6 +403,56 @@ mod tests {
         assert_eq!(e.sel_indices(), [c, a]);
         e.toggle_selected(a);
         assert_eq!(e.sel_indices(), [c]);
+    }
+
+    #[test]
+    fn shift_box_keeps_the_primary_without_duplicates_or_hidden_objects() {
+        use crate::editor::{input::CanvasInput, overlay::Overlay, workspace::Workspace};
+        use crate::geom::P;
+        let mut e = editor();
+        let (a, b, c) = (named(&e, "a"), named(&e, "b"), named(&e, "c"));
+        e.doc.shapes[b].params.hide = Some(true);
+        e.set_selection(&[c]);
+        let mut ws = Workspace::default();
+        let rect = epaint::emath::Rect::EVERYTHING;
+        let mut input = CanvasInput::idle(rect);
+        input.drag_stopped = true;
+        for (shift, want) in [(true, [c, a]), (false, [a, c])] {
+            ws.marquee = Some((P::new(500.0, 500.0), P::new(-500.0, -500.0)));
+            ws.canvas_tools(
+                &mut e,
+                &input,
+                &mut Overlay::default(),
+                rect,
+                1.0,
+                shift,
+                false,
+                false,
+            );
+            assert_eq!(e.sel_indices(), want);
+            assert_eq!(e.multi.len(), 1);
+        }
+    }
+
+    #[test]
+    fn group_click_and_exit_leave_protected_members_alone() {
+        for hidden in [false, true] {
+            let mut e = editor();
+            let (a, b, c) = (named(&e, "a"), named(&e, "b"), named(&e, "c"));
+            e.doc.shapes[a].params.hide = Some(hidden);
+            e.doc.shapes[a].params.lock = Some(!hidden);
+            e.set_selection(&[c]);
+            e.click_select(b, true, false);
+            assert_eq!(e.sel_indices(), [c, b]);
+            e.click_select(b, true, false);
+            assert_eq!(e.sel_indices(), [c]);
+            e.enter_group(b);
+            e.exit_group();
+            assert_eq!(e.sel_indices(), [b]);
+            crate::editor::workspace::Workspace::default().delete_selection(&mut e);
+            assert_eq!(e.doc.shapes.len(), 2);
+            assert!(e.doc.shapes.iter().any(|s| s.id == "a"));
+        }
     }
 
     #[test]

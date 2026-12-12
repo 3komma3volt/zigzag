@@ -40,7 +40,10 @@ pub(crate) enum Then {
     Open,
     Place,
     ImportReference,
-    SaveAs,
+    SaveAs {
+        tab: u32,
+        after: crate::tabs::AfterSave,
+    },
     Export(&'static str),
     /// File › Export Names…: the folder its files go in, and a list of
     /// names to read.
@@ -371,8 +374,15 @@ impl Studio {
             Then::Place => self.place_svg(&path),
             Then::ImportReference => self.import_reference(path),
             Then::AddFont => self.add_font_file(&path),
-            Then::SaveAs => {
-                self.save(Some(&path));
+            Then::SaveAs { tab, after } => {
+                // The picker may have outlived the tab. Never save a
+                // different design to its destination or close that tab.
+                if self.session.rec == tab && self.save(Some(&path)) {
+                    self.after_save(after);
+                }
+                // Save handles plan invalidation. A different tab may
+                // already be in front.
+                return;
             }
             Then::Export("all") => {
                 self.remember_export_folder(&path);

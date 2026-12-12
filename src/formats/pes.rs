@@ -20,11 +20,11 @@ pub fn stream_with(d: &Design, opt: &ExportOptions) -> Vec<Cmd> {
     commands(d, &StreamOptions::new(opt, 120.0))
 }
 
-pub fn write_pes(d: &Design) -> Vec<u8> {
+pub fn write_pes(d: &Design) -> anyhow::Result<Vec<u8>> {
     write_pes_with(d, &ExportOptions::default())
 }
 
-pub fn write_pes_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
+pub fn write_pes_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
     let cmds = stream_with(d, opt);
     let threads: Vec<[u8; 3]> = d.blocks.iter().map(|b| b.color).collect();
     pes_from_stream(&d.name, &cmds, &threads)
@@ -52,8 +52,22 @@ fn f32le(f: &mut Vec<u8>, v: f64) {
     f.extend_from_slice(&(v as f32).to_le_bytes());
 }
 
-pub fn pes_from_stream(name: &str, cmds: &[Cmd], threads: &[[u8; 3]]) -> Vec<u8> {
-    let mut f: Vec<u8> = Vec::with_capacity(cmds.len() * 4 + 4096);
+/// Each jump or stitch section takes one entry in the PES object. The
+/// embedded PEC stitch stream has no such limit.
+#[derive(Debug)]
+pub(super) struct TooManySections;
+
+impl std::fmt::Display for TooManySections {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("This design exceeds the PES limit of 65,535 jump and stitch sections. Export as PEC or split the design.")
+    }
+}
+
+impl std::error::Error for TooManySections {}
+
+pub fn pes_from_stream(name: &str, cmds: &[Cmd], threads: &[[u8; 3]]) -> anyhow::Result<Vec<u8>> {
+    super::check_colors("pes", threads.len())?;
+    let mut f: Vec<u8> = Vec::with_capacity(cmds.len() * 6 + 4096);
     f.extend_from_slice(b"#PES0001");
     let b = stream_bounds(cmds);
     let (cx, cy) = ((b.max.x + b.min.x) / 2.0, (b.max.y + b.min.y) / 2.0);
@@ -69,15 +83,15 @@ pub fn pes_from_stream(name: &str, cmds: &[Cmd], threads: &[[u8; 3]]) -> Vec<u8>
     if has_stitches {
         i16le(&mut f, 0xFFFF);
         i16le(&mut f, 0);
-        write_pes_blocks(&mut f, cmds, threads, left, top, right, bottom, cx, cy);
+        write_pes_blocks(&mut f, cmds, threads, left, top, right, bottom, cx, cy)?;
     } else {
         i16le(&mut f, 0);
         i16le(&mut f, 0);
     }
     let pos = f.len() as u32;
     f[pec_ptr..pec_ptr + 4].copy_from_slice(&pos.to_le_bytes());
-    write_pec(&mut f, name, cmds, threads);
-    f
+    write_pec_bounded(&mut f, name, cmds, threads, b);
+    Ok(f)
 }
 
 fn write_pes_string_16(f: &mut Vec<u8>, s: &str) {
@@ -96,7 +110,7 @@ fn write_pes_blocks(
     bottom: f64,
     cx: f64,
     cy: f64,
-) {
+) -> Result<(), TooManySections> {
     write_pes_string_16(f, "CEmbOne");
     // CSewSeg header.
     let (width, height) = (right - left, bottom - top);
@@ -128,84 +142,83 @@ fn write_pes_blocks(
     let mut color_code = nearest_index(thread(color_index), &chart).unwrap_or(1);
     color_index += 1;
     let (mut sx, mut sy) = (0.0, 0.0);
-    let mut section = 0i64;
-    let mut colorlog: Vec<(i64, usize)> = Vec::new();
+    let mut section = 0u16;
+    let mut colorlog = Vec::new();
     let mut prev_code: Option<usize> = None;
-    let mut first = true;
     for block in command_blocks(cmds) {
-        let (pts, flag): (Vec<(f64, f64)>, i64) = match block[0].op {
-            Op::Jump => {
-                let last = block.last().unwrap();
-                (
-                    vec![
-                        (sx - adjust_x, sy - adjust_y),
-                        (last.x - adjust_x, last.y - adjust_y),
-                    ],
-                    1,
-                )
-            }
+        let jump = match block[0].op {
+            Op::Jump => true,
+            Op::Stitch => false,
             Op::ColorChange => {
                 color_code = nearest_index(thread(color_index), &chart).unwrap_or(1);
                 color_index += 1;
                 continue;
             }
-            Op::Stitch => {
-                let pts = block
-                    .iter()
-                    .map(|c| {
-                        (sx, sy) = (c.x, c.y);
-                        (c.x - adjust_x, c.y - adjust_y)
-                    })
-                    .collect();
-                (pts, 0)
-            }
             _ => continue,
         };
-        if !first {
+        if section != 0 {
             i16le(f, 0x8003); // section end
         }
-        first = false;
         if prev_code != Some(color_code) {
             colorlog.push((section, color_code));
             prev_code = Some(color_code);
         }
-        i16le(f, flag);
+        i16le(f, i64::from(jump));
         i16le(f, color_code as i64);
-        i16le(f, pts.len() as i64);
-        for (x, y) in pts {
-            i16le(f, x as i64);
-            i16le(f, y as i64);
+        i16le(f, if jump { 2 } else { block.len() as i64 });
+        // Write directly from the section. Jumps start at the last
+        // needle point and do not update it.
+        let mut point = |x: f64, y: f64| {
+            i16le(f, (x - adjust_x) as i64);
+            i16le(f, (y - adjust_y) as i64);
+        };
+        let last = block.last().unwrap();
+        if jump {
+            point(sx, sy);
+            point(last.x, last.y);
+        } else {
+            for c in block {
+                point(c.x, c.y);
+            }
+            (sx, sy) = (last.x, last.y);
         }
-        section += 1;
+        section = section.checked_add(1).ok_or(TooManySections)?;
     }
     i16le(f, colorlog.len() as i64);
     for (s, c) in &colorlog {
-        i16le(f, *s);
+        i16le(f, i64::from(*s));
         i16le(f, *c as i64);
     }
-    f[sections_ptr..sections_ptr + 2].copy_from_slice(&(section as u16).to_le_bytes());
+    f[sections_ptr..sections_ptr + 2].copy_from_slice(&section.to_le_bytes());
     i16le(f, 0);
     i16le(f, 0); // no more blocks
+    Ok(())
 }
 
-/// Consecutive runs of the same command (pyembroidery's `get_as_command_blocks`).
-fn command_blocks(cmds: &[Cmd]) -> Vec<&[Cmd]> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    for i in 1..cmds.len() {
-        if cmds[i].op != cmds[i - 1].op {
-            out.push(&cmds[start..i]);
-            start = i;
-        }
-    }
-    if start < cmds.len() {
-        out.push(&cmds[start..]);
-    }
-    out
+/// For a standalone bundle listing. During export the writer checks the
+/// count as it goes, so it never has to build the command stream twice.
+pub(super) fn sections_fit(d: &Design) -> bool {
+    command_blocks(&stream(d))
+        .filter(|block| matches!(block[0].op, Op::Stitch | Op::Jump))
+        .nth(u16::MAX as usize)
+        .is_none()
+}
+
+/// CSewSeg has a 16-bit point count per section. Split long sequences
+/// of needle points without inserting a jump or a thread change. Jump
+/// sections only store their endpoints, regardless of the number of moves.
+fn command_blocks(cmds: &[Cmd]) -> impl Iterator<Item = &[Cmd]> {
+    cmds.chunk_by(|a, b| a.op == b.op).flat_map(|block| {
+        let max = if block[0].op == Op::Stitch { u16::MAX as usize } else { block.len() };
+        block.chunks(max)
+    })
 }
 
 pub fn write_pec(f: &mut Vec<u8>, name: &str, cmds: &[Cmd], threads: &[[u8; 3]]) {
-    let b = stream_bounds(cmds);
+    write_pec_bounded(f, name, cmds, threads, stream_bounds(cmds));
+}
+
+fn write_pec_bounded(f: &mut Vec<u8>, name: &str, cmds: &[Cmd], threads: &[[u8; 3]], b: Bounds) {
     // Header.
     let short: String = name.chars().filter(|c| c.is_ascii()).take(8).collect();
     f.extend_from_slice(format!("LA:{short:<16}\r").as_bytes());
@@ -384,5 +397,49 @@ fn pec_encode(f: &mut Vec<u8>, cmds: &[Cmd]) {
             }
         }
         init = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_section_count_must_fit_even_when_every_section_is_short() {
+        let point = Cmd { x: 1.0, y: 2.0, op: Op::Stitch };
+        let mut cmds: Vec<_> = std::iter::repeat_n([point, Cmd { op: Op::Jump, ..point }], 32_768)
+            .flatten()
+            .collect();
+        let last = cmds.pop().unwrap();
+        let bytes = pes_from_stream("limit", &cmds, &[[0; 3]]).unwrap();
+        let seg = bytes.windows(7).position(|b| b == b"CSewSeg").unwrap();
+        assert_eq!(&bytes[seg - 8..seg - 6], &u16::MAX.to_le_bytes());
+        cmds.push(last);
+        let err = pes_from_stream("over", &cmds, &[[0; 3]]).unwrap_err();
+        assert!(err.is::<TooManySections>());
+    }
+
+    #[test]
+    fn long_stitch_sections_keep_every_point_and_the_next_color() {
+        let point = Cmd { x: 1.0, y: 2.0, op: Op::Stitch };
+        let mut cmds = vec![point; 65_536];
+        cmds.push(Cmd { op: Op::ColorChange, ..point });
+        cmds.push(point);
+        let bytes = pes_from_stream("long", &cmds, &[[0; 3], [255; 3]]).unwrap();
+        let seg = bytes.windows(7).position(|b| b == b"CSewSeg").unwrap();
+        let word = |i| u16::from_le_bytes([bytes[i], bytes[i + 1]]);
+        assert_eq!(word(seg - 8), 3);
+        let mut at = seg + 7;
+        for (i, len) in [65_535, 1, 1].into_iter().enumerate() {
+            if i > 0 {
+                assert_eq!(word(at), 0x8003);
+                at += 2;
+            }
+            assert_eq!(word(at), 0);
+            assert_eq!(word(at + 4) as usize, len);
+            at += 6 + 4 * len;
+        }
+        assert_eq!(word(at), 2);
+        assert_eq!(word(at + 6), 2, "second color starts in section 2");
     }
 }

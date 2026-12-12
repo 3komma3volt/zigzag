@@ -107,7 +107,7 @@ impl Studio {
             _ => crate::commands::TOOLS
                 .iter()
                 .find(|x| x.0 == t)
-                .map(|x| (trc("tool", x.1).to_string(), None)),
+                .map(|x| (self.strip_label(t, x.1).to_string(), None)),
         }
     }
 

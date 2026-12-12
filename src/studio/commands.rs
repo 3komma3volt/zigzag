@@ -4,7 +4,7 @@
 use crate::app::{History, Studio, Tool};
 use crate::dock::PanelId;
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
-use zigzag::document::Pathfinder;
+use zigzag::document::{Pathfinder, Sewn};
 use zigzag::geom::{rotate_about, scale_about, translation};
 use zigzag::i18n::tr;
 use zigzag::params::Kind;
@@ -119,6 +119,7 @@ pub enum Action {
     BreakIntoColumns,
     BreakApartApplique,
     SewAppliqueTogether,
+    SewAppliqueEachPiece,
     /// Into the selected object's stitches, to edit its needle points one
     /// by one; and its stitches made from its shape and settings again.
     EditStitches,
@@ -434,7 +435,13 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Sep,
                 Item(Action::BreakIntoColumns, "Break into Columns", None),
                 Item(Action::BreakApartApplique, "Break Apart Appliqué", None),
-                Item(Action::SewAppliqueTogether, "Sew Appliqué Steps Together", None),
+                Sub(
+                    "Sew Appliqué Steps Together",
+                    vec![
+                        Item(Action::SewAppliqueTogether, "All Fabric at Once", None),
+                        Item(Action::SewAppliqueEachPiece, "One Piece at a Time", None),
+                    ],
+                ),
                 Item(Action::UseAsMotif, "Use as Motif", None),
                 Sub(
                     "Path",
@@ -1013,7 +1020,7 @@ impl Studio {
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
             Action::BreakApartApplique => self.can_break_apart_applique(),
-            Action::SewAppliqueTogether => self.can_sew_applique_together(),
+            Action::SewAppliqueTogether | Action::SewAppliqueEachPiece => self.can_sew_applique_together(),
             Action::EditStitches => self.can_edit_stitches(),
             Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
@@ -1138,7 +1145,7 @@ impl Studio {
             | Action::TransformAgain
             | Action::RotateDialog => has_objects,
             Action::BreakApartApplique => self.can_break_apart_applique(),
-            Action::SewAppliqueTogether => self.can_sew_applique_together(),
+            Action::SewAppliqueTogether | Action::SewAppliqueEachPiece => self.can_sew_applique_together(),
             Action::EditStitches => self.can_edit_stitches(),
             Action::DiscardStitchEdits => self.has_stitch_edits(),
             Action::OffsetPath
@@ -1246,6 +1253,20 @@ impl Studio {
         }
         if self.run_satin_guide_action(a) {
             return;
+        }
+        // The menu and a remapped Delete must take the same points as the
+        // physical key. In the Angle tool an empty pick is never the object.
+        if a == Action::Delete && self.ws.selected_fill(&self.ed).is_some() {
+            let points = &self.ws.path_edit.selected;
+            let on_line = self.ws.tool == Tool::Direct
+                && matches!(self.ws.path_edit.line, crate::path_edit::LineSlot::At(n)
+                    if !points.is_empty() && points.iter().all(|&(s, _)| s == n));
+            if self.ws.tool == Tool::Angle || on_line {
+                if !points.is_empty() && self.ws.path_edit.drag.is_none() {
+                    self.delete_selected_points();
+                }
+                return;
+            }
         }
         let c = self.selection_bounds().center();
         match a {
@@ -1442,8 +1463,9 @@ impl Studio {
             Action::NarrowToSatin => self.narrow_to_satin_selected(),
             Action::AddOutline => self.add_outline_selected(),
             Action::BreakIntoColumns => self.break_into_columns_selected(),
-            Action::BreakApartApplique => self.break_apart_applique_selected(false),
-            Action::SewAppliqueTogether => self.break_apart_applique_selected(true),
+            Action::BreakApartApplique => self.break_apart_applique_selected(Sewn::Apart),
+            Action::SewAppliqueTogether => self.break_apart_applique_selected(Sewn::Together),
+            Action::SewAppliqueEachPiece => self.break_apart_applique_selected(Sewn::EachPiece),
             Action::EditStitches => self.enter_stitch_edit(),
             Action::DiscardStitchEdits => self.discard_stitch_edits(),
             Action::RemoveOutline => self.remove_outline_selected(),

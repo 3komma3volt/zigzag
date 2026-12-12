@@ -17,7 +17,7 @@ pub enum PenMode {
     /// Closed → filled shape, open → running line.
     #[default]
     Shape,
-    /// Closed outline, with no stitches until its directions are added.
+    /// Closed outline sewn as satin, with the Angle tool next to direct it.
     Satin,
     /// Every click is a needle point.
     Manual,

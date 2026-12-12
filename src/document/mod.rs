@@ -31,6 +31,7 @@ mod satin_guides;
 mod simplify;
 mod stitches;
 pub use stitches::NoStitchEdit;
+pub use applique::Sewn;
 pub use build::Face;
 pub use cleanup::{CleanUp, CleanUpReport};
 pub use cut::Erased;
@@ -722,6 +723,12 @@ impl Document {
 
     /// Write current settings into the XML and re-import from it.
     pub fn sync(&mut self) -> Result<()> {
+        // (Guides left by a change of stitch type, whoever made it.)
+        for s in &mut self.shapes {
+            if s.satin_guides.is_some() && !s.keeps_satin_guides() {
+                s.satin_guides = None;
+            }
+        }
         let (xml, renames) = self.render_xml()?;
         // Nothing to write (the settings are in the SVG already): no need to
         // read it all back in.
@@ -1289,7 +1296,7 @@ impl Document {
             }
             if let Some(i) = fill {
                 let attr = crate::stitch::satin_guides::ATTR;
-                let text = self.shapes[i].satin_guides.as_ref().map(|g| g.text());
+                let text = self.shapes[i].guides().map(|g| g.text());
                 match (n.attributes().find(|a| a.name() == attr), text) {
                     (Some(a), Some(text)) => edits.push((a.range_value(), xml_escape(&text))),
                     (Some(a), None) => edits.push((a.range(), String::new())),
@@ -2752,7 +2759,7 @@ mod tests {
     }
 
     fn sample_pes() -> Vec<u8> {
-        crate::formats::pes::write_pes(&sample_design())
+        crate::formats::pes::write_pes(&sample_design()).unwrap()
     }
 
     #[test]
@@ -2941,7 +2948,7 @@ mod tests {
         let mut d = Document::empty();
         d.place_stitch_file(&pes, "pes", "badge", Placement::default())
             .unwrap();
-        let out = crate::formats::pes::write_pes(&d.plan());
+        let out = crate::formats::pes::write_pes(&d.plan()).unwrap();
         assert_eq!(pts(&pes), pts(&out));
     }
 
@@ -2952,7 +2959,7 @@ mod tests {
         let mut d = Document::empty();
         for (ext, bytes) in [
             ("pes", sample_pes()),
-            ("vp3", crate::formats::more::write_vp3(&sample_design())),
+            ("vp3", crate::formats::more::write_vp3(&sample_design()).unwrap()),
         ] {
             let path = dir.join(format!("tulip.{ext}"));
             std::fs::write(&path, bytes).unwrap();
@@ -3158,7 +3165,7 @@ mod tests {
         assert!(!d.to_svg().unwrap().contains("look="));
         let files = |d: &Document| {
             let plan = d.plan();
-            (crate::formats::dst::write_dst(&plan), crate::formats::pes::write_pes(&plan))
+            (crate::formats::dst::write_dst(&plan), crate::formats::pes::write_pes(&plan).unwrap())
         };
         let (opt, plain) = (d.plan_options(), files(&d));
         for look in crate::cloth::Cloth::ALL {

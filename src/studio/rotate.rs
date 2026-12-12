@@ -52,10 +52,7 @@ impl Studio {
             if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
                 // (The document as it was; a plan split to show the turn
                 // is made again.)
-                if let Some(d) = self.ws.drag.take() {
-                    self.ed.doc = d.base;
-                    self.ed.dirty |= d.split;
-                }
+                self.ws.cancel_drag(&mut self.ed);
                 return true;
             }
             return false;

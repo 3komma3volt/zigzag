@@ -407,6 +407,18 @@ pub fn empty_for_the_same_job(d: &mut Document) {
     }
 }
 
+/// Stable across renames, changes in measurements and object reordering.
+/// Use the check's category when known, or the planner's specific reason.
+pub type Problems = std::collections::HashSet<(Option<usize>, String)>;
+
+fn problem(ed: &Editor, issue: &Issue) -> (Option<usize>, String) {
+    let uid = issue.shape.and_then(|i| ed.doc.shapes.get(i)).map(|s| s.uid);
+    let kind = crate::checks::guide_for(issue)
+        .map(str::to_owned)
+        .unwrap_or_else(|| problem_kind(&issue.message));
+    (uid, kind)
+}
+
 /// A problem's message without its measurements (`Satin only # mm wide…`):
 /// the same problem a little bigger or smaller isn't a new one.
 pub fn problem_kind(message: &str) -> String {
@@ -681,6 +693,7 @@ pub fn issue_json(i: &Issue, names: &[String]) -> Value {
         "level": match i.level { Level::Error => "error", Level::Warning => "warning", Level::Info => "note" },
         "object": i.shape.and_then(|s| names.get(s).cloned()),
         "index": i.shape,
+        "at_mm": i.at.map(|p| [mm(p.x / 10.0), mm(p.y / 10.0)]),
         "message": i.message,
         // (What it is and how to fix it, for the person: a page to point them at.)
         "guide": crate::checks::guide_for(i).map(crate::checks::guide_url),
@@ -1573,6 +1586,9 @@ impl Workspace {
             "prompts": prompts,
             "design_problems": ed.issues.iter().filter(|x| x.shape.is_none()).map(|x| issue_json(x, &ed.names)).collect::<Vec<_>>(),
         });
+        if ed.planner.failed {
+            v["plan_failed"] = "The stitches couldn't be planned as the design is now: the stitch counts, stats and problems here are from before the last change. Undo it, or change the object and try again.".into();
+        }
         // (The person's switch in the Agent panel, for an agent that isn't
         // the panel's and so isn't told with each message.)
         if self.window().teaching {
@@ -1581,38 +1597,37 @@ impl Workspace {
         v
     }
 
-    /// The design's problems, as (object, kind of problem): which object
-    /// is which number can change, and so can a measurement in the message;
-    /// its name and what's wrong with it don't.
-    pub fn problems(&self, ed: &Editor) -> Vec<(Option<String>, String)> {
+    pub fn problems(&self, ed: &Editor) -> Problems {
+        ed.issues.iter().map(|i| problem(ed, i)).collect()
+    }
+
+    /// Problems introduced since the snapshot, once the edit has been planned.
+    pub fn new_problems(&self, ed: &Editor, before: &Problems) -> Vec<Value> {
+        if !ed.plan_is_current() {
+            return Vec::new();
+        }
         ed.issues
             .iter()
-            .map(|i| {
-                (
-                    i.shape.and_then(|s| ed.names.get(s).cloned()),
-                    problem_kind(&i.message),
-                )
-            })
+            .filter(|i| !before.contains(&problem(ed, i)))
+            .map(|i| issue_json(i, &ed.names))
             .collect()
     }
 
-    /// The problems there are now that weren't in `before`.
-    pub fn new_problems(&self, ed: &Editor, before: &[(Option<String>, String)]) -> Vec<Value> {
-        ed.issues
-            .iter()
-            .filter(|i| {
-                let object = i.shape.and_then(|s| ed.names.get(s).cloned());
-                let kind = problem_kind(&i.message);
-                !before.iter().any(|(o, m)| *o == object && *m == kind)
-            })
-            .map(|i| issue_json(i, &ed.names))
-            .collect()
+    pub fn report_new_problems(&self, ed: &Editor, out: &mut Value, before: &Problems) {
+        if ed.planner.failed {
+            if let Some(fields) = out.as_object_mut() {
+                fields.remove("new_problems");
+            }
+            out["plan_failed"] = "The stitches couldn't be planned after this edit, so its problems aren't known. Undo it, or change the object and try again.".into();
+        } else if ed.plan_is_current() {
+            out["new_problems"] = Value::Array(self.new_problems(ed, before));
+        }
     }
 
     /// A tool's result in a line: that it worked, what it added, and what
     /// it broke. (A result that's already a sentence stays as it is; inside
     /// a batch the stitches aren't planned yet, so the batch says what's new.)
-    pub fn terse_result(&self, ed: &Editor, full: ToolResult, before: &[(Option<String>, String)]) -> ToolResult {
+    pub fn terse_result(&self, ed: &Editor, full: ToolResult, before: &Problems) -> ToolResult {
         let Ok(value @ Value::Object(_)) = serde_json::from_str::<Value>(&text_of(&full)) else {
             return full;
         };
@@ -1628,7 +1643,7 @@ impl Workspace {
             }
         }
         if !ed.batching {
-            out["new_problems"] = Value::Array(self.new_problems(ed, before));
+            self.report_new_problems(ed, &mut out, before);
         }
         let mut r = ToolResult::json(&out);
         r.content.extend(
@@ -2051,10 +2066,15 @@ impl Workspace {
 
     pub fn tool_break_apart_applique(&mut self, ed: &mut Editor, args: &Value) -> Result<ToolResult, String> {
         let idx = self.resolve_many(ed, args.get("objects"))?;
-        let together = args.get("together").and_then(Value::as_bool).unwrap_or(false);
+        let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let sewn = match (flag("together"), flag("one_piece_at_a_time")) {
+            (false, _) => crate::document::Sewn::Apart,
+            (true, false) => crate::document::Sewn::Together,
+            (true, true) => crate::document::Sewn::EachPiece,
+        };
         let mut new = Vec::new();
         self.structural(ed, |d| {
-            new = d.break_apart_applique(&idx, together)?;
+            new = d.break_apart_applique(&idx, sewn)?;
             Ok(())
         })
         .map_err(|e| format!("{e:#}"))?;
@@ -2338,7 +2358,7 @@ impl Workspace {
         for (n, e) in edits.iter().enumerate() {
             let said = |why: String| format!("edit {}: {why}", n + 1);
             let op = e.get("op").and_then(Value::as_str).ok_or_else(|| {
-                said("`op` must be move, insert, delete, add_subpath or delete_subpath".into())
+                said("`op` must be move, handles, insert, delete, add_subpath or delete_subpath".into())
             })?;
             // (Counted from 1; here from 0.)
             let number = |key: &str, most: usize, of: &str| -> Result<usize, String> {
@@ -2405,6 +2425,23 @@ impl Workspace {
                     };
                     (a.p, a.h_in, a.h_out) = (a.p + by, a.h_in + by, a.h_out + by);
                 }
+                "handles" => {
+                    let k = number("point", path[s].anchors.len(), "that subpath's points")?;
+                    let a = &mut path[s].anchors[k];
+                    // (Null: no handle on that side. Left out: as it is.)
+                    let mut given = false;
+                    for (key, h) in [("in_mm", &mut a.h_in), ("out_mm", &mut a.h_out)] {
+                        match e.get(key) {
+                            None => continue,
+                            Some(Value::Null) => *h = a.p,
+                            at => *h = point(at, key).map_err(said)?,
+                        }
+                        given = true;
+                    }
+                    if !given {
+                        return Err(said("give `in_mm`, `out_mm` or both".into()));
+                    }
+                }
                 "delete" => {
                     let k = number("point", path[s].anchors.len(), "that subpath's points")?;
                     let least = if path[s].closed { 3 } else { 2 };
@@ -2432,7 +2469,17 @@ impl Workspace {
                         last,
                         "the point the new one comes after; the last point only on a closed subpath",
                     )?;
-                    let (_, k) = crate::bezier::split(&mut path, s, after, 0.5);
+                    let t = match e.get("t") {
+                        None | Some(Value::Null) => 0.5,
+                        Some(_) if e.get("at_mm").is_some_and(|v| !v.is_null()) => {
+                            return Err(said("give `t` or `at_mm`, not both".into()));
+                        }
+                        Some(t) => t
+                            .as_f64()
+                            .filter(|t| *t > 0.0 && *t < 1.0)
+                            .ok_or_else(|| said("`t` must be between 0 and 1".into()))?,
+                    };
+                    let (_, k) = crate::bezier::split(&mut path, s, after, t);
                     if let Some(at) = e.get("at_mm") {
                         // (Put there as a corner: the curve either side
                         // keeps its far handles.)
@@ -2442,7 +2489,7 @@ impl Workspace {
                 }
                 other => {
                     return Err(said(format!(
-                        "no op `{other}`: move, insert, delete, add_subpath or delete_subpath"
+                        "no op `{other}`: move, handles, insert, delete, add_subpath or delete_subpath"
                     )));
                 }
             }
@@ -4350,7 +4397,6 @@ impl Workspace {
         // thread, covered objects are notes): the person sees them all.
         let problems: Vec<Value> = ed.issues
             .iter()
-            .take(30)
             .map(|x| issue_json(x, &ed.names))
             .collect();
         // What to do: the sewing itself first (what an embroiderer looks at
@@ -5372,39 +5418,33 @@ impl Workspace {
         let drawn = crate::formats::preview::render_rgba(&ed.design, &opt, LOOK_PX).ok();
         let (drawn, opt) = (&drawn, &opt);
         let doc = &ed.doc;
-        let planned: Vec<Option<(usize, usize, f64, Option<f64>)>> = std::thread::scope(|sc| {
-            let runs: Vec<_> = tries
-                .iter()
-                .map(|&(_, over, connect, blend)| {
-                    sc.spawn(move || {
-                        let mut d = doc.clone();
-                        if let Some(b) = blend {
-                            d.settings.blend_mm = b;
-                        }
-                        if let Some(o) = over {
-                            d.settings.over_sewn = o;
-                        }
-                        if let Some(c) = connect {
-                            d.settings.connect_mm = c;
-                        }
-                        let p = crate::design::caught(|| d.plan()).ok()?;
-                        let contrast = drawn.as_ref().and_then(|now| {
-                            let then =
-                                crate::formats::preview::render_rgba(&p, opt, LOOK_PX).ok()?;
-                            Some(
-                                changed_px(now, &then) as f64 / (THREAD_MM * px_per_mm * px_per_mm),
-                            )
-                        });
-                        Some((
-                            p.trim_count(),
-                            p.bridges.len(),
-                            (in_view(&p) - now).max(0.0),
-                            contrast,
-                        ))
-                    })
-                })
-                .collect();
-            runs.into_iter().map(|r| r.join().ok().flatten()).collect()
+        // The browser has no native threads. Use the planner's bounded
+        // worker count and its sequential path on single-threaded targets.
+        let planned = crate::design::in_parallel(tries.clone(), |(_, over, connect, blend)| {
+            let mut d = doc.clone();
+            if let Some(b) = blend {
+                d.settings.blend_mm = b;
+            }
+            if let Some(o) = over {
+                d.settings.over_sewn = o;
+            }
+            if let Some(c) = connect {
+                d.settings.connect_mm = c;
+            }
+            let p = crate::design::caught(|| d.plan()).ok()?;
+            let contrast = drawn.as_ref().and_then(|now| {
+                let then =
+                    crate::formats::preview::render_rgba(&p, opt, LOOK_PX).ok()?;
+                Some(
+                    changed_px(now, &then) as f64 / (THREAD_MM * px_per_mm * px_per_mm),
+                )
+            });
+            Some((
+                p.trim_count(),
+                p.bridges.len(),
+                (in_view(&p) - now).max(0.0),
+                contrast,
+            ))
         });
         tries
             .iter()
@@ -5644,6 +5684,11 @@ pub fn run_tool(a: &mut (impl Agent + ?Sized), name: &str, args: &Value) -> Tool
         if (reads || !ed.batching) && ws.dirty_needs_plan(ed) {
             ws.replan(ed);
         }
+        // (get_design still answers, and says so: it's how the object
+        // that can't be planned is found.)
+        if reads && name != "get_design" && !ed.plan_is_current() {
+            return ToolResult::error("The current stitches are unavailable. Undo the last edit or change the design and try again.");
+        }
     }
     // A short answer was asked for: what's wrong now, to tell what's new.
     let terse = args.get("terse").and_then(Value::as_bool) == Some(true);
@@ -5807,10 +5852,7 @@ pub fn tool_batch(a: &mut (impl Agent + ?Sized), args: &Value) -> ToolResult {
     let mut r = tool_batch_steps(a, args);
     let (ws, ed) = a.parts();
     ed.batching = was;
-    if !was && ed.undo.len() > crate::editor::history::UNDO_STEPS {
-        let extra = ed.undo.len() - crate::editor::history::UNDO_STEPS;
-        ed.undo.drain(..extra);
-    }
+    ed.trim_history();
     if !was && !ed.defer_plan && (ed.dirty || ws.dirty_needs_plan(ed)) {
         ws.replan(ed);
     }
@@ -5835,7 +5877,7 @@ pub fn tool_batch(a: &mut (impl Agent + ?Sized), args: &Value) -> ToolResult {
         if !read.is_empty() {
             out["results"] = Value::Array(read);
         }
-        out["new_problems"] = Value::Array(ws.new_problems(ed, &before));
+        ws.report_new_problems(ed, &mut out, &before);
         let images: Vec<Content> = std::mem::take(&mut r.content)
             .into_iter()
             .filter(|c| matches!(c, Content::Image(_)))

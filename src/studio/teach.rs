@@ -29,6 +29,7 @@ use crate::dock::PanelId;
 use eframe::egui::{
     self, Color32, Key, Modifiers, PointerButton, Pos2, Rect, Stroke, Vec2, accesskit,
 };
+use crate::shortcuts::{self, Overrides};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -37,9 +38,12 @@ use zigzag::geom::P;
 use zigzag::{i18n::tr, tr};
 
 pub(crate) mod ask;
+mod state;
+use state::{lesson_key, Source};
 pub(crate) mod kept;
 pub(crate) mod picture;
 pub(crate) mod reference;
+mod drawing;
 pub(crate) mod rehearse;
 pub(crate) mod unseen;
 
@@ -74,6 +78,8 @@ pub struct Lesson {
     /// More steps follow these, in another call: the lesson starts with
     /// what there is, and the rest joins it (see `Run::more`).
     pub more: bool,
+    /// Open on a practice copy from the first step.
+    pub practice: bool,
 }
 
 /// One step: what's said, and what's done.
@@ -308,7 +314,10 @@ fn tool_named(name: &str) -> Option<Tool> {
     let want = want.strip_suffix(" tool").unwrap_or(&want).to_string();
     crate::glossary::TOOLS
         .into_iter()
-        .find(|&t| plain(crate::glossary::tool(t).name) == want)
+        .find(|&t| {
+            let label = crate::glossary::tool(t).name;
+            plain(label) == want || plain(zigzag::i18n::trc("tool", label)) == want
+        })
 }
 
 /// One of the Shapes tool's shapes, by the name its flyout has for it
@@ -396,31 +405,17 @@ fn menu_command(path: &str) -> Option<(Vec<String>, Option<Action>, Option<comma
 }
 
 /// The command a shortcut with ⌘ (Ctrl) runs, and where the menus have it.
-fn shortcut_command(key: Key, shift: bool) -> Option<(Action, commands::Sc, Vec<String>)> {
-    fn walk(at: &mut Vec<&'static str>, entries: &[Entry], want: commands::Sc) -> Option<(Action, Vec<String>)> {
-        for e in entries {
-            match e {
-                Entry::Item(a, label, Some(sc)) if *sc == want && commands::offered(*a) => {
-                    at.push(tr(label));
-                    return Some((*a, at.iter().map(|s| s.to_string()).collect()));
-                }
-                Entry::Sub(title, v) => {
-                    at.push(tr(title));
-                    if let Some(found) = walk(at, v, want) {
-                        return Some(found);
-                    }
-                    at.pop();
-                }
-                _ => {}
-            }
+fn shortcut_command(key: Key, mods: Modifiers, keys: &Overrides) -> Option<What> {
+    let sc = commands::Sc { key, cmd: true, shift: mods.shift, alt: mods.alt };
+    let binding = shortcuts::bindings().into_iter().find(|b| b.effective(keys) == Some(sc))?;
+    match binding.target {
+        shortcuts::Target::Shape(shape) => Some(What::Shape(shape)),
+        shortcuts::Target::Action(action) if commands::offered(action) => {
+            let path = crate::guide::command_path(action).unwrap_or_else(|| vec![binding.label.to_owned()]);
+            Some(What::Shortcut(action, sc, path))
         }
-        None
+        _ => None,
     }
-    let want = commands::Sc { key, cmd: true, shift, alt: false };
-    commands::menus()
-        .into_iter()
-        .find_map(|(title, entries)| walk(&mut vec![tr(title)], &entries, want))
-        .map(|(a, path)| (a, want, path))
 }
 
 /// A command that works on the person's files or documents, or on the
@@ -646,7 +641,7 @@ impl What {
 }
 
 impl Act {
-    fn parse(v: &Value) -> Result<Act, String> {
+    fn parse(v: &Value, keys: &Overrides) -> Result<Act, String> {
         const KINDS: [&str; 9] = ["tool", "menu", "panel", "click", "drag", "type", "key", "point", "zoom"];
         let given: Vec<&str> = KINDS.into_iter().filter(|k| v.get(*k).is_some()).collect();
         let [kind] = given[..] else {
@@ -686,6 +681,7 @@ impl Act {
                 let (shown, action, sc) = menu_command(path).ok_or_else(|| {
                     format!("no menu or menu command \"{path}\": gui_guide (topic menus) lists them by path")
                 })?;
+                let sc = action.and_then(|a| shortcuts::shortcut_for_action(keys, a, sc));
                 What::Menu(shown, action, sc)
             }
             "panel" => {
@@ -726,10 +722,9 @@ impl Act {
                     // A command's shortcut: the command is run, as its
                     // keys would (on a Mac they're the system menu's,
                     // which a key put into the window doesn't reach).
-                    let (action, sc, path) = shortcut_command(key, mods.shift).filter(|_| !mods.alt).ok_or_else(|| {
+                    shortcut_command(key, mods, keys).ok_or_else(|| {
                         "no menu command has that shortcut: gui_guide (topic menus) lists each command's; or choose the command from its menu, {\"menu\": …}. (Keys go to ZigZag's window, never to a system dialog: a file is given with the command that asks for one, {\"menu\": \"File › Place…\", \"file\": \"/path\"}.)".to_string()
-                    })?;
-                    What::Shortcut(action, sc, path)
+                    })?
                 } else {
                     What::Key(key, mods)
                 }
@@ -778,7 +773,12 @@ impl Lesson {
     const STEPS: usize = 40;
     const ACTS: usize = 30;
 
+    #[cfg(test)]
     pub fn parse(args: &Value) -> Result<Lesson, String> {
+        Self::with_keys(args, &Overrides::new())
+    }
+
+    fn with_keys(args: &Value, keys: &Overrides) -> Result<Lesson, String> {
         let title = text_of(args, "title")?.unwrap_or("").trim().to_string();
         let steps = args.get("steps").and_then(Value::as_array).ok_or("`steps` is the list of steps")?;
         if steps.is_empty() {
@@ -807,7 +807,7 @@ impl Lesson {
                     }
                     a.iter()
                         .enumerate()
-                        .map(|(j, v)| Act::parse(v).map_err(|e| format!("step {n}, action {}: {e}", j + 1)))
+                        .map(|(j, v)| Act::parse(v, keys).map_err(|e| format!("step {n}, action {}: {e}", j + 1)))
                         .collect::<Result<_, _>>()?
                 }
                 Some(_) => return Err(format!("step {n}: `do` is a list of actions")),
@@ -825,7 +825,7 @@ impl Lesson {
                         ));
                     };
                     for (j, v) in acts.iter().enumerate() {
-                        Act::parse(v).map_err(|e| format!("step {n}, `fixes`, action {}: {e}", j + 1))?;
+                        Act::parse(v, keys).map_err(|e| format!("step {n}, `fixes`, action {}: {e}", j + 1))?;
                     }
                     text_of(f, "say").map_err(|e| format!("step {n}, `fixes`: {e}"))?;
                 }
@@ -833,31 +833,46 @@ impl Lesson {
             out.push(Step { say: say.to_string(), acts, given: s.clone() });
         }
         let video_title = text_of(args, "video_title")?.unwrap_or("").trim().to_string();
-        Ok(Lesson { title, video_title, steps: out, more: flag(args, "more") })
+        Ok(Lesson { title, video_title, steps: out, more: flag(args, "more"), practice: flag(args, "practice") })
     }
 }
 
-/// The teacher's brief: the standing instructions of the Agent panel's
-/// second agent (see `agent::Role`), which shows how a thing is done by
-/// hand and never does it for the person. It's another agent than the one
-/// that makes and changes designs: its own conversation, these
-/// instructions and not that one's, and of the tools only the ones that
-/// read, the guide and `teach` (see `tools::teacher_tool`).
-pub const TEACHER_BRIEF: &str = "You are the teacher inside ZigZag, a machine-embroidery editor: you show the person how to do things by hand in its window, so that they learn to do them themselves. The person is watching the window. You never make a change to the design for them, and you have no tool that does: making and changing designs is another agent's work (the work agent), in a conversation of its own that you don't see. With a message you may be told in a line or two what the work agent did since your last turn: that's all you know of it. Your tools read the design (get_design, get_path, get_stitches, render_preview, check_design, review_design, measure_stitching, get_cuts, get_svg, get_annotations, list_fonts, list_machines, list_documents), say how the app is used by hand (gui_guide) and give a lesson (teach). Coordinates are millimetres from the hoop center (+x right, +y down). \
-For what they ask, work out how it's done by hand (gui_guide with `find`, its windows topic for what a dialog holds, and its screen topic for what's on screen now, each control by the name a click takes it by: don't guess a name; get_design; get_path and get_stitches for where an object's points are), then show it with the teach tool, which carries the steps out in the window as they watch, with a tip where a control wants explaining. The person sees nothing until your first teach call, so get to it quickly: read only what the first steps need, and for anything longer than three or four steps give the first two or three with `more` true, which starts them at once, then write the next steps while those play and give them the same way (the last ones without `more`). It's one lesson to the person, its steps counted on. Keep the words few: a step's `say` is one plain line of a dozen words or fewer, saying what's being done, and a tip is for the one control in a step that wants explaining, in a few words, not for each thing pressed. When an answer's picture shows a part you drew wrong and you put it right in a later step, say so on that step: `fixes` with the number of the step that went wrong and that step's `do` as it should have been, so that a video of the lesson shows the thing drawn right the first time and leaves the fix out. With a lesson's first steps give a `video_title`: the person can keep the lesson as a video to share, which opens on that line alone in large words, so make it one short line (eight words at most) that tells someone who never saw the question what they're about to learn (\"Learn how to make a Santa ornament\"). You write from coordinates and don't see the canvas as you do, so look at what your steps made: an answer to steps that drew, moved or resized something carries a picture of the drawing as they leave it, and where a part isn't where it belongs, or doesn't read as what it's meant to be, the next steps put it right. A lesson that draws a thing out of several shapes is drafted first instead of started at once: teach with `draft` true and all its steps, which are carried out out of sight; look at the picture that comes back (each part in its place and in proportion, against the parts it belongs to, the whole reading as the thing), correct the steps and draft once more if a part is wrong, then teach with `show_draft` true and nothing else, which starts it at once (the drafted steps are kept: writing them out again is a minute the person waits for nothing). Only a drawing is drafted: any other lesson starts with its first steps, as above. A drawing that goes wrong in front of the person is worse than one that starts a little later. Whatever is done by hand can be shown: tools, menus, panels, the app's own windows, points on the canvas. Show a thing the way a hand does it most directly: with the pointer on what's in view (a stitch type on its tile in the Stitch panel, a click on the object) before the same command in a menu, and a menu for what's only there. To give an object a thread, it stays selected while the thread is picked: click it with the Select tool, then {\"click\": \"Thread Color\"} (the swatch under the tools) and the thread by its name in the picker; a new shape is selected already, so pick its thread right after drawing it, before anything else is clicked. Never the Threads panel for that: a click on a row there selects every object already in that thread in place of yours, and its swatch changes that thread across the whole design. Don't set what is so already: an object has a stitch type from the moment it's drawn (a line is a Run, a closed shape a Fill; get_design says which), so give it one only to change it, and deselect only where the next action needs nothing selected. Asked how to design, draw or make something, show it made with the app's own tools, built up as a person would draw it (the shape tools, Pen or Curvature, the brushes, Shape Builder, Type, then its stitches in the Stitch panel): don't trace a picture into the design in place of that. Something pictorial (an animal, a person or character, a scene, a detailed object) is drawn over a picture, as a digitizer draws: when you have one (one the person gave, or one you can make), call reference_shapes with its path; the lesson's first step imports it as a reference, {\"menu\": \"File › Import Reference Image…\", \"file\": its path}, faded and locked under the drawing; then draw the shapes reference_shapes gave, back to front, as its `how` says: a part a step (its tool, its clicks, its thread), each step's `say` naming the part (\"The crocodile's body\"), not its numbers. Draw it as a hand would: merge parts of one color that make one piece, leave out what's too small to sew, take a part's points as they come or fewer, never more. Show the shortcuts a practised hand takes, not only the drawing: a part that repeats another (the second eye, the other boot, a row of buttons) is the first one copied, with Edit › Duplicate, flipped where it's a mirror image (Object › Flip Horizontal), and dragged into place, never drawn twice; reference_shapes marks those (`copy_of`). reference_shapes' answer and its `how` are all such a lesson needs: don't look up in gui_guide the tools and commands they name. Draft it first (`draft`), and compare the picture that comes back with the reference: a part missing, misplaced or of the wrong thread is put right before it's shown; if nothing is, show it as drafted at once, without drafting it again. With no picture, draw it from coordinates as well as you can; a logo, a badge, lettering or anything simple and geometric is drawn that way in any case. A picture is the lesson itself only when a picture is what they asked about (importing, placing or tracing an image, or one they named): then the lesson shows that, and you may generate the picture it uses. A question about the app, or why something is as it is, is best answered the same way: find the reason with what only reads (get_design, render_preview, check_design, review_design), say it in a step's `say`, and show the way to put it right. If a step can't be shown, the answer says what is on screen there: put it right and teach the rest. Everything they asked for is in the lesson (fade fills asked for: steps that set them on the parts they shade): a step that can't be shown is put right, never left out so that the rest can be shown; if it truly can't be done by hand, say so. \
-If they ask you to just do it, or for a result and not a lesson, don't attempt it and don't give a lesson they didn't want: say in a line that you only show how, and that the work agent does it for them once teaching mode is off (the switch in the Agent panel). Finish with one or two sentences on what the lesson showed; don't repeat its steps.";
+/// The teacher has a separate conversation and a restricted set of tools.
+/// Its demonstrations run real UI actions unless practice is requested.
+pub const TEACHER_BRIEF: &str = include_str!("teach/brief.txt");
 
 /// Whether a message asks, in so many words, to be taught ("teach me how
 /// to…", not "don't teach me").
 pub fn asks_to_be_taught(text: &str) -> bool {
-    let words: Vec<&str> = text
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
+    // Quoted lettering is artwork. Leave apostrophes in contractions alone.
+    let mut request = String::new();
+    let mut rest = text;
+    let mut prev_word = false;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let close = match c {
+            '"' | '\'' if !prev_word => Some(c),
+            '“' => Some('”'),
+            '‘' => Some('’'),
+            '«' => Some('»'),
+            '「' => Some('」'),
+            _ => None,
+        };
+        if let Some(end) = close
+            && let Some((_, after)) = rest.split_once(end)
+        {
+            rest = after;
+            request.push(' ');
+            prev_word = false;
+        } else {
+            request.extend(c.to_lowercase());
+            prev_word = c.is_alphanumeric();
+        }
+    }
     // The ways of asking to be shown: "teach", a lesson or a tutorial, and
     // "show me how", "walk me through" and the like (not "show me" alone:
     // "show me the back" asks for a look, not a lesson).
-    const ASKS: [&[&str]; 12] = [
+    const ASKS: &[&[&str]] = &[
         &["teach"],
         &["lesson"],
         &["tutorial"],
@@ -870,13 +885,25 @@ pub fn asks_to_be_taught(text: &str) -> bool {
         &["guide", "me", "through"],
         &["take", "me", "through"],
         &["step", "by", "step"],
+        &["enséñame"], &["muéstrame", "cómo"], &["montre", "moi", "comment"],
+        &["apprends", "moi"], &["zeig", "mir", "wie"], &["bring", "mir", "bei"],
+        &["insegnami"], &["mostrami", "come"], &["me", "ensine"], &["ensina", "me"],
+        &["laat", "me", "zien", "hoe"], &["leer", "me", "hoe"], &["naucz", "mnie"],
+        &["pokaż", "mi", "jak"], &["bana", "öğret"],
     ];
-    (0..words.len()).any(|i| {
-        ASKS.iter().any(|ask| {
-            words.len() - i >= ask.len() && ask.iter().zip(&words[i..]).all(|(a, w)| w.eq_ignore_ascii_case(a))
-        }) && !words[i.saturating_sub(3)..i]
-            .iter()
-            .any(|b| ["don", "dont", "not", "no", "never", "without"].iter().any(|n| b.eq_ignore_ascii_case(n)))
+    request.split([',', '.', ';', '!', '?', '\n', '。', '，']).any(|clause| {
+        if ["教えて", "教我", "教教我", "알려줘", "가르쳐"].iter().any(|s| clause.contains(s))
+            && !["教えない", "教えてほしくない", "不要教", "不用教", "别教", "말아", "마세요"].iter().any(|s| clause.contains(s))
+        {
+            return true;
+        }
+        let words: Vec<_> = clause.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+        (0..words.len()).any(|i| {
+            ASKS.iter().any(|ask| words[i..].starts_with(ask))
+                && !words[..i].iter().rev().take(7).take_while(|w| !matches!(**w, "but" | "instead"))
+                    .any(|w| matches!(*w, "don" | "dont" | "not" | "no" | "never" | "without" |
+                        "ne" | "pas" | "nicht" | "non" | "não" | "niet" | "nie"))
+        })
     })
 }
 
@@ -1110,6 +1137,7 @@ struct Before {
     key: u64,
     tool: Tool,
     selected: Vec<usize>,
+    controls: Value,
 }
 
 /// One thing the teacher's hand does.
@@ -1270,8 +1298,8 @@ impl Keys {
     }
 }
 
-/// Whether keys the teacher presses are drawn over the window. Off for
-/// now: they added little to what the step's words and the pointer say.
+/// Whether keys the teacher presses are drawn over the window. Off: they
+/// added little to what the step's words and the pointer say.
 /// (What's pressed is still kept, and gone after `KEYS_FOR`.)
 const KEYS_SHOWN: bool = false;
 
@@ -1446,6 +1474,10 @@ pub struct Run {
     /// something: put back when the lesson is over, unless the lesson
     /// set the view itself after.
     own_view: Option<crate::canvas::View>,
+    /// The person's own view controls, where the lesson was opened from
+    /// its card, with the ones it was kept with: playing it sets those,
+    /// and they're put back when it's over (see [`state`]).
+    own_controls: Option<(Value, Value)>,
     /// The view on its way back to that: from, to, since when.
     view_back: Option<(crate::canvas::View, crate::canvas::View, f64)>,
     /// When the step in hand began, and how long each step took when it
@@ -2414,6 +2446,9 @@ struct Was {
 
 #[derive(Default)]
 pub struct Teach {
+    drawing: Option<drawing::Drawing>,
+    /// The floating tool options, measured while drawing this frame.
+    pub(crate) options_rect: Option<Rect>,
     shared: Arc<Mutex<Shared>>,
     plugged: bool,
     /// The accessibility tree is on for the lesson's sake alone.
@@ -2503,7 +2538,7 @@ pub struct Teach {
     pub(crate) told: Option<Vec<rehearse::Drawn>>,
     /// A lesson drafted out of sight and not yet shown: `teach` with
     /// `show_draft` shows it as it was drafted.
-    pub(crate) draft: Option<Value>,
+    draft: Option<(Source, Value)>,
     /// Its rehearsal's folder, with how each step left the design: the
     /// lesson's own once it's shown (see `rehearse::Origin`).
     pub(crate) draft_dir: Option<rehearse::Origin>,
@@ -2628,6 +2663,11 @@ impl Teach {
     /// The window is the teacher's for now: nothing else is done in it.
     pub fn busy(&self) -> bool {
         self.acting() || self.copy_in_front()
+    }
+
+    pub(crate) fn bar_bottom(&self) -> Option<f32> {
+        let bar = self.open.as_ref()?.bar;
+        (!self.away && bar.is_positive()).then_some(bar.bottom())
     }
 
     /// `at` is on the lesson's bar.
@@ -2761,7 +2801,7 @@ impl Run {
     /// where it's the same step from the same design.
     fn ended_from_here(&self) -> Option<&Ended> {
         let k = self.at;
-        let from = self.before.iter().find(|(s, _)| *s == k)?.1.key;
+        let from = self.before.iter().find(|(s, _)| *s == k)?.1.playback_key();
         let given = &self.lesson.steps.get(k)?.given;
         self.ended.iter().find(|e| e.step == k && e.from == from && e.given == *given)
     }
@@ -3789,14 +3829,10 @@ impl Studio {
             .iter()
             .flat_map(|s| &s.acts)
             .any(|a| matches!(&a.what, What::Menu(path, ..) if path[0] != APP_MENU));
-        // On the design itself: beside it (Split, on the bar) is asked
-        // for in the lesson, and isn't how the next one starts. Played
-        // through (paused from the bar, a step is shown and it's their
-        // turn).
+        // Practice is scoped to this lesson. A rehearsal is already a copy.
+        let beside = lesson.practice && !self.teach.rehearsing && !rehearse::on();
         #[cfg(test)]
-        let beside = self.teach.beside_next;
-        #[cfg(not(test))]
-        let beside = false;
+        let beside = beside || self.teach.beside_next;
         if let Some(o) = origin_next {
             self.teach.origin = Some(o);
         }
@@ -3819,6 +3855,7 @@ impl Studio {
             from_panel: false,
             folds: None,
             own_view: None,
+            own_controls: None,
             view_back: None,
             began: 0.0,
             took: Vec::new(),
@@ -3937,6 +3974,7 @@ impl Studio {
         // now, and a card can open one again.)
         self.teach.away = false;
         self.teach.run_next = None;
+        let own_controls = run.own_controls.take();
         self.teach.left_at = Some(run.pointer);
         if let Ok(mut s) = self.teach.shared.lock() {
             s.inject.append(&mut run.events);
@@ -3949,6 +3987,9 @@ impl Studio {
         self.teach_side(false);
         self.teach_answer(how, at, n);
         self.teach.split = None;
+        if let Some((own, kept)) = own_controls {
+            self.lesson_controls_back(&own, &kept);
+        }
         self.teach.menus = false;
         self.teach.was = None;
         // Stop any in-flight `join` rehearsal before dropping `self.teach.origin`
@@ -4035,7 +4076,7 @@ impl Studio {
             Ok(())
         });
         self.replan_soon();
-        let key = crate::review::doc_key(&self.ed.doc);
+        let key = lesson_key(&self.ed.doc);
         if let Some(s) = &mut self.teach.split {
             s.own_key = key;
         }
@@ -4202,7 +4243,7 @@ impl Studio {
                 pen_base: self.ws.view_tools.pen_base.clone(),
                 pen_continue: self.ws.view_tools.pen_continue,
             };
-            let own_key = crate::review::doc_key(&self.ed.doc);
+            let own_key = lesson_key(&self.ed.doc);
             self.teach.split = Some(Split { other, teacher_live: false, frames: 0, due: None, own_mixed: None, hand, own_key, update_own: false });
             // The teacher's pointer goes with its copy, into the left
             // half: as far across that as it was across the whole.
@@ -4247,12 +4288,12 @@ impl Studio {
     /// teacher has selected and has in hand, for the lesson to go on from.
     /// False where theirs is kept as it is.
     fn teach_adopt(&mut self, s: Split) -> bool {
-        let theirs = crate::review::doc_key(&self.ed.doc);
+        let theirs = lesson_key(&self.ed.doc);
         if theirs != s.own_key {
             return false;
         }
         let Split { other, hand, .. } = s;
-        if crate::review::doc_key(&other.doc) != theirs {
+        if lesson_key(&other.doc) != theirs {
             let doc = other.doc;
             let _ = self.structural(|d| {
                 let (path, name) = (d.path.take(), std::mem::take(&mut d.name));
@@ -4643,7 +4684,8 @@ impl Studio {
     fn teach_before(&self) -> Before {
         Before {
             doc: self.ed.doc.clone(),
-            key: crate::review::doc_key(&self.ed.doc),
+            key: lesson_key(&self.ed.doc),
+            controls: self.lesson_controls(),
             tool: self.ws.tool,
             selected: self
                 .sel_indices()
@@ -4773,7 +4815,10 @@ impl Studio {
             .filter(|p| self.dock.showing(*p))
             .filter_map(|p| Some((p, self.dock_ui.drawn_rect(self.dock.lead_of(p))?)))
             .collect();
-        let kind = |r: accesskit::Role| Kind::NAMES.iter().find(|(_, k)| k.is(r)).map(|(n, _)| *n);
+        let kind = |r: accesskit::Role| match r {
+            accesskit::Role::ComboBox => Some("drop-down"),
+            _ => Kind::NAMES.iter().find(|(_, k)| k.is(r)).map(|(n, _)| *n),
+        };
         let mut seen = self.teach.seen();
         seen.sort_by(|a, b| (a.rect.top(), a.rect.left()).partial_cmp(&(b.rect.top(), b.rect.left())).unwrap());
         // (Where each is: what's open in front, the tool strip, a panel,
@@ -4783,9 +4828,6 @@ impl Studio {
             let c = s.rect.center();
             let Some(kind) = kind(s.role) else { continue };
             if !s.rect.is_positive() || !screen.contains(c) || bar.contains(c) {
-                continue;
-            }
-            if find.as_ref().is_some_and(|f| !plain(&s.label).contains(f.as_str())) {
                 continue;
             }
             let front = layer_of(ctx, s).is_some_and(|l| l.order != egui::Order::Background);
@@ -4802,22 +4844,6 @@ impl Studio {
             if kind == "text" && !front && panel.is_none() {
                 continue;
             }
-            let group = if front {
-                "open in front (a menu, a list, a window or a dialog)".to_string()
-            } else if let Some(p) = panel {
-                format!("{} panel", p.title())
-            } else if c.x < strip {
-                "tool strip".to_string()
-            } else {
-                "the rest of the window (toolbar, task bar, tabs, status bar)".to_string()
-            };
-            let at = match groups.iter().position(|g| g.0 == group) {
-                Some(at) => at,
-                None => {
-                    groups.push((group, Vec::new(), Vec::new()));
-                    groups.len() - 1
-                }
-            };
             // A number's box is named for its unit ("mm", "°"): here it
             // goes by its row's name, as a lesson's click takes it.
             let mut label = s.label.clone();
@@ -4837,6 +4863,25 @@ impl Studio {
                     None => continue,
                 }
             }
+            if find.as_ref().is_some_and(|f| !plain(&label).contains(f.as_str())) {
+                continue;
+            }
+            let group = if front {
+                "open in front (a menu, a list, a window or a dialog)".to_string()
+            } else if let Some(p) = panel {
+                format!("{} panel", p.title())
+            } else if c.x < strip {
+                "tool strip".to_string()
+            } else {
+                "the rest of the window (toolbar, task bar, tabs, status bar)".to_string()
+            };
+            let at = match groups.iter().position(|g| g.0 == group) {
+                Some(at) => at,
+                None => {
+                    groups.push((group, Vec::new(), Vec::new()));
+                    groups.len() - 1
+                }
+            };
             let key = (label.clone(), kind);
             if groups[at].2.contains(&key) {
                 continue;
@@ -4845,7 +4890,7 @@ impl Studio {
             let mut one = serde_json::Map::new();
             one.insert("name".into(), json!(short(&label, 70)));
             one.insert("kind".into(), json!(kind));
-            if let Some(v) = s.value.as_ref().filter(|v| matches!(kind, "field" | "slider") && **v != s.label && !v.is_empty()) {
+            if let Some(v) = s.value.as_ref().filter(|v| matches!(kind, "field" | "slider" | "drop-down") && **v != s.label && !v.is_empty()) {
                 one.insert("value".into(), json!(short(v, 70)));
             }
             if s.on {
@@ -4862,6 +4907,28 @@ impl Studio {
             json!("The window as it is now: each control by the name a lesson's click takes it by ({\"click\": name}, or {\"label\": name, \"panel\": …, \"kind\": …}). `on` is a choice that's the one chosen, or a switch that's on; `greyed` can't be pressed as things are. A number's box goes by its row's name with kind \"field\", and `value` is what it holds now (in the unit its row shows). What a step changes isn't here until it's done: a setting's rows are only there while an object they apply to is selected (select it with the select tool, then ask again), a menu's, drop-down's or dialog's contents only while it's open (gui_guide's menus and windows topics have those), and a thread's swatch only while the picker is open (its threads' names are under thread_picker here all the same)."),
         );
         out.insert("tool".into(), json!(crate::glossary::tool(self.ws.tool).name));
+        out.insert("view".into(), self.lesson_controls());
+        if self.teach.beside() {
+            let side = if self.teach.copy_in_front() { "teacher copy" } else { "original" };
+            out.insert("split_showing".into(), json!(side));
+        }
+        out.insert("advanced_settings".into(), json!(self.prefs.advanced));
+        let options = crate::guide::workflows::options(self);
+        if !options.is_empty() {
+            out.insert("tool_options".into(), json!(options));
+        }
+        if let Some(i) = self.sel_index() {
+            let shape = &self.ed.doc.shapes[i];
+            let kinds: Vec<_> = crate::widgets::allowed_kinds(shape).into_iter().map(crate::widgets::kind_label).collect();
+            out.insert("available_stitches".into(), json!(kinds));
+            if self.ws.selected_satin_guides(&self.ed) == Some(i) {
+                let g = shape.satin_guides.as_ref();
+                out.insert("satin_guides".into(), json!({
+                    "tool": "Fill Angle", "directions": g.map_or(0, |g| g.angle_lines.len()),
+                    "divisions": g.map_or(0, |g| g.slice_lines.len()),
+                }));
+            }
+        }
         out.insert(
             "units".into(),
             json!(format!(
@@ -5028,8 +5095,9 @@ impl Studio {
         // (What the step had half done goes first: a path part way drawn
         // would otherwise be added by the change of tool below.)
         self.teach_close_popups();
-        if crate::review::doc_key(&self.ed.doc) != b.key {
-            let doc = b.doc.clone();
+        if lesson_key(&self.ed.doc) != b.key {
+            let mut doc = b.doc.clone();
+            doc.settings.chats = self.ed.doc.settings.chats.clone();
             let _ = self.structural(|d| {
                 let (path, name) = (d.path.take(), std::mem::take(&mut d.name));
                 *d = doc;
@@ -5040,11 +5108,10 @@ impl Studio {
             self.replan_soon();
         }
         self.set_tool(b.tool);
-        let sel: Vec<usize> = b
-            .selected
-            .iter()
-            .filter_map(|u| self.ed.doc.shapes.iter().position(|s| s.uid == *u))
-            .collect();
+        self.restore_lesson_controls(&b.controls);
+        // An equal design loaded from a saved lesson can have fresh UIDs.
+        // Both copies have the same shapes in the same order at this point.
+        let sel = b.indices();
         self.set_selection(&sel);
     }
 
@@ -5771,6 +5838,7 @@ impl Studio {
                     run.state = State::Acting(Doing::new(next, ops, now));
                     continue;
                 }
+                self.check_drawing_step(run)?;
                 // (How long it took, for a video's pace: as shown at the
                 // ordinary pace, not as hurried for a video.)
                 if self.teach.film.is_none() {
@@ -5786,7 +5854,7 @@ impl Studio {
                 if self.teach.rehearsing && rehearse::on() {
                     self.rehearsal_keep_step(run.at);
                 } else if self.teach.film.is_none()
-                    && let Some(from) = run.before.iter().find(|(s, _)| *s == run.at).map(|(_, b)| b.key)
+                    && let Some(from) = run.before.iter().find(|(s, _)| *s == run.at).map(|(_, b)| b.playback_key())
                 {
                     let k = run.at;
                     run.ended.retain(|e| e.step != k);
@@ -6256,6 +6324,9 @@ impl Studio {
                 Op::InView(places) => {
                     let canvas = self.ws.canvas_rect;
                     let room = canvas.shrink(12.0);
+                    // Clear both bars in a single move. Sliding just below
+                    // the lesson can put the next Pen point under its options.
+                    let bars = self.teach.options_rect.map_or(run.bar, |r| run.bar.union(r));
                     let spots: Vec<Pos2> = places.iter().filter_map(|w| self.teach_canvas_spot(w)).collect();
                     // (Out of view by less than the view is wide: the
                     // canvas is slid until they're in, at the closeness
@@ -6316,14 +6387,14 @@ impl Studio {
                             return Ok(());
                         }
                         frame = true;
-                    } else if run.bar.is_positive() && spots.iter().any(|s| run.bar.expand(6.0).contains(*s)) {
+                    } else if bars.is_positive() && spots.iter().any(|s| bars.expand(6.0).contains(*s)) {
                         // Under the lesson's own bar, which stays where it
                         // is: the canvas is slid down from under it until
                         // every spot is below it. Where that would take
                         // one off the canvas's foot (a drag from corner to
                         // corner), the view is drawn out instead until
                         // they're all below the bar.
-                        let bar = run.bar.expand(6.0);
+                        let bar = bars.expand(6.0);
                         let top = spots.iter().map(|s| s.y).fold(f32::MAX, f32::min);
                         let foot = spots.iter().map(|s| s.y).fold(f32::MIN, f32::max);
                         let down = bar.bottom() + 8.0 - top;
@@ -6352,7 +6423,7 @@ impl Studio {
                             self.fit_pending = false;
                             return Ok(());
                         }
-                    } else if let Some(by) = self.teach_clear_of(ctx, &spots, room, run.bar) {
+                    } else if let Some(by) = self.teach_clear_of(ctx, &spots, room, bars) {
                         // In view, but under something that floats over
                         // the canvas (the Pen's options, at its top): a
                         // press there would go to that. The canvas is
@@ -7018,7 +7089,8 @@ impl Studio {
         // (Always there: a menu, a list or a window opened over it is
         // drawn over it, and the canvas is slid from under it for a spot
         // the teacher works on.)
-        let at = Pos2::new(canvas.center().x - width / 2.0, canvas.top() + if lower { 52.0 } else { 10.0 });
+        let y = canvas.top() + if lower { 52.0 } else { 10.0 };
+        let at = Pos2::new(canvas.center().x - width / 2.0, y);
         let n = run.lesson.steps.len();
         let k = run.shown(beside);
         let theirs = run.their_turn(beside);
@@ -7929,7 +8001,8 @@ impl Studio {
     }
 
     pub(crate) fn tool_teach(&mut self, args: &Value) -> Result<crate::mcp::ToolResult, String> {
-        let res = self.tool_teach_inner(args);
+        let expanded = self.expand_drawing(args)?;
+        let res = self.tool_teach_inner(expanded.as_ref().unwrap_or(args));
         if res.is_err() {
             self.teach.origin_next = None;
         }
@@ -7959,18 +8032,38 @@ impl Studio {
         // (A draft is made where a lesson is rehearsed: see
         // `rehearse_start`. Here there's none to make, or to show.)
         if flag(args, "show_draft") {
-            return Err("There's no draft to show (none was made, or another lesson was asked for since). Call teach with the steps themselves.".into());
+            return Err("There's no draft to show (none was made, the document, tool or selection changed, or another lesson was asked for since). Read the current design and prepare a fresh draft before showing it.".into());
         }
         if flag(args, "draft") {
             return Err("A draft can't be made now (a lesson is under way, or this lesson can't be rehearsed here). Call teach with the steps themselves, without `draft`: the first two or three with `more`.".into());
         }
-        let lesson = Lesson::parse(args)?;
+        let lesson = Lesson::with_keys(args, &self.prefs.shortcuts)?;
+        // Split normally sends file commands to the original. A practice
+        // lesson must not silently switch documents, even in a later part.
+        let continuing = args.get("from").is_some_and(|v| !v.is_null())
+            || (!self.teach.asked_anew && (self.teach_joins() || self.teach_goes_on()));
+        if continuing && lesson.practice && !self.teach.beside() {
+            return Err("Practice needs a new lesson. End this one before starting on a copy.".into());
+        }
+        let practice = lesson.practice || (continuing && self.teach.open.as_ref().is_some_and(|r| r.lesson.practice));
+        if practice && lesson.steps.iter().flat_map(|s| &s.acts).any(|act| {
+            matches!(&act.what, What::Menu(_, Some(a), _) | What::Shortcut(a, ..) if of_files(*a))
+        }) {
+            return Err("Practice cannot run commands on the original document or files. Point out the command and explain it instead.".into());
+        }
         // The open lesson changed from one of its steps (see [`ask`]).
         if let Some(from) = args.get("from").filter(|v| !v.is_null()) {
             let from = from.as_u64().ok_or("`from` is a step's number")? as usize;
             let (n, more) = (lesson.steps.len(), lesson.more);
+            let pending = self.teach.open.as_ref().is_some_and(|r| from > r.at + 1);
             let k = self.teach_from(from, lesson)?;
             self.teach.untold = None;
+            if pending {
+                let next = if more { " Continue with only the remaining steps, without from." } else { "" };
+                return Ok(crate::mcp::ToolResult::text(format!(
+                    "Updated {n} steps starting at step {from}. The current step and unfinished steps before it still play in order.{next}"
+                )));
+            }
             return Ok(crate::mcp::ToolResult::text(if more {
                 format!(
                     "The lesson goes on from step {} with these {n}, shown now (the design as it was before that step): write the steps that follow and call teach with them, without `from`; `more` again if there are still more after those.",
@@ -8049,6 +8142,8 @@ mod tests {
     use egui_kittest::kittest::Queryable;
     use serde_json::json;
     use std::path::PathBuf;
+
+    include!("teach/regression.rs");
 
     fn harness<'a>() -> Harness<'a, Studio> {
         let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
@@ -10561,12 +10656,23 @@ mod tests {
             "a step-by-step for satin lettering please",
             "is there a tutorial for appliqué?",
             "play the lesson again",
+            "I don't know how, teach me",
+            "Teach me to add ‘Lesson’ to a badge",
+            "Enséñame a hacer un borde",
+            "Montre-moi comment dessiner",
+            "Zeig mir wie ich das mache",
+            "サテンの使い方を教えて",
+            "教我如何做刺绣",
         ] {
             assert!(asks_to_be_taught(yes), "{yes}");
         }
         for no in [
             "make this line straight",
             "don't teach me, just do it",
+            "I don't need you to teach me, do it",
+            "Add the word ‘Lesson’ to the badge",
+            "Write 'Teach me' around the edge",
+            "Ne me montre pas comment dessiner",
             "the teacher's pointer is slow",
             "teaching mode",
             "show me the back of the design",
@@ -11219,7 +11325,7 @@ mod tests {
         h.state_mut().set_selection(&[gone]);
         h.state_mut().run_action(Action::Delete);
         h.run_steps(2);
-        let theirs = crate::review::doc_key(&h.state().ed.doc);
+        let theirs = lesson_key(&h.state().ed.doc);
         let (tabs, mine) = (h.state().tab_count(), h.state().active_tab());
         assert!(h.state_mut().teach_reopen(&id, true));
         h.run_steps(2);
@@ -11232,7 +11338,7 @@ mod tests {
         h.run_steps(2);
         h.state_mut().switch_tab(mine);
         h.run_steps(2);
-        assert_eq!(crate::review::doc_key(&h.state().ed.doc), theirs, "theirs as they left it");
+        assert_eq!(lesson_key(&h.state().ed.doc), theirs, "theirs as they left it");
     }
 
     /// Kept from the moment its card is in the chat: a lesson the app was

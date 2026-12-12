@@ -629,6 +629,10 @@ fn write_all(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64), extras: 
     for p in kept {
         eprintln!("kept {} as it was (not ZigZag's)", p.display());
     }
+    let omitted = bundle::omitted(&bundle::formats_in(&files));
+    if !omitted.is_empty() {
+        eprintln!("left out {omitted}. See README.txt for format limits.");
+    }
     Ok(())
 }
 
@@ -642,10 +646,12 @@ fn write_output(doc: &Document, d: &Design, path: &Path, hoop: (f64, f64)) -> Re
         "html" => worksheet(doc, d, hoop)?.into_bytes(),
         "svg" => preview::write_svg(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }).into_bytes(),
         "png" => preview::render_png(d, &preview::PreviewOptions { hoop_mm: Some(hoop), ..Default::default() }, 1200)?,
-        other => zigzag::formats::write_format_with(d, other, &doc.settings.export_options())
-            .map_err(|_| anyhow::anyhow!("unknown output format '.{other}' (use .pes .dst .exp .jef .vp3 .pec .pen .svg .png, or .html for a worksheet)"))?,
+        other if zigzag::machine::profile::machine_format(other).is_some() => {
+            zigzag::formats::write_format_with(d, other, &doc.settings.export_options())?
+        }
+        other => bail!("unknown output format '.{other}' (use .pes .dst .exp .jef .vp3 .pec .pen .svg .png, or .html for a worksheet)"),
     };
-    std::fs::write(path, bytes)?;
+    zigzag::safe_write::write(path, &bytes)?;
     eprintln!("wrote {}", path.display());
     // (And what goes beside it: BERNINA's thread colors beside an EXP.)
     let (written, kept) = zigzag::formats::write_companions(d, &ext, path)?;

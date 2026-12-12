@@ -1,6 +1,7 @@
 //! Authorial satin controls. The outline stays artwork; only derived rails
 //! reach the existing satin generator. Directions can be drawn freely;
 //! divisions and legacy direction endpoints can reference Bézier segments.
+use super::bend::{self, Crossing};
 use super::satin::{Rails, pairs};
 use crate::bezier::{self, BezPath};
 use crate::geom::{
@@ -57,6 +58,13 @@ pub struct SatinGuides {
     /// Unsupported or corrupt metadata falls back to automatic satin.
     pub invalid: bool,
     pub reverse: bool,
+    /// The attribute as it was, when it couldn't be read (a newer
+    /// ZigZag's, say): written back as it is, never lost to a save.
+    pub unread: Option<String>,
+    /// The attribute from before the element's live effect, which is for
+    /// the outline the effect starts from: changing the effect or taking it
+    /// off goes back to it.
+    pub before_effect: Option<String>,
     /// Runtime outline, in the same units as Shape::geometry. Not serialized.
     pub outline: BezPath,
     /// Element coordinates to runtime design coordinates.
@@ -110,6 +118,33 @@ impl Hash for SatinGuides {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct GuideError {
+    pub message: String,
+    pub gap: Option<P>,
+    /// The line that's the trouble, where it's one: a division (true) or
+    /// a direction, and its id.
+    pub line: Option<(bool, u64)>,
+}
+
+impl GuideError {
+    fn of(slice: bool, id: u64, message: String) -> Self {
+        Self { message, gap: None, line: Some((slice, id)) }
+    }
+}
+
+impl From<String> for GuideError {
+    fn from(message: String) -> Self {
+        Self { message, gap: None, line: None }
+    }
+}
+
+impl From<&str> for GuideError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
 impl SatinGuides {
     pub fn new(outline: BezPath) -> Self {
         Self {
@@ -117,6 +152,8 @@ impl SatinGuides {
             slice_lines: vec![],
             invalid: false,
             reverse: false,
+            unread: None,
+            before_effect: None,
             outline,
             frame: IDENTITY,
         }
@@ -141,6 +178,7 @@ impl SatinGuides {
             }
             out.invalid = v["invalid"].as_bool()?;
             out.reverse = v["reverse"].as_bool().unwrap_or(false);
+            out.before_effect = v["before_effect"].as_str().map(str::to_string);
             let mut ids = std::collections::HashSet::new();
             for (key, target) in [
                 ("angles", &mut out.angle_lines),
@@ -198,12 +236,18 @@ impl SatinGuides {
             Some(())
         })();
         if parsed.is_none() {
+            // (None of it, rather than the part before what's not known.)
+            out = Self::new(out.outline).with_frame(frame);
             out.invalid = true;
+            out.unread = Some(text.to_string());
         }
         out
     }
 
     pub fn text(&self) -> String {
+        if let Some(text) = &self.unread {
+            return text.clone();
+        }
         let inv = affine_inv(self.frame);
         let rows = |lines: &[GuideLine]| {
             lines
@@ -248,17 +292,26 @@ impl SatinGuides {
         } else {
             1
         };
-        serde_json::json!({"version":version,"invalid":self.invalid,"reverse":self.reverse,"angles":rows(&self.angle_lines),"slices":rows(&self.slice_lines)}).to_string()
+        let mut v = serde_json::json!({"version":version,"invalid":self.invalid,"reverse":self.reverse,"angles":rows(&self.angle_lines),"slices":rows(&self.slice_lines)});
+        if let Some(was) = &self.before_effect {
+            v["before_effect"] = was.as_str().into();
+        }
+        v.to_string()
     }
 
-    fn segment_cubic(&self, mut segment: usize) -> Option<[P; 4]> {
-        for sub in &self.outline {
-            let segs = sub.segments();
-            if segment < segs.len() {
-                let (a, z) = segs[segment];
-                return Some(sub.cubic(a, z));
+    /// Resolve a saved segment number without enumerating all the edges
+    /// of a traced outline for every handle drawn.
+    fn locate(outline: &BezPath, mut segment: usize) -> Option<(&bezier::SubPath, usize)> {
+        for sub in outline {
+            let n = sub.anchors.len();
+            if n < 2 {
+                continue;
             }
-            segment -= segs.len();
+            let count = if sub.closed { n } else { n - 1 };
+            if segment < count {
+                return Some((sub, segment));
+            }
+            segment -= count;
         }
         None
     }
@@ -279,7 +332,8 @@ impl SatinGuides {
             let z = self.point(l.beads[1])?;
             return Some(a.lerp(z, b.t));
         }
-        let c = self.segment_cubic(b.segment)?;
+        let (sub, a) = Self::locate(&self.outline, b.segment)?;
+        let c = sub.cubic(a, (a + 1) % sub.anchors.len());
         Some(bezier::cubic_at(&c, b.t))
     }
 
@@ -290,11 +344,27 @@ impl SatinGuides {
     /// Closest point on the authorial curve (and optionally on virtual divisions).
     pub fn nearest_for(&self, q: P, allow_slices: bool) -> Option<(Bead, f64)> {
         let mut best: Option<(Bead, f64)> = None;
+        // A curve can't leave its control box. An anchor gives a cheap
+        // upper bound even when the closest segment is last in a long trace.
+        let mut limit = self.outline.iter()
+            .filter(|sub| sub.anchors.len() >= 2)
+            .flat_map(|sub| &sub.anchors)
+            .map(|a| a.p.dist(q))
+            .fold(f64::INFINITY, f64::min);
         let mut offset = 0usize;
         for sub in &self.outline {
             let segs = sub.segments();
             for (local, (a, b)) in segs.iter().copied().enumerate() {
                 let c = sub.cubic(a, b);
+                let mut bounds = crate::geom::Bounds::empty();
+                for p in c {
+                    bounds.add(p);
+                }
+                let dx = (q.x - bounds.max.x).max(bounds.min.x - q.x).max(0.0);
+                let dy = (q.y - bounds.max.y).max(bounds.min.y - q.y).max(0.0);
+                if dx * dx + dy * dy > limit * limit + 1e-9 {
+                    continue;
+                }
                 let mut t = (0..=64).map(|i| i as f64 / 64.0).min_by(|a, b| {
                     bezier::cubic_at(&c, *a)
                         .dist(q)
@@ -312,6 +382,7 @@ impl SatinGuides {
                 t = (lo + hi) * 0.5;
                 let d = bezier::cubic_at(&c, t).dist(q);
                 if best.as_ref().is_none_or(|(_, was)| d < *was) {
+                    limit = d;
                     best = Some((Bead::outline(offset + local, t), d));
                 }
             }
@@ -420,6 +491,62 @@ impl SatinGuides {
         }
     }
 
+    /// These guides once the element's live effect is changed: `base` is
+    /// the outline the effect starts from, `drawn` what it draws now, or
+    /// `None` when it's taken off (all in design units).
+    pub fn through_effect(&self, had: bool, base: &BezPath, drawn: Option<BezPath>) -> Self {
+        if self.unread.is_some() {
+            return self.clone();
+        }
+        let mut start = match &self.before_effect {
+            Some(text) if had => Self::read_in_frame(text, base.clone(), self.frame),
+            _ => {
+                let mut g = self.clone();
+                // (Changed by hand since: where they now are.)
+                if had {
+                    g.reproject(base.clone());
+                }
+                g
+            }
+        };
+        start.before_effect = None;
+        let Some(drawn) = drawn else { return start };
+        let mut out = start.clone();
+        // An effect that only moves the points carries the ends on their
+        // segments with it; one that adds points leaves them where they are.
+        let alike = drawn.len() == base.len()
+            && drawn.iter().zip(base).all(|(a, b)| a.anchors.len() == b.anchors.len());
+        if alike {
+            out.outline = drawn;
+        } else {
+            out.reproject(drawn);
+        }
+        out.before_effect = Some(start.text());
+        out
+    }
+
+    /// Segment numbers run through the whole path. Each ring reverses in
+    /// place, and its closing segment is still the closing segment.
+    pub(crate) fn reverse_outline(&mut self) {
+        self.reverse = !self.reverse;
+        for line in self.angle_lines.iter_mut().chain(&mut self.slice_lines) {
+            for b in &mut line.beads {
+                if b.free.is_some() || b.slice.is_some() {
+                    continue;
+                }
+                let Some((sub, local)) = Self::locate(&self.outline, b.segment) else {
+                    self.invalid = true;
+                    continue;
+                };
+                let n = sub.anchors.len();
+                if local != n - 1 {
+                    b.segment = b.segment - local + (n - 2 - local);
+                }
+                b.t = 1.0 - b.t;
+            }
+        }
+    }
+
     pub fn transform(&mut self, m: Affine) {
         self.frame = affine_mul(m, self.frame);
         for bead in self.angle_lines.iter_mut().flat_map(|line| &mut line.beads) {
@@ -428,7 +555,281 @@ impl SatinGuides {
         self.outline = bezier::transform(&self.outline, m);
     }
 
+    /// Whether the shape is parted by a division: sewn then as the regions
+    /// it makes. (One that isn't through the shape anywhere parts nothing.)
+    pub fn divided(&self) -> bool {
+        if self.slice_lines.is_empty() {
+            return false;
+        }
+        let rings: Vec<Polyline> = crate::svg::flatten_bez(&self.outline).into_iter().map(|(r, _)| r).collect();
+        self.slice_lines.iter().any(|l| self.line(l).is_none_or(|p| divides(&rings, p)))
+    }
+
+    /// Where each direction crosses `columns`, the ones the shape is sewn
+    /// as by itself: its id, the column it's most over, and where on it.
+    pub fn crossings(&self, columns: &[&Rails]) -> Vec<(u64, usize, Crossing)> {
+        self.angle_lines
+            .iter()
+            .filter_map(|l| {
+                let (k, at) = most_over(columns, self.line(l)?)?;
+                Some((l.id, k, at))
+            })
+            .collect()
+    }
+
+    /// The directions that line `id` crosses on `columns`: they can't both
+    /// be followed.
+    pub fn crossed_by(&self, columns: &[&Rails], id: u64) -> Vec<u64> {
+        let at = self.crossings(columns);
+        let Some(&(_, k, mine)) = at.iter().find(|c| c.0 == id) else { return Vec::new() };
+        at.iter().filter(|c| c.0 != id && c.1 == k && bend::crossed(columns[k], mine, c.2)).map(|c| c.0).collect()
+    }
+
+    /// Whether the line `p` is over the shape anywhere.
+    pub fn over_shape(&self, p: [P; 2]) -> bool {
+        let rings: Vec<Polyline> = crate::svg::flatten_bez(&self.outline).into_iter().map(|(r, _)| r).collect();
+        over(&rings, p) > 0.5
+    }
+
+    /// The other directions over the part of `filled` that line `id` is
+    /// most over: its rows run one way.
+    pub fn other_rows(&self, filled: &[Vec<Polyline>], id: u64) -> Vec<u64> {
+        let on = |id: u64| {
+            let p = self.line(self.angle_lines.iter().find(|l| l.id == id)?)?;
+            filled
+                .iter()
+                .enumerate()
+                .map(|(k, f)| (k, over(f, p)))
+                .filter(|(_, o)| *o > 0.5)
+                .max_by(|x, y| x.1.total_cmp(&y.1))
+                .map(|(k, _)| k)
+        };
+        let Some(k) = on(id) else { return Vec::new() };
+        self.angle_lines.iter().map(|l| l.id).filter(|&l| l != id && on(l) == Some(k)).collect()
+    }
+
+    /// `columns` with their stitches turned to lie along the directions:
+    /// each turns the column it's over, and the rest stay as they were (the
+    /// last one drawn first, where two can't both be kept to). With the
+    /// direction that isn't over any of them, or over `filled`, if one isn't.
+    pub(crate) fn bend(&self, columns: &[&Rails], filled: &[&[Polyline]]) -> (Vec<Rails>, Option<GuideError>) {
+        let mut at = self.crossings(columns);
+        at.sort_by_key(|c| std::cmp::Reverse(c.0));
+        let rails = columns
+            .iter()
+            .enumerate()
+            .map(|(k, r)| bend::bent(r, &at.iter().filter(|c| c.1 == k).map(|c| c.2).collect::<Vec<_>>()))
+            .collect();
+        let astray = self.angle_lines.iter().find(|l| {
+            !at.iter().any(|c| c.0 == l.id)
+                && !filled.iter().any(|f| self.line(l).is_some_and(|p| over(f, p) > 0.5))
+        });
+        (rails, astray.map(|l| GuideError::of(false, l.id, format!("Direction {} must cross the shape.", l.id))))
+    }
+
+    /// The way the rows of `filled`, a part of the shape that's sewn as a
+    /// fill, are to run: along the direction most over it.
+    pub(crate) fn row_angle(&self, filled: &[Polyline]) -> Option<f64> {
+        self.angle_lines
+            .iter()
+            .filter_map(|l| self.line(l))
+            .map(|p| (over(filled, p), p))
+            .filter(|(o, _)| *o > 0.5)
+            .max_by(|x, y| x.0.total_cmp(&y.0))
+            .map(|(_, [a, b])| (b.y - a.y).atan2(b.x - a.x).to_degrees().rem_euclid(180.0))
+    }
+
+    /// These with directions to start from on a shape that's sewn as
+    /// `columns`: along their stitches as they lie, every so often. And
+    /// one along the rows of each part that's `filled`, at `angle` (radians).
+    pub fn suggested_along(&self, columns: &[&Rails], filled: &[&[Polyline]], angle: f64) -> Option<Self> {
+        let mut g = Self { angle_lines: Vec::new(), slice_lines: Vec::new(), ..self.clone() };
+        let mut by_length: Vec<(f64, &Rails)> = columns
+            .iter()
+            .map(|r| ((polyline_length(&r.a) + polyline_length(&r.b)) * 0.5, *r))
+            .filter(|(len, _)| *len >= SUGGESTED_LENGTH)
+            .collect();
+        by_length.sort_by(|x, y| y.0.total_cmp(&x.0));
+        by_length.truncate(SUGGESTED_COLUMNS);
+        let many = by_length.len() > SUGGESTED_COLUMNS / 2;
+        for (_, r) in by_length {
+            let mut lines = if many { spaced_by(r, 1) } else { spaced(r) };
+            // (Only ones that say what's there: in a tight loop the line
+            // along a stitch can be over its neighbours more.)
+            lines.retain(|&l| {
+                most_over(columns, l).is_some_and(|(k, at)| std::ptr::eq(columns[k], r) && at.by.abs() < 0.01)
+            });
+            g.add_alike(&lines);
+        }
+        for f in filled.iter().take(SUGGESTED_COLUMNS) {
+            let mut b = crate::geom::Bounds::empty();
+            f.iter().flatten().for_each(|&p| b.add(p));
+            let reach = P::new(angle.cos(), angle.sin()) * (b.width() + b.height());
+            // (Where most of it is: up and down from its middle.)
+            let side = P::new(-angle.sin(), angle.cos()) * ((b.width() + b.height()) / 8.0);
+            let best = (-3..=3)
+                .filter_map(|k| {
+                    let c = b.center() + side * k as f64;
+                    longest_over(f, [c - reach, c + reach])
+                })
+                .max_by(|x, y| x[0].dist(x[1]).total_cmp(&y[0].dist(y[1])));
+            g.add_alike(best.as_slice());
+        }
+        (!g.angle_lines.is_empty()).then_some(g)
+    }
+
+    /// Directions along `lines`, one column's, all the same way round: to
+    /// the right, or down, the way one's drawn as a rule.
+    fn add_alike(&mut self, lines: &[[P; 2]]) {
+        let d = lines.get(lines.len() / 2).map_or(P::default(), |l| l[1] - l[0]);
+        let back = if d.x.abs() > d.y.abs() * 0.1 { d.x < 0.0 } else { d.y < 0.0 };
+        for &[a, b] in lines {
+            self.add(false, if back { [b, a] } else { [a, b] }.map(Bead::free));
+        }
+    }
+
+    /// These with directions to start from, where the shape is too wide for
+    /// satin: along the rows that the first of `lines`, or the shortest way
+    /// across its middle, makes of it. None where that takes more than
+    /// directions, or for an outline too detailed to try.
+    pub fn suggested(&self, lines: &[[P; 2]]) -> Option<Self> {
+        let rings: Vec<Polyline> = crate::svg::flatten_bez(&self.outline).into_iter().map(|(r, _)| r).collect();
+        let [ring] = &rings[..] else { return None };
+        if !(3..=2000).contains(&ring.len()) {
+            return None;
+        }
+        let with = |lines: &[[P; 2]]| {
+            let mut g = Self { angle_lines: Vec::new(), slice_lines: Vec::new(), ..self.clone() };
+            g.add_alike(lines);
+            g.follows().then_some(g)
+        };
+        let spread = |r: &Rails| with(&spaced(r)).or_else(|| with(&spaced_by(r, 1)));
+        // Across its middle: square to the way it's longest, and level
+        // and upright, the shortest first.
+        let n = ring.len() as f64;
+        let c = ring.iter().fold(P::default(), |s, &p| s + p) * (1.0 / n);
+        let (xx, xy, yy) = ring.iter().fold((0.0, 0.0, 0.0), |(a, b, d), p| {
+            let v = *p - c;
+            (a + v.x * v.x, b + v.x * v.y, d + v.y * v.y)
+        });
+        let t = 0.5 * (2.0 * xy).atan2(xx - yy);
+        let reach = ring.iter().map(|p| p.dist(c)).fold(0.0, f64::max) * 2.0 + 1.0;
+        let mut across: Vec<[P; 2]> = [P::new(-t.sin(), t.cos()), P::new(1.0, 0.0), P::new(0.0, 1.0)]
+            .into_iter()
+            .filter_map(|d| {
+                free_chords(ring, [c - d * reach, c + d * reach])
+                    .into_iter()
+                    .map(|(_, l)| l)
+                    .min_by(|a, b| {
+                        let off = |l: &[P; 2]| distance_segment(c, l[0], l[1]);
+                        off(a).total_cmp(&off(b))
+                    })
+            })
+            .collect();
+        across.sort_by(|a, b| a[0].dist(a[1]).total_cmp(&b[0].dist(b[1])));
+        let one = lines.iter().copied().chain(across).find_map(|l| with(&[l]))?;
+        let rails = one.rails().ok()?;
+        rails.first().and_then(spread).or(Some(one))
+    }
+
+    /// Whether a division between `beads` would part the shape at all.
+    pub fn divides(&self, beads: [Bead; 2]) -> bool {
+        let rings: Vec<Polyline> = crate::svg::flatten_bez(&self.outline).into_iter().map(|(r, _)| r).collect();
+        self.point(beads[0]).zip(self.point(beads[1])).is_some_and(|(a, b)| divides(&rings, [a, b]))
+    }
+
+    /// These with one more direction, along the stitches there are now in
+    /// the middle of the longest stretch without one, and its id. `rails`
+    /// are the columns as they're sewn along these, and `sews` says whether
+    /// they can be with the one more.
+    pub fn with_another(&self, rails: &[Rails], sews: &dyn Fn(&Self) -> bool) -> Option<(Self, u64)> {
+        let mut gaps: Vec<(usize, [P; 2])> = Vec::new();
+        for r in rails {
+            let rows = pairs(r, 2.0);
+            if rows.len() < 2 {
+                continue;
+            }
+            let middle = |(a, b): (P, P)| a.lerp(b, 0.5);
+            // (Where along it the lines it has are: its own pass over it.)
+            let mut at: Vec<usize> = self
+                .angle_lines
+                .iter()
+                .filter_map(|l| self.line(l))
+                .filter_map(|[a, b]| {
+                    let m = a.lerp(b, 0.5);
+                    let (k, d) = rows
+                        .iter()
+                        .enumerate()
+                        .map(|(k, &row)| (k, middle(row).dist(m)))
+                        .min_by(|x, y| x.1.total_cmp(&y.1))?;
+                    (d <= rows[k].0.dist(rows[k].1)).then_some(k)
+                })
+                .chain([0, rows.len() - 1])
+                .collect();
+            at.sort_unstable();
+            gaps.extend(at.windows(2).map(|w| {
+                let (a, b) = rows[(w[0] + w[1]) / 2];
+                (w[1] - w[0], [a, b])
+            }));
+        }
+        gaps.sort_by_key(|g| std::cmp::Reverse(g.0));
+        gaps.into_iter().filter(|g| g.0 >= 4).find_map(|(_, l)| self.insert_along(l, sews))
+    }
+
+    /// Match a click to a stitch across this part of the column, including
+    /// a click near an edge. Keep the existing lines and their orientations.
+    pub(crate) fn with_direction_at(
+        &self,
+        rails: &[Rails],
+        p: P,
+        sews: &dyn Fn(&Self) -> bool,
+    ) -> Option<(Self, u64)> {
+        // Sample at 0.1 mm, taking the closest row, never a distant column.
+        let (_, row) = rails.iter()
+            .flat_map(|r| pairs(r, 1.0))
+            .map(|(a, b)| (distance_segment(p, a, b), [a, b]))
+            .filter(|(d, [a, b])| *d <= 1.0 && a.dist(*b) > 0.6)
+            .min_by(|x, y| x.0.total_cmp(&y.0))?;
+        let mid = row[0].lerp(row[1], 0.5);
+        if self.angle_lines.iter().filter_map(|l| self.line(l))
+            .any(|[a, b]| distance_segment(mid, a, b) < 1.0)
+        {
+            return None;
+        }
+        self.insert_along(row, sews)
+    }
+
+    fn insert_along(&self, l: [P; 2], sews: &dyn Fn(&Self) -> bool) -> Option<(Self, u64)> {
+        let mut g = self.clone();
+        // (The way round the nearest one is.)
+        let m = l[0].lerp(l[1], 0.5);
+        let near = self
+            .angle_lines
+            .iter()
+            .filter_map(|o| self.line(o))
+            .min_by(|x, y| x[0].lerp(x[1], 0.5).dist(m).total_cmp(&y[0].lerp(y[1], 0.5).dist(m)));
+        let back = near.is_some_and(|n| (n[1] - n[0]).dot(l[1] - l[0]) < 0.0);
+        let id = g.add(false, if back { [l[1], l[0]] } else { l }.map(Bead::free));
+        sews(&g).then_some((g, id))
+    }
+
+    /// Whether the shape can be sewn along these as they are, as a column of
+    /// each region its divisions make.
+    pub fn follows(&self) -> bool {
+        self.checked_rails().is_ok()
+    }
+
+    /// The line that keeps these from being used, if it's one: a division
+    /// (true) or a direction, and its id.
+    pub fn fault(&self) -> Option<(bool, u64)> {
+        self.checked_rails().err().and_then(|e| e.line)
+    }
+
     pub fn rails(&self) -> Result<Vec<Rails>, String> {
+        self.checked_rails().map_err(|error| error.message)
+    }
+
+    pub(crate) fn checked_rails(&self) -> Result<Vec<Rails>, GuideError> {
         if self.invalid {
             return Err(
                 "Satin controls need repositioning (invalid data or changed outline topology)."
@@ -457,15 +858,20 @@ impl SatinGuides {
         for l in &self.slice_lines {
             let p = self
                 .line(l)
-                .ok_or_else(|| format!("Division {} has an invalid bead.", l.id))?;
+                .ok_or_else(|| GuideError::of(true, l.id, format!("Division {} has an invalid bead.", l.id)))?;
+            // (One that isn't through the shape anywhere parts nothing:
+            // left out, not a reason to drop every direction.)
+            if !divides(&regions, p) {
+                continue;
+            }
             if all_slices
                 .iter()
                 .any(|s: &[P; 2]| intersects(s[0], s[1], p[0], p[1]))
             {
-                return Err(format!(
+                return Err(GuideError::of(true, l.id, format!(
                     "Division {} crosses or touches another division.",
                     l.id
-                ));
+                )));
             }
             let found: Vec<_> = regions
                 .iter()
@@ -494,7 +900,7 @@ impl SatinGuides {
                 unbridged = unbridged.saturating_sub(1);
                 all_slices.push(p);
             } else {
-                return Err(format!("Division {} must cross exactly one region.", l.id));
+                return Err(GuideError::of(true, l.id, format!("Division {} must cross exactly one region.", l.id)));
             }
         }
         if unbridged > 0 {
@@ -520,30 +926,34 @@ impl SatinGuides {
         for l in &self.angle_lines {
             let p = self
                 .line(l)
-                .ok_or_else(|| format!("Direction {} has an invalid bead.", l.id))?;
+                .ok_or_else(|| GuideError::of(false, l.id, format!("Direction {} has an invalid bead.", l.id)))?;
             let free = l.beads.iter().any(|b| b.free.is_some());
-            let mut owners = regions.iter().enumerate().flat_map(|(i, r)| {
-                if free {
-                    free_chords(r, p)
-                } else if angle_chord(r, p) {
-                    vec![p]
-                } else {
-                    Vec::new()
-                }
-                .into_iter()
-                .map(move |chord| (i, chord))
-            });
-            let Some((owner, p)) = owners.next().filter(|_| owners.next().is_none()) else {
-                return Err(format!("Direction {} must cross exactly one region.", l.id));
+            // A line drawn freely is the direction of the stretch of shape
+            // most of it was drawn over: an outline that wanders across it
+            // more than once (a rough edge does, where the line leaves)
+            // still has the one direction there.
+            let owner = if free {
+                regions
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, r)| free_chords(r, p).into_iter().map(move |(over, chord)| (over, i, chord)))
+                    .max_by(|x, y| x.0.total_cmp(&y.0))
+                    .map(|(_, i, chord)| (i, chord))
+            } else {
+                let mut owners = regions.iter().enumerate().filter(|(_, r)| angle_chord(r, p));
+                owners.next().filter(|_| owners.next().is_none()).map(|(i, _)| (i, p))
+            };
+            let Some((owner, p)) = owner else {
+                return Err(GuideError::of(false, l.id, format!("Direction {} must cross the shape.", l.id)));
             };
             if assigned[owner]
                 .iter()
                 .any(|(_, s): &(u64, [P; 2])| intersects(s[0], s[1], p[0], p[1]))
             {
-                return Err(format!(
+                return Err(GuideError::of(false, l.id, format!(
                     "Direction {} crosses or touches another direction.",
                     l.id
-                ));
+                )));
             }
             assigned[owner].push((l.id, p));
         }
@@ -572,8 +982,10 @@ impl SatinGuides {
                     .copied()
                     .filter(|slice| adjacent(&regions[i], slice))
                     .collect();
-                region_rails(&regions[i], &assigned[i], &caps)
-                    .map_err(|e| format!("Region {}: {e}", i + 1))
+                region_rails(&regions[i], &assigned[i], &caps).map_err(|mut error| {
+                    error.message = format!("Region {}: {}", i + 1, error.message);
+                    error
+                })
             })
             .collect::<Result<_, _>>()?;
         if self.reverse {
@@ -584,9 +996,122 @@ impl SatinGuides {
     }
 }
 
-/// Find the interior span indicated by the drawn line. Extending its ends
-/// lets a digitizer grab and move either handle without snapping it to an edge.
-fn free_chords(ring: &Polyline, [a, b]: [P; 2]) -> Vec<[P; 2]> {
+/// How far apart the directions to start from are, units: near enough to
+/// turn one part of a column by itself, and no nearer than twice its width
+/// (short of that one hardly shows beside the next).
+const SUGGESTED_APART: f64 = 100.0;
+const SUGGESTED_MOST: usize = 12;
+/// Columns shorter than this have none of their own to start from (a
+/// serif's corner), and no more of them than this do (a word that's one shape).
+const SUGGESTED_LENGTH: f64 = 8.0;
+const SUGGESTED_COLUMNS: usize = 40;
+
+fn spaced(r: &Rails) -> Vec<[P; 2]> {
+    let rows = pairs(r, 4.0);
+    let length = rows.windows(2).map(|w| w[0].0.lerp(w[0].1, 0.5).dist(w[1].0.lerp(w[1].1, 0.5))).sum::<f64>();
+    let width = rows.iter().map(|(a, b)| a.dist(*b)).sum::<f64>() / rows.len().max(1) as f64;
+    // (Round a ring, enough that turning one leaves the far side alone.)
+    let least = if r.closed { 4 } else { 1 };
+    spaced_by(r, ((length / SUGGESTED_APART.max(width * 2.0)).round() as usize).clamp(least, SUGGESTED_MOST))
+}
+
+/// `n` of the column's rows, evenly along it.
+fn spaced_by(r: &Rails, n: usize) -> Vec<[P; 2]> {
+    let rows = pairs(r, 1.0);
+    (0..n)
+        .filter_map(|k| rows.get((rows.len() * (2 * k + 1)) / (2 * n)))
+        .map(|&(a, b)| [a, b])
+        .collect()
+}
+
+/// Whether the line `p` goes through the shape `rings` are the outlines
+/// of, anywhere along it. One from edge to edge over the open side of a
+/// curve (the inside of a C) doesn't, nor does one along an edge.
+fn divides(rings: &[Polyline], p: [P; 2]) -> bool {
+    let n = (p[0].dist(p[1]) / 2.0).ceil().clamp(16.0, 2048.0) as usize;
+    (1..n).any(|k| {
+        let q = p[0].lerp(p[1], k as f64 / n as f64);
+        point_inside(rings, FillRule::EvenOdd, q) && rings.iter().all(|r| boundary(r, q).1 >= 0.25)
+    })
+}
+
+/// The general satin check samples a row at quarters, which can straddle
+/// a narrow slot. Check every 0.1 mm along the row. A rough edge may poke
+/// through a few rows, but a notch persists along the column. At nominal
+/// 0.4 mm spacing, require about 2 mm of bad rows for a broad gap and
+/// about 3 mm for a narrow one. Mark a point in the gap for Issues.
+fn sustained_gap(r: &Polyline, rows: &[(P, P)]) -> Option<P> {
+    let band = crate::geom::Banded::new(std::slice::from_ref(r), FillRule::EvenOdd);
+    let (mut broad, mut narrow) = (0, 0);
+    for &(a, b) in rows {
+        let steps = a.dist(b).ceil().min(8192.0) as usize;
+        let mut depth = 0.0;
+        let mut at = a;
+        for k in 1..steps {
+            let p = a.lerp(b, k as f64 / steps as f64);
+            if !band.inside(p) {
+                let d = boundary(r, p).1;
+                if d > depth {
+                    depth = d;
+                    at = p;
+                }
+                if depth > 4.0 {
+                    break;
+                }
+            }
+        }
+        broad = if depth > 4.0 { broad + 1 } else { 0 };
+        narrow = if depth > 2.0 { narrow + 1 } else { 0 };
+        if broad >= 6 || narrow >= 9 {
+            return Some(at);
+        }
+    }
+    None
+}
+
+/// Which of `columns` the line `p` is most over, and where it crosses it.
+/// Over two alike, where one overlaps another, it's the one whose stitches
+/// lie nearer to it.
+fn most_over(columns: &[&Rails], p: [P; 2]) -> Option<(usize, Crossing)> {
+    let found: Vec<(usize, Crossing)> =
+        columns.iter().enumerate().filter_map(|(k, r)| Some((k, bend::across(r, p)?))).collect();
+    let most = found.iter().map(|f| f.1.over).fold(0.0, f64::max);
+    found.into_iter().filter(|f| f.1.over >= most * 0.99).min_by(|x, y| x.1.by.abs().total_cmp(&y.1.by.abs()))
+}
+
+/// How much of the line `p` is over the shape `rings` are the outlines of,
+/// units.
+fn over(rings: &[Polyline], p: [P; 2]) -> f64 {
+    stretches(rings, p).iter().map(|[a, b]| a.dist(*b)).sum()
+}
+
+/// The longest stretch of the line `p` that's over it.
+fn longest_over(rings: &[Polyline], p: [P; 2]) -> Option<[P; 2]> {
+    stretches(rings, p).into_iter().max_by(|x, y| x[0].dist(x[1]).total_cmp(&y[0].dist(y[1])))
+}
+
+fn stretches(rings: &[Polyline], [a, b]: [P; 2]) -> Vec<[P; 2]> {
+    let d = b - a;
+    let mut at = vec![0.0, 1.0];
+    for ring in rings {
+        for (&p, &q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let den = cross(d, q - p);
+            if den.abs() > 1e-9 && (0.0..=1.0).contains(&(cross(p - a, d) / den)) {
+                at.push((cross(p - a, q - p) / den).clamp(0.0, 1.0));
+            }
+        }
+    }
+    at.sort_by(f64::total_cmp);
+    at.windows(2)
+        .filter(|w| w[1] - w[0] > 1e-9 && point_inside(rings, FillRule::EvenOdd, a.lerp(b, (w[0] + w[1]) * 0.5)))
+        .map(|w| [a.lerp(b, w[0]), a.lerp(b, w[1])])
+        .collect()
+}
+
+/// The stretches of the shape a drawn line lies across, each with how much
+/// of the line as drawn is over it (units). Extending its ends lets a
+/// digitizer grab and move either handle without snapping it to an edge.
+fn free_chords(ring: &Polyline, [a, b]: [P; 2]) -> Vec<(f64, [P; 2])> {
     let d = b - a;
     let len = d.len();
     if len <= 1e-6 || !len.is_finite() {
@@ -609,11 +1134,12 @@ fn free_chords(ring: &Polyline, [a, b]: [P; 2]) -> Vec<[P; 2]> {
     hits.windows(2)
         .filter_map(|span| {
             let (lo, hi) = (span[0], span[1]);
-            if hi.min(1.0) - lo.max(0.0) <= 1e-6 {
+            let over = hi.min(1.0) - lo.max(0.0);
+            if over <= 1e-6 {
                 return None;
             }
             let p = [a + d * lo, a + d * hi];
-            angle_chord(ring, p).then_some(p)
+            angle_chord(ring, p).then_some((over * len, p))
         })
         .collect()
 }
@@ -640,13 +1166,31 @@ fn distance_segment(q: P, a: P, b: P) -> f64 {
     q.dist(a.lerp(b, t))
 }
 fn simple(r: &[P]) -> bool {
-    (0..r.len()).all(|i| {
-        (i + 1..r.len()).all(|j| {
-            j == i + 1
-                || (i == 0 && j == r.len() - 1)
-                || !intersects(r[i], r[(i + 1) % r.len()], r[j], r[(j + 1) % r.len()])
+    // Sweep the edge boxes, keeping the endpoint tolerances of intersects.
+    // A detailed trace usually has only a few edges at any one x.
+    let mut edges: Vec<_> = r.iter().zip(r.iter().cycle().skip(1))
+        .enumerate()
+        .map(|(i, (&a, &b))| {
+            let pad = 1e-6 + 1e-7 * a.dist(b);
+            (i, a.x.min(b.x) - pad, a.x.max(b.x) + pad,
+                a.y.min(b.y) - pad, a.y.max(b.y) + pad)
         })
-    })
+        .collect();
+    edges.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+    for (k, &(i, _, right, top, bottom)) in edges.iter().enumerate() {
+        for &(j, left, _, y0, y1) in &edges[k + 1..] {
+            if left > right {
+                break;
+            }
+            if y0 > bottom || y1 < top || i.abs_diff(j) == 1 || i.abs_diff(j) == r.len() - 1 {
+                continue;
+            }
+            if intersects(r[i], r[(i + 1) % r.len()], r[j], r[(j + 1) % r.len()]) {
+                return false;
+            }
+        }
+    }
+    true
 }
 /// Position measured in edge-index units (not arc length), and distance.
 fn boundary(r: &[P], q: P) -> (f64, f64) {
@@ -741,7 +1285,14 @@ fn find_bridge(regions: &[Polyline], p: [P; 2]) -> Option<(usize, usize, f64, f6
 }
 fn bridge(ra: &[P], a: f64, rb: &[P], b: f64) -> Polyline {
     let mut out = walk(ra, a, a);
-    out.extend(walk(rb, b, b));
+    // The two sides of a bridge run in opposite directions. Even-odd
+    // SVGs can draw both rings the same way. Turn only the derived walk,
+    // keeping its seam and the authored segment references in place.
+    let mut other = walk(rb, b, b);
+    if super::columns::area(ra).signum() == super::columns::area(rb).signum() {
+        other.reverse();
+    }
+    out.extend(other);
     out.dedup_by(|x, y| x.dist(*y) < 1e-7);
     out
 }
@@ -767,6 +1318,9 @@ fn split(r: &Polyline, p: [P; 2]) -> Option<(Polyline, Polyline)> {
         return None;
     }
     let (a, b) = (boundary(r, p[0]).0, boundary(r, p[1]).0);
+    // Keep the same region first when the artwork reverses. Only the
+    // sewing reversal at the end of checked_rails should change their order.
+    let (a, b) = if super::columns::area(r) < 0.0 { (b, a) } else { (a, b) };
     Some((walk(r, a, b), walk(r, b, a)))
 }
 fn arc_at(line: &[P], q: P) -> Option<f64> {
@@ -781,7 +1335,7 @@ fn arc_at(line: &[P], q: P) -> Option<f64> {
     }
     None
 }
-fn region_rails(r: &Polyline, lines: &[(u64, [P; 2])], caps: &[[P; 2]]) -> Result<Rails, String> {
+fn region_rails(r: &Polyline, lines: &[(u64, [P; 2])], caps: &[[P; 2]]) -> Result<Rails, GuideError> {
     if lines.is_empty() {
         return Err("add a stitch direction before generating satin.".into());
     }
@@ -789,10 +1343,7 @@ fn region_rails(r: &Polyline, lines: &[(u64, [P; 2])], caps: &[[P; 2]]) -> Resul
     // regions one winding so reversing the outline does not silently reverse
     // the sewing path before `SatinGuides::reverse` is applied.
     let normalized;
-    let signed = (0..r.len())
-        .map(|i| cross(r[i], r[(i + 1) % r.len()]))
-        .sum::<f64>();
-    let r = if signed < 0.0 {
+    let r = if super::columns::area(r) < 0.0 {
         normalized = r.iter().rev().copied().collect();
         &normalized
     } else {
@@ -802,7 +1353,7 @@ fn region_rails(r: &Polyline, lines: &[(u64, [P; 2])], caps: &[[P; 2]]) -> Resul
     // direction lines are tilted) and fall back to axial_rails if needed.
     let (a, b) = match guided_caps(r, lines) {
         Ok(rails) => rails,
-        Err(guided_err) => return axial_rails(r, lines).map_err(|_| guided_err),
+        Err(guided_err) => return axial_rails(r, lines).map_err(|_| guided_err.into()),
     };
     if !caps.is_empty()
         && let Ok((forced_a, forced_b)) = forced_caps(r, a.clone(), b.clone(), caps)
@@ -868,6 +1419,96 @@ fn forced_caps(
     Ok((walk(r, boundary(r, start_a).0, boundary(r, end_a).0), b))
 }
 
+/// A column ends at a corner of the outline this sharp: the cosine of
+/// the turn there, taken over [`END_WINDOW`] of the column's width either
+/// side, so that an edge that's rough or wavy at a smaller scale than the
+/// column has no corners of its own.
+const END_CORNER: f64 = 0.7;
+const END_WINDOW: f64 = 0.25;
+/// A flat end is this straight: no further from the line between its two
+/// corners than this share of its length.
+const END_FLAT: f64 = 0.08;
+
+/// The point `d` along the ring from its vertex `k`, forward or back.
+fn ring_along(r: &[P], k: usize, mut d: f64, forward: bool) -> P {
+    let n = r.len();
+    let mut at = k % n;
+    for _ in 0..n {
+        let next = if forward { (at + 1) % n } else { (at + n - 1) % n };
+        let len = r[at].dist(r[next]);
+        if len >= d && len > 0.0 {
+            return r[at].lerp(r[next], d / len);
+        }
+        d -= len;
+        at = next;
+    }
+    r[at]
+}
+
+/// Where a column ends in the stretch of its outline `from..to` (edge
+/// positions on `r`, which runs anticlockwise) beyond its last direction:
+/// the two ends of its rails there. Between two corners with a straight
+/// edge between them, that edge (a bar's end); else at its sharpest
+/// corner (a leaf's tip, a comma's tail); where it's round, half way
+/// round. A notch is never an end: only corners that point outward are.
+fn column_end(r: &[P], from: f64, to: f64, width: f64) -> (f64, f64) {
+    let n = r.len();
+    let window = (width * END_WINDOW).max(2.0);
+    // (How sharp, where, and how far round the stretch.)
+    let mut corners: Vec<(f64, f64, f64)> = Vec::new();
+    let mut along = 0.0;
+    let mut k = from.floor() + 1.0;
+    while k < to - 1e-6 {
+        let i = k as usize % n;
+        along += r[(i + n - 1) % n].dist(r[i]);
+        let (u, v) = (r[i] - ring_along(r, i, window, false), ring_along(r, i, window, true) - r[i]);
+        if u.len() > 1e-9 && v.len() > 1e-9 && cross(u, v) > 0.0 {
+            let cos = u.norm().dot(v.norm());
+            if cos < END_CORNER {
+                match corners.last_mut() {
+                    // (One corner, rounded off over a few points.)
+                    Some(last) if along - last.2 < window => {
+                        if cos < last.0 {
+                            *last = (cos, k, along);
+                        }
+                    }
+                    _ => corners.push((cos, k, along)),
+                }
+            }
+        }
+        k += 1.0;
+    }
+    if let (Some(first), Some(last)) = (corners.first(), corners.last())
+        && last.1 > first.1
+    {
+        let (a, b) = (r[first.1 as usize % n], r[last.1 as usize % n]);
+        let flat = ((first.1 as usize + 1)..(last.1 as usize))
+            .all(|k| distance_segment(r[k % n], a, b) <= a.dist(b) * END_FLAT);
+        if flat && a.dist(b) > 1e-6 {
+            return (first.1, last.1);
+        }
+    }
+    if let Some(sharpest) = corners.iter().min_by(|x, y| x.0.total_cmp(&y.0)) {
+        return (sharpest.1, sharpest.1);
+    }
+    // Round: half way round. (A position on the outline, so both rails
+    // use exactly the same point and keep the whole of a round end.)
+    let half = polyline_length(&walk(r, from, to)) * 0.5;
+    let mut along = 0.0;
+    let mut t = from;
+    while t < to - 1e-9 {
+        let next = (t.floor() + 1.0).min(to);
+        let len = polyline_length(&walk(r, t, next));
+        if along + len >= half && len > 1e-12 {
+            let mid = t + (next - t) * (half - along) / len;
+            return (mid, mid);
+        }
+        along += len;
+        t = next;
+    }
+    (to, to)
+}
+
 fn guided_caps(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<(Polyline, Polyline), String> {
     if lines.is_empty() {
         return Err("add a stitch direction before generating satin.".into());
@@ -883,61 +1524,14 @@ fn guided_caps(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<(Polyline, Polyl
     if changes.len() != 2 {
         return Err("direction endpoints must follow opposite sides".into());
     }
+    let width = lines.iter().map(|(_, p)| p[0].dist(p[1])).fold(f64::INFINITY, f64::min);
     let cap = |i: usize| -> (f64, f64) {
         let from = endpoints[i].0;
         let mut to = endpoints[(i + 1) % endpoints.len()].0;
         if to <= from {
             to += r.len() as f64;
         }
-        let n = r.len();
-        let at_param = |t: f64| {
-            let idx = (t.floor() as usize) % n;
-            r[idx].lerp(r[(idx + 1) % n], t.fract())
-        };
-        let mut corners = Vec::new();
-        let mut k = from.floor() + 1.0;
-        while k < to - 1e-6 {
-            let idx = (k as usize) % n;
-            let prev = r[(idx + n - 1) % n];
-            let curr = r[idx];
-            let next = r[(idx + 1) % n];
-            let u_in = curr - prev;
-            let u_out = next - curr;
-            if u_in.len() > 1e-9 && u_out.len() > 1e-9 {
-                let dot = (u_in * (1.0 / u_in.len())).dot(u_out * (1.0 / u_out.len()));
-                if dot < 0.7 {
-                    corners.push(k);
-                }
-            }
-            k += 1.0;
-        }
-        if let (Some(&first_c), Some(&last_c)) = (corners.first(), corners.last()) {
-            let p_from = at_param(from);
-            let p_to = at_param(to);
-            if p_from.dist(r[(first_c as usize) % n]) > 1e-6
-                || p_to.dist(r[(last_c as usize) % n]) > 1e-6
-            {
-                return (first_c, last_c);
-            }
-        }
-        let gap = walk(r, from, to);
-        let half = polyline_length(&gap) * 0.5;
-        let mut along = 0.0;
-        // Return a boundary parameter, so both rails use exactly the same
-        // point and keep the entire curved outline, including round ends.
-        let mut t = from;
-        while t < to - 1e-9 {
-            let next = (t.floor() + 1.0).min(to);
-            let segment = walk(r, t, next);
-            let len = polyline_length(&segment);
-            if along + len >= half && len > 1e-12 {
-                let mid = t + (next - t) * (half - along) / len;
-                return (mid, mid);
-            }
-            along += len;
-            t = next;
-        }
-        (to, to)
+        column_end(r, from, to, width)
     };
     let (end_a, end_b) = cap(*changes.iter().find(|&&i| !endpoints[i].1).unwrap());
     let (start_b, start_a) = cap(*changes.iter().find(|&&i| endpoints[i].1).unwrap());
@@ -947,7 +1541,7 @@ fn guided_caps(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<(Polyline, Polyl
     Ok((a, b))
 }
 
-fn axial_rails(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<Rails, String> {
+fn axial_rails(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<Rails, GuideError> {
     let Some((_, first)) = lines.first() else {
         return Err("add a stitch direction before generating satin.".into());
     };
@@ -984,21 +1578,25 @@ fn axial_rails(r: &Polyline, lines: &[(u64, [P; 2])]) -> Result<Rails, String> {
     finish_rails(r, lines, a, b)
 }
 
+/// The share of a column's stitches that may leave the shape, and of its
+/// area that may be off it.
+const OFF_SHAPE: f64 = 0.06;
+
 fn finish_rails(
     r: &Polyline,
     lines: &[(u64, [P; 2])],
     a: Polyline,
     b: Polyline,
-) -> Result<Rails, String> {
+) -> Result<Rails, GuideError> {
     let mut sync = Vec::new();
     for (id, p) in lines {
         let sa = arc_at(&a, p[0]).ok_or_else(|| {
-            format!("direction {id}: first bead must be on the same side as the other first beads.")
+            GuideError::of(false, *id, format!("direction {id}: first bead must be on the same side as the other first beads."))
         })?;
         let sb = arc_at(&b, p[1]).ok_or_else(|| {
-            format!(
+            GuideError::of(false, *id, format!(
                 "direction {id}: second bead must be on the opposite side; swap its ends if needed."
-            )
+            ))
         })?;
         sync.push((sa, sb));
     }
@@ -1029,14 +1627,23 @@ fn finish_rails(
             .abs()
             * 0.5
     };
-    if (area(&rails.outline()[0]) - area(r)).abs() > area(r) * 1e-5 + 0.01 {
+    // (The column is the shape: but for the roughness of a flat end.)
+    if (area(&rails.outline()[0]) - area(r)).abs() > area(r) * OFF_SHAPE + 0.01 {
         return Err("ambiguous end caps; divide the outline into simpler regions.".into());
     }
-    if pairs(&rails, 2.0).into_iter().any(|(a, b)| {
-        !chord(r, [a, b])
-            && a.dist(b) > 0.6
-            && !(0..=16).all(|k| boundary(r, a.lerp(b, k as f64 / 16.0)).1 < 0.6)
-    }) {
+    // As an automatic satin is judged (`columns::sewable`): the few
+    // stitches a rough edge or a tight curve puts over the outline sew.
+    let rows = pairs(&rails, 4.0);
+    if let Some(p) = sustained_gap(r, &rows) {
+        return Err(GuideError {
+            message: "rows cross a gap. Add a virtual division at the base of the notch and direct each side.".into(),
+            gap: Some(p),
+            line: None,
+        });
+    }
+    if super::columns::astray_in(std::slice::from_ref(r), FillRule::EvenOdd, &rails) as f64
+        > rows.len() as f64 * OFF_SHAPE
+    {
         return Err(
             "directions would sew outside this region; add a virtual division or adjust the lines."
                 .into(),
@@ -1073,6 +1680,40 @@ mod tests {
         assert_eq!(rails.len(), 1);
         assert_eq!(rails[0].sync.len(), 5);
         assert!(pairs(&rails[0], 1.0).len() > 100);
+    }
+
+    /// A division over the open side of a curve, both ends on its inner
+    /// edge, parts nothing: the directions are followed all the same.
+    #[test]
+    fn a_division_that_misses_the_shape_doesnt_switch_the_directions_off() {
+        let mut g = SatinGuides::new(bezier::from_svg_d(
+            "M100 0 C-30 0 -30 160 100 160 L100 140 C0 140 0 20 100 20 Z",
+        ));
+        for (a, b) in [
+            (P::new(61.3, 29.4), P::new(58.7, 10.9)),
+            (P::new(25.5, 78.6), P::new(5.3, 66.3)),
+            (P::new(73.0, 136.6), P::new(66.5, 157.5)),
+        ] {
+            g.add(false, [b, a].map(Bead::free));
+        }
+        let alone = g.rails().unwrap();
+        let stray = [Bead::outline(2, 0.616), Bead::outline(2, 0.713)];
+        assert!(!g.divides(stray));
+        let id = g.add(true, stray);
+        let with = g.rails().unwrap();
+        assert_eq!((with.len(), &with[0].sync), (1, &alone[0].sync));
+        assert_eq!(g.fault(), None);
+        // One that does go through it parts it, and each side needs a
+        // direction: said, with no one line to blame.
+        g.slice_lines.clear();
+        let across = [P::new(2.5, 80.0), P::new(25.0, 80.0)].map(|p| g.nearest(p).unwrap().0);
+        assert!(g.divides(across));
+        g.add(true, across);
+        assert_eq!(g.rails().unwrap().len(), 2);
+        // A direction off the shape is the one at fault.
+        let off = g.add(false, [P::new(60.0, 70.0), P::new(90.0, 70.0)].map(Bead::free));
+        assert_eq!(g.fault(), Some((false, off)));
+        assert_ne!(id, off);
     }
 
     #[test]
@@ -1115,7 +1756,37 @@ mod tests {
         assert_ne!(g.rails().unwrap()[0].a, before);
     }
     #[test]
+    fn satin_guides_bridge_keeps_the_same_hole_for_either_winding() {
+        let mut results = Vec::new();
+        for hole in ["M40 40V120H120V40Z", "M40 40H120V120H40Z"] {
+            let mut g = SatinGuides::new(bezier::from_svg_d(&format!("M0 0H160V160H0Z{hole}")));
+            add(&mut g, true, P::new(0., 80.), P::new(40., 80.));
+            for i in 0..8 {
+                let t = (i as f64 + 0.5) * std::f64::consts::FRAC_PI_4;
+                let dir = P::new(t.cos(), t.sin());
+                g.add(false, [95., 30.].map(|d| Bead::free(P::new(80., 80.) + dir * d)));
+            }
+            let rails = g.rails().unwrap();
+            assert_eq!(rails.len(), 1);
+            results.push(pairs(&rails[0], 4.0));
+        }
+        assert_eq!(results[0].len(), results[1].len());
+        for (&(a, b), &(c, d)) in results[0].iter().zip(&results[1]) {
+            assert!(a.dist(c) < 0.001 && b.dist(d) < 0.001);
+        }
+    }
+
+    #[test]
+    fn satin_guides_snap_to_a_curve_between_distant_anchors() {
+        let g = SatinGuides::new(bezier::from_svg_d("M0 0C0 100 100 100 100 0L50 60Z"));
+        let (b, d) = g.nearest(P::new(50., 76.)).unwrap();
+        assert_eq!(b.segment, 0);
+        assert!((b.t - 0.5).abs() < 1e-5 && (d - 1.).abs() < 1e-5);
+    }
+
+    #[test]
     fn satin_guides_crossings_and_corrupt_metadata_block() {
+        assert!(!simple(&[P::new(0., 0.), P::new(0., 10.), P::new(5., 5.), P::new(-5., 5.)]));
         let mut g = rect();
         add(&mut g, false, P::new(0.0, 20.0), P::new(40.0, 80.0));
         add(&mut g, false, P::new(0.0, 80.0), P::new(40.0, 20.0));
@@ -1359,4 +2030,103 @@ mod shape_tests {
         assert!(!saved.invalid);
         assert_eq!(saved.rails().unwrap().len(), 3);
     }
+}
+
+#[cfg(test)]
+mod census {
+    use super::*;
+    use crate::distort::Effect;
+    use crate::geom::Bounds;
+    use std::collections::BTreeMap;
+
+    fn shapes() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("comma", "M105 10C165 10 205 50 205 105C205 190 140 270 50 310C95 260 115 225 112 205C50 205 10 160 10 105C10 50 50 10 105 10Z"),
+            ("leaf", "M10 200C40 80 140 20 290 10C280 130 190 210 60 220C45 222 30 215 10 200Z"),
+            ("drop", "M100 10C120 80 190 130 190 200C190 250 150 290 100 290C50 290 10 250 10 200C10 130 80 80 100 10Z"),
+            ("crescent", "M200 10C80 20 10 90 10 170C10 250 80 320 200 330C130 290 100 230 100 170C100 110 130 50 200 10Z"),
+            ("ellipse", "M150 10C230 10 290 50 290 100C290 150 230 190 150 190C70 190 10 150 10 100C10 50 70 10 150 10Z"),
+            ("bean", "M60 20C120 -10 200 40 260 30C310 25 330 80 300 120C260 170 180 130 120 150C60 170 10 140 10 90C10 60 30 35 60 20Z"),
+            ("band", "M0 0H60V300H0Z"),
+            ("wedge", "M0 0H120L80 300H40Z"),
+            ("round_bar", "M30 0H270C290 0 300 20 300 40C300 60 290 80 270 80H30C10 80 0 60 0 40C0 20 10 0 30 0Z"),
+            ("s_band", "M20 40C100 -20 160 100 240 40L260 90C170 160 110 40 40 90Z"),
+            ("petal", "M150 10C220 80 230 180 150 300C70 180 80 80 150 10Z"),
+            ("flame", "M120 10C150 90 230 120 220 220C215 280 170 320 120 320C60 320 20 280 20 220C20 170 60 150 70 100C90 130 100 140 110 150C125 100 125 60 120 10Z"),
+        ]
+    }
+    fn rough() -> Vec<(&'static str, Option<Effect>)> {
+        vec![
+            ("smooth", None),
+            ("zigzag 0.1mm", Some(Effect::ZigZag { size: 1.0, relative: false, ridges: 5, smooth: true })),
+            ("zigzag 0.3mm sharp", Some(Effect::ZigZag { size: 3.0, relative: false, ridges: 4, smooth: false })),
+            ("roughen 0.2mm", Some(Effect::Roughen { size: 2.0, relative: false, detail: 12.0, smooth: false, seed: 7 })),
+            ("roughen 0.5mm smooth", Some(Effect::Roughen { size: 5.0, relative: false, detail: 6.0, smooth: true, seed: 3 })),
+        ]
+    }
+    fn bounds(p: &BezPath) -> Bounds {
+        let mut b = Bounds::empty();
+        for (ring, _) in crate::svg::flatten_bez(p) { for q in ring { b.add(q); } }
+        b
+    }
+    /// Guides across the long way of the box: `n` of them, tilted `tilt` degrees.
+    fn guides(b: &Bounds, n: usize, tilt: f64) -> Vec<[P; 2]> {
+        let (w, h) = (b.max.x - b.min.x, b.max.y - b.min.y);
+        let c = b.center();
+        let (along, across, len) = if h >= w { (P::new(0.0, 1.0), P::new(1.0, 0.0), h) } else { (P::new(1.0, 0.0), P::new(0.0, 1.0), w) };
+        let t = tilt.to_radians();
+        let dir = across * t.cos() + along * t.sin();
+        let reach = w.max(h);
+        (0..n).map(|k| {
+            let f = (k as f64 + 1.0) / (n as f64 + 1.0) - 0.5;
+            let m = c + along * (f * len);
+            [m - dir * reach, m + dir * reach]
+        }).collect()
+    }
+    fn outline(d: &str, e: &Option<Effect>) -> BezPath {
+        let p = bezier::from_svg_d(d);
+        match e { Some(e) => e.apply(&p, bounds(&p), 4000), None => p }
+    }
+    /// Organic shapes, smooth and rough, with one to three directions drawn
+    /// straight across them and at a slant: how many sew as guided satin.
+    /// `VERBOSE=1 cargo test --lib guide_census -- --nocapture` lists the rest.
+    #[test]
+    fn guide_census() {
+        let mut by_rough: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        let mut why: BTreeMap<String, usize> = BTreeMap::new();
+        let mut by_shape: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+        let verbose = std::env::var("VERBOSE").is_ok();
+        for (name, d) in shapes() {
+            for (rname, e) in rough() {
+                let o = outline(d, &e);
+                let b = bounds(&o);
+                for n in [1usize, 2, 3] { for tilt in [0.0, 15.0, -15.0] {
+                    let mut g = SatinGuides::new(o.clone());
+                    for l in guides(&b, n, tilt) { g.add(false, l.map(Bead::free)); }
+                    let r = g.rails();
+                    let ok = r.is_ok();
+                    let e1 = by_rough.entry(rname).or_default(); e1.1 += 1; e1.0 += ok as usize;
+                    let e2 = by_shape.entry(name).or_default(); e2.1 += 1; e2.0 += ok as usize;
+                    if let Err(m) = r {
+                        let key: String = m.split(|c: char| c.is_ascii_digit()).collect::<Vec<_>>().join("#");
+                        *why.entry(key).or_default() += 1;
+                        if verbose { println!("  {name} / {rname} / {n} guides tilt {tilt}: {m}"); }
+                    }
+                }}
+            }
+        }
+        let (ok, all) = by_rough.values().fold((0, 0), |a, v| (a.0 + v.0, a.1 + v.1));
+        // (All but the flame, which is two tongues: that one needs a division.)
+        assert_eq!(by_shape["flame"].0, 0, "a notched shape isn't one column");
+        assert!((ok - by_shape["flame"].0) * 100 >= (all - by_shape["flame"].1) * 95, "only {ok} of {all} sewn as guided");
+        for (k, v) in &by_rough {
+            assert!(v.0 * 100 >= v.1 * 85, "{k}: only {} of {}", v.0, v.1);
+        }
+        println!("CENSUS sewn as guided: {ok} of {all} ({:.0}%)", 100.0 * ok as f64 / all as f64);
+        for (k, v) in &by_rough { println!("CENSUS   {k}: {} of {}", v.0, v.1); }
+        for (k, v) in &by_shape { println!("CENSUS   {k}: {} of {}", v.0, v.1); }
+        let mut why: Vec<_> = why.into_iter().collect(); why.sort_by_key(|w| std::cmp::Reverse(w.1));
+        for (k, v) in why { println!("CENSUS   refused {v}: {k}"); }
+    }
+
 }

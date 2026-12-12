@@ -59,6 +59,12 @@ const SQUARER: f64 = 1.0;
 const FLAT_SQUARER: f64 = 0.7;
 /// A piece smaller than this (square units) isn't worth a column.
 const MIN_AREA: f64 = 40.0;
+/// How far apart along a column its stitches are looked at to tell whether
+/// it can be sewn (see [`sewable`]). One of those no wider than
+/// [`AUTO_MAX_WIDTH`] is nowhere wider than that and this together: no
+/// place is further than half of it from one looked at, and the two sides
+/// move on together by twice as far as the column does.
+const VALID_STEP: f64 = 8.0;
 /// How many cuts deep the search goes, and how many pieces it will try.
 const MAX_DEPTH: usize = 7;
 const BUDGET: usize = 600;
@@ -1201,7 +1207,7 @@ pub(super) fn sewable(
     spare: usize,
     swell: f64,
 ) -> bool {
-    let ps = pairs(rails, 8.0);
+    let ps = pairs(rails, VALID_STEP);
     if ps.len() < 2 {
         return false;
     }
@@ -1320,7 +1326,7 @@ fn point_rails(ring: &[P], outlines: &[Polyline], walls: &[(P, P)]) -> Option<Ra
     if n < 8 {
         return None;
     }
-    narrowest_splits(&pts)
+    narrowest_splits(&pts, AUTO_MAX_WIDTH + VALID_STEP)
         .into_iter()
         .map(|(_, i, j)| split_between(&pts, i, j))
         .find(|rails| valid(rails, outlines, walls))
@@ -1342,7 +1348,11 @@ fn split_between(pts: &[P], i: usize, j: usize) -> Rails {
 
 /// The twelve narrowest columns the ring `pts` can be split into at two of
 /// its points: (mean width, the points), narrowest first.
-fn narrowest_splits(pts: &[P]) -> Vec<(f64, usize, usize)> {
+///
+/// Of those no wider than `limit`, that is: any wider one may be left out.
+/// (A wide lump, most of what a jagged shape is cut into, has no column
+/// narrow enough to sew, and ranking the ones too wide took seconds.)
+fn narrowest_splits(pts: &[P], limit: f64) -> Vec<(f64, usize, usize)> {
     let n = pts.len();
     // How wide the column split at `i` and `j` is, across: the mean over a
     // dozen places along it (none for one whose sides are too unlike).
@@ -1362,6 +1372,13 @@ fn narrowest_splits(pts: &[P]) -> Vec<(f64, usize, usize)> {
     // places across, found by looking them up), and only the narrowest few
     // are measured for real. The rough figure is the real one to within
     // rounding, except where noted (`sure`): those are all measured.
+    //
+    // Nor is the rough figure worked out for every pair. An end moved some
+    // way along the ring moves each place across by no more than that at
+    // the two sides together, so the mean width changes by no more than the
+    // ends have moved: one pair found far too wide rules out those near it
+    // (`low`). A zig-zagged edge had a few hundred such rings tried, 70,000
+    // pairs each, for seconds of planning.
     let mut cum = Vec::with_capacity(n + 1);
     cum.push(0.0);
     for k in 0..n {
@@ -1372,7 +1389,8 @@ fn narrowest_splits(pts: &[P]) -> Vec<(f64, usize, usize)> {
         return Vec::new();
     }
     let at = |s: f64| -> P {
-        let s = s.rem_euclid(round);
+        // (`s.rem_euclid(round)`, to the bit: never as much as a round off.)
+        let s = if s < 0.0 { s + round } else { s };
         let k = cum.partition_point(|&c| c <= s).clamp(1, n);
         let seg = cum[k] - cum[k - 1];
         let t = if seg > 1e-12 { (s - cum[k - 1]) / seg } else { 0.0 };
@@ -1403,13 +1421,21 @@ fn narrowest_splits(pts: &[P]) -> Vec<(f64, usize, usize)> {
     }
     let mut top: std::collections::BinaryHeap<OrdF64> =
         std::collections::BinaryHeap::with_capacity(KEEP + 1);
-    let mut cut = f64::INFINITY;
+    let mut cut = limit * (1.0 + MARGIN) + 1e-9;
     // (Cleared out when it's twice what it was left at: on a regular ring
     // whole rows of pairs tie, and can't be, however often it's tried.)
     let mut clear_at = KEEP * 8;
     // (Rough width, whether it can be relied on, the pair.)
     let mut rough: Vec<(f64, bool, usize, usize)> = Vec::new();
+    // What the rough width is at least, as last found for each `j` (at an
+    // earlier `i`), with the number of steps it's for: less how far `i` has
+    // come since, it still is. (Kept with `cum[i]` added, so there's only
+    // the new one to take off; `slack` is far more than the rounding of it.)
+    let mut above: Vec<(usize, f64)> = vec![(0, 0.0); n];
+    let slack = round * 1e-9;
     for i in 0..n {
+        // (The same along the row, from one `j` to the next.)
+        let mut before: (usize, f64) = (0, 0.0);
         for j in i + 2..n {
             let la = cum[j] - cum[i];
             let lb = round - la;
@@ -1439,16 +1465,29 @@ fn narrowest_splits(pts: &[P]) -> Vec<(f64, usize, usize)> {
                 rough.push((0.0, false, i, j));
                 continue;
             }
-            let w = mean(steps.ceil().max(1.0) as usize);
+            let m = steps.ceil().max(1.0) as usize;
+            let mut low = 0.0f64;
+            if above[j].0 == m {
+                low = low.max(above[j].1 - cum[i]);
+            }
+            if before.0 == m {
+                low = low.max(before.1 - cum[j]);
+            }
+            let w = if low > cut + slack { low } else { mean(m) };
+            above[j] = (m, w + cum[i]);
+            before = (m, w + cum[j]);
+            if low > cut + slack {
+                continue;
+            }
             if top.len() < KEEP {
                 top.push(OrdF64(w));
                 if top.len() == KEEP {
-                    cut = top.peek().unwrap().0 * (1.0 + MARGIN) + 1e-9;
+                    cut = cut.min(top.peek().unwrap().0 * (1.0 + MARGIN) + 1e-9);
                 }
             } else if w < top.peek().unwrap().0 {
                 top.pop();
                 top.push(OrdF64(w));
-                cut = top.peek().unwrap().0 * (1.0 + MARGIN) + 1e-9;
+                cut = cut.min(top.peek().unwrap().0 * (1.0 + MARGIN) + 1e-9);
             }
             if w <= cut {
                 rough.push((w, true, i, j));
@@ -2411,7 +2450,7 @@ mod tests {
                 })
                 .collect();
             let t = std::time::Instant::now();
-            let found = narrowest_splits(&ring).len();
+            let found = narrowest_splits(&ring, f64::INFINITY).len();
             println!("{n} points: {:.1} ms, {found} found", t.elapsed().as_secs_f64() * 1e3);
         }
     }
@@ -2475,7 +2514,7 @@ mod tests {
             if pts.len() < 8 {
                 continue;
             }
-            let (quick, full) = (narrowest_splits(&pts), narrowest_splits_in_full(&pts));
+            let (quick, full) = (narrowest_splits(&pts, f64::INFINITY), narrowest_splits_in_full(&pts));
             assert_eq!(quick.len(), full.len(), "a ring of {} points", pts.len());
             for (q, f) in quick.iter().zip(&full) {
                 assert!(
@@ -2483,6 +2522,15 @@ mod tests {
                     "a ring of {} points: {q:?} for {f:?}",
                     pts.len()
                 );
+            }
+            // Held to a width, the same less the ones wider than it (give
+            // or take any that it needn't have left out).
+            let widths = full.iter().map(|s| s.0);
+            for limit in widths.clone().take(1).map(|w| w * 0.9).chain(widths.step_by(5)) {
+                let within = |v: &[(f64, usize, usize)]| -> Vec<(u64, usize, usize)> {
+                    v.iter().filter(|s| s.0 <= limit).map(|s| (s.0.to_bits(), s.1, s.2)).collect()
+                };
+                assert_eq!(within(&narrowest_splits(&pts, limit)), within(&full), "{limit} wide");
             }
             compared += quick.len();
         }

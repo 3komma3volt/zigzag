@@ -86,6 +86,11 @@ impl Studio {
 
     /// Take in a plan the worker finished (if it's still the newest).
     pub fn take_plan(&mut self) {
+        // A result from the preceding drop would replace the blocks already
+        // split and restored for this drag. Release requests a fresh plan.
+        if self.ws.drag.as_ref().is_some_and(|d| d.split) && self.ed.drag_preview.is_some() {
+            return;
+        }
         if let Some(planned) = self.ed.take_plan() {
             self.after_plan(planned);
         }
@@ -120,6 +125,32 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         panic!("the worker never answered");
+    }
+
+    #[test]
+    fn a_failed_plan_is_display_only_and_belongs_to_its_tab() {
+        let mut h = studio();
+        let s = h.state_mut();
+        assert!(s.plan_is_current() && s.ed.design.stitch_count() > 0);
+        s.ed.planner.failed = true;
+        assert!(!s.plan_is_current());
+        let path = std::env::temp_dir().join(format!("zigzag-failed-plan-{}.dst", std::process::id()));
+        assert!(s.export_to("dst", &path).is_err());
+        assert!(!path.exists());
+        assert!(s.wlan_file(false).is_err());
+        assert!(s.run_tool("check_design", &serde_json::json!({})).is_error);
+        // (Still answered, to find what can't be planned.)
+        let r = s.run_tool("get_design", &serde_json::json!({}));
+        assert!(!r.is_error && format!("{r:?}").contains("plan_failed"), "{r:?}");
+
+        s.new_tab();
+        assert!(!s.ed.planner.failed);
+        assert!(!s.tabs.list[0].plan_is_current());
+        s.switch_tab(0);
+        assert!(!s.plan_is_current());
+        s.replan();
+        assert!(s.plan_is_current());
+        assert!(s.wlan_file(false).is_ok());
     }
 
     #[test]

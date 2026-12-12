@@ -428,6 +428,20 @@ impl Document {
                     None => continue,
                 },
             };
+            // Satin guides' ends are kept by the segment they're on, which
+            // is another one once an effect adds points.
+            if let Some(a) = n.attributes().find(|a| a.name() == crate::stitch::satin_guides::ATTR)
+                && let Some(g) = self.shapes.iter().filter(|s| s.id == id).find_map(|s| s.guides())
+            {
+                let (_, m) = self.usvg_path(&tree, t.index)?;
+                let drawn = kept
+                    .is_some()
+                    .then(|| bezier::transform(&bezier::from_svg_d(&path_data), m));
+                let r = a.range_value();
+                let quote = self.xml[r.end..].chars().next().unwrap_or('"');
+                let text = g.through_effect(had.is_some(), &t.base, drawn).text();
+                writes.push((r, escape_for(&text, quote)));
+            }
             if let Some(a) = attr {
                 let r = a.range();
                 let space = self.xml[..r.start].ends_with(|c: char| c.is_ascii_whitespace());

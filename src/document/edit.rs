@@ -468,14 +468,30 @@ impl Document {
             return;
         }
         let ids: HashSet<String> = base.element_ids(indices).into_iter().collect();
-        for (s, b) in self.shapes.iter_mut().zip(&base.shapes) {
-            if ids.contains(&s.id) {
-                s.geometry = b.geometry.clone();
-                s.satin_guides = b.satin_guides.clone();
-                transform_geometry(&mut s.geometry, m);
-                if let Some(g) = &mut s.satin_guides {
-                    g.transform(m);
-                }
+        let parts = base
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| ids.contains(&s.id).then_some(i));
+        self.preview_parts_from(base, parts, m);
+    }
+
+    /// Like preview_transform_from, with the complete list of moving
+    /// parts (including outlines) already resolved when the drag began.
+    pub(crate) fn preview_parts_from(
+        &mut self,
+        base: &Document,
+        parts: impl IntoIterator<Item = usize>,
+        m: Affine,
+    ) {
+        for i in parts {
+            let s = &mut self.shapes[i];
+            let b = &base.shapes[i];
+            s.geometry.clone_from(&b.geometry);
+            s.satin_guides.clone_from(&b.satin_guides);
+            transform_geometry(&mut s.geometry, m);
+            if let Some(g) = &mut s.satin_guides {
+                g.transform(m);
             }
         }
     }

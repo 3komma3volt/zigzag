@@ -177,6 +177,9 @@ impl Studio {
         let (to, _) = crate::film::encoder_for(path);
         let ext = to.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();
         let mut state = self.copy_state(doc, tool, &selection, &lesson, ctx.content_rect().size());
+        if let Some((0, start)) = run.before.first() {
+            state["controls"] = start.controls.clone();
+        }
         // (The view as it was before the lesson drew in on anything.)
         let view = run.own_view.unwrap_or(self.ws.view);
         state["view"] = serde_json::json!([view.center.x, view.center.y, view.scale]);

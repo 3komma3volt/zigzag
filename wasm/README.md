@@ -93,9 +93,13 @@ that engine stops working and every later call says so: `load()` a new one.
 
 ## The editor
 
-`zigzag-embroidery/editor` is a much larger engine (about 4.5 MB, 2 MB
+`zigzag-embroidery/editor` is a much larger engine (about 6 MB, 2.5 MB
 gzipped): a document you draw into, ZigZag's stitch planner, lettering, and
-the machine-file writers, behind a wasm-bindgen API. It's what the browser
+the machine-file writers, behind a wasm-bindgen API. Its document is held by
+the editor the desktop and iPad apps share, so `run_tool(name, json)` runs
+any of their commands (the tools ZigZag's agent uses: `combine_shapes`,
+`align_objects`, `distort`, `simplify_design`, `fix_issues`…, objects by
+index), and `issue_fixes`, `fix_issue` and `auto_fix_issues` are Fix Issues. It's what the browser
 editor at [app.zigzag.diy](https://app.zigzag.diy) runs. Importing only the
 main entry never loads it.
 
@@ -105,6 +109,7 @@ await init(); // fetches editor/zigzag_editor_bg.wasm beside the module
 const s = new Studio();
 s.add_svg(svgText, 0, 0, 80); // centered, 80 mm wide
 s.plan();
+s.run_tool("combine_shapes", JSON.stringify({ objects: [0, 1], op: "unite" }));
 const pes = s.export("pes");
 ```
 

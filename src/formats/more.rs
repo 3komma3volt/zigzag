@@ -227,11 +227,11 @@ pub fn write_jef_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
 }
 
 /// Husqvarna Viking / Pfaff VP3.
-pub fn write_vp3(d: &Design) -> Vec<u8> {
+pub fn write_vp3(d: &Design) -> anyhow::Result<Vec<u8>> {
     write_vp3_with(d, &ExportOptions::default())
 }
 
-pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
+pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
     let cmds = stream(d, opt, 255.0);
     let mut f: Vec<u8> = Vec::new();
     let be16 = |f: &mut Vec<u8>, v: i64| f.extend_from_slice(&(v as i16).to_be_bytes());
@@ -275,7 +275,9 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
     blocks.push(&cmds[start..]);
     let ends = cmds.iter().filter(|c| c.op == Op::End).count();
     be32(&mut f, (cmds.len() - ends) as i64);
-    f.extend_from_slice(&[0, blocks.len() as u8, 12, 0, 1]);
+    super::check_colors("vp3", blocks.len())?;
+    let count = u8::try_from(blocks.len())?;
+    f.extend_from_slice(&[0, count, 12, 0, 1]);
 
     // Design block.
     f.extend_from_slice(&[0x00, 0x03, 0x00]);
@@ -299,7 +301,7 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
     }
     f.extend_from_slice(b"xxPP\x01\x00");
     str16(&mut f, "Produced by     Software Ltd");
-    be16(&mut f, blocks.len() as i64);
+    be16(&mut f, i64::from(count));
     for (bi, block) in blocks.iter().enumerate() {
         f.extend_from_slice(&[0x00, 0x05, 0x00]);
         let color_block = f.len();
@@ -359,7 +361,7 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
     }
     patch(&mut f, design_block);
     patch(&mut f, file_block);
-    f
+    Ok(f)
 }
 
 #[cfg(test)]

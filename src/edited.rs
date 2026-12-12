@@ -676,7 +676,7 @@ mod tests {
         assert!(after.blocks.iter().all(|b| b.color == s.color));
         assert!(near(&after.shape_stitches(0), &before.shape_stitches(0), 0.08));
         assert_eq!(after.shape_stitch_stops(0), stops);
-        let pes = crate::formats::pes::write_pes(&after);
+        let pes = crate::formats::pes::write_pes(&after).unwrap();
         let read = crate::formats::read::read_stitch_file(&pes, "pes").unwrap();
         assert_eq!(read.blocks.len(), 3, "the machine stops twice");
         // Without them it would sew straight through.

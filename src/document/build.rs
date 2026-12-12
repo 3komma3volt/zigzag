@@ -384,7 +384,7 @@ impl Document {
     pub fn builds(&self, i: usize) -> bool {
         self.shapes.get(i).is_some_and(|s| {
             s.part == Part::Fill
-                && s.satin_guides.is_none()
+                && s.guides().is_none()
                 && matches!(s.geometry, Geometry::Fill { .. })
         }) && self.lettering(i).is_none()
     }

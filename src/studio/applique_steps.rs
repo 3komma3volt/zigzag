@@ -1,7 +1,9 @@
 //! Object › Break Apart Appliqué and Object › Sew Appliqué Steps
-//! Together, on the selection (see `zigzag::document::applique`).
+//! Together (all the fabric at once, or a piece at a time), on the
+//! selection (see `zigzag::document::applique`).
 
 use crate::app::Studio;
+use zigzag::document::Sewn;
 use zigzag::params::Kind;
 use zigzag::{tr, trn};
 
@@ -35,29 +37,33 @@ impl Studio {
         whole + steps.div_ceil(3) > 1
     }
 
-    /// Break the selected appliqués apart (`together`: and sew like steps
-    /// of all of them one after another). One undo step.
-    pub(crate) fn break_apart_applique_selected(&mut self, together: bool) {
+    /// Break the selected appliqués apart, sewn as `sewn` says. One undo
+    /// step.
+    pub(crate) fn break_apart_applique_selected(&mut self, sewn: Sewn) {
         let idx = self.sel_indices();
         let mut new = Vec::new();
         match self.structural(|d| {
-            new = d.break_apart_applique(&idx, together)?;
+            new = d.break_apart_applique(&idx, sewn)?;
             Ok(())
         }) {
             Ok(()) => {
                 self.set_selection(&new);
-                self.ws.status = if together {
-                    trn!(
+                self.ws.status = match sewn {
+                    Sewn::EachPiece => trn!(
+                        "Sewing {n} step together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop.",
+                        "Sewing {n} steps together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop.",
+                        n = new.len()
+                    ),
+                    Sewn::Together => trn!(
                         "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
                         "Sewing {n} steps together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own.",
                         n = new.len()
-                    )
-                } else {
-                    trn!(
+                    ),
+                    Sewn::Apart => trn!(
                         "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own.",
                         "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own.",
                         n = new.len() / 3
-                    )
+                    ),
                 };
             }
             Err(e) => {
@@ -150,6 +156,20 @@ mod tests {
     }
 
     #[test]
+    fn one_piece_at_a_time_from_the_menu_stops_after_each_tack_down() {
+        let mut h = studio();
+        let all: Vec<usize> = (0..h.state().ed.doc.shapes.len()).collect();
+        h.state_mut().set_selection(&all);
+        assert!(h.state().action_enabled(Action::SewAppliqueEachPiece));
+        h.state_mut().run_action(Action::SewAppliqueEachPiece);
+        planned(&mut h);
+        // Placements | leaf's tack-down | moon's | covers.
+        assert_eq!(h.state().ed.design.blocks.len(), 4, "{}", h.state().ws.status);
+        let stops: Vec<_> = h.state().sel_indices().iter().map(|&i| h.state().ed.doc.shapes[i].params.stop).collect();
+        assert_eq!(stops, [None, Some(true), Some(true), Some(true), None, None]);
+    }
+
+    #[test]
     fn agents_break_appliques_apart_and_sew_them_together() {
         let mut h = studio();
         let s = h.state_mut();
@@ -157,6 +177,13 @@ mod tests {
         assert!(!r.is_error, "{r:?}");
         let r = s.run_tool("get_design", &json!({}));
         assert!(format!("{r:?}").contains("tack-down"), "steps are said");
+        let r = s.run_tool(
+            "break_apart_applique",
+            &json!({ "objects": ["leaf tack-down", "moon tack-down", "leaf placement", "moon placement", "leaf cover", "moon cover"], "together": true, "one_piece_at_a_time": true }),
+        );
+        assert!(!r.is_error, "{r:?}");
+        let stops = s.ed.doc.shapes.iter().filter(|sh| sh.params.stop == Some(true)).count();
+        assert_eq!(stops, 3, "after the last placement line and each tack-down");
         let r = s.run_tool("break_apart_applique", &json!({ "objects": "leaf placement" }));
         assert!(r.is_error, "broken apart already");
     }

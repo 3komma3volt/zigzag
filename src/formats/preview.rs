@@ -80,7 +80,44 @@ impl Default for PreviewOptions {
     }
 }
 
+/// Fixed two-decimal millimetres, as in `{:.2}`. Multiplication by
+/// 100 can round a value onto a half-cent boundary. Leave those ties
+/// (and unusual values) to the standard formatter.
+fn coordinate(out: &mut String, units: f64) {
+    let mm = units / 10.0;
+    let scaled = mm.abs() * 100.0;
+    if !scaled.is_finite() || scaled >= 1_000_000.0 || scaled.fract() == 0.5 {
+        let _ = write!(out, "{mm:.2}");
+        return;
+    }
+    if mm.is_sign_negative() {
+        out.push('-');
+    }
+    let n = scaled.round() as u32;
+    let digit = |x: u32| char::from(b'0' + (x % 10) as u8);
+    if n >= 1_000_000 {
+        out.push('1');
+    }
+    if n >= 100_000 {
+        out.push(digit(n / 100_000));
+    }
+    if n >= 10_000 {
+        out.push(digit(n / 10_000));
+    }
+    if n >= 1_000 {
+        out.push(digit(n / 1_000));
+    }
+    out.push(digit(n / 100));
+    out.push('.');
+    out.push(digit(n / 10));
+    out.push(digit(n));
+}
+
 pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
+    svg_layer(d, opt, true)
+}
+
+fn svg_layer(d: &Design, opt: &PreviewOptions, background: bool) -> String {
     let b = match &opt.art {
         Some(art) => {
             let mut b = Bounds::empty();
@@ -133,13 +170,15 @@ pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
         w,
         h
     );
-    let [r, g, bl] = opt.background;
-    let _ = write!(
-        s,
-        r##"<rect x="{:.1}" y="{:.1}" width="{w:.1}" height="{h:.1}" fill="#{r:02x}{g:02x}{bl:02x}"/>"##,
-        x0 / 10.0,
-        y0 / 10.0
-    );
+    if background {
+        let [r, g, bl] = opt.background;
+        let _ = write!(
+            s,
+            r##"<rect x="{:.1}" y="{:.1}" width="{w:.1}" height="{h:.1}" fill="#{r:02x}{g:02x}{bl:02x}"/>"##,
+            x0 / 10.0,
+            y0 / 10.0
+        );
+    }
     if let Some((hw, hh)) = opt.hoop_mm {
         let _ = write!(
             s,
@@ -179,7 +218,10 @@ pub fn write_svg(d: &Design, opt: &PreviewOptions) -> String {
                 opt.thread_mm
             );
             for p in &run.pts {
-                let _ = write!(s, "{:.2},{:.2} ", p.x / 10.0, p.y / 10.0);
+                coordinate(&mut s, p.x);
+                s.push(',');
+                coordinate(&mut s, p.y);
+                s.push(' ');
             }
             s.push_str(r#""/>"#);
             last = run.pts.last().copied();
@@ -291,7 +333,7 @@ pub fn render_png(d: &Design, opt: &PreviewOptions, width_px: u32) -> Result<Vec
 /// The preview's pixels `width_px` wide: (width, height, RGBA, premultiplied).
 pub fn render_rgba(d: &Design, opt: &PreviewOptions, width_px: u32) -> Result<(u32, u32, Vec<u8>)> {
     let p = render_pixmap(d, opt, width_px)?;
-    Ok((p.width(), p.height(), p.data().to_vec()))
+    Ok((p.width(), p.height(), p.take()))
 }
 
 fn render_pixmap(
@@ -299,7 +341,17 @@ fn render_pixmap(
     opt: &PreviewOptions,
     width_px: u32,
 ) -> Result<resvg::tiny_skia::Pixmap> {
-    let svg = write_svg(d, opt);
+    render_layer(d, opt, width_px, None)
+}
+
+/// Draw onto the preceding worksheet steps in the same fixed frame.
+pub(super) fn render_layer(
+    d: &Design,
+    opt: &PreviewOptions,
+    width_px: u32,
+    base: Option<resvg::tiny_skia::Pixmap>,
+) -> Result<resvg::tiny_skia::Pixmap> {
+    let svg = svg_layer(d, opt, base.is_none());
     let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).context("preview SVG")?;
     let size = tree.size();
     // (A tall close-up is held to a picture that size high, too.)
@@ -308,7 +360,13 @@ fn render_pixmap(
         (size.width() * scale).ceil() as u32,
         (size.height() * scale).ceil() as u32,
     );
-    let mut pixmap = resvg::tiny_skia::Pixmap::new(w, h).context("allocating preview")?;
+    let mut pixmap = match base {
+        Some(p) => {
+            anyhow::ensure!((p.width(), p.height()) == (w, h), "preview frame changed");
+            p
+        }
+        None => resvg::tiny_skia::Pixmap::new(w, h).context("allocating preview")?,
+    };
     resvg::render(
         &tree,
         resvg::tiny_skia::Transform::from_scale(scale, scale),
@@ -321,6 +379,24 @@ fn render_pixmap(
 mod tests {
     use super::*;
     use crate::geom::P;
+
+    #[test]
+    fn stitch_coordinates_match_fixed_precision_including_rounding_boundaries() {
+        let check = |x: f64| {
+            let mut s = String::new();
+            coordinate(&mut s, x);
+            assert_eq!(s, format!("{:.2}", x / 10.0), "{x:?}");
+        };
+        for x in [-0.0, 0.0, 99999.99, -100000.0, 1e20, f64::INFINITY, f64::NAN] {
+            check(x);
+        }
+        for i in -10000..10000 {
+            let x = (i as f64 + 0.5) / 10.0;
+            check(x.next_down());
+            check(x);
+            check(x.next_up());
+        }
+    }
 
     #[test]
     fn a_close_up_of_the_artwork_frames_its_region_and_draws_shapes_not_stitches() {

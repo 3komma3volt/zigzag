@@ -43,11 +43,6 @@ pub const READABLE_FORMATS: [&str; 7] = ["pes", "pec", "dst", "exp", "jef", "vp3
 /// five digits.
 const COORD_LIMIT: f64 = 10_000.0;
 
-/// The most pieces one move is split into. With [`COORD_LIMIT`] and the
-/// smallest `max_step` a format uses, the longest possible move needs
-/// hundreds of steps; this only guards against a bad one.
-const MAX_SPLIT_STEPS: usize = 1 << 18;
-
 /// Files that go beside a machine file of format `ext`, as (extension,
 /// bytes): the thread colors (`.inf`) a BERNINA machine reads beside an
 /// `.exp`, since EXP has none. (Other machines that read EXP ignore it.)
@@ -67,7 +62,7 @@ pub fn write_file_with(
     path: &std::path::Path,
 ) -> anyhow::Result<Vec<std::path::PathBuf>> {
     let bytes = write_format_with(d, ext, opt)?;
-    std::fs::write(path, bytes)?;
+    crate::safe_write::write(path, &bytes)?;
     let mut out = vec![path.to_path_buf()];
     out.extend(write_companions(d, ext, path)?.0);
     Ok(out)
@@ -85,18 +80,57 @@ pub fn write_companions(
     let (mut written, mut kept) = (Vec::new(), Vec::new());
     for (e, b) in companions(d, ext) {
         let p = path.with_extension(e);
-        let theirs = match std::fs::read(&p) {
-            Ok(there) => !(e == "inf" && more::is_own_inf(&there)),
-            Err(_) => false,
-        };
-        if theirs {
+        if keep_companion(&p)? {
             kept.push(p);
         } else {
-            std::fs::write(&p, b)?;
+            crate::safe_write::write(&p, &b)?;
             written.push(p);
         }
     }
     Ok((written, kept))
+}
+
+/// Only a missing file or a recognized ZigZag thread chart may be
+/// replaced. A read error is not evidence that the file is ours.
+fn keep_companion(path: &std::path::Path) -> std::io::Result<bool> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(!more::is_own_inf(&bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// The most color blocks a PEC holds (and a PES, which has one inside): it
+/// counts the changes between them in one byte.
+pub const PEC_COLORS: usize = 256;
+
+/// VP3 stores the number of blocks itself in one byte, including stops.
+pub const VP3_COLORS: usize = u8::MAX as usize;
+
+fn color_limit(ext: &str) -> usize {
+    if ext.eq_ignore_ascii_case("pes") || ext.eq_ignore_ascii_case("pec") {
+        PEC_COLORS
+    } else if ext.eq_ignore_ascii_case("vp3") {
+        VP3_COLORS
+    } else {
+        usize::MAX
+    }
+}
+
+/// Whether a file of format `ext` can hold all of `d`'s color blocks, a
+/// stop in the same thread counting as one.
+pub fn holds_colors(d: &Design, ext: &str) -> bool {
+    d.blocks.len() <= color_limit(ext)
+}
+
+fn check_colors(ext: &str, count: usize) -> anyhow::Result<()> {
+    let max = color_limit(ext);
+    anyhow::ensure!(
+        count <= max,
+        "{} supports up to {max} color blocks including stops. This design has {count}.",
+        ext.to_ascii_uppercase()
+    );
+    Ok(())
 }
 
 /// Encode a design in the machine format for `ext` (no preview formats),
@@ -108,13 +142,15 @@ pub fn write_format(d: &Design, ext: &str) -> anyhow::Result<Vec<u8>> {
 /// [`write_format`] with a document's export settings. (The Skitch's PEN
 /// stream has locks of its own, matched to Brother's app: `opt` isn't for it.)
 pub fn write_format_with(d: &Design, ext: &str, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
-    Ok(match ext.to_ascii_lowercase().as_str() {
-        "pes" => pes::write_pes_with(d, opt),
+    let ext = ext.to_ascii_lowercase();
+    check_colors(&ext, d.blocks.len())?;
+    Ok(match ext.as_str() {
+        "pes" => pes::write_pes_with(d, opt)?,
         "pec" => pes::write_pec_file_with(d, opt),
         "dst" => dst::write_dst_with(d, opt),
         "exp" => more::write_exp_with(d, opt),
         "jef" => more::write_jef_with(d, opt),
-        "vp3" => more::write_vp3_with(d, opt),
+        "vp3" => more::write_vp3_with(d, opt)?,
         "pen" => pen::encode(d).bytes,
         other => anyhow::bail!(
             "unknown machine format '.{other}' (use pes, dst, exp, jef, vp3, pec or pen)"
@@ -338,7 +374,7 @@ pub(crate) fn round_keeping(cur: P, cur_raw: P, q: P, raw: P, min: f64) -> P {
 /// Flatten a design into a command stream: jump to each run, tie in, stitch,
 /// tie off, trim. Coordinates are rounded to whole units.
 pub fn commands(d: &Design, opt: &StreamOptions) -> Vec<Cmd> {
-    commands_owned(d, opt).0
+    build_commands(d, opt, None)
 }
 
 /// [`commands`], and for each command the input shape it's for
@@ -346,8 +382,28 @@ pub fn commands(d: &Design, opt: &StreamOptions) -> Vec<Cmd> {
 /// that begin them and the lock and cut that end them. `None` for a change
 /// of thread, the end, and a design that doesn't say.
 pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<usize>>) {
+    let mut owners = Vec::new();
+    let cmds = build_commands(d, opt, Some(&mut owners));
+    (cmds, owners)
+}
+
+// Most writers only need the commands. Keep a parallel ownership table
+// only for callers that will use it.
+fn build_commands(
+    d: &Design,
+    opt: &StreamOptions,
+    mut owners: Option<&mut Vec<Option<usize>>>,
+) -> Vec<Cmd> {
     let est = d.stitch_count().saturating_add(d.blocks.len() * 16);
-    let mut owners: Vec<Option<usize>> = Vec::with_capacity(est);
+    if let Some(v) = &mut owners {
+        v.reserve(est);
+    }
+    let owners_needed = owners.is_some();
+    let mut mark = |len, owner| {
+        if let Some(v) = &mut owners {
+            v.resize(len, owner);
+        }
+    };
     // The shape the last stitches were for.
     let mut owner: Option<usize> = None;
     let mut out: Vec<Cmd> = Vec::with_capacity(est);
@@ -358,51 +414,38 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
     // line to the hoop's centre.
     let rnd = |p: P| {
         P::new(
-            p.x.round().clamp(-COORD_LIMIT, COORD_LIMIT),
-            p.y.round().clamp(-COORD_LIMIT, COORD_LIMIT),
+            // (Plus nothing: a minus zero is zero.)
+            p.x.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
+            p.y.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
         )
     };
     let r = |p: P| (p.x.is_finite() && p.y.is_finite()).then(|| rnd(p));
     let mut pos: Option<P> = None;
+    // Normalize only when tying off, once per cut instead of once per stitch.
     let mut prev_dir = P::new(1.0, 0.0);
 
-    // Split long moves so no single step exceeds `max_step` on either axis,
-    // measured between rounded points (what the encoder actually sees).
-    // False when the move is too long to split within MAX_SPLIT_STEPS:
-    // nothing is emitted and the caller keeps its position.
+    // Both endpoints are on the integer grid. A fractional limit permits
+    // only its whole-unit part. Below one unit no movement is possible,
+    // however many pieces we try. A stationary jump is still representable.
+    let step = opt.max_step.floor();
     let push_line = |out: &mut Vec<Cmd>, from: P, to: P, op: Op| -> bool {
         let d = to - from;
-        let mut n = (d.x.abs().max(d.y.abs()) / opt.max_step).ceil().max(1.0) as usize;
-        if n == 1 {
-            let q = rnd(from.lerp(to, 1.0));
-            if (q.x - from.x).abs() <= opt.max_step && (q.y - from.y).abs() <= opt.max_step {
-                out.push(Cmd { x: q.x, y: q.y, op });
-                return true;
-            }
-            n = 2;
+        let distance = d.x.abs().max(d.y.abs());
+        if distance <= step {
+            out.push(Cmd { x: to.x, y: to.y, op });
+            return true;
         }
-        loop {
-            // (Coordinates are clamped, so a move needs hundreds of steps
-            // at most; this guards only against a bad `max_step`.)
-            if n > MAX_SPLIT_STEPS {
-                return false;
-            }
-            let pts: Vec<P> = (1..=n)
-                .map(|i| rnd(from.lerp(to, i as f64 / n as f64)))
-                .collect();
-            let mut prev = from;
-            let ok = pts.iter().all(|&q| {
-                let fits =
-                    (q.x - prev.x).abs() <= opt.max_step && (q.y - prev.y).abs() <= opt.max_step;
-                prev = q;
-                fits
-            });
-            if ok {
-                out.extend(pts.into_iter().map(|q| Cmd { x: q.x, y: q.y, op }));
-                return true;
-            }
-            n += 1;
+        if !step.is_finite() || step < 1.0 {
+            return false;
         }
+        // At most 2 * COORD_LIMIT pieces. Rounding evenly spaced points
+        // on each axis gives steps of floor(delta/n) or ceil(delta/n).
+        let n = (distance / step).ceil() as usize;
+        out.extend((1..=n).map(|i| {
+            let q = rnd(from.lerp(to, i as f64 / n as f64));
+            Cmd { x: q.x, y: q.y, op }
+        }));
+        true
     };
     let tie = |out: &mut Vec<Cmd>, at: P, dir: P| {
         for q in lock_points(at, dir, opt) {
@@ -418,19 +461,19 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
         if bi > 0
             && let Some(p) = pos
         {
-            tie(&mut out, p, prev_dir);
+            tie(&mut out, p, prev_dir.norm());
             out.push(Cmd {
                 x: p.x,
                 y: p.y,
                 op: Op::Trim,
             });
-            owners.resize(out.len(), owner);
+            mark(out.len(), owner);
             out.push(Cmd {
                 x: p.x,
                 y: p.y,
                 op: Op::ColorChange,
             });
-            owners.resize(out.len(), None);
+            mark(out.len(), None);
         }
         for (ri, run) in blk.runs.iter().enumerate() {
             if run.pts.is_empty() {
@@ -438,30 +481,20 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
             }
             // Non-finite points are skipped, keeping each point's index
             // for the ownership spans below.
-            let pts: Vec<(usize, P)> = run
-                .pts
-                .iter()
-                .enumerate()
-                .filter_map(|(k, &q)| r(q).map(|q| (k, q)))
-                .collect();
-            // (Where each point was before it was rounded: a stitch that
-            // rounding made too short is rounded the other way instead.)
-            let raw: Vec<P> = pts.iter().map(|&(k, _)| run.pts[k]).collect();
-            if pts.is_empty() {
-                continue;
-            }
-            let start = pts[0].1;
+            let mut pts = run.pts.iter().enumerate()
+                .filter_map(|(k, &q)| r(q).map(|q| (k, q)));
+            let Some((first, start)) = pts.next() else { continue };
             if ri > 0
                 && run.trim_before
                 && let Some(p) = pos
             {
-                tie(&mut out, p, prev_dir);
+                tie(&mut out, p, prev_dir.norm());
                 out.push(Cmd {
                     x: p.x,
                     y: p.y,
                     op: Op::Trim,
                 });
-                owners.resize(out.len(), owner);
+                mark(out.len(), owner);
             } else if ri > 0
                 && !d.stitch_shapes.is_empty()
                 && let Some(p) = pos
@@ -471,8 +504,8 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 // before it as before a cut, so the loose thread can be
                 // snipped by hand. (A machine file read back keeps its
                 // own: it's sewn as it was.)
-                tie(&mut out, p, prev_dir);
-                owners.resize(out.len(), owner);
+                tie(&mut out, p, prev_dir.norm());
+                mark(out.len(), owner);
             }
             // Whose stitches these are, from each point of the run on.
             let spans: &[(usize, usize)] = d
@@ -481,9 +514,11 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 .and_then(|b| b.get(ri))
                 .map_or(&[], |s| s.as_slice());
             let mut span = 0;
-            owner = spans.first().map(|s| s.1);
-            // (A jump too long to split within the step cap can't be
-            // made: the run is skipped rather than sewn from nowhere.)
+            while owners_needed && spans.get(span + 1).is_some_and(|s| s.0 <= first) {
+                span += 1;
+            }
+            owner = spans.get(span).map(|s| s.1);
+            // Skip the run if the initial jump cannot be represented.
             let reached = match pos {
                 // Machines start at the origin; the first move is a jump from there.
                 None => push_line(&mut out, P::default(), start, Op::Jump),
@@ -498,20 +533,20 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 y: start.y,
                 op: Op::Stitch,
             });
-            owners.resize(out.len(), owner);
+            mark(out.len(), owner);
             let first_dir = pts
-                .iter()
-                .map(|&(_, q)| q - start)
+                .clone()
+                .map(|(_, q)| q - start)
                 .find(|v| v.len() > 0.5)
                 .map(|v| v.norm())
                 .unwrap_or(P::new(1.0, 0.0));
             tie(&mut out, start, first_dir);
-            owners.resize(out.len(), owner);
+            mark(out.len(), owner);
             let mut cur = start;
             // (Where `cur` was planned, before rounding.)
-            let mut cur_raw = raw[0];
-            for (j, &(k, q)) in pts.iter().enumerate().skip(1) {
-                while spans.get(span + 1).is_some_and(|s| s.0 <= k) {
+            let mut cur_raw = run.pts[first];
+            for (k, q) in pts {
+                while owners_needed && spans.get(span + 1).is_some_and(|s| s.0 <= k) {
                     span += 1;
                     owner = Some(spans[span].1);
                 }
@@ -519,40 +554,48 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
                 // units made too short: the point rounded to the whole
                 // unit beside it nearest where it was that keeps it long
                 // enough (a tenth of a millimetre off at most).
-                let q = rnd(round_keeping(cur, cur_raw, q, raw[j], opt.min_stitch));
-                // (Rounded onto the last point, or too near it for a stitch.)
-                if q == cur || q.dist(cur) < opt.min_stitch {
+                // The iterator already rounded and clamped q. Only a short
+                // step can need a correction (and another clamp).
+                let q = if opt.min_stitch > 0.0 && !q.at_least(cur, opt.min_stitch) {
+                    let fixed = rnd(round_keeping(cur, cur_raw, q, run.pts[k], opt.min_stitch));
+                    if fixed == cur || fixed.dist(cur) < opt.min_stitch {
+                        continue;
+                    }
+                    fixed
+                } else if q == cur {
                     continue;
-                }
-                // (A move too long to split is skipped: `cur` stays where
+                } else {
+                    q
+                };
+                // (An unrepresentable move is skipped: `cur` stays where
                 // the stream actually is, so the next point still stitches
                 // from a place the file reached.)
                 if push_line(&mut out, cur, q, Op::Stitch) {
-                    prev_dir = (cur - q).norm();
+                    prev_dir = cur - q;
                     cur = q;
-                    cur_raw = raw[j];
+                    cur_raw = run.pts[k];
                 }
-                owners.resize(out.len(), owner);
+                mark(out.len(), owner);
             }
             pos = Some(cur);
         }
     }
     if let Some(p) = pos {
-        tie(&mut out, p, prev_dir);
+        tie(&mut out, p, prev_dir.norm());
         out.push(Cmd {
             x: p.x,
             y: p.y,
             op: Op::Trim,
         });
-        owners.resize(out.len(), owner);
+        mark(out.len(), owner);
         out.push(Cmd {
             x: p.x,
             y: p.y,
             op: Op::End,
         });
-        owners.resize(out.len(), None);
+        mark(out.len(), None);
     }
-    (out, owners)
+    out
 }
 
 /// The longest stitch a machine format holds, mm, where it has a limit
@@ -983,6 +1026,61 @@ mod step_tests {
         )
     }
 
+    #[test]
+    fn vp3_counts_blocks_including_stops_in_one_byte() {
+        let mut d = design(vec![P::default(), P::new(5.0, 2.0)]);
+        d.blocks.resize(255, d.blocks[0].clone());
+        let bytes = write_format(&d, "vp3").unwrap();
+        let after_string = |i| i + 2 + usize::from(u16::from_be_bytes([bytes[i], bytes[i + 1]]));
+        let header = after_string(after_string(6) + 7);
+        assert_eq!(bytes[header + 21], 255);
+        assert_eq!(read::read_stitch_file(&bytes, "vp3").unwrap().blocks.len(), 255);
+        d.blocks.push(d.blocks[0].clone());
+        assert!(write_format(&d, "VP3").unwrap_err().to_string().contains("256"));
+        assert!(more::write_vp3(&d).is_err());
+        assert!(write_format(&d, "pes").is_ok());
+    }
+
+    #[test]
+    fn stops_cannot_wrap_the_pec_color_count() {
+        let mut d = design(vec![P::default(), P::new(5.0, 2.0)]);
+        d.blocks.resize(256, d.blocks[0].clone());
+        for ext in ["pes", "pec"] {
+            let bytes = write_format(&d, ext).unwrap();
+            let back = read::read_stitch_file(&bytes, ext).unwrap();
+            assert_eq!(back.blocks.len(), 256);
+        }
+        d.blocks.push(d.blocks[0].clone());
+        for ext in ["PES", "pec"] {
+            assert!(write_format(&d, ext).unwrap_err().to_string().contains("257"));
+        }
+        assert!(write_format(&d, "exp").is_ok());
+    }
+
+    #[test]
+    fn fractional_limits_and_skipped_points_keep_their_owners() {
+        let mut d = design(vec![
+            P::new(f64::NAN, 0.0),
+            P::new(-4.0, 1.0),
+            P::new(f64::INFINITY, 0.0),
+            P::new(5.0, -2.0),
+        ]);
+        d.stitch_shapes = vec![vec![vec![(0, 0), (1, 1), (3, 2)]]];
+        let opt = StreamOptions {
+            lock: Lock::new(LockStyle::None, 0.4, 4),
+            min_stitch: 0.0,
+            max_step: 2.9,
+        };
+        let (cmds, owners) = commands_owned(&d, &opt);
+        assert_eq!(cmds, commands(&d, &opt));
+        assert_eq!(cmds.len(), owners.len());
+        assert!(cmds.windows(2).all(|w| (w[1].x - w[0].x).abs() <= 2.0
+            && (w[1].y - w[0].y).abs() <= 2.0));
+        assert_eq!(&owners[..3], &[Some(1); 3]);
+        assert_eq!(&owners[3..9], &[Some(2); 6]);
+        assert_eq!(owners[9], None);
+    }
+
     /// Ordinary splitting is unchanged: a 500-unit move becomes five
     /// steps a format can hold.
     #[test]
@@ -1047,12 +1145,12 @@ mod step_tests {
         );
     }
 
-    /// A move too long to split within the step cap is dropped without
+    /// A move with a step limit below one grid unit is dropped without
     /// the stream claiming to have reached it.
     #[test]
     fn an_unsplittable_move_is_dropped_not_drawn() {
-        // A thousand units at a thousandth-of-a-unit step is past the cap.
-        let d = design(vec![P::new(0.0, 0.0), P::new(1000.0, 0.0)]);
+        // Even one unit cannot be split into sub-unit steps.
+        let d = design(vec![P::new(0.0, 0.0), P::new(1.0, 0.0)]);
         let cmds = commands(
             &d,
             &StreamOptions {

@@ -83,6 +83,21 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Whether satin guides belong on it: a satin's area, or one whose
+    /// stitches are switched off for now. Any other stitch type has no use
+    /// for them, however it was chosen, and [`crate::document::Document::sync`]
+    /// takes them off.
+    pub fn keeps_satin_guides(&self) -> bool {
+        self.part == Part::Fill
+            && matches!(self.params.kind, Some(crate::params::Kind::Satin | crate::params::Kind::Skip))
+            && !self.params.is_border()
+    }
+
+    /// The satin guides it's sewn by, if it has any that count.
+    pub fn guides(&self) -> Option<&crate::stitch::satin_guides::SatinGuides> {
+        self.satin_guides.as_ref().filter(|_| self.keeps_satin_guides())
+    }
+
     /// Lettering in a single-line font (see `retraced`): lines that are a
     /// fill's. Each line is a stroke of a letter, sewn along itself; never
     /// two of them the rails of one column.

@@ -50,8 +50,8 @@ use zigzag::{i18n::tr, tr};
 /// one running locally), in any build.
 pub use zigzag::cloud::SERVER;
 
-/// The server to talk to: none in a copy built from source, unless
-/// `ZIGZAG_SERVER` names one.
+/// The server to talk to: none in a copy built from source, or in tests
+/// (see [`crate::about::ONLINE`]), unless `ZIGZAG_SERVER` names one.
 pub(crate) fn server() -> Option<String> {
     std::env::var("ZIGZAG_SERVER")
         .ok()
@@ -64,7 +64,7 @@ pub(crate) fn server() -> Option<String> {
             s.starts_with("https://") || local("http://localhost") || local("http://127.0.0.1")
         })
         .map(|s| s.trim_end_matches('/').to_string())
-        .or_else(|| crate::about::OFFICIAL.then(|| SERVER.into()))
+        .or_else(|| crate::about::ONLINE.then(|| SERVER.into()))
 }
 
 /// Said when something needs zigzag.diy in a copy that has no server.
@@ -600,7 +600,7 @@ impl Studio {
     pub(crate) fn upload_parts(&self, svg: String) -> UploadParts {
         UploadParts::new(
             svg,
-            (!self.ed.design.blocks.is_empty()).then(|| {
+            (self.plan_is_current() && !self.ed.design.blocks.is_empty()).then(|| {
                 (
                     self.ed.design.clone(),
                     self.ed.doc.settings.cloth,
@@ -656,7 +656,7 @@ impl Studio {
     fn apply_share(&mut self, design: &str, s: &Settings, before: Option<&Record>) {
         // The design as it is now (not as it was when the panel opened):
         // what's compared, uploaded and remembered are the same thing.
-        self.plan_now();
+        let planned = self.require_plan();
         let svg = match self.ed.doc.to_svg_without_references() {
             Ok(svg) => svg,
             Err(e) => {
@@ -666,6 +666,17 @@ impl Studio {
             }
         };
         let now = fingerprint(&svg);
+        // (A changed design goes up with its stitches or not at all. Taking
+        // it private never waits for them, nor does a setting of one that's
+        // there as it is.)
+        if let Err(e) = planned
+            && s.access != Access::Private
+            && before.is_none_or(|b| b.uploaded != now)
+        {
+            self.share.error = Some(e.to_string());
+            self.share_came_to_nothing(design);
+            return;
+        }
         self.share.now = now;
         // Always pass `UploadParts` lazily: if the design is unchanged and the
         // asset still exists, `parts.make()` never runs; if the server returns
@@ -2360,6 +2371,25 @@ mod tests {
         let ids: Vec<&str> = LICENSES.iter().map(|l| l.0).collect();
         assert_eq!(ids[0], "CC-BY-4.0", "the default");
         assert_eq!(ids.len(), 6);
+    }
+
+    /// A design whose stitches couldn't be planned isn't shared without
+    /// them, and says why; it can still be taken private.
+    #[test]
+    fn a_design_that_cant_be_planned_isnt_shared_without_its_stitches() {
+        let badge = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
+        let mut s = Studio::with_file(Some(badge), None);
+        s.share.base = Some("http://127.0.0.1:9".into());
+        s.plan_now();
+        s.ed.planner.failed = true;
+        let mut settings = Settings::with_defaults("Badge", None);
+        settings.access = Access::Link;
+        s.apply_share("d1", &settings, None);
+        assert!(s.share.busy.is_none(), "nothing sent");
+        assert!(s.share.error.as_deref().is_some_and(|e| e.contains("Couldn't update the stitches")), "{:?}", s.share.error);
+        settings.access = Access::Private;
+        s.apply_share("d1", &settings, None);
+        assert!(s.share.busy.is_some() && s.share.error.is_none());
     }
 
     #[test]

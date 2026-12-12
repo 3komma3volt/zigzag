@@ -1110,12 +1110,12 @@ mod tests {
     fn cuts_uncut_jumps_and_stops_are_written_in_every_format() {
         let d = connectors();
         for (ext, bytes) in [
-            ("pes", pes::write_pes(&d)),
+            ("pes", pes::write_pes(&d).unwrap()),
             ("pec", pes::write_pec_file(&d)),
             ("dst", dst::write_dst(&d)),
             ("exp", more::write_exp(&d)),
             ("jef", more::write_jef(&d)),
-            ("vp3", more::write_vp3(&d)),
+            ("vp3", more::write_vp3(&d).unwrap()),
         ] {
             let f = read_stitch_file(&bytes, ext).unwrap_or_else(|e| panic!("{ext}: {e}"));
             // The stop in the same thread is a block of its own, and the
@@ -1205,11 +1205,11 @@ mod tests {
     fn writers_round_trip_through_readers() {
         let d = sample();
         for (ext, bytes) in [
-            ("pes", pes::write_pes(&d)),
+            ("pes", pes::write_pes(&d).unwrap()),
             ("dst", dst::write_dst(&d)),
             ("exp", more::write_exp(&d)),
             ("jef", more::write_jef(&d)),
-            ("vp3", more::write_vp3(&d)),
+            ("vp3", more::write_vp3(&d).unwrap()),
         ] {
             let f = read_stitch_file(&bytes, ext).unwrap_or_else(|e| panic!("{ext}: {e}"));
             assert_eq!(f.blocks.len(), 2, "{ext}: two colors");
@@ -1278,7 +1278,7 @@ mod tests {
     /// Brother's 64-color palette), with their makers, numbers and names.
     #[test]
     fn a_pes_opens_in_the_threads_its_header_lists() {
-        let pes = pes::write_pes(&sample());
+        let pes = pes::write_pes(&sample()).unwrap();
         let plain = read_stitch_file(&pes, "pes").unwrap();
         let file = pes_v6(
             &pes,
@@ -1313,7 +1313,7 @@ mod tests {
         // so they share the one thread).
         let mut same = sample();
         same.blocks[1].color = same.blocks[0].color;
-        let file = pes_v6(&pes::write_pes(&same), &[("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "")]);
+        let file = pes_v6(&pes::write_pes(&same).unwrap(), &[("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "")]);
         let f = read_stitch_file(&file, "pes").unwrap();
         assert!(f.blocks.iter().all(|b| b.color == [0x9a, 0xb8, 0xd8]));
         // A header cut short is read as having no list.
@@ -1326,7 +1326,7 @@ mod tests {
     #[test]
     fn an_opened_design_keeps_its_files_threads() {
         let file = pes_v6(
-            &pes::write_pes(&sample()),
+            &pes::write_pes(&sample()).unwrap(),
             &[
                 ("1147", [0x9a, 0xb8, 0xd8], "Light Blue", "Madeira", "Rayon"),
                 ("1800", [0x10, 0x10, 0x10], "Black", "Madeira", "Rayon"),
@@ -1375,7 +1375,7 @@ mod tests {
         assert_eq!(doc.restore_original_colors(), 0);
         assert!(!doc.recolored_from_file());
         // A VP3 gives them.
-        let f = read_stitch_file(&more::write_vp3(&sample()), "vp3").unwrap();
+        let f = read_stitch_file(&more::write_vp3(&sample()).unwrap(), "vp3").unwrap();
         assert!(f.blocks.iter().all(|b| b.given));
         let doc = crate::document::Document::from_svg(&to_svg(&f), "t", None).unwrap();
         assert!(!doc.colors_missing_from_file());
@@ -1387,7 +1387,7 @@ mod tests {
     #[test]
     fn a_file_with_control_characters_in_its_thread_names_opens() {
         let file = pes_v6(
-            &pes::write_pes(&sample()),
+            &pes::write_pes(&sample()).unwrap(),
             &[
                 ("18\u{1}00", [0x10, 0x10, 0x10], "Black\0\u{2}pad", "Madeira\u{7}", "Rayon"),
                 ("\u{1b}", [0x9a, 0xb8, 0xd8], "\0\0", "\u{3}", ""),
@@ -1488,7 +1488,7 @@ mod tests {
     /// what lies inside the box. Every stitch must land inside it.
     #[test]
     fn pes_stitches_lie_inside_the_design_box_a_brother_machine_reads() {
-        let pes = pes::write_pes(&sample());
+        let pes = pes::write_pes(&sample()).unwrap();
         let g = pec_stitch_block(&pes);
         let w = u16::from_le_bytes([pes[g + 8], pes[g + 9]]) as i32;
         let h = u16::from_le_bytes([pes[g + 10], pes[g + 11]]) as i32;
@@ -1517,7 +1517,7 @@ mod tests {
     /// every stitch in the same place.
     #[test]
     fn reads_pes_written_without_the_design_box_offset() {
-        let new = pes::write_pes(&sample());
+        let new = pes::write_pes(&sample()).unwrap();
         let g = pec_stitch_block(&new);
         let mut old = new.clone();
         old.drain(g + 16..g + 20);
@@ -1535,7 +1535,7 @@ mod tests {
     /// a partial design: never a crash.
     #[test]
     fn a_damaged_vp3_is_an_error_not_a_crash() {
-        let good = more::write_vp3(&sample());
+        let good = more::write_vp3(&sample()).unwrap();
         // Whole: nothing to say about it. Cut short in its second thread:
         // the first is there, and it says the end is missing.
         let whole = read_stitch_file(&good, "vp3").unwrap();
@@ -1635,7 +1635,7 @@ mod tests {
 
     #[test]
     fn imported_file_becomes_editable_document() {
-        let bytes = pes::write_pes(&sample());
+        let bytes = pes::write_pes(&sample()).unwrap();
         let f = read_stitch_file(&bytes, "pes").unwrap();
         let svg = to_svg(&f);
         let doc = crate::document::Document::from_svg(&svg, "t", None).unwrap();
@@ -1651,7 +1651,7 @@ mod tests {
 
     #[test]
     fn single_byte_pec_end_marker_stops_before_nonzero_thumbnail_bytes() {
-        let mut bytes = pes::write_pes(&sample());
+        let mut bytes = pes::write_pes(&sample()).unwrap();
         let g = pec_stitch_block(&bytes);
         let baseline = read_stitch_file(&bytes, "pes").unwrap();
         // Walk PEC stitch records to find the 0xFF end marker.
@@ -1681,7 +1681,7 @@ mod tests {
 
     #[test]
     fn vp3_trim_opcode_sets_trim_before() {
-        let bytes = more::write_vp3(&sample());
+        let bytes = more::write_vp3(&sample()).unwrap();
         let f = read_stitch_file(&bytes, "vp3").unwrap();
         assert_eq!(f.blocks[0].trims, vec![false, true]);
         let checked = crate::formats::repair::check_file(f, "vp3");

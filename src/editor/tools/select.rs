@@ -45,6 +45,41 @@ impl Workspace {
             .collect()
     }
 
+    /// Keep the primary selection on Shift. Box hits are already unique
+    /// indices in sewing order, so there's no need to look them up by uid.
+    fn select_box(&self, ed: &mut Editor, a: P, b: P, add: bool) {
+        let mut hit = self.in_box(ed, a, b);
+        if add {
+            let mut previous = ed.sel_indices();
+            let selected: std::collections::HashSet<_> = previous.iter().copied().collect();
+            previous.extend(hit.into_iter().filter(|i| !selected.contains(i)));
+            hit = previous;
+        }
+        let (lo, hi) = (
+            P::new(a.x.min(b.x), a.y.min(b.y)),
+            P::new(a.x.max(b.x), a.y.max(b.y)),
+        );
+        let images = ed.image_placements();
+        let selected: std::collections::HashSet<_> = ed.images.iter().collect();
+        let keep = images
+            .iter()
+            .filter(|i| {
+                if add && !i.hidden && !i.locked && selected.contains(&i.id) {
+                    return true;
+                }
+                let bounds = i.bounds();
+                self.image_selectable_on_canvas(i)
+                    && bounds.min.x <= hi.x
+                    && bounds.max.x >= lo.x
+                    && bounds.min.y <= hi.y
+                    && bounds.max.y >= lo.y
+            })
+            .map(|i| i.id.clone())
+            .collect();
+        ed.set_selection(&hit);
+        ed.images = keep;
+    }
+
     /// The connection under screen point `at` that a click there would
     /// pick: one sewn in the open (a kept route, or the document's Connect
     /// or Blend), to an object that can be selected. Not with a point of
@@ -156,6 +191,16 @@ impl Workspace {
             || ed.sel_indices().len() != 1
         {
             return false;
+        }
+        // Direct Selection handles satin guides in satin_guide_direct.
+        // Selection must also recognize a line before its first edit.
+        if self.tool == Tool::Select
+            && let Some(i) = self.selected_satin_guides(ed)
+            && self.satin_guides_visible(ed, i, false)
+        {
+            let shown = self.suggested_satin_guides(ed, i);
+            let guides = shown.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref());
+            return guides.is_some_and(|g| self.satin_guide_hit(g, rect, at, false).is_some());
         }
         let Some((on, _)) = self.selected_fill(ed).and_then(|i| self.angle_indicator(ed, rect, i)) else {
             return false;
@@ -350,7 +395,12 @@ impl Workspace {
                 on_line = twice;
                 if twice {
                     self.request_tool(Tool::Angle);
-                    self.status = tr("Drag a point of the line to bend it, or an end to turn it.").into();
+                    if self.selected_satin_guides(ed).is_some() {
+                        self.satin_guides.slice = false;
+                        self.status = tr("Drag a yellow line's point to turn the stitches. Drag across the satin to add a line.").into();
+                    } else {
+                        self.status = tr("Drag a point of the line to bend it, or an end to turn it.").into();
+                    }
                 }
             } else if self.tool == Tool::Select
                 && let Some(what) = self.on_connection(ed, q, tol)
@@ -387,7 +437,10 @@ impl Workspace {
             }
         }
         let in_stitches = self.view_tools.stitch_edit.is_some();
-        if self.tool == Tool::Direct && !space && !bracket_busy && !on_line && !lent {
+        // (A satin's stitch directions, before the outline they end on.)
+        let guide_busy =
+            !space && !bracket_busy && !on_line && !lent && self.satin_guide_direct(ed, input, rect, tol);
+        if self.tool == Tool::Direct && !space && !bracket_busy && !on_line && !lent && !guide_busy {
             let mods = crate::editor::tools::layout::DragMods {
                 shift,
                 alt,
@@ -414,7 +467,7 @@ impl Workspace {
             self.point_tool_canvas(ed, input, rect, tol, alt);
         }
         let marker_busy =
-            bracket_busy || (!space && self.markers_canvas(ed, input, rect));
+            bracket_busy || guide_busy || (!space && self.markers_canvas(ed, input, rect));
         if self.tool == Tool::Rotate && !space && !marker_busy {
             let mods = crate::editor::tools::layout::DragMods {
                 shift,
@@ -520,48 +573,7 @@ impl Workspace {
                 self.end_drag(ed);
                 self.panning = false;
                 if let Some((a, b)) = self.marquee.take() {
-                    // Everything the box touches that can be selected;
-                    // with Shift, as well as what already is.
-                    let mut hit: Vec<usize> = if shift {
-                        ed.sel_indices()
-                    } else {
-                        Vec::new()
-                    };
-                    for i in self.in_box(ed, a, b) {
-                        if !hit.contains(&i) {
-                            hit.push(i);
-                        }
-                    }
-                    use crate::editor::selection::SelectionId;
-                    let mut ids: Vec<_> = hit
-                        .into_iter()
-                        .map(|i| SelectionId::Shape(ed.doc.shapes[i].uid))
-                        .collect();
-                    let (lo, hi) = (
-                        P::new(a.x.min(b.x), a.y.min(b.y)),
-                        P::new(a.x.max(b.x), a.y.max(b.y)),
-                    );
-                    ids.extend(
-                        ed.image_placements()
-                            .iter()
-                            .filter(|i| {
-                                let bounds = i.bounds();
-                                self.image_selectable_on_canvas(i)
-                                    && bounds.min.x <= hi.x
-                                    && bounds.max.x >= lo.x
-                                    && bounds.min.y <= hi.y
-                                    && bounds.max.y >= lo.y
-                            })
-                            .map(|i| SelectionId::Image(i.id.clone())),
-                    );
-                    if shift {
-                        for id in ed.selection_ids() {
-                            if !ids.contains(&id) {
-                                ids.push(id);
-                            }
-                        }
-                    }
-                    ed.set_selection_ids(&ids);
+                    self.select_box(ed, a, b, shift);
                 }
             }
             let text_under = self.hovered.filter(|&i| ed.doc.lettering(i).is_some());
@@ -795,20 +807,20 @@ impl Workspace {
     /// (a flag for each), and its transform so far: their stitches are
     /// drawn through it.
     pub fn moving_blocks(&self, ed: &Editor) -> Option<(Vec<bool>, Affine)> {
+        self.moving_blocks_for(&ed.design)
+    }
+
+    /// Use the same block list as the renderer. A lift can expose a
+    /// completely covered object that had no block in the original plan.
+    pub fn moving_blocks_for(&self, plan: &crate::design::Design) -> Option<(Vec<bool>, Affine)> {
         let d = self.drag.as_ref()?;
-        let mut in_carried = vec![false; ed.doc.shapes.len()];
-        for &i in &d.carried {
-            if let Some(slot) = in_carried.get_mut(i) {
-                *slot = true;
-            }
-        }
-        let on = ed.design
+        let on = plan
             .block_shapes
             .iter()
             .map(|v| {
                 !v.is_empty()
                     && v.iter()
-                        .all(|&i| in_carried.get(i).copied().unwrap_or(false))
+                        .all(|&i| d.in_carried.get(i).copied().unwrap_or(false))
             })
             .collect();
         Some((on, d.m))
@@ -889,7 +901,7 @@ impl Workspace {
         let key = {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (s.uid, rev).hash(&mut h);
-            format!("{:?}",s.satin_guides).hash(&mut h);
+            s.satin_guides.hash(&mut h);
             s.params.hash_canonical(&mut h);
             // Moved without the SVG changing (a drag): the first point says so.
             let first = match &s.geometry {

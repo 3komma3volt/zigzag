@@ -431,6 +431,7 @@ impl Studio {
             "screen": [screen.x, screen.y],
             "tool": crate::glossary::tool(tool).name,
             "selection": selection,
+            "controls": self.lesson_controls(),
             "view": [self.ws.view.center.x, self.ws.view.center.y, self.ws.view.scale],
             "isolated": self.ed.isolated,
             "expanded": self.layout.expanded.iter().collect::<Vec<_>>(),
@@ -453,6 +454,7 @@ impl Studio {
         if let Some(t) = state["tool"].as_str().and_then(tool_named) {
             self.ws.tool = t;
         }
+        self.restore_lesson_controls(&state["controls"]);
         self.ed.isolated = texts(&state["isolated"]);
         self.layout.expanded.extend(texts(&state["expanded"]));
         if let Some(runs) = state["open_runs"].as_object() {
@@ -495,7 +497,7 @@ impl Studio {
         // Steps that join a lesson started with its first ones: rehearsed
         // behind those, from where the lesson began (see `Origin`).
         if self.joins_from().is_some() {
-            return Lesson::parse(args).is_ok_and(|l| !rehearsable(l).0.steps.is_empty());
+            return Lesson::with_keys(args, &self.prefs.shortcuts).is_ok_and(|l| !rehearsable(l).0.steps.is_empty());
         }
         // A lesson that goes on from a step put right starts from the
         // window as that step left it (a dialog open, a menu down), which
@@ -504,7 +506,7 @@ impl Studio {
         if goes_on || self.teach.split.as_ref().is_some_and(|s| s.teacher_live) {
             return false;
         }
-        Lesson::parse(args).is_ok_and(|l| self.teach_check(&l).is_ok() && !rehearsable(l).0.steps.is_empty())
+        Lesson::with_keys(args, &self.prefs.shortcuts).is_ok_and(|l| self.teach_check(&l).is_ok() && !rehearsable(l).0.steps.is_empty())
     }
 
     /// The step a lesson given now would join the open one at, where it
@@ -630,6 +632,13 @@ impl Studio {
                 return Err(call);
             }
         }
+        // The subprocess, the visible lesson and saved replays must all get
+        // the same literal clicks. A bad plan is answered by tool_teach.
+        match self.expand_drawing(&call.args) {
+            Ok(Some(expanded)) => call.args = expanded,
+            Ok(None) => {}
+            Err(_) => return Err(call),
+        }
         // A draft looked at and found right is shown as it was drafted.
         // (Steps that change the open lesson from one of its steps are
         // shown from the design as it was before that step: not one a
@@ -637,7 +646,9 @@ impl Studio {
         if call.args.get("from").is_some_and(|v| !v.is_null()) {
             return Err(call);
         }
-        let drafted = self.teach.draft.take();
+        let drafted = self.teach.draft.take().and_then(|(source, steps)| {
+            (source == self.lesson_source()).then_some(steps)
+        });
         // (Its folder goes with it, unless it's shown now.)
         let drafted_dir = self.teach.draft_dir.take();
         if flag(&call.args, "show_draft") {
@@ -716,6 +727,7 @@ impl Studio {
         }
         self.teach.rehearsal = Some(Rehearsal {
             child,
+            source: join.is_none().then(|| self.lesson_source()),
             dir: Some(dir),
             began: Instant::now(),
             parked: Some(Parked { call, at }),
@@ -772,6 +784,7 @@ impl Studio {
         let Some(p) = r.parked.take() else { return };
         let join = r.join;
         let draft = r.draft;
+        let source = r.source.take();
         let look = report.as_ref().zip(r.dir.as_ref()).and_then(|(rep, dir)| {
             Some(Look { png: std::fs::read(dir.join(PICTURE)).ok()?, drawn: rep.drawn.clone() })
         });
@@ -797,6 +810,13 @@ impl Studio {
         {
             let _ = p.call.reply.send(crate::mcp::ToolResult::error("That turn has ended."));
             drop_dir(dir);
+            return;
+        }
+        if source.is_some_and(|before| before != self.lesson_source()) {
+            drop_dir(dir);
+            self.rehearsal_said(p, crate::mcp::ToolResult::error(
+                "The document, selection or tool changed during rehearsal. Nothing was shown. Read get_design and gui_guide screen again before preparing the lesson."
+            ));
             return;
         }
         // The lesson these steps were to join is gone, or stopped, while
@@ -954,6 +974,11 @@ impl Studio {
             self.teach.told = Some(before);
             return result;
         }
+        if let Some(run) = &self.teach.open
+            && let Some(note) = self.drawing_note(run.lesson.steps.iter().map(|s| &s.given), &look.drawn)
+        {
+            result.content.push(crate::mcp::Content::Text(note));
+        }
         if look.redrawn(&before) {
             let (new, picture) = look.content(&before);
             result.content.push(crate::mcp::Content::Text(if last {
@@ -984,12 +1009,17 @@ impl Studio {
                 "{why} That was found drafting the lesson out of sight, on a copy of the design: none of it has been shown to the person. Put that step right and call teach with `draft` and the whole lesson again."
             ));
         }
+        if let Some(why) = &report.stopped
+            && args["steps"].as_array().is_some_and(|steps| steps.iter().skip(report.shown).any(|s| s["_drawing_part"].is_number()))
+        {
+            return ToolResult::error(format!("The picture draft stopped after {} steps ({why}). Not all reference parts were checked. Nothing was shown. Retry the complete draft or teach the drawing in smaller sections.",report.shown));
+        }
         let mut kept = args.clone();
         if let Some(o) = kept.as_object_mut() {
             o.remove("draft");
             o.remove("more");
         }
-        self.teach.draft = Some(kept);
+        self.teach.draft = Some((self.lesson_source(), kept));
         let how = match &report.stopped {
             Some(why) => format!(
                 "Drafted out of sight, on a copy of the design, as far as step {} of {}: {why}. Nothing has been shown to the person yet.",
@@ -1007,8 +1037,11 @@ impl Studio {
         };
         let (new, picture) = look.content(&self.drawn());
         let mut result = ToolResult::text(format!(
-            "{how} The picture is the drawing the steps leave on the canvas (its shapes in their thread colors).{new} Look at it as the person will: is each part where it belongs and the size it should be, does it sit against the parts it belongs to (a wheel under the body, a handle on the cup), and does the whole read as what it's meant to be? If it does, call teach with {{\"show_draft\": true}} and nothing else (not the steps again: they're kept, and writing them out is time the person waits): the lesson starts at once, as drafted. If a part is wrong, correct those steps (their coordinates, their order) and call teach with `draft` and the whole lesson again. One corrected draft is enough: then show it, and say what's still off."
+            "{how} The picture is the drawing the steps leave on the canvas (its shapes in their thread colors).{new} Look at it as the person will: is each part where it belongs and the size it should be, does it sit against the parts it belongs to (a wheel under the body, a handle on the cup), and does the whole read as what it's meant to be? If it does, call teach with {{\"show_draft\": true}} and nothing else (not the steps again: they're kept, and writing them out is time the person waits): the lesson starts at once, as drafted. If a part is wrong, correct those steps (their coordinates, their order) and call teach with `draft` and the whole lesson again. Check every part against the original picture, especially small highlights, repeated parts, and thin lines. Correct incomplete drawings before showing them."
         ));
+        if let Some(note) = self.drawing_note(args["steps"].as_array().into_iter().flatten(), &look.drawn) {
+            result.content.push(crate::mcp::Content::Text(note));
+        }
         result.content.push(picture);
         result
     }
@@ -1051,6 +1084,7 @@ fn preparing() -> &'static str {
 /// A lesson being rehearsed: the copy of ZigZag at it, the folder it was
 /// given, and the call that waits to hear.
 pub(crate) struct Rehearsal {
+    source: Option<Source>,
     child: std::process::Child,
     /// Its folder, while it's this rehearsal's to clear away.
     dir: Option<PathBuf>,
@@ -1114,6 +1148,7 @@ impl Studio {
         let state = serde_json::json!({
             "tool": crate::glossary::tool(self.ws.tool).name,
             "selection": self.sel_indices(),
+            "controls": self.lesson_controls(),
             "view": [self.ws.view.center.x, self.ws.view.center.y, self.ws.view.scale],
             "open": self.teach_left_open(),
         });
@@ -1158,10 +1193,21 @@ impl Studio {
         }
         // From the same design: the one before this step, read back as
         // the copy read it, against the copy's own.
-        let Some(before) = run.before.iter().find(|(s, _)| *s == k).map(|(_, b)| b.doc.clone()) else { return false };
+        let Some((_, snapshot)) = run.before.iter().find(|(s, _)| *s == k) else { return false };
+        let initial = if k == 0 { state } else {
+            let Some(previous) = read(&format!("step-{}.json", k - 1)) else { return false };
+            previous
+        };
+        if initial["selection"] != serde_json::json!(snapshot.indices())
+            || initial["tool"] != crate::glossary::tool(snapshot.tool).name
+            || initial["controls"] != snapshot.controls
+        {
+            return false;
+        }
+        let before = &snapshot.doc;
         let name = before.name.clone();
         let (here, there) = (dir.join("check.svg"), if k == 0 { dir.join(DESIGN) } else { dir.join(format!("step-{}.svg", k - 1)) });
-        let same = crate::session::write_copy(&before, &here).is_ok()
+        let same = crate::session::write_copy(before, &here).is_ok()
             && match (crate::session::read_copy(&here, &name), crate::session::read_copy(&there, &name)) {
                 (Ok(a), Ok(b)) => alike(&a, &b),
                 _ => false,
@@ -1177,7 +1223,7 @@ impl Studio {
             .map(|a| a.iter().filter_map(|i| Some(i.as_u64()? as usize)).filter(|&i| i < n).map(|i| doc.shapes[i].uid).collect())
             .unwrap_or_default();
         let tool = end["tool"].as_str().and_then(tool_named).unwrap_or(self.ws.tool);
-        let after = Before { key: crate::review::doc_key(&doc), doc, tool, selected };
+        let after = Before { key: lesson_key(&doc), doc, tool, selected, controls: end["controls"].clone() };
         let view = end["view"].as_array().and_then(|v| {
             let (x, y, scale) = (v.first()?.as_f64()?, v.get(1)?.as_f64()?, v.get(2)?.as_f64()?);
             (scale > 0.0).then(|| crate::canvas::View { center: P::new(x, y), scale: scale as f32 })
@@ -1243,9 +1289,12 @@ impl Studio {
 fn alike(a: &zigzag::document::Document, b: &zigzag::document::Document) -> bool {
     use zigzag::svg::Geometry;
     let near = |p: &[P], q: &[P]| p.len() == q.len() && p.iter().zip(q).all(|(p, q)| p.dist(*q) <= 3.0);
-    a.shapes.len() == b.shapes.len()
+    a.settings == b.settings && a.shapes.len() == b.shapes.len()
         && a.shapes.iter().zip(&b.shapes).all(|(x, y)| {
             x.color == y.color
+                && x.groups == y.groups
+                && x.satin_guides == y.satin_guides
+                && x.stitches.as_ref().map(|s| s.key()) == y.stitches.as_ref().map(|s| s.key())
                 && format!("{:?}", x.params) == format!("{:?}", y.params)
                 && match (&x.geometry, &y.geometry) {
                     (Geometry::Fill { rings: r, .. }, Geometry::Fill { rings: s, .. }) => {
@@ -1353,7 +1402,8 @@ impl Studio {
         let selection: Vec<usize> =
             start.selected.iter().filter_map(|u| start.doc.shapes.iter().position(|s| s.uid == *u)).collect();
         let screen = self.egui_ctx.as_ref().map(|c| c.content_rect().size()).unwrap_or(Vec2::new(1400.0, 900.0));
-        let state = self.copy_state(&start.doc, start.tool, &selection, &lesson, screen);
+        let mut state = self.copy_state(&start.doc, start.tool, &selection, &lesson, screen);
+        state["controls"] = start.controls.clone();
         let Ok(dir) = self.copy_folder("rehearsal", &start.doc, state) else { return };
         match self.copy_spawn(FLAG, &dir) {
             Ok(child) => self.teach.ahead = Some(Ahead { child, dir: Some(dir), began: Instant::now() }),
@@ -1460,7 +1510,7 @@ pub(super) fn copy_in(dir: &Path) -> Result<Copy, String> {
     let doc = crate::session::read_copy(&dir.join(DESIGN), name).map_err(|e| format!("{e:#}"))?;
     s.set_document(doc);
     s.rehearsal_restore(&state);
-    let lesson = Lesson::parse(&state["lesson"])?;
+    let lesson = Lesson::with_keys(&state["lesson"], &s.prefs.shortcuts)?;
     let number = |v: &Value| v.as_f64();
     let screen = match state["screen"].as_array().map(Vec::as_slice) {
         Some([w, h]) => Vec2::new(number(w).unwrap_or(1400.0) as f32, number(h).unwrap_or(900.0) as f32),

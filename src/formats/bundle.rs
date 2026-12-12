@@ -14,6 +14,32 @@ use crate::design::Design;
 /// (Not PEN: it's the Skitch's Bluetooth stream, not a file anyone copies.)
 pub const FORMATS: [&str; 6] = ["pes", "dst", "exp", "jef", "vp3", "pec"];
 
+/// The formats a bundle will hold with the default export settings.
+/// For a bundle already encoded, use [`formats_in`] instead.
+pub fn formats_for(d: &Design) -> Vec<&'static str> {
+    FORMATS.into_iter()
+        .filter(|ext| super::holds_colors(d, ext))
+        .filter(|ext| *ext != "pes" || super::pes::sections_fit(d))
+        .collect()
+}
+
+/// Formats present in the finished bundle, in README order. A PES can
+/// exceed its section limit even when its colors fit.
+pub fn formats_in(files: &[(String, Vec<u8>)]) -> Vec<&'static str> {
+    FORMATS.into_iter()
+        .filter(|ext| files.iter().any(|(name, _)| name.rsplit_once('.').is_some_and(|(_, e)| e == *ext)))
+        .collect()
+}
+
+/// Formats left out, for the status line and the command line.
+pub fn omitted(formats: &[&str]) -> String {
+    FORMATS.iter()
+        .filter(|ext| !formats.contains(ext))
+        .map(|ext| ext.to_ascii_uppercase())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// What goes in besides the machine files and the README.
 #[derive(Clone, Debug, Default)]
 pub struct Extras {
@@ -108,8 +134,21 @@ pub fn worksheet_name(stem: &str) -> String {
 /// README.txt.
 pub fn files(d: &Design, stem: &str, opt: &ExportOptions, extras: Extras) -> Result<Vec<(String, Vec<u8>)>> {
     let mut out = Vec::new();
-    for ext in FORMATS {
-        out.push((format!("{stem}.{ext}"), super::write_format_with(d, ext, opt)?));
+    let formats: Vec<_> = FORMATS.into_iter().filter(|ext| super::holds_colors(d, ext)).collect();
+    let encode = |ext| (ext, super::write_format_with(d, ext, opt));
+    // Keep the README order regardless of completion order. Avoid thread
+    // startup for small jobs and simultaneous command buffers for huge ones.
+    let encoded = if (4096..=500_000).contains(&d.stitch_count()) {
+        crate::design::in_parallel(formats, encode)
+    } else {
+        formats.into_iter().map(encode).collect()
+    };
+    for (ext, bytes) in encoded {
+        let bytes = match bytes {
+            Err(e) if e.is::<super::pes::TooManySections>() => continue,
+            other => other?,
+        };
+        out.push((format!("{stem}.{ext}"), bytes));
         for (e, b) in super::companions(d, ext) {
             out.push((format!("{stem}.{e}"), b));
         }
@@ -122,7 +161,8 @@ pub fn files(d: &Design, stem: &str, opt: &ExportOptions, extras: Extras) -> Res
     if let Some(png) = extras.preview_png {
         out.push((format!("{stem}.png"), png));
     }
-    out.push(("README.txt".into(), readme(d, stem, worksheet, preview).into_bytes()));
+    let text = readme_for(d, stem, worksheet, preview, &formats_in(&out));
+    out.push(("README.txt".into(), text.into_bytes()));
     Ok(out)
 }
 
@@ -137,8 +177,12 @@ fn machines(ext: &str) -> &'static str {
         .unwrap_or("")
 }
 
-/// The README of a bundle of `stem`.
+/// The README of a bundle of `stem` with default export settings.
 pub fn readme(d: &Design, stem: &str, worksheet: bool, preview: bool) -> String {
+    readme_for(d, stem, worksheet, preview, &formats_for(d))
+}
+
+fn readme_for(d: &Design, stem: &str, worksheet: bool, preview: bool, formats: &[&str]) -> String {
     let title = format!("{stem}: machine embroidery files");
     let mut s = format!("{title}\n{}\n\n", "=".repeat(title.chars().count()));
     let b = d.bounds();
@@ -155,14 +199,29 @@ pub fn readme(d: &Design, stem: &str, worksheet: bool, preview: bool) -> String 
     }
     s += "Which file for your machine: use the one your machine reads, and\n\
           leave the others.\n\n";
-    let names: Vec<String> = FORMATS.iter().map(|e| format!("{stem}.{e}")).collect();
+    let names: Vec<String> = formats.iter().map(|e| format!("{stem}.{e}")).collect();
     let w = names.iter().map(|n| n.chars().count()).max().unwrap_or(0);
-    for (ext, name) in FORMATS.iter().zip(&names) {
+    for (ext, name) in formats.iter().zip(&names) {
         let pad = " ".repeat(w - name.chars().count());
         s += &format!("  {name}{pad}   {}\n", machines(ext));
         if *ext == "exp" {
             s += &format!("  {}   (with {stem}.inf beside it: the thread colors a Bernina reads)\n", " ".repeat(w));
         }
+    }
+    if !formats.contains(&"pec") {
+        s += &format!(
+            "\nThere's no PES or PEC: they hold {} colors at most, counting stops,\n\
+             and this design has {colors}.\n",
+            super::PEC_COLORS
+        );
+    } else if !formats.contains(&"pes") {
+        s += "\nPES was omitted because the design exceeds 65,535 jump and stitch sections.\n";
+    }
+    if !formats.contains(&"vp3") {
+        s += &format!(
+            "\nVP3 was omitted because it holds at most {} color blocks including stops.\n",
+            super::VP3_COLORS
+        );
     }
     s += "\nDST holds no thread colors: the machine shows colors of its own,\n\
           so go by the ones listed below.\n";
@@ -212,16 +271,32 @@ pub fn write(path: &Path, files: &[(String, Vec<u8>)]) -> Result<(Vec<PathBuf>, 
     if path.is_file() {
         anyhow::bail!("{} is a file: name a folder, or a .zip", path.display());
     }
+    // A folder can still contain an older version of a format omitted
+    // this time. Refuse before replacing any file, including the README.
+    // DST is always present and carries the exact (possibly dotted) stem.
+    if path.is_dir()
+        && let Some(stem) = files.iter().find_map(|(name, _)| name.strip_suffix(".dst"))
+    {
+        let formats = formats_in(files);
+        for ext in FORMATS {
+            if !formats.contains(&ext) {
+                let old = path.join(format!("{stem}.{ext}"));
+                anyhow::ensure!(
+                    !old.try_exists()?,
+                    "{} would be left over from an earlier export. Choose a new folder or a ZIP file.",
+                    old.display()
+                );
+            }
+        }
+    }
     std::fs::create_dir_all(path)?;
     let (mut written, mut kept) = (Vec::new(), Vec::new());
     for (name, bytes) in files {
         let p = path.join(name);
-        let theirs = name.ends_with(".inf")
-            && std::fs::read(&p).is_ok_and(|there| !super::more::is_own_inf(&there));
-        if theirs {
+        if name.ends_with(".inf") && super::keep_companion(&p)? {
             kept.push(p);
         } else {
-            std::fs::write(&p, bytes)?;
+            crate::safe_write::write(&p, bytes)?;
             written.push(p);
         }
     }
@@ -416,6 +491,78 @@ mod tests {
         }
         assert!(readme.contains("Janome") && readme.contains("Tajima") && readme.contains("Bernina"), "{readme}");
         assert!(readme.contains("#C81E3C"), "{readme}");
+    }
+
+    #[test]
+    fn large_bundle_matches_individual_exports_in_order() {
+        let mut d = square();
+        d.blocks.resize(110, d.blocks[0].clone());
+        let opt = ExportOptions::default();
+        let bundle = files(&d, "Rose", &opt, Extras::default()).unwrap();
+        let mut actual = bundle.iter();
+        for ext in FORMATS {
+            let bytes = super::super::write_format_with(&d, ext, &opt).unwrap();
+            assert_eq!(actual.next(), Some(&(format!("Rose.{ext}"), bytes)));
+            for (e, bytes) in super::super::companions(&d, ext) {
+                assert_eq!(actual.next(), Some(&(format!("Rose.{e}"), bytes)));
+            }
+        }
+        assert_eq!(actual.next().unwrap().0, "README.txt");
+        assert!(actual.next().is_none());
+    }
+
+    #[test]
+    fn too_many_colors_leaves_out_only_formats_that_cannot_hold_them() {
+        let mut d = square();
+        d.blocks.resize(256, d.blocks[0].clone());
+        let first = files(&d, "Rose", &ExportOptions::default(), Extras::default()).unwrap();
+        assert_eq!(omitted(&formats_in(&first)), "VP3");
+        let readme = String::from_utf8_lossy(&first.last().unwrap().1);
+        assert!(readme.contains("Rose.pes") && readme.contains("VP3 was omitted"));
+        d.blocks.push(d.blocks[0].clone());
+        let files = files(&d, "Rose", &ExportOptions::default(), Extras::default()).unwrap();
+        let names: Vec<&str> = files.iter().map(|f| f.0.as_str()).collect();
+        assert_eq!(names, ["Rose.dst", "Rose.exp", "Rose.inf", "Rose.jef", "README.txt"]);
+        let readme = String::from_utf8_lossy(&files.last().unwrap().1).into_owned();
+        assert!(!readme.contains("Rose.pes") && readme.contains("no PES or PEC"), "{readme}");
+    }
+
+    #[test]
+    fn too_many_sections_omits_only_pes() {
+        let mut d = square();
+        d.blocks.truncate(1);
+        d.blocks[0].runs = vec![Run {
+            pts: vec![P::new(10.0, 20.0), P::new(25.0, 20.0)],
+            trim_before: false,
+        }; 32_768];
+        assert!(super::super::write_format(&d, "pes").is_err());
+        let files = files(&d, "Rose", &ExportOptions::default(), Extras::default()).unwrap();
+        assert_eq!(omitted(&formats_in(&files)), "PES");
+        assert_eq!(readme(&d, "Rose", false, false).as_bytes(), files.last().unwrap().1);
+        let readme = String::from_utf8_lossy(&files.last().unwrap().1);
+        assert!(readme.contains("Rose.pec") && readme.contains("65,535"));
+    }
+
+    #[test]
+    fn an_omitted_format_cannot_leave_an_old_design_beside_the_new_one() {
+        let mut d = square();
+        let dir = std::env::temp_dir().join(format!("zigzag-omitted-{}", std::process::id()));
+        let options = ExportOptions::default();
+        let old = files(&d, "Rose.v2", &options, Extras::default()).unwrap();
+        write(&dir, &old).unwrap();
+        d.blocks.resize(257, d.blocks[0].clone());
+        let new = files(&d, "Rose.v2", &options, Extras::default()).unwrap();
+        let err = write(&dir, &new).unwrap_err();
+        assert!(err.to_string().contains("Rose.v2.pes"));
+        for (name, bytes) in &old {
+            assert_eq!(&std::fs::read(dir.join(name)).unwrap(), bytes, "{name}");
+        }
+        let archive = dir.join("Rose.zip");
+        write(&archive, &old).unwrap();
+        write(&archive, &new).unwrap();
+        let back = super::super::cse::unzip_all(&std::fs::read(archive).unwrap()).unwrap();
+        assert_eq!(back, new);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

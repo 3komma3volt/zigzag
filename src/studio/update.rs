@@ -1109,7 +1109,7 @@ fn open_page(url: &str) {
 fn feed() -> Option<String> {
     std::env::var("ZIGZAG_UPDATE_FEED")
         .ok()
-        .or_else(|| crate::about::OFFICIAL.then(|| LATEST.to_string()))
+        .or_else(|| crate::about::ONLINE.then(|| LATEST.to_string()))
 }
 
 impl Updater {
@@ -2451,7 +2451,8 @@ mod tests {
     use serde_json::json;
 
     /// Only ZigZag's own releases talk to zigzag.diy or ask GitHub for
-    /// ZigZag's releases; a copy built from source asks nothing of either.
+    /// ZigZag's releases; a copy built from source asks nothing of either,
+    /// and nor do tests, even of an official build.
     #[test]
     fn only_official_builds_have_a_server_and_an_update_feed() {
         if std::env::var_os("ZIGZAG_SERVER").is_some()
@@ -2459,13 +2460,9 @@ mod tests {
         {
             return;
         }
-        let official = crate::about::OFFICIAL;
-        assert_eq!(feed().is_some(), official);
-        assert_eq!(crate::share::server().is_some(), official);
-        if official {
-            assert_eq!(feed().as_deref(), Some(LATEST));
-            assert_eq!(crate::share::server().as_deref(), Some(crate::share::SERVER));
-        }
+        assert!(!crate::about::ONLINE);
+        assert_eq!(feed(), None);
+        assert_eq!(crate::share::server(), None);
     }
 
     #[test]

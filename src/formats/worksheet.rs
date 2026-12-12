@@ -218,28 +218,17 @@ fn seconds(s: &Step, spm: f64) -> f64 {
         + if s.change > 0 { CHANGE_S } else { 0.0 }
 }
 
-/// A picture of step `k`: what's sewn before it faded into the fabric,
-/// this step's thread on top, framed like the whole design.
-fn step_png(d: &Design, k: usize, frame: Bounds, background: [u8; 3]) -> Result<Vec<u8>> {
-    let fade = |c: [u8; 3]| {
-        let mut o = [0u8; 3];
-        for i in 0..3 {
-            o[i] = (c[i] as f64 * 0.2 + background[i] as f64 * 0.8).round() as u8;
-        }
-        o
-    };
-    let mut blocks: Vec<_> = d.blocks[..=k].to_vec();
-    let last = blocks.len() - 1;
-    for b in &mut blocks[..last] {
-        b.color = fade(b.color);
+fn faded(mut color: [u8; 3], background: [u8; 3]) -> [u8; 3] {
+    for i in 0..3 {
+        color[i] = (color[i] as f64 * 0.2 + background[i] as f64 * 0.8).round() as u8;
     }
-    let part = Design {
-        blocks,
-        ..Design::default()
-    };
+    color
+}
+
+fn step_options(frame: Bounds, background: [u8; 3]) -> PreviewOptions {
     // A thread a pixel or more wide at the size it's shown.
     let extent_mm = (frame.max.x - frame.min.x).max(frame.max.y - frame.min.y) / 10.0;
-    let opt = PreviewOptions {
+    PreviewOptions {
         hoop_mm: None,
         background,
         show_jumps: false,
@@ -247,8 +236,28 @@ fn step_png(d: &Design, k: usize, frame: Bounds, background: [u8; 3]) -> Result<
         marks: Vec::new(),
         region: Some(frame),
         ..Default::default()
+    }
+}
+
+/// Each step is shown in full color once, then faded into the fabric
+/// for every later step. Keep that faded picture and draw each block at
+/// most twice, in the same order as a redraw of the whole prefix.
+fn step_png(
+    d: &Design,
+    k: usize,
+    opt: &PreviewOptions,
+    base: &mut Option<resvg::tiny_skia::Pixmap>,
+) -> Result<Vec<u8>> {
+    let mut step = Design {
+        blocks: vec![d.blocks[k].clone()],
+        ..Default::default()
     };
-    render_png(&part, &opt, 240)
+    let pic = super::preview::render_layer(&step, opt, 240, base.clone())?;
+    if k + 1 < d.blocks.len() {
+        step.blocks[0].color = faded(step.blocks[0].color, opt.background);
+        *base = Some(super::preview::render_layer(&step, opt, 240, base.take())?);
+    }
+    Ok(pic.encode_png()?)
 }
 
 /// The worksheet as a self-contained HTML page (pictures embedded).
@@ -307,6 +316,8 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
     };
 
     let mut rows = String::new();
+    let step_opt = step_options(frame, info.background);
+    let mut base = None;
     for (k, (blk, st)) in d.blocks.iter().zip(&steps).enumerate() {
         let (brand, name, number) = thread_for(blk.color);
         let objects: Vec<String> = d
@@ -323,7 +334,7 @@ pub fn html(d: &Design, info: &WorksheetInfo) -> Result<String> {
             2 => "<b>Stop</b>, same thread · ",
             _ => "",
         };
-        let pic = b64(step_png(d, k, frame, info.background)?);
+        let pic = b64(step_png(d, k, &step_opt, &mut base)?);
         let _ = write!(
             rows,
             "<tr data-stitches={} data-trims={} data-change={}>\
@@ -577,6 +588,27 @@ mod tests {
             ],
             block_shapes: vec![vec![0], vec![1], vec![1]],
             ..Design::default()
+        }
+    }
+
+    #[test]
+    fn incremental_thumbnails_match_redrawing_every_step() {
+        let mut d = design();
+        d.blocks[1].runs[0].pts[0].y = 35.0;
+        d.blocks[2].runs[0].pts[1].x = 60.0;
+        let opt = step_options(d.bounds(), [235, 240, 212]);
+        let mut base = None;
+        for k in 0..d.blocks.len() {
+            let mut expected = Design::default();
+            expected.blocks = d.blocks[..=k].to_vec();
+            for block in &mut expected.blocks[..k] {
+                block.color = faded(block.color, opt.background);
+            }
+            let actual = step_png(&d, k, &opt, &mut base).unwrap();
+            assert!(
+                actual == render_png(&expected, &opt, 240).unwrap(),
+                "step {k}"
+            );
         }
     }
 

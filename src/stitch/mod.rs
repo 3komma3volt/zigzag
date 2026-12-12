@@ -9,3 +9,4 @@ pub mod stroke;
 pub mod turning;
 
 pub mod satin_guides;
+pub mod bend;

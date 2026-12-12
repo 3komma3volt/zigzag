@@ -292,7 +292,7 @@ pub fn font_families() -> Vec<String> {
         // (And BX fonts: see `formats::bx`.)
         .chain(crate::formats::bx::names())
         .collect();
-    v.sort_by_key(|s| s.to_lowercase());
+    v.sort_by_cached_key(|s| s.to_lowercase());
     v.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((faces, v.clone()));
     v
@@ -1649,13 +1649,19 @@ impl Document {
             bail!("that object isn't lettering");
         };
         let s = &self.shapes[index];
-        let Geometry::Fill { rings, .. } = &s.geometry else {
+        let Geometry::Fill { rings, rule } = &s.geometry else {
             // (A single-line font's letters are lines, with no outline.)
             bail!("the lettering has no outlines: its font draws letters as single lines");
         };
         // The glyph outlines as drawn (curves come flattened finely; a
         // refit would round the sharp corners of letters like A and V).
         let path = crate::bezier::from_rings(rings, 0.0);
+        // (Filled as the text is: a letter its font draws in overlapping
+        // pieces, the bar of an A laid over its legs, has no holes there.)
+        let paint = match rule {
+            crate::geom::FillRule::NonZero => "fill=\"#000\" fill-rule=\"nonzero\"",
+            crate::geom::FillRule::EvenOdd => "fill=\"#000\" fill-rule=\"evenodd\"",
+        };
         let (color, params) = (s.color, s.params.clone());
         // (A BX font's letters are stitches: the outlines keep them, as
         // stitches edited by hand would be.)
@@ -1673,7 +1679,7 @@ impl Document {
             if base.is_empty() { "text" } else { &base },
             spec.id_tokens().join("_")
         );
-        let id = self.insert_shape(&path, Some(index), &name)?;
+        let id = self.insert_shape_painted(&path, Some(index), &name, paint)?;
         let uid_old = self.shapes[index].uid;
         let map = self.uid_map(&HashMap::new());
         self.import(&map)?;
@@ -1693,6 +1699,50 @@ impl Document {
             self.set_stitches(i, at);
         }
         Ok(i)
+    }
+
+    /// [`Document::expand_lettering`], a shape for each letter (an i with
+    /// its dot, a letter drawn in overlapping pieces whole), in a group.
+    /// Returns their indices and the group's id: one shape and no group
+    /// for a text of one letter.
+    pub fn expand_by_letter(&mut self, index: usize) -> Result<(Vec<usize>, Vec<String>)> {
+        let letters = self.ring_letters(index);
+        let j = self.expand_lettering(index)?;
+        if letters.iter().collect::<std::collections::BTreeSet<_>>().len() < 2 {
+            return Ok((vec![j], Vec::new()));
+        }
+        self.release_as(&[j], &|path| {
+            if path.len() != letters.len() {
+                return None;
+            }
+            let mut own: std::collections::BTreeMap<usize, crate::bezier::BezPath> = Default::default();
+            for (sub, &k) in path.iter().zip(&letters) {
+                own.entry(k).or_default().push(sub.clone());
+            }
+            Some(own.into_values().collect())
+        })
+    }
+
+    /// Which glyph each ring of text `index`'s outline is of.
+    fn ring_letters(&self, index: usize) -> Vec<usize> {
+        let Some(Geometry::Fill { rings, .. }) = self.shapes.get(index).map(|s| &s.geometry) else {
+            return Vec::new();
+        };
+        // (They come a glyph after another, each as many as it's drawn with.)
+        let boxes = self.glyph_boxes(index);
+        let counted: Vec<usize> = boxes.iter().enumerate().flat_map(|(k, g)| std::iter::repeat_n(k, g.rings)).collect();
+        if counted.len() == rings.len() {
+            return counted;
+        }
+        let places = self.letter_places(index, &[]);
+        rings
+            .iter()
+            .map(|r| {
+                let mut b = crate::geom::Bounds::empty();
+                r.iter().for_each(|&p| b.add(p));
+                crate::design::letter_at(&places, b.center()).unwrap_or(0)
+            })
+            .collect()
     }
 
     /// The id that records the text shape `k` was made from: its own, or a
@@ -1871,6 +1921,16 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_lettering_uses_the_last_font_setting_or_the_default() {
+        let read = |data| TextSpec::parse_data(data, "A".into(), [0; 3], Kind::Satin).font;
+        assert_eq!(
+            read("font=Arial;size=8;font=Times New Roman"),
+            "Times New Roman"
+        );
+        assert_eq!(read("size=8"), default_font());
+    }
 
     #[test]
     fn the_fonts_offered_leave_out_the_systems_own() {
@@ -2658,6 +2718,42 @@ mod tests {
         assert_eq!(d.lettering(k).unwrap().text, "AB");
         assert_eq!(d.shapes[k].params.kind.unwrap_or(Kind::Fill), Kind::Fill);
         assert!(!d.xml.contains(&gid), "the empty group went too");
+    }
+
+    /// A font that draws its letters in overlapping pieces: each letter's
+    /// outlines are the one shape it looks like, with no holes where the
+    /// pieces lie over each other, and it's sewn as the text was.
+    #[test]
+    fn outlines_of_letters_drawn_in_pieces_have_no_holes_in_them() {
+        let spec = TextSpec { text: "AeXt".into(), font: "Fredoka".into(), size_mm: 22.0, ..TextSpec::default() };
+        let mut d = Document::empty();
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let area = |d: &Document, k: usize| {
+            let Geometry::Fill { rings, rule } = &d.shapes[k].geometry else { panic!() };
+            crate::boolean::normalize(rings, *rule).iter().map(|r| crate::boolean::ring_area(r)).sum::<f64>().abs()
+        };
+        let was = area(&d, i);
+        let columns = crate::design::satin_columns_found(&d.shapes[i]);
+        assert!(columns.1.is_empty(), "sewn as satin, all of it");
+        let mut whole = d.clone();
+        let j = whole.expand_lettering(i).unwrap();
+        assert!((area(&whole, j) - was).abs() < was * 0.005, "{} of {was}", area(&whole, j));
+        let (made, groups) = d.expand_by_letter(i).unwrap();
+        assert_eq!((made.len(), groups.len()), (4, 1), "a shape each");
+        assert!((made.iter().map(|&k| area(&d, k)).sum::<f64>() - was).abs() < was * 0.005);
+        for &k in &made {
+            assert!(crate::design::satin_columns_found(&d.shapes[k]).1.is_empty(), "{}", d.shapes[k].id);
+        }
+        // Letters that run into each other are still a shape each, and an i
+        // keeps its dot.
+        let spec = TextSpec { text: "help i".into(), font: "Dancing Script".into(), size_mm: 22.0, ..TextSpec::default() };
+        let mut d = Document::empty();
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let was = area(&d, i);
+        let mut whole = d.clone();
+        let j = whole.expand_lettering(i).unwrap();
+        assert!((area(&whole, j) - was).abs() < was * 0.005, "{} of {was}", area(&whole, j));
+        assert_eq!(d.expand_by_letter(i).unwrap().0.len(), 5);
     }
 
     #[test]

@@ -87,7 +87,7 @@ impl Document {
             {
                 continue;
             }
-            if s.satin_guides.is_some() {
+            if s.guides().is_some() {
                 why = "guided satin keeps its outline; edit its virtual divisions instead";
                 continue;
             }

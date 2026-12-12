@@ -16,8 +16,11 @@ use crate::app::Studio;
 /// An Export All Formats being written: where, and its answer to come.
 pub(crate) struct Writing {
     path: PathBuf,
-    answer: mpsc::Receiver<Result<usize, String>>,
+    answer: mpsc::Receiver<Result<Exported, String>>,
 }
+
+/// What a [`Job`] wrote.
+pub(crate) type Exported = (usize, Vec<&'static str>);
 
 /// Everything the bundle is made from, taken from the studio: made into
 /// files and written on any thread.
@@ -30,8 +33,8 @@ struct Job {
 }
 
 impl Job {
-    /// Write it at `path`: how many files.
-    fn run(self, path: &Path) -> anyhow::Result<usize> {
+    /// Return the file count and the machine formats actually written.
+    fn run(self, path: &Path) -> anyhow::Result<Exported> {
         let extras = match self.worksheet {
             Some(info) => bundle::Extras {
                 worksheet_html: Some(zigzag::formats::worksheet::html(&self.design, &info)?),
@@ -45,7 +48,7 @@ impl Job {
         };
         let files = bundle::files(&self.design, &self.stem, &self.options, extras)?;
         bundle::write(path, &files)?;
-        Ok(files.len())
+        Ok((files.len(), bundle::formats_in(&files)))
     }
 }
 
@@ -66,7 +69,7 @@ impl Studio {
 
     fn bundle_job(&mut self, extras: bool) -> anyhow::Result<Job> {
         self.teach_own_design();
-        self.plan_now();
+        self.require_plan()?;
         if self.ed.design.blocks.is_empty() {
             anyhow::bail!("there are no stitches to export");
         }
@@ -85,8 +88,8 @@ impl Studio {
     }
 
     /// Write the bundle at `path` now (the agent's `export`, which answers
-    /// with what was written): how many files.
-    pub(crate) fn export_all_to(&mut self, path: &Path, extras: bool) -> anyhow::Result<usize> {
+    /// with what was written).
+    pub(crate) fn export_all_to(&mut self, path: &Path, extras: bool) -> anyhow::Result<Exported> {
         self.bundle_job(extras)?.run(path)
     }
 
@@ -124,7 +127,15 @@ impl Studio {
         };
         let file = w.path.display().to_string();
         self.ws.status = match done {
-            Ok(n) => trn!("Exported {n} file to {file}", "Exported {n} files to {file}", n = n, file = file),
+            Ok((n, formats)) => {
+                let mut said = trn!("Exported {n} file to {file}", "Exported {n} files to {file}", n = n, file = file);
+                let omitted = bundle::omitted(&formats);
+                if !omitted.is_empty() {
+                    let why = tr!("Skipped {formats}. See README.txt for format limits.", formats = omitted);
+                    said = format!("{said}. {why}");
+                }
+                said
+            }
             Err(e) => tr!("Couldn't export {file}: {error}", file = file, error = e),
         };
         self.export_all_writing = None;

@@ -46,6 +46,7 @@ pub struct Tab {
     ignored: Vec<Issue>,
     pub(crate) names: Vec<String>,
     pub(crate) dirty: bool,
+    plan_failed: bool,
     plan_ms: f64,
     pub(crate) modified: bool,
     pub(crate) selected: Option<usize>,
@@ -83,6 +84,7 @@ impl Tab {
             ignored: Vec::new(),
             names: Vec::new(),
             dirty: true,
+            plan_failed: false,
             plan_ms: 0.0,
             modified: false,
             selected: None,
@@ -131,7 +133,7 @@ impl Tab {
     /// Its plan is of the document as it is (it was planned when it was
     /// last in front, and hasn't changed since).
     pub(crate) fn plan_is_current(&self) -> bool {
-        !self.dirty
+        !self.dirty && !self.plan_failed
     }
 
     /// The plan it shows, and what the checks found in it.
@@ -269,6 +271,27 @@ impl Studio {
         })
     }
 
+    fn has_pending_drawing(&self) -> bool {
+        self.ws.can_finish_pen(false)
+            || self.ws.view_tools.curve.pts.len() >= 2
+            || self.ws.column.pts.len() >= 4
+    }
+
+    /// The tools keep their points outside the document until the path
+    /// ends. Finish them before saving or deciding whether to discard it.
+    pub(crate) fn finish_document_input(&mut self) {
+        self.finish_typing();
+        if self.ws.can_finish_pen(false) {
+            self.finish_pen(false);
+        }
+        if self.ws.view_tools.curve.pts.len() >= 2 {
+            self.finish_curvature(false);
+        }
+        if self.ws.column.pts.len() >= 4 {
+            self.finish_column();
+        }
+    }
+
     /// The tab in front has nothing in it worth keeping: no file, no
     /// objects, no history.
     pub fn tab_is_blank(&self) -> bool {
@@ -277,6 +300,7 @@ impl Studio {
             && self.ed.doc.shapes.is_empty()
             && self.ed.doc.references.is_empty()
             && !self.images.import_busy()
+            && !self.has_pending_drawing()
             && self.ed.undo.is_empty()
     }
 
@@ -323,6 +347,7 @@ impl Studio {
         swap(&mut self.ed.ignored, &mut t.ignored);
         swap(&mut self.ed.names, &mut t.names);
         swap(&mut self.ed.dirty, &mut t.dirty);
+        swap(&mut self.ed.planner.failed, &mut t.plan_failed);
         swap(&mut self.ed.plan_ms, &mut t.plan_ms);
         swap(&mut self.ed.modified, &mut t.modified);
         swap(&mut self.ed.selected, &mut t.selected);
@@ -353,7 +378,7 @@ impl Studio {
             issues: self.ed.issues.clone(),
             ignored: self.ed.ignored.clone(),
             names: self.ed.names.clone(),
-            dirty: self.ed.dirty,
+            dirty: !self.plan_is_current(),
             plan_ms: self.ed.plan_ms,
             selected: self.ed.selected,
             multi: self.ed.multi.clone(),
@@ -435,15 +460,7 @@ impl Studio {
     fn leave_tab(&mut self) {
         // (Its chat written down while its document is still in front.)
         self.keep_chat();
-        self.finish_typing();
-        // (A path the Pen, Curvature or Column tool is part way through is
-        // kept, in the document it was drawn in; a loop or a drag in hand
-        // is let go.)
-        if !self.ws.view_tools.pen.is_empty() {
-            self.ws.finish_pen(&mut self.ed, false);
-        }
-        self.finish_curvature(false);
-        self.finish_column();
+        self.finish_document_input();
         self.ws.close_rotate_dialog(&mut self.ed);
         self.ws.cancel_drag(&mut self.ed);
         self.after_ws();
@@ -463,7 +480,7 @@ impl Studio {
         self.forget_planned_after();
         self.dock_ui.image_drag = None;
         self.dock_ui.layer_drag = None;
-        self.backing = None;
+        self.ed.drag_preview = None;
         // (A corner being rounded shows in the shapes: put them back.)
         self.cancel_point_drag();
         self.ws.reset_for_document();
@@ -476,7 +493,7 @@ impl Studio {
         }
         // A plan still out on the worker is for this document: plan again
         // when it's back in front.
-        if self.ed.planner.pending {
+        if self.ed.planner.pending || self.ed.plan_cut {
             self.ed.dirty = true;
         }
         self.ed.planner.superseded();
@@ -567,6 +584,7 @@ impl Studio {
                 self.switch_tab(i);
                 return false;
             }
+            self.finish_document_input();
             if self.ed.modified {
                 return false;
             }
@@ -584,6 +602,7 @@ impl Studio {
             return;
         }
         let modified = if i == self.tabs.active {
+            self.finish_document_input();
             self.ed.modified
         } else {
             self.tabs.list[i].modified
@@ -1028,8 +1047,7 @@ impl Studio {
     /// Quit ZigZag (⌘Q, the menu): at once when every document is saved;
     /// otherwise the question comes first (see [`Studio::quit_prompt`]).
     pub fn request_quit(&mut self) {
-        // What's being typed is part of what there is to save.
-        self.finish_typing();
+        self.finish_document_input();
         if self.unsaved_tabs().is_empty() {
             self.quit_now();
         } else {
@@ -1054,7 +1072,7 @@ impl Studio {
         if self.tabs.quit == Quit::Go || self.capture.is_some() {
             return true;
         }
-        self.finish_typing();
+        self.finish_document_input();
         if self.unsaved_tabs().is_empty() {
             return true;
         }
@@ -1063,19 +1081,30 @@ impl Studio {
         false
     }
 
-    /// Save every document with unsaved changes to its file (one that has
-    /// none yet asks where). False as soon as one isn't saved (its Save
-    /// As… was canceled, or it couldn't be written): that one's in front.
-    fn save_all_unsaved(&mut self) -> bool {
+    /// A Save As panel can answer on a later frame. Only resume the
+    /// requested action after its file has actually been written.
+    pub(crate) fn after_save(&mut self, after: AfterSave) {
+        match after {
+            AfterSave::Stay => {}
+            AfterSave::Close => self.discard_tab(self.tabs.active),
+            AfterSave::Quit => self.save_all_and_quit(),
+        }
+    }
+
+    fn save_all_and_quit(&mut self) {
+        self.tabs.quit = Quit::No;
         self.cancel_previews();
         for i in self.unsaved_tabs() {
             self.switch_tab(i);
-            self.run_action(crate::commands::Action::Save);
-            if self.ed.modified {
-                return false;
+            if self.ed.doc.path.is_none() {
+                self.save_as_then(AfterSave::Quit);
+                return;
+            }
+            if !self.save(None) {
+                return;
             }
         }
-        true
+        self.quit_now();
     }
 
     /// Quitting with unsaved changes asks first, as VectorCraft does:
@@ -1156,13 +1185,7 @@ impl Studio {
         match choice {
             Some(Close::Cancel) => self.tabs.quit = Quit::No,
             Some(Close::Discard) => self.quit_now(),
-            Some(Close::Save) => {
-                if self.save_all_unsaved() {
-                    self.quit_now();
-                } else {
-                    self.tabs.quit = Quit::No;
-                }
-            }
+            Some(Close::Save) => self.save_all_and_quit(),
             None => {}
         }
     }
@@ -1214,15 +1237,22 @@ impl Studio {
             }
             Some(Close::Save) => {
                 self.tabs.asking = false;
-                self.run_action(crate::commands::Action::Save);
-                // (Save As… canceled: it stays open.)
-                if !self.ed.modified {
+                if self.ed.doc.path.is_none() {
+                    self.save_as_then(AfterSave::Close);
+                } else if self.save(None) {
                     self.discard_tab(self.tabs.active);
                 }
             }
             None => {}
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AfterSave {
+    Stay,
+    Close,
+    Quit,
 }
 
 enum Close {
@@ -1515,6 +1545,141 @@ mod tests {
         assert_eq!(s.tab_count(), 2);
         assert_eq!(s.active_tab(), 0);
         assert!(s.ed.modified, "kept, not read again from disk");
+    }
+
+    #[test]
+    fn save_as_keeps_undo_and_redo_on_the_new_file() {
+        use zigzag::editor::History;
+        let original = svg_file("undo-copy", "original.svg");
+        let copy = original.with_file_name("copy.svg");
+        let before = std::fs::read(&original).unwrap();
+        let mut s = Studio::with_file(Some(original.clone()), None);
+        s.structural(|d| d.delete(0)).unwrap();
+        assert!(s.save(Some(&copy)));
+        assert!(s.apply_history(History::Undo));
+        assert_eq!(s.ed.doc.path.as_ref(), Some(&copy));
+        assert_eq!(s.ed.doc.name, "copy");
+        assert!(s.save(None));
+        assert_eq!(Document::open(&copy).unwrap().shapes.len(), 2);
+        assert!(s.apply_history(History::Redo));
+        assert!(s.save(None));
+        assert_eq!(Document::open(&copy).unwrap().shapes.len(), 1);
+        assert_eq!(std::fs::read(&original).unwrap(), before);
+    }
+
+    #[test]
+    fn save_as_resumes_close_or_quit_only_on_success() {
+        use crate::file_dialog::Then;
+        let mut s = drawing_a_line();
+        s.finish_document_input();
+        let path = svg_file("resume-close", "copy.svg");
+        let tab = s.session.rec;
+        let close = Then::SaveAs {
+            tab,
+            after: AfterSave::Close,
+        };
+        s.file_chosen(close, None, None);
+        assert!(s.ed.modified, "cancelled");
+        s.file_chosen(close, Some(path.join("invalid.svg")), None);
+        assert!(s.ed.modified, "write failed");
+        s.new_tab();
+        s.file_chosen(close, Some(path.clone()), None);
+        assert_eq!(s.tab_count(), 2, "a different tab is in front");
+        assert_eq!(Document::open(&path).unwrap().shapes.len(), 2);
+        s.switch_tab(0);
+        s.file_chosen(close, Some(path.clone()), None);
+        assert_eq!(s.tab_count(), 1);
+        assert_eq!(Document::open(&path).unwrap().shapes.len(), 1);
+
+        let other = svg_file("resume-quit", "other.svg");
+        let mut s = drawing_a_line();
+        s.new_tab();
+        s.load(&other);
+        s.structural(|d| d.delete(0)).unwrap();
+        s.switch_tab(0);
+        let quit = Then::SaveAs {
+            tab: s.session.rec,
+            after: AfterSave::Quit,
+        };
+        s.file_chosen(quit, None, None);
+        assert_eq!(s.tabs.quit, Quit::No);
+        assert_eq!(s.unsaved_tabs(), [0, 1]);
+        s.file_chosen(quit, Some(path), None);
+        assert_eq!(s.tabs.quit, Quit::Go);
+        assert!(s.unsaved_tabs().is_empty());
+        assert_eq!(Document::open(&other).unwrap().shapes.len(), 1);
+    }
+
+    fn drawing_a_line() -> Studio {
+        use zigzag::{bezier::Anchor, geom::P};
+        let mut s = Studio::with_file(None, None);
+        s.set_tool(crate::app::Tool::Pen);
+        s.ws.view_tools.pen = vec![
+            Anchor::corner(P::new(0.0, 0.0)),
+            Anchor::corner(P::new(50.0, 0.0)),
+        ];
+        s
+    }
+
+    #[test]
+    fn opening_another_file_keeps_the_path_in_progress() {
+        let mut s = drawing_a_line();
+        s.load(&svg_file("drawing", "other.svg"));
+        assert_eq!(s.tab_count(), 2);
+        assert!(s.ws.view_tools.pen.is_empty());
+        s.switch_tab(0);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
+        assert_eq!(s.ed.undo.len(), 1);
+        assert!(s.ed.modified);
+    }
+
+    #[test]
+    fn closing_and_quitting_ask_about_a_path_in_progress() {
+        let mut s = drawing_a_line();
+        s.close_tab(0);
+        assert!(s.tabs.asking);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
+        let mut s = drawing_a_line();
+        assert!(!s.may_close());
+        assert_eq!(s.tabs.quit, Quit::Asking);
+        let mut s = drawing_a_line();
+        s.request_quit();
+        assert_eq!(s.tabs.quit, Quit::Asking);
+    }
+
+    #[test]
+    fn unfinished_curvature_and_column_drawings_get_the_same_close_prompt() {
+        use crate::app::Tool;
+        use zigzag::geom::P;
+        let mut s = Studio::with_file(None, None);
+        s.set_tool(Tool::Curvature);
+        s.ws.view_tools.curve.pts = vec![(P::new(0., 0.), true), (P::new(60., 0.), true)];
+        s.close_tab(0);
+        assert!(s.tabs.asking);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
+
+        let mut s = Studio::with_file(None, None);
+        s.set_tool(Tool::Column);
+        s.ws.column.pts = vec![
+            (P::new(0., 0.), true),
+            (P::new(20., 0.), true),
+            (P::new(0., 60.), true),
+            (P::new(20., 60.), true),
+        ];
+        s.close_tab(0);
+        assert!(s.tabs.asking);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
+    }
+
+    #[test]
+    fn saving_includes_the_path_in_progress_once() {
+        let mut s = drawing_a_line();
+        let path = svg_file("drawing-save", "line.svg");
+        assert!(s.save(Some(&path)));
+        assert_eq!(Document::open(&path).unwrap().shapes.len(), 1);
+        s.load(&path);
+        assert_eq!(s.ed.doc.shapes.len(), 1);
+        assert!(!s.ed.modified);
     }
 
     #[test]

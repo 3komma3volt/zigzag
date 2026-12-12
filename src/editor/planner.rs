@@ -14,8 +14,8 @@
 use crate::checks::{self, Issue};
 use crate::design::{Design, PlanCache, PlanOptions};
 use crate::svg::Shape;
-use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 
 /// A plan slower than this (ms) moves planning to the worker. Under this,
 /// a plan fits in a frame beside drawing it; over it, every edit (each
@@ -65,8 +65,31 @@ pub fn panic_text(e: &Box<dyn std::any::Any + Send>) -> String {
         .unwrap_or_else(|| "internal error".into())
 }
 
+/// While a slow plan runs, keep at most one more document snapshot.
+/// A full channel means the worker already has a notification to read it.
+#[derive(Default)]
+struct LatestJob(Mutex<Option<(u64, Job)>>);
+
+impl LatestJob {
+    fn send(&self, wake: &SyncSender<()>, generation: u64, job: Job) -> bool {
+        *self.0.lock().unwrap() = Some((generation, job));
+        match wake.try_send(()) {
+            Ok(()) | Err(TrySendError::Full(())) => true,
+            Err(TrySendError::Disconnected(())) => {
+                self.take();
+                false
+            }
+        }
+    }
+
+    fn take(&self) -> Option<(u64, Job)> {
+        self.0.lock().unwrap().take()
+    }
+}
+
 pub struct Planner {
-    jobs: Option<Sender<(u64, Job)>>,
+    jobs: Option<SyncSender<()>>,
+    latest: Arc<LatestJob>,
     done: Option<Receiver<(u64, Done)>>,
     /// The generation of the newest request (results from older ones are dropped).
     generation: u64,
@@ -91,6 +114,7 @@ impl Default for Planner {
     fn default() -> Self {
         Planner {
             jobs: None,
+            latest: Arc::default(),
             done: None,
             generation: 0,
             pending: false,
@@ -118,6 +142,7 @@ impl Planner {
         self.generation += 1;
         self.pending = true;
         self.held = Some(until);
+        self.latest.take();
     }
 
     /// A held plan is to be asked for at the next chance, not after a pause.
@@ -133,18 +158,16 @@ impl Planner {
     }
 
     fn start(&mut self, wake: Wake) {
-        let (job_tx, job_rx) = mpsc::channel::<(u64, Job)>();
+        let (job_tx, job_rx) = mpsc::sync_channel::<()>(1);
+        let latest = self.latest.clone();
         let (done_tx, done_rx) = mpsc::channel::<(u64, Done)>();
         std::thread::Builder::new()
             .name("stitch-planner".into())
             .spawn(move || {
                 let mut cache = PlanCache::default();
-                while let Ok(mut job) = job_rx.recv() {
-                    // Only the newest request is worth planning.
-                    while let Ok(newer) = job_rx.try_recv() {
-                        job = newer;
-                    }
-                    let (generation, job) = job;
+                while job_rx.recv().is_ok() {
+                    // Superseded jobs can leave a notification behind.
+                    let Some((generation, job)) = latest.take() else { continue };
                     let t = std::time::Instant::now();
                     let result = crate::design::caught(|| {
                         let design =
@@ -177,7 +200,7 @@ impl Planner {
         let sent = self
             .jobs
             .as_ref()
-            .is_some_and(|tx| tx.send((self.generation, job)).is_ok());
+            .is_some_and(|tx| self.latest.send(tx, self.generation, job));
         if sent {
             self.pending = true;
         } else {
@@ -204,6 +227,7 @@ impl Planner {
         if gone {
             self.jobs = None;
             self.done = None;
+            self.latest.take();
             let was_pending = std::mem::take(&mut self.pending);
             return Taken::WorkerGone { was_pending };
         }
@@ -245,6 +269,7 @@ impl Planner {
         self.generation += 1;
         self.pending = false;
         self.held = None;
+        self.latest.take();
     }
 }
 
@@ -286,6 +311,34 @@ mod tests {
         assert!(design.stitch_count() > 0);
         assert!(!planner.pending);
         assert_eq!(woken.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn edits_replace_the_queued_snapshot_without_waiting_for_the_worker() {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let mut planner = Planner { jobs: Some(tx), ..Planner::default() };
+        let send = |p: &mut Planner, n: usize| {
+            let job = Job {
+                name: n.to_string(),
+                shapes: vec![],
+                opt: PlanOptions::default(),
+                hoop: (100.0, 100.0),
+                cloth: [255; 3],
+            };
+            p.send(job, || unreachable!())
+        };
+        for n in 1..=100 {
+            assert!(send(&mut planner, n));
+        }
+        assert_eq!(rx.try_recv(), Ok(()));
+        assert_eq!(planner.latest.take().unwrap().1.name, "100");
+        assert!(rx.try_recv().is_err());
+        assert!(send(&mut planner, 101));
+        planner.superseded();
+        assert!(planner.latest.take().is_none());
+        drop(rx);
+        assert!(!send(&mut planner, 102));
+        assert!(planner.latest.take().is_none());
     }
 
     #[test]

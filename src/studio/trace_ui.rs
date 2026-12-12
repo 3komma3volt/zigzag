@@ -91,6 +91,8 @@ pub struct TraceUi {
     show_original: bool,
     /// The options of the trace running now, and how far the request count is.
     running: Option<(u64, Receiver<Done>)>,
+    /// When it started (the window's clock, in seconds).
+    started: f64,
     /// What sewing the traced shapes comes to, worked out after the trace
     /// (a plan takes longer): thread changes and trims, for request `n`.
     counting: Option<Receiver<(u64, (usize, usize))>>,
@@ -117,6 +119,23 @@ impl TraceUi {
 }
 
 const PREVIEW: Vec2 = Vec2::new(380.0, 300.0);
+
+/// How long (in seconds) a new preview is worked on, with the last one
+/// still showing, before the window says so: a quick one just appears, and
+/// nothing flashes while a bar is dragged.
+const SAY_AFTER: f64 = 0.3;
+
+/// The pill in the middle of the picture while it's worked on: a spinner
+/// and what's being done. In colors of its own, as it lies on cloth of any
+/// color (in the theme's, it was white on white cloth in dark mode).
+fn working(painter: &egui::Painter, at: egui::Pos2, label: &str, time: f64) {
+    let galley = painter.layout_no_wrap(label.to_string(), egui::FontId::proportional(12.0), Color32::WHITE);
+    let size = Vec2::new(galley.size().x + 44.0, 28.0);
+    let r = egui::Rect::from_center_size(at, size);
+    painter.rect_filled(r, size.y / 2.0, Color32::from_black_alpha(190));
+    crate::agent::spinner(painter, egui::pos2(r.left() + 17.0, at.y), 5.5, Color32::WHITE, time);
+    painter.galley(egui::pos2(r.left() + 30.0, at.y - galley.size().y / 2.0), galley, Color32::WHITE);
+}
 
 /// Of `n` thread colors, how many swatches the row under the picture
 /// shows, and how many more it says there are ("+87"): as many as fit in
@@ -430,6 +449,7 @@ impl Studio {
             original: None,
             show_original: false,
             running: None,
+            started: 0.0,
             counting: None,
             counts: None,
             asked: 0,
@@ -553,6 +573,7 @@ impl Studio {
             }
         });
         t.running = Some((n, rx));
+        t.started = ctx.input(|i| i.time);
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 
@@ -645,7 +666,10 @@ impl Studio {
                             _ => cloth,
                         };
                         ui.painter().rect_filled(r, 6.0, Color32::from_rgb(cloth[0], cloth[1], cloth[2]));
-                        let tex = if t.show_original { t.original.as_ref() } else { t.preview.as_ref() };
+                        // (Nothing made of it yet: the picture itself, faint, rather
+                        // than bare cloth for the seconds a big one takes.)
+                        let first = busy && !t.show_original && t.preview.is_none();
+                        let tex = if t.show_original || first { t.original.as_ref() } else { t.preview.as_ref() };
                         if let Some(tex) = tex {
                             let size = tex.size_vec2();
                             let s = (PREVIEW.x / size.x).min(PREVIEW.y / size.y);
@@ -654,14 +678,15 @@ impl Studio {
                                 tex.id(),
                                 img,
                                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                                Color32::WHITE,
+                                if first { Color32::from_white_alpha(90) } else { Color32::WHITE },
                             );
                         }
-                        if busy && !t.show_original {
+                        let time = ui.input(|i| i.time);
+                        if busy && !t.show_original && (first || time - t.started >= SAY_AFTER) {
                             // (Painted, not put: put there, the rows under the
                             // picture went up under it, and the window with them.)
-                            egui::Spinner::new()
-                                .paint_at(ui, egui::Rect::from_center_size(r.center(), Vec2::splat(24.0)));
+                            let doing = if t.mode == Mode::Photo { tr("Stitching the preview…") } else { tr("Tracing…") };
+                            working(ui.painter(), r.center(), doing, time);
                         }
                         ui.add_space(space::S);
                         let line = match &t.result {
@@ -1120,6 +1145,60 @@ mod tests {
                 );
             }
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_trace_shows_the_picture_and_that_its_being_traced() {
+        // (It was bare cloth, with a spinner in the theme's text color:
+        // white on white in dark mode.)
+        fn texts(s: &egui::Shape, out: &mut Vec<String>) {
+            match s {
+                egui::Shape::Text(t) if t.fallback_color == Color32::WHITE => out.push(t.galley.text().to_string()),
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, out)),
+                _ => {}
+            }
+        }
+        let pill = |h: &Harness<'_, Studio>, what: &str| {
+            let mut all = vec![];
+            h.output().shapes.iter().for_each(|s| texts(&s.shape, &mut all));
+            all.iter().any(|t| t == what)
+        };
+        let draws = |h: &Harness<'_, Studio>, id: egui::TextureId| {
+            h.output().shapes.iter().any(|s| s.shape.texture_id() == id)
+        };
+        let dir = std::env::temp_dir().join(format!("tl-trace-first-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = logo_png(&dir);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        open(&mut h, &png, Target::Open);
+        wait_for_trace(&mut h);
+        h.run_steps(1);
+        let original = h.state().trace.as_ref().unwrap().original.as_ref().unwrap().id();
+        assert!(!pill(&h, "Tracing…") && !draws(&h, original), "traced: just the trace");
+
+        // A trace that doesn't end, as the first is: nothing made yet.
+        let (_tx, rx) = channel();
+        let now = h.ctx.input(|i| i.time);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        let made = (t.preview.take(), t.result.take());
+        t.running = Some((t.asked, rx));
+        t.started = now;
+        h.run_steps(1);
+        assert!(pill(&h, "Tracing…") && draws(&h, original), "at once, over the picture");
+
+        // With the last trace to show, that stays, and it's said only
+        // once it has taken a moment.
+        let t = h.state_mut().trace.as_mut().unwrap();
+        (t.preview, t.result) = made;
+        t.started = now + 1000.0;
+        h.run_steps(1);
+        assert!(!pill(&h, "Tracing…") && !draws(&h, original), "a quick one just appears");
+        h.state_mut().trace.as_mut().unwrap().started = now - SAY_AFTER;
+        h.run_steps(1);
+        assert!(pill(&h, "Tracing…") && !draws(&h, original), "a slow one says so");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

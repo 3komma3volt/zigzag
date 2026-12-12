@@ -92,6 +92,18 @@ impl Studio {
                 moved = true;
             }
             if moved {
+                // The temporary midpoint of a straight direction becomes a
+                // smooth point when nudged, just as when dragged.
+                if self.ws.path_edit.middle.is_some()
+                    && let LineSlot::At(n) = self.ws.path_edit.line
+                    && self.ws.path_edit.selected.as_slice() == [(n, 1)]
+                    && let Some(sp) = path.get_mut(n)
+                    && let [a, m, b] = sp.anchors.as_slice()
+                {
+                    *sp = zigzag::bezier::curvature_spline(
+                        &[(a.p, false), (m.p, false), (b.p, false)], false,
+                    );
+                }
                 self.commit_path(path, tr("Nudged points."));
                 return true;
             }

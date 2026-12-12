@@ -17,6 +17,8 @@ pub mod edited;
 pub mod editor;
 pub mod formats;
 pub mod geom;
+#[cfg(any(target_arch = "wasm32", test))]
+mod hypot;
 pub mod i18n;
 pub mod limits;
 pub mod machine;

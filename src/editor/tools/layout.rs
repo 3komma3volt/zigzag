@@ -125,6 +125,7 @@ pub struct Drag {
     /// each one's element (a shape's outline goes where the shape goes,
     /// selected with it or not).
     pub carried: Vec<usize>,
+    pub(super) in_carried: Vec<bool>,
     /// The plan on show has been split so that what's carried is in
     /// blocks of its own (see `update_drag`).
     pub split: bool,
@@ -394,27 +395,13 @@ impl Workspace {
             },
             None => DragMode::Move,
         };
-        // Smart guide targets: every other object, and the hoop (its edges
-        // and center lines).
-        let (hw, hh) = ed.doc.settings.hoop;
-        let mut targets = vec![Bounds {
-            min: P::new(-hw * 5.0, -hh * 5.0),
-            max: P::new(hw * 5.0, hh * 5.0),
-        }];
-        let mut in_sel = vec![false; ed.doc.shapes.len()];
+        let mut in_carried = vec![false; ed.doc.shapes.len()];
         for &i in &indices {
-            if let Some(slot) = in_sel.get_mut(i) {
+            if let Some(slot) = in_carried.get_mut(i) {
                 *slot = true;
             }
         }
-        targets.extend(
-            (0..ed.doc.shapes.len())
-                .filter(|&i| !in_sel[i])
-                .map(|i| self.art_bounds(ed, &[i]))
-                .filter(|t| !t.is_empty()),
-        );
         let mut carried = indices.clone();
-        let mut in_carried = in_sel;
         let ids: std::collections::HashSet<&str> = indices
             .iter()
             .map(|&i| ed.doc.shapes[i].id.as_str())
@@ -428,6 +415,25 @@ impl Workspace {
                 }
             }
         }
+        // Snap to the hoop and stationary artwork. An unselected outline
+        // moves with its fill, so snapping to it would pin small drags.
+        let mut targets = Vec::new();
+        if !matches!(mode, DragMode::Rotate { .. }) {
+            let (hw, hh) = ed.doc.settings.hoop;
+            targets.push(Bounds {
+                min: P::new(-hw * 5.0, -hh * 5.0),
+                max: P::new(hw * 5.0, hh * 5.0),
+            });
+            targets.extend(
+                ed.doc
+                    .shapes
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, s)| !in_carried[*i] && !s.params.hidden())
+                    .map(|(i, _)| self.art_bounds(ed, &[i]))
+                    .filter(|t| !t.is_empty()),
+            );
+        }
         self.drag = Some(Drag {
             mode,
             start: p,
@@ -435,6 +441,7 @@ impl Workspace {
             indices,
             images,
             carried,
+            in_carried,
             split: false,
             m: IDENTITY,
             bounds: b,
@@ -610,6 +617,7 @@ impl Workspace {
         }
         drag.m = m;
         drag.guides = guides;
+        let was_copy = drag.copy;
         drag.copy = drag.images.is_empty()
             && mods.alt
             && (matches!(drag.mode, DragMode::Move) || drag.tool);
@@ -617,14 +625,19 @@ impl Workspace {
         // are rewritten, from the document as it was when the gesture
         // began); the stitches are drawn through the transform (see
         // `DrawOptions::moving`) and planned once, when the gesture ends.
-        ed.doc
-            .preview_transform_from(&drag.base, &drag.indices, m);
+        if ed.doc.rev() == drag.base.rev() && ed.doc.shapes.len() == drag.base.shapes.len() {
+            ed.doc
+                .preview_parts_from(&drag.base, drag.carried.iter().copied(), m);
+        } else {
+            ed.doc.preview_transform_from(&drag.base, &drag.indices, m);
+        }
         // The stitches of what's carried are drawn through the transform a
         // block at a time: any that share a block with stitches staying
         // put (one thread, sewn one after another) get blocks of their own
         // on show, or they'd stay where they were until the drop. (In the
         // Shapes view no stitches show.)
-        if !drag.indices.is_empty() && !drag.split && m != IDENTITY && !shapes {
+        let first_move = !drag.split;
+        if !drag.indices.is_empty() && first_move && m != IDENTITY && !shapes {
             drag.split = true;
             if ed.design.per_shape.len() == ed.doc.shapes.len() {
                 let removed = !ed.plan_cut && !ed.planner.pending && !ed.dirty
@@ -636,12 +649,35 @@ impl Workspace {
                 }
             }
         }
+        // Restore stitches on the first moving frame, even when the final
+        // routing runs on the worker. Subsequent frames only change the matrix.
+        if drag.split
+            && !drag.copy
+            && (first_move || (was_copy && ed.drag_preview.is_none()))
+            && drag.base.settings.remove_overlaps
+            && (drag.carried.len() < drag.base.shapes.len() || ed.drag_preview.is_some())
+        {
+            if ed.drag_preview.is_some() {
+                // Invalidate the previous preview's meshes on a quick re-grab.
+                ed.replans += 1;
+            }
+            ed.drag_preview = crate::design::caught(|| {
+                ed.design.preview_lift(
+                    &drag.base.shapes,
+                    &drag.in_carried,
+                    &drag.base.plan_options(),
+                    ed.drag_preview.as_ref(),
+                )
+            })
+            .unwrap_or_default();
+        }
     }
 
     /// Cancel a move / scale / rotate gesture in progress, putting the
     /// document back as it was before the gesture began.
     pub fn cancel_drag(&mut self, ed: &mut Editor) {
         if let Some(drag) = self.drag.take() {
+            ed.drag_preview = None;
             ed.doc = drag.base;
             if drag.split {
                 ed.dirty = true;
@@ -661,6 +697,9 @@ impl Workspace {
             && (drag.m[3] - 1.0).abs() < 1e-3
             && drag.m[1].abs() < 1e-3
             && drag.m[2].abs() < 1e-3;
+        if drag.copy || tiny {
+            ed.drag_preview = None;
+        }
         if drag.copy && drag.tool {
             // The Rotate tool with Option held: the original stays, a
             // turned copy lands.

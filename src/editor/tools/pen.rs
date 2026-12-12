@@ -683,19 +683,33 @@ impl Workspace {
         self.commit_path(ed, path, what);
     }
 
+    // An open path being continued is still that path, not a new satin.
+    fn drawing_satin(&self) -> bool {
+        self.view_tools.pen_mode == PenMode::Satin && self.view_tools.pen_continue.is_none()
+    }
+
+    /// Can ending the current path produce an object? Saving a document
+    /// should leave an incomplete outline in the tool.
+    pub fn can_finish_pen(&self, closed: bool) -> bool {
+        let pts = &self.view_tools.pen;
+        let ring = closed || self.drawing_satin();
+        pts.len() >= 2 && (!ring || pts.len() >= 3 || pts.iter().any(|a| a.has_handles()))
+    }
+
     /// End the path being drawn: a new object, or (when continuing) the
     /// selected path, extended.
     pub fn finish_pen(&mut self, ed: &mut Editor, closed: bool) {
-        let satin = self.view_tools.pen_mode == PenMode::Satin;
+        let satin = self.drawing_satin();
+        let ready = self.can_finish_pen(closed);
+        let closing = closed;
         let closed = closed || satin;
         let pts = std::mem::take(&mut self.view_tools.pen);
         self.view_tools.pen_press = None;
         let cont = self.view_tools.pen_continue.take();
-        let curved = pts.iter().any(|a| a.has_handles());
-        let need = if closed && !curved { 3 } else { 2 };
-        if pts.len() < need {
-            if !closed {
-                // Nothing worth keeping: a single click.
+        if !ready {
+            if !closing {
+                // Nothing worth keeping: a single click, or too few points
+                // to be a satin's outline.
                 return;
             }
             self.view_tools.pen = pts;

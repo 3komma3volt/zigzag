@@ -324,6 +324,14 @@ msgid "Sew Appliqué Steps Together"
 msgstr "アップリケの工程をまとめて縫う"
 
 #: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "すべての布を一度に"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "1枚ずつ"
+
+#: src/studio/commands.rs
 msgid "Use as Motif"
 msgstr "モチーフとして使用"
 
@@ -2095,8 +2103,8 @@ msgid "Sewn as a fill, not satin"
 msgstr "サテン縫いではなく塗りつぶし縫いで処理"
 
 #: src/checks.rs
-msgid "Invalid satin guides; using automatic satin"
-msgstr "サテンガイドが無効です。自動サテンを使用します"
+msgid "Some satin guides aren't used"
+msgstr "使われていないサテンガイドがあります"
 
 #: src/cloud/designs.rs
 msgid "Recent"
@@ -2887,13 +2895,17 @@ msgstr "オブジェクトをクリックして回転"
 msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
 msgstr "クリックで基準点を設定 · ドラッグで回転 · Shift：45° 単位 · Option：コピー · Option-クリックで正確な角度"
 
-#: src/editor/tools/satin_guides.rs src/studio/sew.rs
-msgid "Start"
-msgstr "スタート"
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "ここには線を置く余裕がありません。サテンを横切るようにドラッグして方向を設定してください。"
 
-#: src/editor/tools/satin_guides.rs src/studio/dock.rs
-msgid "End"
-msgstr "終点"
+#: src/editor/tools/satin_guides.rs
+msgid "A division goes through the shape, from one side to the other."
+msgstr "分割線は、形の片側から反対側まで横切るように引きます。"
+
+#: src/editor/tools/select.rs
+msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
+msgstr "黄色い線の点をドラッグするとステッチの向きが変わります。サテンを横切るようにドラッグすると線を追加できます。"
 
 #: src/editor/tools/select.rs
 msgid "Drag a point of the line to bend it, or an end to turn it."
@@ -3550,16 +3562,16 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter で送信 · Shift-Enter で改行"
 
 #: src/studio/agent.rs
-msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
-msgstr "ティーチングモード：エージェントが代わりに作業するだけでなく、ウィンドウ上で手順を一つずつ実演します"
+msgid "Teaching mode shows each step in this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "ティーチングモードでは、このデザインで手順を一つずつ実演します。元のデザインを変更したくない場合は、コピーで練習したいと伝えてください。"
 
 #: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "注釈：カンバスをクリックしてエージェント向けのコメントを留めるか、範囲をドラッグで囲みます（N）"
 
 #: src/studio/agent.rs
-msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
-msgstr "ティーチングモードがオンです。やりたいことを伝えると、エージェントが手順を実演します。"
+msgid "Teaching mode is on. Lesson steps edit this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "ティーチングモードがオンです。レッスンの各手順でこのデザインが変更されます。元のデザインを変更したくない場合は、コピーで練習したいと伝えてください。"
 
 #: src/studio/agent.rs
 msgid "Teaching mode is off."
@@ -3582,8 +3594,8 @@ msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "オフになっています（設定、または --no-mcp で起動）"
 
 #: src/studio/agent.rs
-msgid "The teacher answers from here: it shows how, and changes nothing itself."
-msgstr "ここからは先生が答えます。やり方を見せるだけで、自分では何も変更しません。"
+msgid "The teacher answers from here. Lesson steps edit this design unless you use Split to practice on a copy."
+msgstr "ここからは先生が答えます。「分割」を使ってコピーで練習しない限り、レッスンの各手順でこのデザインが変更されます。"
 
 #: src/studio/agent.rs
 msgid "The work agent answers from here."
@@ -4008,8 +4020,8 @@ msgid "Drag near the outline to add a line. Drag its handles to edit."
 msgstr "輪郭の近くをドラッグして線を追加します。ハンドルをドラッグして編集します。"
 
 #: src/studio/app.rs
-msgid "Drag across the satin to set its stitch direction. Drag its handles to edit."
-msgstr "サテンを横切るようにドラッグして縫い目の方向を設定します。ハンドルをドラッグして編集します。"
+msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
+msgstr "サテンをクリックして線を追加 · 端をドラッグして回転、中央をドラッグして移動 · Escで終了"
 
 #: src/studio/app.rs
 msgid "Drag across the fill to set its stitch direction · Click the line to add a point, drag a point to bend it · Shift: 15° steps · Esc to finish"
@@ -4030,6 +4042,15 @@ msgstr "ダブルクリックでステッチ方向を編集"
 #: src/studio/app.rs
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} が「{document}」のチャットからここで作業しています。"
+
+#: src/studio/app.rs
+msgid "Not all of these lines are used yet. {reason}"
+msgstr "まだ使われていない線があります。{reason}"
+
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgstr[0] "{n} 個の工程をまとめて縫います：すべての配置線、停止、各仮止めのあとに停止、最後にすべてのカバー。停止ごとに布を1枚ずつ置いてください。"
 
 #: src/studio/applique_steps.rs
 msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
@@ -4254,6 +4275,14 @@ msgstr "制限を {file} に書き出しました。"
 msgid "Couldn't write {file}: {error}."
 msgstr "{file} を書き込めませんでした：{error}。"
 
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Virtual Divisions"
+msgstr "仮想分割"
+
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Stitch Direction"
+msgstr "ステッチ方向"
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "レイヤーを表示/非表示"
@@ -4331,19 +4360,11 @@ msgctxt "tool"
 msgid "Rotate"
 msgstr "回転"
 
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Virtual Divisions"
-msgstr "仮想分割"
-
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Stitch Direction"
-msgstr "ステッチ方向"
-
 #: src/studio/chrome.rs
 msgid "Thread Color: several"
 msgstr "糸の色：複数"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach/drawing.rs
 msgid "Thread Color"
 msgstr "糸の色"
 
@@ -5450,6 +5471,39 @@ msgstr "画像のどこまでを背景とみなすか。背景が完全な無地
 msgid "Longest stitch along the motif"
 msgstr "モチーフに沿った最長の針目"
 
+#: src/studio/dock.rs src/studio/lettering.rs
+msgid "Direction"
+msgstr "方向"
+
+#: src/studio/dock.rs
+msgid "Add Line"
+msgstr "線を追加"
+
+#: src/studio/dock.rs
+msgid "Add a direction in the widest gap. Drag an end to tilt the line or its middle to move it."
+msgstr "いちばん広く空いている所に方向の線を追加します。端をドラッグすると傾き、中央をドラッグすると移動します。"
+
+#: src/studio/dock.rs
+msgid "Click the satin to place a line or drag across it to set the angle (G)"
+msgstr "サテンをクリックして線を置くか、横切るようにドラッグして角度を設定（G）"
+
+#: src/studio/dock.rs
+msgid "Clear All"
+msgstr "すべて消去"
+
+#: src/studio/dock.rs
+msgid "Remove both directions and virtual divisions from this satin"
+msgstr "このサテンから方向と仮想分割の両方を取り除きます"
+
+#: src/studio/dock.rs
+msgid "Restore automatic stitch directions"
+msgstr "ステッチ方向を自動に戻します"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} line"
+msgid_plural "{n} lines"
+msgstr[0] "{n} 本の線"
+
 #: src/studio/dock.rs
 msgid "Shape"
 msgstr "形状"
@@ -5732,6 +5786,10 @@ msgid "Start"
 msgstr "始点"
 
 #: src/studio/dock.rs
+msgid "End"
+msgstr "終点"
+
+#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "始点と終点をプランナーに任せます"
 
@@ -5951,6 +6009,10 @@ msgstr "途中で止まりました"
 msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "{n} 個のファイルを {file} に書き出しました"
+
+#: src/studio/export_all.rs
+msgid "Skipped {formats}. See README.txt for format limits."
+msgstr "{formats} をスキップしました。形式ごとの制限については README.txt をご覧ください。"
 
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
@@ -6469,6 +6531,14 @@ msgid "How far apart letters may be and still be joined"
 msgstr "つなぐ文字どうしの最大の間隔"
 
 #: src/studio/lettering.rs
+msgid "By Letter"
+msgstr "文字ごと"
+
+#: src/studio/lettering.rs
+msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
+msgstr "文字をそれぞれ独立した形にし、横切る黄色い線でステッチ方向を決められるようにします。その後は文字を打ち直せません。取り消すとテキストに戻ります。"
+
+#: src/studio/lettering.rs
 msgid "Kern"
 msgstr "カーニング"
 
@@ -6567,13 +6637,17 @@ msgid "Couldn't convert to text: {error}"
 msgstr "テキストに変換できませんでした：{error}"
 
 #: src/studio/lettering.rs
-msgid "Outlines made: {n} object can be edited point by point now, not as text."
-msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
-msgstr[0] "アウトラインを作成しました：{n} 個のオブジェクトは、テキストとしてではなくポイント単位で編集できます。"
+msgid "Each letter is a shape now. Drag the yellow line to turn its stitches, or draw one across it; pick the next letter in Layers."
+msgstr "文字がそれぞれ形になりました。黄色い線をドラッグしてステッチの向きを変えるか、横切る線を描きます。次の文字はレイヤーで選びます。"
 
 #: src/studio/lettering.rs
 msgid "Couldn't create outlines: {error}"
 msgstr "アウトラインを作成できませんでした：{error}"
+
+#: src/studio/lettering.rs
+msgid "Outlines made: {n} object can be edited point by point now, not as text."
+msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
+msgstr[0] "アウトラインを作成しました：{n} 個のオブジェクトは、テキストとしてではなくポイント単位で編集できます。"
 
 #: src/studio/lettering.rs
 msgid "Couldn't change the text: {error}"
@@ -6686,6 +6760,10 @@ msgstr "クラウド：{why}"
 #: src/studio/library.rs
 msgid "{file} was saved again while it went up: save it once more to put that in the cloud too."
 msgstr "{file} はアップロード中にもう一度保存されました。それもクラウドに入れるには、もう一度保存してください。"
+
+#: src/studio/library.rs
+msgid "the stitches couldn't be planned"
+msgstr "ステッチを計算できませんでした"
 
 #: src/studio/library.rs
 msgid "Saved to the cloud, but not all of it: {why}"
@@ -7435,7 +7513,7 @@ msgstr "{total} 件中 {n} 件を書き出しました"
 msgid "Names (CSV or text)"
 msgstr "名前（CSV またはテキスト）"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Stitching the preview…"
 msgstr "プレビューを縫っています…"
 
@@ -7810,6 +7888,10 @@ msgstr "コピー（変形したコピーを作成）"
 #: src/studio/rotate.rs
 msgid "Preview"
 msgstr "プレビュー"
+
+#: src/studio/satin_guides.rs
+msgid "No room for another line here. Drag across the satin to set a direction."
+msgstr "ここにはもう線を置く余裕がありません。サテンを横切るようにドラッグして方向を設定してください。"
 
 #: src/studio/session.rs
 msgid "your {n} document"
@@ -8567,6 +8649,22 @@ msgstr "Skitch に接続"
 msgid "Turn the machine on."
 msgstr "ミシンの電源を入れてください。"
 
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "There's nothing to sew yet."
+msgstr "まだ縫うものがありません。"
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for this machine: it sews up to {size}."
+msgstr "このミシンには大きすぎます：縫えるのは {size} までです。"
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for the hoop."
+msgstr "枠に対して大きすぎます。"
+
+#: src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "一部が枠の外にあります：中に移動するか、「中央」を選んでください。"
+
 #: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Sending…"
 msgstr "送信中…"
@@ -8574,18 +8672,6 @@ msgstr "送信中…"
 #: src/studio/sew.rs
 msgid "Send the design"
 msgstr "デザインを送信"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for this machine: it sews up to {size}."
-msgstr "このミシンには大きすぎます：縫えるのは {size} までです。"
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "一部が枠の外にあります：中に移動するか、「中央」を選んでください。"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "枠に対して大きすぎます。"
 
 #: src/studio/sew.rs
 msgid "Placement"
@@ -8703,6 +8789,10 @@ msgstr "再開"
 #: src/studio/sew.rs
 msgid "Sew Again"
 msgstr "もう一度縫う"
+
+#: src/studio/sew.rs
+msgid "Start"
+msgstr "スタート"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -9808,6 +9898,10 @@ msgstr "アウトライン：オン（クリックで段を開きます）"
 msgid "Move Task Bar"
 msgstr "タスクバーを移動"
 
+#: src/studio/teach/drawing.rs
+msgid "Zoom in to place the points accurately."
+msgstr "点を正確に置けるように拡大します。"
+
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"
 msgstr "レッスン"
@@ -10282,23 +10376,18 @@ msgid "Traced"
 msgstr "トレース結果"
 
 #: src/studio/trace_ui.rs
+msgid "Tracing…"
+msgstr "トレース中…"
+
+#: src/studio/trace_ui.rs
 msgid "{n} shape"
 msgid_plural "{n} shapes"
 msgstr[0] "{n} 個のシェイプ"
 
 #: src/studio/trace_ui.rs
-msgid "{n} line"
-msgid_plural "{n} lines"
-msgstr[0] "{n} 本の線"
-
-#: src/studio/trace_ui.rs
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "糸替え {n} 回"
-
-#: src/studio/trace_ui.rs
-msgid "Tracing…"
-msgstr "トレース中…"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
@@ -10887,10 +10976,6 @@ msgstr "先に送信先のミシンを選択してください。"
 #: src/studio/wlan.rs
 msgid "This machine's file isn't known: set it in Settings › Machines."
 msgstr "このミシンのファイル形式が不明です：設定 › ミシン で設定してください。"
-
-#: src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "まだ縫うものがありません。"
 
 #: src/studio/wlan.rs
 msgid "This document's machine isn't one ZigZag sends to over Wi-Fi or by USB (choose one in the Document panel, or set the file it reads in Settings › Machines)."

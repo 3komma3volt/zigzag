@@ -324,6 +324,14 @@ msgid "Sew Appliqué Steps Together"
 msgstr "一起绣贴布绣步骤"
 
 #: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "所有布料一次放好"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "一次一块"
+
+#: src/studio/commands.rs
 msgid "Use as Motif"
 msgstr "用作花纹"
 
@@ -2095,8 +2103,8 @@ msgid "Sewn as a fill, not satin"
 msgstr "使用填充针迹代替缎面针迹"
 
 #: src/checks.rs
-msgid "Invalid satin guides; using automatic satin"
-msgstr "缎面引导线无效，已改用自动缎面针迹"
+msgid "Some satin guides aren't used"
+msgstr "部分缎纹引导线未被使用"
 
 #: src/cloud/designs.rs
 msgid "Recent"
@@ -2887,13 +2895,17 @@ msgstr "点按一个对象以旋转它"
 msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
 msgstr "点按设定参考点 · 拖移以旋转 · Shift：45° 步进 · Option：拷贝 · 按住 Option 点按可输入精确角度"
 
-#: src/editor/tools/satin_guides.rs src/studio/sew.rs
-msgid "Start"
-msgstr "开始"
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "这里没有放线的空间。横跨缎面拖动可设置方向。"
 
-#: src/editor/tools/satin_guides.rs src/studio/dock.rs
-msgid "End"
-msgstr "终点"
+#: src/editor/tools/satin_guides.rs
+msgid "A division goes through the shape, from one side to the other."
+msgstr "分割线要穿过形状，从一侧到另一侧。"
+
+#: src/editor/tools/select.rs
+msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
+msgstr "拖动黄线上的点可转动针迹。横跨缎面拖动可添加一条线。"
 
 #: src/editor/tools/select.rs
 msgid "Drag a point of the line to bend it, or an end to turn it."
@@ -3550,16 +3562,16 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "按 Return 发送 · Shift-Return 换行"
 
 #: src/studio/agent.rs
-msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
-msgstr "教学模式：智能体在窗口中一步一步演示做法，而不只是替你完成"
+msgid "Teaching mode shows each step in this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "教学模式会在此设计中逐步演示。要保留原稿不变，请提出在副本上练习。"
 
 #: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "批注：点按画布为智能体钉一条批注，或拖一个框圈出区域（N）"
 
 #: src/studio/agent.rs
-msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
-msgstr "教学模式已开启：提出需求，智能体会演示做法。"
+msgid "Teaching mode is on. Lesson steps edit this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "教学模式已开启。课程中的每一步都会修改此设计。要保留原稿不变，请提出在副本上练习。"
 
 #: src/studio/agent.rs
 msgid "Teaching mode is off."
@@ -3582,8 +3594,8 @@ msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "已关闭（在“设置”中，或以 --no-mcp 启动）"
 
 #: src/studio/agent.rs
-msgid "The teacher answers from here: it shows how, and changes nothing itself."
-msgstr "从这里开始由老师回答：它只演示做法，自己不做任何更改。"
+msgid "The teacher answers from here. Lesson steps edit this design unless you use Split to practice on a copy."
+msgstr "从这里开始由老师回答。除非使用“分屏”在副本上练习，否则课程中的每一步都会修改此设计。"
 
 #: src/studio/agent.rs
 msgid "The work agent answers from here."
@@ -4008,8 +4020,8 @@ msgid "Drag near the outline to add a line. Drag its handles to edit."
 msgstr "在轮廓附近拖动以添加线条。拖动控制点进行编辑。"
 
 #: src/studio/app.rs
-msgid "Drag across the satin to set its stitch direction. Drag its handles to edit."
-msgstr "横跨缎面拖动以设置针迹方向。拖动控制柄可编辑。"
+msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
+msgstr "点按缎面添加一条线 · 拖动一端可转动，拖动中间可移动 · Esc 结束"
 
 #: src/studio/app.rs
 msgid "Drag across the fill to set its stitch direction · Click the line to add a point, drag a point to bend it · Shift: 15° steps · Esc to finish"
@@ -4030,6 +4042,15 @@ msgstr "双击以编辑针迹方向"
 #: src/studio/app.rs
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} 正在这里工作，来自“{document}”中的对话。"
+
+#: src/studio/app.rs
+msgid "Not all of these lines are used yet. {reason}"
+msgstr "这些线还没有全部被使用。{reason}"
+
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgstr[0] "一起绣 {n} 个步骤：所有定位线，停止，然后每条固定线后停止，然后所有包边。每次停止时放上一块布料。"
 
 #: src/studio/applique_steps.rs
 msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
@@ -4254,6 +4275,14 @@ msgstr "已将限制导出到 {file}。"
 msgid "Couldn't write {file}: {error}."
 msgstr "无法写入 {file}：{error}。"
 
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Virtual Divisions"
+msgstr "虚拟分区"
+
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Stitch Direction"
+msgstr "针迹方向"
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "显示或隐藏图层"
@@ -4331,19 +4360,11 @@ msgctxt "tool"
 msgid "Rotate"
 msgstr "旋转"
 
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Virtual Divisions"
-msgstr "虚拟分区"
-
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Stitch Direction"
-msgstr "针迹方向"
-
 #: src/studio/chrome.rs
 msgid "Thread Color: several"
 msgstr "绣线颜色：多种"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach/drawing.rs
 msgid "Thread Color"
 msgstr "绣线颜色"
 
@@ -5450,6 +5471,39 @@ msgstr "图片中多少算作背景：背景不够纯净时调高"
 msgid "Longest stitch along the motif"
 msgstr "沿花纹的最长针迹"
 
+#: src/studio/dock.rs src/studio/lettering.rs
+msgid "Direction"
+msgstr "方向"
+
+#: src/studio/dock.rs
+msgid "Add Line"
+msgstr "添加线"
+
+#: src/studio/dock.rs
+msgid "Add a direction in the widest gap. Drag an end to tilt the line or its middle to move it."
+msgstr "在最宽的空隙处添加一个方向。拖动一端可倾斜该线，拖动中间可移动它。"
+
+#: src/studio/dock.rs
+msgid "Click the satin to place a line or drag across it to set the angle (G)"
+msgstr "点按缎面放置一条线，或横跨缎面拖动以设置角度（G）"
+
+#: src/studio/dock.rs
+msgid "Clear All"
+msgstr "全部清除"
+
+#: src/studio/dock.rs
+msgid "Remove both directions and virtual divisions from this satin"
+msgstr "从此缎面移除方向和虚拟分区"
+
+#: src/studio/dock.rs
+msgid "Restore automatic stitch directions"
+msgstr "恢复自动针迹方向"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} line"
+msgid_plural "{n} lines"
+msgstr[0] "{n} 条线"
+
 #: src/studio/dock.rs
 msgid "Shape"
 msgstr "形状"
@@ -5732,6 +5786,10 @@ msgid "Start"
 msgstr "起点"
 
 #: src/studio/dock.rs
+msgid "End"
+msgstr "终点"
+
+#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "让规划器选择起点和终点"
 
@@ -5951,6 +6009,10 @@ msgstr "未完成就停止了"
 msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "已将 {n} 个文件导出到 {file}"
+
+#: src/studio/export_all.rs
+msgid "Skipped {formats}. See README.txt for format limits."
+msgstr "已跳过 {formats}。各格式的限制请参阅 README.txt。"
 
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
@@ -6469,6 +6531,14 @@ msgid "How far apart letters may be and still be joined"
 msgstr "字母相距多远仍会被连接"
 
 #: src/studio/lettering.rs
+msgid "By Letter"
+msgstr "逐字母"
+
+#: src/studio/lettering.rs
+msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
+msgstr "把每个字母变成单独的形状，用横跨它的黄线设置针迹方向。之后无法再改写文字；撤销可恢复文本。"
+
+#: src/studio/lettering.rs
 msgid "Kern"
 msgstr "字偶间距"
 
@@ -6567,13 +6637,17 @@ msgid "Couldn't convert to text: {error}"
 msgstr "无法转换为文字：{error}"
 
 #: src/studio/lettering.rs
-msgid "Outlines made: {n} object can be edited point by point now, not as text."
-msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
-msgstr[0] "已创建轮廓：{n} 个对象现在可逐点编辑，而不能作为文字编辑。"
+msgid "Each letter is a shape now. Drag the yellow line to turn its stitches, or draw one across it; pick the next letter in Layers."
+msgstr "现在每个字母都是一个形状。拖动黄线可转动其针迹，或横跨它画一条线；在图层中选择下一个字母。"
 
 #: src/studio/lettering.rs
 msgid "Couldn't create outlines: {error}"
 msgstr "无法创建轮廓：{error}"
+
+#: src/studio/lettering.rs
+msgid "Outlines made: {n} object can be edited point by point now, not as text."
+msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
+msgstr[0] "已创建轮廓：{n} 个对象现在可逐点编辑，而不能作为文字编辑。"
 
 #: src/studio/lettering.rs
 msgid "Couldn't change the text: {error}"
@@ -6686,6 +6760,10 @@ msgstr "云端：{why}"
 #: src/studio/library.rs
 msgid "{file} was saved again while it went up: save it once more to put that in the cloud too."
 msgstr "{file} 在上传时又存储了一次：再存储一次，把这些也放到云端。"
+
+#: src/studio/library.rs
+msgid "the stitches couldn't be planned"
+msgstr "无法计算针迹"
 
 #: src/studio/library.rs
 msgid "Saved to the cloud, but not all of it: {why}"
@@ -7435,7 +7513,7 @@ msgstr "已导出 {n}/{total}"
 msgid "Names (CSV or text)"
 msgstr "姓名（CSV 或文本）"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Stitching the preview…"
 msgstr "正在绣制预览…"
 
@@ -7810,6 +7888,10 @@ msgstr "拷贝（生成变换后的副本）"
 #: src/studio/rotate.rs
 msgid "Preview"
 msgstr "预览"
+
+#: src/studio/satin_guides.rs
+msgid "No room for another line here. Drag across the satin to set a direction."
+msgstr "这里没有空间再放一条线。横跨缎面拖动可设置方向。"
 
 #: src/studio/session.rs
 msgid "your {n} document"
@@ -8567,6 +8649,22 @@ msgstr "连接到你的 Skitch"
 msgid "Turn the machine on."
 msgstr "打开机器。"
 
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "There's nothing to sew yet."
+msgstr "还没有可绣的内容。"
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for this machine: it sews up to {size}."
+msgstr "对这台机器来说太大：它最大可绣 {size}。"
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for the hoop."
+msgstr "超出绣框。"
+
+#: src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "有一部分在绣框外：把它移进来，或选择“居中”。"
+
 #: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Sending…"
 msgstr "正在发送…"
@@ -8574,18 +8672,6 @@ msgstr "正在发送…"
 #: src/studio/sew.rs
 msgid "Send the design"
 msgstr "发送图案"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for this machine: it sews up to {size}."
-msgstr "对这台机器来说太大：它最大可绣 {size}。"
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "有一部分在绣框外：把它移进来，或选择“居中”。"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "超出绣框。"
 
 #: src/studio/sew.rs
 msgid "Placement"
@@ -8703,6 +8789,10 @@ msgstr "继续"
 #: src/studio/sew.rs
 msgid "Sew Again"
 msgstr "再绣一次"
+
+#: src/studio/sew.rs
+msgid "Start"
+msgstr "开始"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -9808,6 +9898,10 @@ msgstr "轮廓：开（点按以打开其行）"
 msgid "Move Task Bar"
 msgstr "移动任务栏"
 
+#: src/studio/teach/drawing.rs
+msgid "Zoom in to place the points accurately."
+msgstr "放大视图，以便准确放置各点。"
+
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"
 msgstr "课程"
@@ -10282,23 +10376,18 @@ msgid "Traced"
 msgstr "已描摹"
 
 #: src/studio/trace_ui.rs
+msgid "Tracing…"
+msgstr "正在描摹…"
+
+#: src/studio/trace_ui.rs
 msgid "{n} shape"
 msgid_plural "{n} shapes"
 msgstr[0] "{n} 个形状"
 
 #: src/studio/trace_ui.rs
-msgid "{n} line"
-msgid_plural "{n} lines"
-msgstr[0] "{n} 条线"
-
-#: src/studio/trace_ui.rs
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "换线 {n} 次"
-
-#: src/studio/trace_ui.rs
-msgid "Tracing…"
-msgstr "正在描摹…"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
@@ -10887,10 +10976,6 @@ msgstr "请先选择要发送到的机器。"
 #: src/studio/wlan.rs
 msgid "This machine's file isn't known: set it in Settings › Machines."
 msgstr "不知道这台机器的文件格式：请在“设置 › 机器”中设定。"
-
-#: src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "还没有可绣的内容。"
 
 #: src/studio/wlan.rs
 msgid "This document's machine isn't one ZigZag sends to over Wi-Fi or by USB (choose one in the Document panel, or set the file it reads in Settings › Machines)."

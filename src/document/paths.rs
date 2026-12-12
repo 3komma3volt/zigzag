@@ -312,22 +312,8 @@ impl Document {
                                     && a.h_out.dist(b.h_out) < 1e-4
                             })
                     });
-                if is_reversed && old.len() == 1 {
-                    let n = old[0].anchors.len();
-                    g.reverse = !g.reverse;
-                    for line in g.angle_lines.iter_mut().chain(&mut g.slice_lines) {
-                        for b in &mut line.beads {
-                            if b.free.is_some() || b.slice.is_some() {
-                                continue;
-                            }
-                            if b.segment >= n {
-                                g.invalid = true;
-                                continue;
-                            }
-                            b.segment = (2 * n - 2 - b.segment) % n;
-                            b.t = 1.0 - b.t;
-                        }
-                    }
+                if is_reversed && !old.is_empty() {
+                    g.reverse_outline();
                 }
             }
         }
@@ -472,6 +458,8 @@ impl Document {
                 .uid;
             // Live-corner edits also reach this writer directly, without set_paths.
             if let Some(g) = self.shapes[index].satin_guides.as_mut() {
+                // (The path written is no longer an effect's.)
+                g.before_effect = None;
                 if live.is_some() && path.len() == 1 && path[0].closed {
                     g.reproject(path.clone());
                 } else if g.outline.len() != path.len()
@@ -1696,6 +1684,16 @@ impl Document {
     /// stays a ring). Returns the new objects' indices and the new groups'
     /// ids.
     pub fn release_compound(&mut self, indices: &[usize]) -> Result<(Vec<usize>, Vec<String>)> {
+        self.release_as(indices, &|_| None)
+    }
+
+    /// [`Document::release_compound`], into the pieces `apart` makes of a
+    /// path where it says.
+    pub(super) fn release_as(
+        &mut self,
+        indices: &[usize],
+        apart: &dyn Fn(&BezPath) -> Option<Vec<BezPath>>,
+    ) -> Result<(Vec<usize>, Vec<String>)> {
         self.require_unguided_outlines(indices)?;
         self.sync()?;
         let mut ids: Vec<String> = Vec::new();
@@ -1742,7 +1740,7 @@ impl Document {
             let Ok((path, m)) = self.usvg_path(&tree, i) else {
                 continue;
             };
-            let pieces = split_pieces(&path);
+            let pieces = apart(&path).unwrap_or_else(|| split_pieces(&path));
             if pieces.len() < 2 {
                 continue;
             }

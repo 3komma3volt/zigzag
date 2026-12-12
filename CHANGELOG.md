@@ -1,5 +1,127 @@
 # Changelog
 
+## 0.1.22 — 2026-12-12
+
+- A satin's stitches can be turned by hand. Select a satin and yellow
+  lines show the way it's sewn now, about one a centimetre: drag an end
+  to tilt one, or its middle to move it, and the stitches turn between
+  its neighbours. Letters with arms, bars and holes (an A, an e, an O)
+  work the same way: each line turns the stroke it's over. The lines look
+  and work as a fill's direction line does, with the Angle tool (G) or
+  Direct Selection (A).
+  In the Stitch panel's new Direction row, Add Line puts a line in the
+  widest gap and picks it, and Reset goes back to automatic. With the
+  Angle tool, click the satin to place a line or drag across it to draw
+  one (Shift: 15° steps). A line drawn or tilted over another takes its
+  place. For text, By Letter in the Lettering panel makes each letter a
+  shape to turn.
+- Wide, organic and rough-edged shapes that fell back to a fill can be
+  sewn as satin with stitch directions drawn across them, and Virtual
+  Divisions, in the bar above the canvas, part a shape where its stitches
+  should turn sharply. The outline stays one shape. The Pen has a Satin
+  mode for drawing one. A line that can't be used is shown in red, the
+  canvas and Issues say why, and the others still count; Issues also
+  marks rows that cross a gap. See docs/satin-path.md, and
+  examples/satin-path-letters.svg to try it.
+  Thanks to wesleydanieell (PR 95).
+- Satin stems and bars with flat ends are sewn corner to corner, straight
+  across. Some began in a fan from the middle of the end, which piled
+  stitches there and left a corner rounded: an l, an I, the stems of an H,
+  a slab serif, a rectangle.
+- Create Outlines keeps letters whole in fonts that draw them in
+  overlapping pieces: the overlaps came out as small holes, and the
+  letter could be filled instead of sewn as satin.
+- Saving, closing or quitting while a path is being drawn with the Pen,
+  Curvature or Column tool finishes the path first, so it's saved or asked
+  about instead of lost. Close and Quit carry on once Save As has written
+  the file. After Save As, undo and redo stay with the new file instead of
+  going back to the old one.
+- Clicking into text and out again without changing it no longer adds an
+  undo step, clears Redo or marks the design as changed.
+- Moving an object off a fill shows the fill's own stitches where it was,
+  from the moment you drag until the new stitches are in, where a patch
+  of flat color stood in for them. A layer that was covered whole shows
+  again too.
+- Stitches follow lettering sooner as you type, kern or change the font,
+  and aren't planned a second time when you finish.
+- Send to Skitch checks where the stitches really are every time, against
+  the hoop and the machine, also when an agent sends or the hoop warning
+  was hidden: too big, or (unless Centered) partly outside, isn't sent.
+- Issues points at the gap that's too narrow, and "Thread piles up" names
+  the object that took it over the limit, not the first one sewn there.
+- A design review tells an agent every issue, not the first 30, and where
+  each is, if it's in one place. A renamed or reordered object's old
+  issues aren't reported to it as new.
+- Dragging is smoother in designs with many objects. A dragged shape no
+  longer snaps to its own outline or to hidden objects, and clicking a
+  group leaves its locked and hidden objects alone.
+- Lessons can be practiced on a copy: ask the teacher to, and your design
+  stays as it is. The teacher knows your own keyboard shortcuts, what's
+  available in the window as it is now, and worked examples for guided
+  satin, patches, inlays and lettering on a path. Going back a step puts
+  back the hoop, guides and view as well as the shapes. Changing a later
+  step while a lesson is paused no longer skips the ones before it. A
+  draft made for another design or selection isn't shown on this one.
+- The browser editor's engine (zigzag-embroidery/editor) is built on the
+  editor the desktop and iPad apps share. Any of their commands runs in
+  it by name (`run_tool`), and Fix Issues is in it: what each issue's
+  fix would do, one fix, or Auto-Fix All. Copy, Paste, Copy Style and
+  Paste Style are in it as well. It's about a quarter larger (2.5 MB
+  gzipped).
+- Object › Sew Appliqué Steps Together has two ways now. All Fabric at
+  Once is as before: every placement line, a stop, every tack-down, a
+  stop, every cover. One Piece at a Time stops after each tack-down
+  instead, so each piece of fabric is laid down and tacked before the
+  next, for pieces that would shift or that cover the next one's line.
+  Choosing the other on steps sewn together already changes only the
+  stops. Asked for in issue 97.
+  Any cut or join you've given a step since is kept.
+- When the stitches can't be worked out after an edit, ZigZag no longer
+  exports, sends or shares the last plan as if it were the design as it
+  is now: it says so instead. Fix Issues takes back a fix that leads
+  there, and one tab's trouble no longer shows in another. A save to the
+  cloud still goes up, and says the stitches didn't.
+- Exports replace the old file only once the new one is whole, so a full
+  disk or a pulled USB drive can't leave half a file where a good one
+  was. A BERNINA .inf file that can't be read is left alone.
+- PES and PEC hold 256 colors at most and VP3 holds 255, stops included: a
+  design with more is refused in those formats, where the color count used
+  to come out wrong. A PES with more than 65,535 stitches in a row is
+  written right, and a design with more jumps and rows than a PES can list
+  is refused, with PEC suggested instead.
+- Export All Formats leaves out the formats a design doesn't fit, writes
+  the others, and says which and why in README.txt. If the folder still has
+  an older file in a format left out, nothing is written and ZigZag asks
+  for a new folder or a ZIP, so old and new designs aren't mixed.
+- Machine files are written faster, and a big design being edited while
+  it's planned uses less memory.
+- Production worksheets are made in about half the time, and checking a
+  design is quicker.
+- Setting a jagged shape (one with a zig-zag or roughened outline) to
+  Satin no longer takes many seconds to plan: ways of sewing it too wide
+  for any satin are passed over instead of measured one by one. It sews
+  the same stitches.
+- Traced designs and other fills with detailed outlines plan faster,
+  most of all in the browser: the way from one part of a fill to the next
+  is found without measuring the whole outline each time. They sew the
+  same stitches.
+- In the browser, designs open much faster, those with many satin shapes
+  most of all (one went from 7 seconds to 2): distances are measured
+  without arithmetic browsers are slow at. The stitches are the same.
+- While a picture is first traced, the Trace Image window shows the
+  picture, faint, under "Tracing…". It showed bare cloth, with a spinner
+  that couldn't be seen on white in dark mode.
+- "Looks like small lettering" no longer comes up for a jagged shape whose
+  outline crosses itself: the specks that leaves, too small for a stitch,
+  aren't counted as letters.
+- The Brother Innov-is F580 is in the machine list, with its hoops, tried
+  on the machine itself. Files reach it over USB or Wi-Fi (type its IP
+  address if it isn't found). Thanks to 3komma3volt (PR 94).
+- The German translation has been reviewed and corrected, by 3komma3volt
+  (PR 94).
+- Agents can shape curves: edit_path sets a point's handles, and adds a
+  point anywhere along a segment without changing its shape.
+
 ## 0.1.21 — 2026-12-10
 
 - A design kept in iCloud (or another cloud folder) whose file isn't on

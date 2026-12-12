@@ -322,6 +322,9 @@ impl Workspace {
 
     fn fix_with(&mut self, ed: &mut Editor, only: Option<&Issue>, choice: Option<Fix>, by_person: bool) -> FixReport {
         self.plan_now(ed);
+        if !ed.plan_is_current() {
+            return FixReport { made: Vec::new(), left: score(ed) };
+        }
         // (Which issue this is, to see afterwards whether it's gone.)
         // (By its object and what it says, less the numbers: an edit can
         // rename the element.)
@@ -423,7 +426,7 @@ impl Workspace {
                 ed.issues.iter().any(|i| i.message == o.message && i.shape.and_then(|n| ed.doc.shapes.get(n)).map(|s| s.uid) == uid)
             });
             no_help = same;
-            if failed || same || after.0 > before.0 || (after.0 == before.0 && after.1 > before.1) {
+            if failed || !ed.plan_is_current() || same || after.0 > before.0 || (after.0 == before.0 && after.1 > before.1) {
                 // Worse, or it didn't go through: as it was.
                 ed.doc = doc0;
                 ed.undo.truncate(undo_len);
@@ -454,10 +457,7 @@ impl Workspace {
         }
         ed.batching = was_batching;
         ed.person_choosing = was_person;
-        if !ed.batching && ed.undo.len() > crate::editor::history::UNDO_STEPS {
-            let extra = ed.undo.len() - crate::editor::history::UNDO_STEPS;
-            ed.undo.drain(..extra);
-        }
+        ed.trim_history();
         let left = score(ed);
         self.status = if only.is_some() {
             let still = which.as_ref().is_some_and(|k| ed.issues.iter().any(|i| &said(i, ed) == k));

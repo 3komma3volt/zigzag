@@ -99,7 +99,8 @@ impl Document {
                 // (Edits made or turned in this step are as they should be.)
                 old.stitches.as_ref().is_some_and(|then| **then == **now)
                     && (sewing_settings(&s.params, &old.params) != sewing_settings(&old.params, &s.params)
-                        || s.satin_guides != old.satin_guides || !same_outline(s, old))
+                        || !same_outline(s, old)
+                        || !same_guides(s, old))
             })
             .map(|(i, _)| i)
             .collect();
@@ -123,6 +124,16 @@ fn sewing_settings(p: &Params, other: &Params) -> Params {
         p.kind = None;
     }
     p
+}
+
+/// Compare the directions in element coordinates. The runtime outline and
+/// the frame of a guided satin move even when the directions stay put.
+fn same_guides(a: &Shape, b: &Shape) -> bool {
+    match (&a.satin_guides, &b.satin_guides) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x == y || x.text() == y.text(),
+        _ => false,
+    }
 }
 
 /// Whether two shapes have the same outline, each from its own origin.
@@ -255,6 +266,56 @@ mod tests {
         assert!(svg.contains(crate::edited::STROKE_ATTR));
         assert_ne!(d.plan().shape_stitches(leaf), kept);
         Document::from_svg(&svg, "t", None).unwrap();
+    }
+
+    #[test]
+    fn a_guided_satin_keeps_needle_edits_however_its_turned() {
+        use crate::geom::{rotate_about, scale_about, translation};
+        for svg in [include_str!("../../examples/satin-path.svg"), include_str!("../../examples/satin-path-letters.svg")] {
+            for n in 0..Document::from_svg(svg, "satin", None).unwrap().shapes.len() {
+                let mut d = Document::from_svg(svg, "satin", None).unwrap();
+                if d.shapes[n].satin_guides.is_none() { continue; }
+                edit(&mut d, n);
+                d.sync().unwrap();
+                let c = P::new(13.7, -41.3);
+                for (what, m) in [
+                    ("move", translation(P::new(33.3, 7.77))),
+                    ("turn", rotate_about(c, 37.3)),
+                    ("mirror", scale_about(c, -1.0, 1.0)),
+                    ("scale", scale_about(c, 1.37, 1.37)),
+                    ("turn back", rotate_about(c, -90.0)),
+                ] {
+                    let before = d.clone();
+                    d.transform(&[n], m).unwrap();
+                    assert!(d.drop_stale_stitches(&before).is_empty(), "{what} of {n}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_guided_satin_keeps_needle_edits_through_a_move_and_save() {
+        let svg = include_str!("../../examples/satin-path.svg");
+        let mut d = Document::from_svg(svg, "satin", None).unwrap();
+        let edited = edit(&mut d, 0);
+        d.sync().unwrap();
+        let before = d.clone();
+        let delta = P::new(50.0, 0.0);
+        d.transform(&[0], crate::geom::translation(delta)).unwrap();
+        assert!(d.drop_stale_stitches(&before).is_empty());
+        let moved = d.plan().shape_stitches(0);
+        assert!(moved[0][1].dist(edited[0][1] + delta) < 0.11);
+
+        // Opening an SVG centers its artwork. Compare every needle point
+        // relative to the object's origin.
+        let mut opened = Document::from_svg(&d.to_svg().unwrap(), "saved", None).unwrap();
+        assert!(opened.edited_by_hand(0));
+        assert_eq!(opened.shapes[0].stitches, before.shapes[0].stitches);
+
+        // Actually changing the direction still invalidates the edits.
+        let before = opened.clone();
+        opened.shapes[0].satin_guides.as_mut().unwrap().reverse ^= true;
+        assert_eq!(opened.drop_stale_stitches(&before), [0]);
     }
 
     #[test]

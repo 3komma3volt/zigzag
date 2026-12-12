@@ -5,6 +5,27 @@
 //! window's: these say what they did, and leave that to it.
 
 use super::{Editor, History};
+
+/// Times a plan. In the browser (wasm32-unknown-unknown) std has no clock
+/// to read, so it reads 0 there: plans are never judged slow, which is
+/// right, as the web's engine plans on a worker of its own.
+struct Stopwatch(#[cfg(not(target_arch = "wasm32"))] std::time::Instant);
+
+impl Stopwatch {
+    fn start() -> Self {
+        Stopwatch(
+            #[cfg(not(target_arch = "wasm32"))]
+            std::time::Instant::now(),
+        )
+    }
+
+    fn ms(&self) -> f64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.0.elapsed().as_secs_f64() * 1000.0;
+        #[cfg(target_arch = "wasm32")]
+        return 0.0;
+    }
+}
 use crate::checks;
 use crate::document::Document;
 
@@ -93,12 +114,16 @@ impl Editor {
     pub fn push_undo(&mut self, doc: Document) -> usize {
         let lost = self.doc.drop_stale_stitches(&doc).len();
         self.undo.push(doc);
-        // (A batch counts on its steps' places in the history: trimmed after.)
+        self.trim_history();
+        lost
+    }
+
+    /// Batches need stable indices until they have combined their steps.
+    pub fn trim_history(&mut self) {
         if !self.batching && self.undo.len() > UNDO_STEPS {
             let extra = self.undo.len() - UNDO_STEPS;
             self.undo.drain(..extra);
         }
-        lost
     }
 
     pub fn clear_redo(&mut self) {
@@ -140,6 +165,11 @@ impl Editor {
         };
         let Some(doc) = from.pop() else { return false };
         let before = std::mem::replace(&mut self.doc, doc);
+        // Save As changes which file the tab owns, across its whole history.
+        if self.doc.path != before.path {
+            self.doc.path.clone_from(&before.path);
+            self.doc.name.clone_from(&before.name);
+        }
         let stitches_changed = plan_changed(&self.doc, &before);
         // (What the step takes away is off the canvas at once.)
         if stitches_changed {
@@ -150,11 +180,7 @@ impl Editor {
             History::Redo => self.undo.push(before),
         }
         self.stable = self.doc.clone();
-        self.multi
-            .retain(|uid| self.doc.shapes.iter().any(|s| s.uid == *uid));
-        if self.sel_index().is_none() {
-            self.selected = (!self.multi.is_empty()).then(|| self.multi.remove(0));
-        }
+        self.prune_selected_shapes();
         if !self.images.is_empty() {
             let live = self.image_placements();
             self.images.retain(|id| live.iter().any(|p| p.id == *id));
@@ -169,6 +195,7 @@ impl Editor {
     /// stays good to look at until the next plan, not to sew).
     pub fn drop_planned(&mut self, indices: &[usize]) {
         if self.design.drop_shapes(indices) {
+            self.drag_preview = None;
             self.replans += 1;
             self.plan_cut = true;
         }
@@ -275,6 +302,8 @@ impl Editor {
         // (What's on show till its first plan mustn't be the last
         // document's stitches.)
         self.planner.superseded();
+        self.planner.failed = false;
+        self.drag_preview = None;
         self.design = crate::design::Design::default();
         self.issues.clear();
         self.ignored.clear();
@@ -313,7 +342,7 @@ impl Editor {
 
     /// The plan shown is of the document as it is now.
     pub fn plan_is_current(&self) -> bool {
-        !self.dirty && !self.planner.pending && !self.plan_cut
+        !self.dirty && !self.planner.pending && !self.plan_cut && !self.planner.failed
     }
 
     /// Whether a photo's rows are in the document (sewn anew on the worker,
@@ -329,7 +358,7 @@ impl Editor {
     /// on some odd geometry) keeps the last plan and says what it was,
     /// rather than ending the app.
     pub fn plan(&mut self) -> Planned {
-        let t = std::time::Instant::now();
+        let t = Stopwatch::start();
         let planned = crate::design::caught(|| {
             let design = self.doc.plan_cached(&mut self.plan_cache);
             let issues = checks::check(
@@ -341,6 +370,7 @@ impl Editor {
             );
             (design, issues)
         });
+        self.drag_preview = None;
         let was = self.design.stitch_count();
         match planned {
             Ok((design, issues)) => {
@@ -357,7 +387,7 @@ impl Editor {
                 return Err(super::planner::panic_text(&e));
             }
         }
-        self.plan_ms = t.elapsed().as_secs_f64() * 1000.0;
+        self.plan_ms = t.ms();
         self.replans += 1;
         self.plan_cut = false;
         // A slow plan sends the next ones to the worker; one made here
@@ -425,6 +455,7 @@ impl Editor {
             Err(e) => return Some(Err(e)),
         };
         let was = self.design.stitch_count();
+        self.drag_preview = None;
         self.design = design;
         self.set_issues(issues);
         self.plan_ms = d.ms;

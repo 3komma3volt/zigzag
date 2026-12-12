@@ -53,6 +53,10 @@ pub struct Typing {
     /// Placed by this edit (so ending it with nothing typed takes it away
     /// again), rather than text that was already there.
     pub fresh: bool,
+    /// Placement already has an undo step. Existing text gets one on
+    /// the first edit, so looking at it leaves Redo alone.
+    recorded: bool,
+    modified_before_placement: bool,
     /// Placed on a path picked for it: ending the edit untouched leaves
     /// it there, and only Escape takes it away.
     pub on_path: bool,
@@ -111,10 +115,20 @@ impl Typing {
             empty_frame: None,
             placeholder,
             fresh: placeholder,
+            recorded: placeholder,
+            modified_before_placement: false,
             on_path: false,
             anchor: None,
             dragging: false,
             layout: None,
+        }
+    }
+
+    fn record_edit(&mut self, studio: &mut Studio) {
+        if !self.recorded {
+            studio.push_undo(studio.ed.stable.clone());
+            studio.ed.clear_redo();
+            self.recorded = true;
         }
     }
 
@@ -234,7 +248,8 @@ impl Typing {
             while k > 0 && before[k - 1] != ' ' && before[k - 1] != '\n' {
                 k -= 1;
             }
-            k
+            // At the start of a line the preceding newline is the boundary.
+            k.min(self.cursor - 1)
         } else {
             self.cursor - 1
         };
@@ -429,6 +444,9 @@ fn add_font_asked(ctx: &egui::Context) -> bool {
     ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ADD_FONT))).unwrap_or(false)
 }
 
+/// Where the Lettering panel says By Letter was clicked (as [`ADD_FONT`]).
+const BY_LETTER: &str = "lettering-direction-by-letter";
+
 /// How far a BX font's letters may be scaled from the size they were
 /// digitized at before their stitches are too long or too crowded.
 const BX_SCALE: std::ops::RangeInclusive<f64> = 0.8..=1.2;
@@ -611,9 +629,7 @@ impl Studio {
         self.remember_text(spec);
         self.lettering_font_used(&spec.font);
         self.set_selection(&[idx]);
-        // (Planned on the next frame: at once for a small design, on the
-        // worker for a big one, so the UI never stalls here.)
-        self.ed.dirty = true;
+        self.ed.planner.expect_slow();
         Ok(idx)
     }
 
@@ -625,13 +641,17 @@ impl Studio {
         if let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == uid) {
             self.set_selection(&[i]);
         }
-        // Planned on the next frame, and on the worker: new letters are new
-        // outlines to find satin columns in, which is quick for most fonts
-        // and seconds for some (there's no telling which from how long the
-        // last font took), so the window never waits on it.
         self.ed.planner.expect_slow();
-        self.ed.dirty = true;
         Ok(())
+    }
+
+    /// Text input follows the frame's planning pass. Submit the edit now
+    /// without guessing a new font's cost from the previous one.
+    pub(crate) fn plan_lettering(&mut self, ctx: &egui::Context) {
+        if self.ed.dirty && !self.fonts_hold_plan() {
+            self.ed.planner.expect_slow();
+            self.plan_changes(ctx);
+        }
     }
 
     /// How far apart letters may be, mm, for Link Letters to join them, as
@@ -653,6 +673,7 @@ impl Studio {
         id: &str,
         panel: Option<(crate::theme::Advanced, (usize, usize))>,
         pairs: &[usize],
+        directs: bool,
     ) -> (bool, bool) {
         use crate::theme::{ShowValue as _, icon_button};
         use zigzag::document::Align;
@@ -819,6 +840,18 @@ impl Studio {
                             .labelled_by(lid)
                             .on_hover_text(tr("How far apart letters may be and still be joined"));
                         committed |= done(&r);
+                    }
+                });
+            }
+            // The letters' own stitch directions: the way to them is as
+            // shapes (text is drawn afresh as it's typed).
+            if directs && !is_bx && fm.basic() {
+                fm.row(tr("Direction"), |ui, _| {
+                    let r = ui.button(tr("By Letter")).on_hover_text(tr(
+                        "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back.",
+                    ));
+                    if r.clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(BY_LETTER), true));
                     }
                 });
             }
@@ -1115,6 +1148,31 @@ impl Studio {
         self.ed.dirty = true;
     }
 
+    /// The Lettering panel's Direction › By Letter: text `index` made into
+    /// a shape for each letter, the first selected with the Angle tool in
+    /// hand. One undo step.
+    pub fn direct_by_letter(&mut self, index: usize) {
+        self.finish_typing();
+        let mut new = Vec::new();
+        let mut groups = Vec::new();
+        let made = self.structural(|d| {
+            (new, groups) = d.expand_by_letter(index)?;
+            Ok(())
+        });
+        match made {
+            Ok(()) => {
+                self.layout.expanded.extend(groups);
+                let left = |i: &usize| crate::app::shape_bounds(&self.ed.doc.shapes[*i]).min.x;
+                let first = new.iter().copied().min_by(|a, b| left(a).total_cmp(&left(b)));
+                self.select_index(first);
+                self.activate_satin_editor(false);
+                self.ws.status = tr("Each letter is a shape now. Drag the yellow line to turn its stitches, or draw one across it; pick the next letter in Layers.").into();
+            }
+            Err(e) => self.ws.status = tr!("Couldn't create outlines: {error}", error = format!("{e:#}")),
+        }
+        self.ed.dirty = true;
+    }
+
     pub fn create_outlines(&mut self) {
         let idx: Vec<usize> = self
             .sel_indices()
@@ -1374,6 +1432,7 @@ impl Studio {
             // Placed with a placeholder so there's something to see; the
             // placeholder is replaced by what's typed.
             spec.text = tr("Text").into();
+            let modified = self.ed.modified;
             let mut added = self.add_lettering(&spec, center);
             // (Clicked too near an open line's end for a letter to fit
             // after it: the text starts where the line does.)
@@ -1397,8 +1456,10 @@ impl Studio {
                     let uid = self.ed.doc.shapes[i].uid;
                     let mut t = Typing::new(uid, spec.text.clone(), 0, true);
                     t.on_path = on_path.is_some();
+                    t.modified_before_placement = modified;
                     t.select_all();
                     self.lettering.typing = Some(t);
+                    self.plan_lettering(&ctx);
                     self.ws.status = if on_path.is_some() {
                         tr("Type your text, Esc when done. The path it's on is no longer sewn.")
                     } else {
@@ -1428,8 +1489,6 @@ impl Studio {
             self.set_tool(crate::app::Tool::Text);
         }
         self.set_selection(&[i]);
-        self.push_undo(self.ed.stable.clone());
-        self.ed.redo.clear();
         let uid = self.ed.doc.shapes[i].uid;
         let n = spec.text.chars().count();
         let mut t = Typing::new(uid, spec.text, n, false);
@@ -1688,6 +1747,7 @@ impl Studio {
             let cs: Vec<char> = t.text.chars().collect();
             let at = t.cursor.min(cs.len().saturating_sub(1));
             if at > 0 && at < cs.len() && cs[at - 1] != '\n' && cs[at] != '\n' {
+                t.record_edit(self);
                 let v = spec.kern_at(at) + step;
                 spec.set_kern(at, v);
                 let _ = self.ed.doc.set_lettering(i, &spec);
@@ -1718,7 +1778,11 @@ impl Studio {
             ctx.copy_text(s);
             self.ws.status = tr("Copied.").into();
         }
-        if changed && let Some(spec) = self.ed.doc.lettering(i) {
+        if changed
+            && let Some(spec) = self.ed.doc.lettering(i)
+            && (t.recorded || t.text != spec.text)
+        {
+            t.record_edit(self);
             t.placeholder = false;
             // Everything deleted, or only spaces typed: the letters stay in
             // the document (a text element with no letters would have no
@@ -1829,6 +1893,9 @@ impl Studio {
             );
         }
         self.lettering.typing = Some(t);
+        if changed || kern_step.is_some() {
+            self.plan_lettering(ctx);
+        }
         if done {
             self.end_typing(true);
         } else if entered {
@@ -1851,6 +1918,10 @@ impl Studio {
         let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == t.uid) else {
             return;
         };
+        if !t.recorded {
+            self.set_selection(&[i]);
+            return;
+        }
         let untouched = t.placeholder && t.fresh && (escaped || !t.on_path);
         if t.text.trim().is_empty() || untouched {
             // Gone from the canvas now, not when the next plan is made
@@ -1861,6 +1932,7 @@ impl Studio {
                 if let Some(doc) = self.ed.undo.pop() {
                     self.ed.doc = doc;
                     self.ed.stable = self.ed.doc.clone();
+                    self.ed.modified = t.modified_before_placement;
                 }
                 self.ws.status = tr("Nothing typed.").into();
             } else {
@@ -1885,13 +1957,11 @@ impl Studio {
         if let Some(spec) = self.ed.doc.lettering(i) {
             self.remember_text(&spec);
         }
-        // Placing the text (or starting to edit it) recorded the undo step;
-        // the typing since then joins it.
+        // Placing the text (or the first change) recorded the undo step;
+        // the typing since then joins it. The last keystroke already
+        // requested its plan.
         self.ed.stable = self.ed.doc.clone();
         self.ed.modified = true;
-        // (Planned on the next frame: at once for a small design, on the
-        // worker for a big one, so the UI never stalls here.)
-        self.ed.dirty = true;
         self.set_selection(&[i]);
         self.ws.status =
             tr("Done. Press T and click to add more text; V to go back to selecting.").into();
@@ -1918,7 +1988,7 @@ impl Studio {
         crate::dialog::opens(window, ctx, egui::Align2::CENTER_TOP, egui::Vec2::new(0.0, 90.0))
             .default_width(360.0)
             .show(ctx, |ui| {
-                picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[]).0;
+                picked |= Self::text_fields(ui, &mut spec, &fonts, &mut filter, "new-text", None, &[], false).0;
                 add_font |= add_font_asked(ui.ctx());
                 ui.add_space(crate::theme::space::XS);
                 ui.add_space(crate::theme::space::S);
@@ -1957,6 +2027,7 @@ impl Studio {
         if add {
             match self.add_lettering(&spec, (0.0, 0.0)) {
                 Ok(_) => {
+                    self.plan_lettering(ctx);
                     self.ws.status = tr!("Added \"{text}\".", text = spec.text);
                     return;
                 }
@@ -1985,26 +2056,39 @@ impl Studio {
         let of = (self.active_tab(), uid);
         let typing = self.lettering.typing.as_ref().filter(|t| t.uid == uid);
         let pairs = typing.map(|t| t.kern_pairs()).unwrap_or_default();
+        let directs = matches!(self.ed.doc.shapes[index].params.kind, Some(Kind::Satin | Kind::Fill));
         let (commit, more) =
-            Self::text_fields(ui, &mut spec, &fonts, &mut filter, "edit-text", Some((how, of)), &pairs);
+            Self::text_fields(ui, &mut spec, &fonts, &mut filter, "edit-text", Some((how, of)), &pairs, directs);
         if add_font_asked(ui.ctx()) {
             self.ask_add_font();
         }
         self.show_more(ui, "lettering", how, more);
+        if ui.ctx().data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(BY_LETTER))).unwrap_or(false) {
+            self.lettering.font_filter = filter;
+            self.direct_by_letter(index);
+            return;
+        }
         self.lettering.font_filter = filter;
         // Kerned while it's typed: part of that, as Option+←/→ is.
         let kerned = !pairs.is_empty()
             && spec.kern != current.kern
             && spec == TextSpec { kern: spec.kern.clone(), ..current.clone() };
         if kerned {
+            if let Some(mut t) = self.lettering.typing.take() {
+                t.record_edit(self);
+                self.lettering.typing = Some(t);
+            }
             if self.ed.doc.set_lettering(index, &spec).is_ok() {
-                self.ed.planner.expect_slow();
                 self.ed.dirty = true;
                 self.ed.modified = true;
+                self.plan_lettering(ui.ctx());
             }
         } else if commit && spec != current && !spec.text.trim().is_empty() {
             match self.update_lettering(index, &spec) {
-                Ok(()) => self.ws.status = tr("Lettering updated.").into(),
+                Ok(()) => {
+                    self.plan_lettering(ui.ctx());
+                    self.ws.status = tr("Lettering updated.").into();
+                }
                 Err(e) => {
                     self.ws.status = tr!("Couldn't update lettering: {error}", error = format!("{e:#}"))
                 }
@@ -2951,6 +3035,7 @@ mod editing_tests {
         h.key_press(Key::Escape);
         h.run_steps(2);
         assert!(texts(&h).is_empty());
+        assert!(h.state().tab_is_blank());
     }
 
     #[test]
@@ -2971,6 +3056,67 @@ mod editing_tests {
         h.key_press(Key::Tab);
         h.run_steps(3);
         assert_eq!(texts(&h), ["Patch"]);
+    }
+
+    /// The Lettering panel's Direction › By Letter: a shape for each letter,
+    /// the first with its direction to drag, and one step back to text.
+    #[test]
+    fn text_is_turned_by_letter_from_its_panel() {
+        use egui_kittest::kittest::Queryable;
+        let (mut h, c) = with_hello();
+        h.state_mut().set_tool(crate::app::Tool::Select);
+        h.run_steps(2);
+        click(&mut h, c);
+        h.run_steps(3);
+        let steps = h.state().ed.undo.len();
+        h.get_by_label("By Letter").click();
+        h.run_steps(5);
+        let s = h.state();
+        assert_eq!(s.ed.doc.shapes.len(), 5);
+        assert!((0..5).all(|i| !s.ed.doc.is_lettering(i)));
+        assert_eq!((s.ws.tool, s.sel_indices().len()), (crate::app::Tool::Angle, 1));
+        assert!(s.ws.selected_satin_guides(&s.ed).is_some());
+        assert_eq!(s.ed.undo.len(), steps + 1);
+        assert!(h.state_mut().apply_history(crate::app::History::Undo));
+        h.run_steps(3);
+        assert_eq!(texts(&h), ["Hello"]);
+    }
+
+    #[test]
+    fn inspecting_text_preserves_redo_and_the_saved_state() {
+        use crate::app::History;
+        let (mut h, c) = with_hello();
+        h.state_mut().structural(|d| d.delete(0)).unwrap();
+        assert!(h.state_mut().apply_history(History::Undo));
+        h.state_mut().ed.modified = false;
+        h.run_steps(2);
+        let steps = h.state().ed.undo.len();
+        let plans = h.state().ed.replans;
+        click(&mut h, c);
+        assert!(h.state().lettering.typing.is_some());
+        for key in [
+            Key::Home,
+            Key::Backspace,
+            Key::End,
+            Key::Delete,
+            Key::Escape,
+        ] {
+            h.key_press(key);
+            h.run_steps(2);
+        }
+        assert!(!h.state().ed.modified);
+        assert_eq!(h.state().ed.undo.len(), steps);
+        assert_eq!(h.state().ed.replans, plans);
+        assert!(h.state_mut().apply_history(History::Redo));
+        assert!(h.state().ed.doc.shapes.is_empty());
+    }
+
+    #[test]
+    fn word_backspace_joins_lines_at_the_start_of_a_line() {
+        let mut t = Typing::new(1, "Été\nSun".into(), 4, false);
+        t.backspace(true);
+        assert_eq!(t.text, "ÉtéSun");
+        assert_eq!(t.cursor, 3);
     }
 
     #[test]
@@ -3131,6 +3277,48 @@ mod editing_tests {
         h.run_steps(3);
         assert_eq!(alike(&sewn(&h, 0)[1..], &text[1..]), Ok(()));
         assert_eq!(alike(&sewn(&h, 1), &shape), Ok(()));
+    }
+
+    #[test]
+    fn typing_sends_the_latest_text_to_the_worker_in_the_input_frame() {
+        let (mut h, c) = with_hello();
+        click(&mut h, c);
+        h.state_mut().ed.planner.timed = true;
+        h.state_mut().ed.planner.slow = false;
+        for ch in ["i", "W"] {
+            type_text(&mut h, ch);
+            assert!(h.state().ed.planner.pending);
+            assert!(!h.state().ed.dirty);
+        }
+        h.state_mut().finish_typing();
+        assert!(!h.state().ed.dirty, "finishing shouldn't plan the text again");
+        for _ in 0..4000 {
+            h.run_steps(1);
+            if !h.state().ed.planner.pending {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(!h.state().ed.planner.pending);
+        let stitches: Vec<_> = h.state().ed.design.blocks.iter()
+            .flat_map(|b| &b.runs).map(|r| r.pts.clone()).collect();
+        assert!(!stitches.is_empty());
+        h.state_mut().replan();
+        assert!(h.state().ed.design.blocks.iter().flat_map(|b| &b.runs).map(|r| &r.pts).eq(&stitches));
+    }
+
+    #[test]
+    fn the_task_bar_submits_font_changes_in_the_input_frame() {
+        let (mut h, _) = with_hello();
+        let ctx = h.ctx.clone();
+        let s = h.state_mut();
+        s.ed.planner.timed = true;
+        s.ed.planner.slow = false;
+        let bold = s.ed.doc.lettering(0).unwrap().bold;
+        s.set_task_option(&ctx, &crate::tool_options::Change::Toggle("bold", !bold));
+        assert_eq!(s.ed.doc.lettering(0).unwrap().bold, !bold);
+        assert!(s.ed.planner.pending);
+        assert!(!s.ed.dirty);
     }
 
     #[test]

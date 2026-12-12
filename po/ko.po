@@ -324,6 +324,14 @@ msgid "Sew Appliqué Steps Together"
 msgstr "아플리케 단계 함께 박기"
 
 #: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "모든 원단 한 번에"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "한 장씩"
+
+#: src/studio/commands.rs
 msgid "Use as Motif"
 msgstr "모티프로 사용"
 
@@ -2095,8 +2103,8 @@ msgid "Sewn as a fill, not satin"
 msgstr "새틴 대신 채우기 스티치로 작업됨"
 
 #: src/checks.rs
-msgid "Invalid satin guides; using automatic satin"
-msgstr "새틴 가이드가 올바르지 않아 자동 새틴을 사용합니다"
+msgid "Some satin guides aren't used"
+msgstr "사용되지 않는 새틴 가이드가 있습니다"
 
 #: src/cloud/designs.rs
 msgid "Recent"
@@ -2887,13 +2895,17 @@ msgstr "회전할 오브젝트를 클릭하십시오"
 msgid "Click to set the reference point · drag to rotate · Shift: 45° steps · Option: a copy · Option-click for an exact angle"
 msgstr "클릭하여 기준점 설정 · 드래그하여 회전 · Shift: 45° 단위 · Option: 복사본 · Option-클릭으로 정확한 각도"
 
-#: src/editor/tools/satin_guides.rs src/studio/sew.rs
-msgid "Start"
-msgstr "시작"
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "여기에는 선을 놓을 자리가 없습니다. 새틴을 가로질러 드래그해 방향을 설정하세요."
 
-#: src/editor/tools/satin_guides.rs src/studio/dock.rs
-msgid "End"
-msgstr "끝"
+#: src/editor/tools/satin_guides.rs
+msgid "A division goes through the shape, from one side to the other."
+msgstr "분할선은 도형의 한쪽에서 반대쪽까지 가로질러야 합니다."
+
+#: src/editor/tools/select.rs
+msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
+msgstr "노란 선의 점을 드래그하면 스티치 방향이 바뀝니다. 새틴을 가로질러 드래그하면 선이 추가됩니다."
 
 #: src/editor/tools/select.rs
 msgid "Drag a point of the line to bend it, or an end to turn it."
@@ -3550,16 +3562,16 @@ msgid "Enter sends · Shift-Enter for a new line"
 msgstr "Enter로 보내기 · Shift-Enter로 줄 바꿈"
 
 #: src/studio/agent.rs
-msgid "Teaching mode: the agent shows you how to do it in the window, a step at a time, instead of only doing it"
-msgstr "학습 모드: 에이전트가 대신 해 주기만 하는 대신, 창에서 한 단계씩 방법을 보여 줍니다"
+msgid "Teaching mode shows each step in this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "학습 모드에서는 이 디자인에서 각 단계를 보여 줍니다. 원본을 그대로 유지하려면 복사본으로 연습하고 싶다고 요청하세요."
 
 #: src/studio/agent.rs
 msgid "Annotate: click the canvas to pin a comment for the agent, or drag a box round an area (N)"
 msgstr "주석: 캔버스를 클릭하여 에이전트에게 남길 코멘트를 고정하거나, 영역 주위로 상자를 드래그(N)"
 
 #: src/studio/agent.rs
-msgid "Teaching mode is on: ask for something and the agent shows you how it's done."
-msgstr "학습 모드가 켜져 있습니다. 원하는 것을 요청하면 에이전트가 방법을 보여 줍니다."
+msgid "Teaching mode is on. Lesson steps edit this design. Ask to practice on a copy to keep the original unchanged."
+msgstr "학습 모드가 켜져 있습니다. 수업의 각 단계에서 이 디자인이 변경됩니다. 원본을 그대로 유지하려면 복사본으로 연습하고 싶다고 요청하세요."
 
 #: src/studio/agent.rs
 msgid "Teaching mode is off."
@@ -3582,8 +3594,8 @@ msgid "is off (in Settings, or started with --no-mcp)"
 msgstr "꺼져 있습니다(설정에서 껐거나 --no-mcp로 시작함)"
 
 #: src/studio/agent.rs
-msgid "The teacher answers from here: it shows how, and changes nothing itself."
-msgstr "여기서부터는 선생님이 답합니다. 방법을 보여 줄 뿐, 직접 바꾸지는 않습니다."
+msgid "The teacher answers from here. Lesson steps edit this design unless you use Split to practice on a copy."
+msgstr "여기서부터는 선생님이 답합니다. ‘분할’을 사용해 복사본으로 연습하지 않으면 수업의 각 단계에서 이 디자인이 변경됩니다."
 
 #: src/studio/agent.rs
 msgid "The work agent answers from here."
@@ -4008,8 +4020,8 @@ msgid "Drag near the outline to add a line. Drag its handles to edit."
 msgstr "윤곽선 근처에서 드래그하여 선을 추가하세요. 핸들을 드래그하여 편집하세요."
 
 #: src/studio/app.rs
-msgid "Drag across the satin to set its stitch direction. Drag its handles to edit."
-msgstr "새틴을 가로질러 드래그해 스티치 방향을 설정합니다. 핸들을 드래그해 편집합니다."
+msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
+msgstr "새틴을 클릭해 선 추가 · 끝을 드래그해 돌리거나 가운데를 드래그해 이동 · Esc로 마침"
 
 #: src/studio/app.rs
 msgid "Drag across the fill to set its stitch direction · Click the line to add a point, drag a point to bend it · Shift: 15° steps · Esc to finish"
@@ -4030,6 +4042,15 @@ msgstr "두 번 클릭해 스티치 방향 편집"
 #: src/studio/app.rs
 msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} 작업 중: “{document}”의 채팅에서."
+
+#: src/studio/app.rs
+msgid "Not all of these lines are used yet. {reason}"
+msgstr "아직 사용되지 않는 선이 있습니다. {reason}"
+
+#: src/studio/applique_steps.rs
+msgid "Sewing {n} step together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgid_plural "Sewing {n} steps together: every placement line, a stop, then each tack-down with a stop after it, then every cover. Lay each piece of fabric down at its stop."
+msgstr[0] "{n}개 단계를 함께 박습니다: 모든 배치선, 정지, 각 가봉 뒤에 정지, 그다음 모든 덮개. 정지할 때마다 원단을 한 장씩 올리세요."
 
 #: src/studio/applique_steps.rs
 msgid "Sewing {n} step together: every placement line, a stop, every tack-down, a stop, then every cover. Each step's thread and settings are its own."
@@ -4254,6 +4275,14 @@ msgstr "제한을 내보냄: {file}."
 msgid "Couldn't write {file}: {error}."
 msgstr "{file}을(를) 기록할 수 없습니다: {error}."
 
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Virtual Divisions"
+msgstr "가상 분할"
+
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+msgid "Stitch Direction"
+msgstr "스티치 방향"
+
 #: src/studio/chrome.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "레이어 보기 또는 숨기기"
@@ -4331,19 +4360,11 @@ msgctxt "tool"
 msgid "Rotate"
 msgstr "회전"
 
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Virtual Divisions"
-msgstr "가상 분할"
-
-#: src/studio/chrome.rs src/studio/satin_guides.rs
-msgid "Stitch Direction"
-msgstr "스티치 방향"
-
 #: src/studio/chrome.rs
 msgid "Thread Color: several"
 msgstr "실 색상: 여러 개"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/teach/drawing.rs
 msgid "Thread Color"
 msgstr "실 색상"
 
@@ -5450,6 +5471,39 @@ msgstr "이미지에서 배경으로 보는 범위: 배경이 완전히 단색�
 msgid "Longest stitch along the motif"
 msgstr "모티프를 따라 가장 긴 스티치"
 
+#: src/studio/dock.rs src/studio/lettering.rs
+msgid "Direction"
+msgstr "방향"
+
+#: src/studio/dock.rs
+msgid "Add Line"
+msgstr "선 추가"
+
+#: src/studio/dock.rs
+msgid "Add a direction in the widest gap. Drag an end to tilt the line or its middle to move it."
+msgstr "가장 넓은 빈 곳에 방향 선을 추가합니다. 끝을 드래그하면 기울고 가운데를 드래그하면 옮겨집니다."
+
+#: src/studio/dock.rs
+msgid "Click the satin to place a line or drag across it to set the angle (G)"
+msgstr "새틴을 클릭해 선을 놓거나 가로질러 드래그해 각도를 설정하세요 (G)"
+
+#: src/studio/dock.rs
+msgid "Clear All"
+msgstr "모두 지우기"
+
+#: src/studio/dock.rs
+msgid "Remove both directions and virtual divisions from this satin"
+msgstr "이 새틴에서 방향과 가상 분할을 모두 없앱니다"
+
+#: src/studio/dock.rs
+msgid "Restore automatic stitch directions"
+msgstr "스티치 방향을 자동으로 되돌립니다"
+
+#: src/studio/dock.rs src/studio/trace_ui.rs
+msgid "{n} line"
+msgid_plural "{n} lines"
+msgstr[0] "선 {n}개"
+
 #: src/studio/dock.rs
 msgid "Shape"
 msgstr "모양"
@@ -5732,6 +5786,10 @@ msgid "Start"
 msgstr "시작"
 
 #: src/studio/dock.rs
+msgid "End"
+msgstr "끝"
+
+#: src/studio/dock.rs
 msgid "Let the planner choose where to start and end"
 msgstr "시작과 끝 위치를 계획 도구가 정하게 하기"
 
@@ -5951,6 +6009,10 @@ msgstr "끝나기 전에 멈췄습니다"
 msgid "Exported {n} file to {file}"
 msgid_plural "Exported {n} files to {file}"
 msgstr[0] "파일 {n}개를 {file}(으)로 내보냄"
+
+#: src/studio/export_all.rs
+msgid "Skipped {formats}. See README.txt for format limits."
+msgstr "{formats} 형식을 건너뛰었습니다. 형식별 제한은 README.txt를 참조하세요."
 
 #: src/studio/file_dialog.rs
 msgid "A file dialog is open. Press Esc here to cancel it."
@@ -6469,6 +6531,14 @@ msgid "How far apart letters may be and still be joined"
 msgstr "연결할 수 있는 글자 사이의 최대 간격"
 
 #: src/studio/lettering.rs
+msgid "By Letter"
+msgstr "글자별"
+
+#: src/studio/lettering.rs
+msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
+msgstr "글자마다 하나의 도형으로 만들어, 가로지르는 노란 선으로 스티치 방향을 정합니다. 이후에는 글을 고쳐 쓸 수 없으며, 실행 취소하면 텍스트로 돌아갑니다."
+
+#: src/studio/lettering.rs
 msgid "Kern"
 msgstr "커닝"
 
@@ -6567,13 +6637,17 @@ msgid "Couldn't convert to text: {error}"
 msgstr "텍스트로 변환할 수 없습니다: {error}"
 
 #: src/studio/lettering.rs
-msgid "Outlines made: {n} object can be edited point by point now, not as text."
-msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
-msgstr[0] "윤곽선 만듦: 이제 오브젝트 {n}개를 텍스트가 아니라 점 단위로 편집할 수 있습니다."
+msgid "Each letter is a shape now. Drag the yellow line to turn its stitches, or draw one across it; pick the next letter in Layers."
+msgstr "이제 글자마다 도형입니다. 노란 선을 드래그해 스티치 방향을 바꾸거나 가로질러 선을 그리세요. 다음 글자는 레이어에서 고르세요."
 
 #: src/studio/lettering.rs
 msgid "Couldn't create outlines: {error}"
 msgstr "윤곽선을 만들 수 없습니다: {error}"
+
+#: src/studio/lettering.rs
+msgid "Outlines made: {n} object can be edited point by point now, not as text."
+msgid_plural "Outlines made: {n} objects can be edited point by point now, not as text."
+msgstr[0] "윤곽선 만듦: 이제 오브젝트 {n}개를 텍스트가 아니라 점 단위로 편집할 수 있습니다."
 
 #: src/studio/lettering.rs
 msgid "Couldn't change the text: {error}"
@@ -6686,6 +6760,10 @@ msgstr "클라우드: {why}"
 #: src/studio/library.rs
 msgid "{file} was saved again while it went up: save it once more to put that in the cloud too."
 msgstr "{file}이(가) 올라가는 동안 다시 저장되었습니다. 그것도 클라우드에 넣으려면 한 번 더 저장하세요."
+
+#: src/studio/library.rs
+msgid "the stitches couldn't be planned"
+msgstr "스티치를 계산할 수 없습니다"
 
 #: src/studio/library.rs
 msgid "Saved to the cloud, but not all of it: {why}"
@@ -7435,7 +7513,7 @@ msgstr "{total}개 중 {n}개 내보냄"
 msgid "Names (CSV or text)"
 msgstr "이름(CSV 또는 텍스트)"
 
-#: src/studio/personalise.rs
+#: src/studio/personalise.rs src/studio/trace_ui.rs
 msgid "Stitching the preview…"
 msgstr "미리보기 수놓는 중…"
 
@@ -7810,6 +7888,10 @@ msgstr "복사(변형된 복사본 만들기)"
 #: src/studio/rotate.rs
 msgid "Preview"
 msgstr "미리보기"
+
+#: src/studio/satin_guides.rs
+msgid "No room for another line here. Drag across the satin to set a direction."
+msgstr "여기에는 선을 더 놓을 자리가 없습니다. 새틴을 가로질러 드래그해 방향을 설정하세요."
 
 #: src/studio/session.rs
 msgid "your {n} document"
@@ -8567,6 +8649,22 @@ msgstr "Skitch에 연결"
 msgid "Turn the machine on."
 msgstr "자수기를 켜십시오."
 
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "There's nothing to sew yet."
+msgstr "아직 수놓을 것이 없습니다."
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for this machine: it sews up to {size}."
+msgstr "이 자수기에는 너무 큽니다: 최대 {size}까지 수놓을 수 있습니다."
+
+#: src/studio/sew.rs src/studio/wlan.rs
+msgid "Too big for the hoop."
+msgstr "자수틀에 비해 너무 큽니다."
+
+#: src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "일부가 자수틀 밖에 있습니다. 안으로 옮기거나 가운데를 선택하십시오."
+
 #: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
 msgid "Sending…"
 msgstr "보내는 중…"
@@ -8574,18 +8672,6 @@ msgstr "보내는 중…"
 #: src/studio/sew.rs
 msgid "Send the design"
 msgstr "디자인 보내기"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for this machine: it sews up to {size}."
-msgstr "이 자수기에는 너무 큽니다: 최대 {size}까지 수놓을 수 있습니다."
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "일부가 자수틀 밖에 있습니다. 안으로 옮기거나 가운데를 선택하십시오."
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "자수틀에 비해 너무 큽니다."
 
 #: src/studio/sew.rs
 msgid "Placement"
@@ -8703,6 +8789,10 @@ msgstr "다시 시작"
 #: src/studio/sew.rs
 msgid "Sew Again"
 msgstr "다시 수놓기"
+
+#: src/studio/sew.rs
+msgid "Start"
+msgstr "시작"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -9808,6 +9898,10 @@ msgstr "윤곽선: 켬(클릭하면 줄이 열림)"
 msgid "Move Task Bar"
 msgstr "작업 표시줄 이동"
 
+#: src/studio/teach/drawing.rs
+msgid "Zoom in to place the points accurately."
+msgstr "점을 정확히 놓을 수 있도록 확대하세요."
+
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"
 msgstr "레슨"
@@ -10282,23 +10376,18 @@ msgid "Traced"
 msgstr "따라 그림"
 
 #: src/studio/trace_ui.rs
+msgid "Tracing…"
+msgstr "따라 그리는 중…"
+
+#: src/studio/trace_ui.rs
 msgid "{n} shape"
 msgid_plural "{n} shapes"
 msgstr[0] "모양 {n}개"
 
 #: src/studio/trace_ui.rs
-msgid "{n} line"
-msgid_plural "{n} lines"
-msgstr[0] "선 {n}개"
-
-#: src/studio/trace_ui.rs
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "실 교체 {n}회"
-
-#: src/studio/trace_ui.rs
-msgid "Tracing…"
-msgstr "따라 그리는 중…"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"
@@ -10887,10 +10976,6 @@ msgstr "먼저 보낼 자수기를 선택하십시오."
 #: src/studio/wlan.rs
 msgid "This machine's file isn't known: set it in Settings › Machines."
 msgstr "이 자수기의 파일 형식을 알 수 없습니다. 설정 › 자수기에서 설정하십시오."
-
-#: src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "아직 수놓을 것이 없습니다."
 
 #: src/studio/wlan.rs
 msgid "This document's machine isn't one ZigZag sends to over Wi-Fi or by USB (choose one in the Document panel, or set the file it reads in Settings › Machines)."

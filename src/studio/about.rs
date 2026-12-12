@@ -17,6 +17,11 @@ pub const OFFICIAL: bool = match option_env!("ZIGZAG_OFFICIAL_BUILD") {
     Some(v) => !v.is_empty(),
     None => false,
 };
+/// Whether this copy talks to zigzag.diy and looks for updates: one of
+/// ZigZag's own releases, but never its tests, which would otherwise call
+/// the live server from every developer's machine (a hundred requests a
+/// run). A test that wants a server names one with `ZIGZAG_SERVER`.
+pub const ONLINE: bool = OFFICIAL && !cfg!(test);
 /// Help › Getting Started: the beginner's guide.
 pub const GETTING_STARTED_URL: &str = "https://zigzag.diy/guides/getting-started/";
 /// Help › Tools Glossary: every tool and stitch type, and how to use them.

@@ -93,6 +93,8 @@ struct Upload {
     sum: u64,
     /// Saved again meanwhile: it goes up again when this one's done.
     again: bool,
+    /// It went up without its picture and stitches: they couldn't be planned.
+    unplanned: bool,
 }
 
 /// Maximum number of Cloud thumbnail textures kept resident in memory.
@@ -753,10 +755,12 @@ impl Studio {
         // now (a save comes before the planner has caught up), and left out
         // when the document has moved on from the file, rather than sent
         // as stitches the file doesn't have.
+        let mut unplanned = false;
         let parts = if self.ed.modified {
             self.upload_parts(svg).design_only()
         } else {
-            self.plan_now();
+            // (The design itself is saved whatever its stitches do.)
+            unplanned = self.require_plan().is_err();
             self.upload_parts(svg)
         };
         let name = if self.ed.doc.name.is_empty() {
@@ -764,7 +768,7 @@ impl Studio {
         } else {
             self.ed.doc.name.clone()
         };
-        self.library.uploading.insert(path.to_path_buf(), Upload { sum, again: false });
+        self.library.uploading.insert(path.to_path_buf(), Upload { sum, again: false, unplanned });
         self.library_job(
             device,
             Job::Save {
@@ -852,7 +856,9 @@ impl Studio {
                             "{file} was saved again while it went up: save it once more to put that in the cloud too.",
                             file = file.file_name().unwrap_or_default().to_string_lossy()
                         );
-                    } else if let Some(why) = note {
+                    } else if let Some(why) = note.or_else(|| {
+                        up.is_some_and(|u| u.unplanned).then(|| tr("the stitches couldn't be planned").to_string())
+                    }) {
                         self.ws.status = tr!("Saved to the cloud, but not all of it: {why}", why = why);
                     } else {
                         self.ws.status = tr("Saved to the cloud.").into();
@@ -1912,6 +1918,30 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the cloud never finished");
+    }
+
+    /// A save whose stitches couldn't be planned still goes to the cloud,
+    /// and says what isn't there.
+    #[test]
+    fn a_save_that_cant_be_planned_says_so() {
+        let dir = std::env::temp_dir().join(format!("zigzag-cloud-unplanned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("badge.svg");
+        std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"), &file).unwrap();
+        let f = fake();
+        let ctx = egui::Context::default();
+        let mut s = signed_in(&f, &dir, Some(file.clone()));
+        s.plan_now();
+        s.ed.planner.failed = true;
+        s.upload_to_library(&file, None, None, false);
+        settle(&mut s, &ctx);
+        assert!(s.ws.status.contains("not all of it: the stitches couldn't be planned"), "{}", s.ws.status);
+        s.replan();
+        s.upload_to_library(&file, None, None, false);
+        settle(&mut s, &ctx);
+        assert_eq!(s.ws.status, "Saved to the cloud.");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

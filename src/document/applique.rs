@@ -7,7 +7,10 @@
 //! Object › Sew Appliqué Steps Together goes on from there for several
 //! appliqués at once, as Wilcom's Combine Appliqué Components does: every
 //! placement line, one stop, every tack-down, one stop, every cover. The
-//! hoop comes off twice, not twice for each piece.
+//! hoop comes off twice, not twice for each piece. Or, with the fabric
+//! placed one piece at a time ([`Sewn::EachPiece`]), a stop after each
+//! tack-down instead, so each piece is laid down and tacked before the
+//! next (pieces that would shift, or overlap the next one's line).
 //!
 //! Each step is the appliqué it came from, copied, sewing that step alone
 //! (`step=` in its id: see [`AppliqueStep`]), so what's sewn is what was
@@ -19,21 +22,38 @@ use crate::svg::{Geometry, Part};
 use anyhow::{Result, bail};
 use std::collections::HashMap;
 
+/// How [`Document::break_apart_applique`] sews the steps it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sewn {
+    /// Each appliqué's steps where it was, a stop after its placement line
+    /// and its tack-down (Object › Break Apart Appliqué).
+    Apart,
+    /// Every placement line, a stop, every tack-down, a stop, every cover:
+    /// all the fabric laid down at once (Object › Sew Appliqué Steps
+    /// Together › All Fabric at Once).
+    Together,
+    /// Every placement line, a stop, then each tack-down followed by a
+    /// stop, every cover: the fabric laid down a piece at a time (Object ›
+    /// Sew Appliqué Steps Together › One Piece at a Time).
+    EachPiece,
+}
+
 impl Document {
-    /// Break each appliqué of `indices` into its three steps, each in a
-    /// group of its own (see the module). With `together`, sew like steps
-    /// of all of them (steps broken apart before included) one after
-    /// another instead, in one group. Returns the steps' indices, in
-    /// sewing order.
-    pub fn break_apart_applique(&mut self, indices: &[usize], together: bool) -> Result<Vec<usize>> {
+    /// Break each appliqué of `indices` into its three steps (see the
+    /// module and [`Sewn`]). Together, like steps of all of them (steps
+    /// broken apart before included) are sewn one after another, so sewing
+    /// them together again changes only where the machine stops. Returns
+    /// the steps' indices, in sewing order.
+    pub fn break_apart_applique(&mut self, indices: &[usize], sewn: Sewn) -> Result<Vec<usize>> {
         // All or nothing: a refusal part-way leaves the document as it was.
         let mut next = self.clone();
-        let made = next.applique_steps(indices, together)?;
+        let made = next.applique_steps(indices, sewn)?;
         *self = next;
         Ok(made)
     }
 
-    fn applique_steps(&mut self, indices: &[usize], together: bool) -> Result<Vec<usize>> {
+    fn applique_steps(&mut self, indices: &[usize], sewn: Sewn) -> Result<Vec<usize>> {
+        let together = sewn != Sewn::Apart;
         let mut uids: Vec<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -151,8 +171,9 @@ impl Document {
         }
         // Together: every placement line, then every tack-down, then every
         // cover, where the first of them was sewn; a stop after the last
-        // of the first two kinds alone. Each is kept where it's put (the
-        // planner's shorter ways round would mix them up again).
+        // placement line, and after the last tack-down or each of them.
+        // Each is kept where it's put (the planner's shorter ways round
+        // would mix them up again).
         let mut of: HashMap<AppliqueStep, Vec<usize>> = HashMap::new();
         let mut in_order: Vec<(usize, AppliqueStep)> = steps;
         in_order.sort_by_key(|(u, _)| self.index_of_uid(*u));
@@ -163,13 +184,21 @@ impl Document {
             .iter()
             .flat_map(|st| of.get(st).cloned().unwrap_or_default())
             .collect();
+        // Sewn together before: only the stops change, and any cut or join
+        // given to a step since stays. Put in a new order, a step has
+        // another after it: a join that a stop had kept from showing would
+        // be sewn from one piece to the next.
+        let reordered = !in_order.iter().map(|(u, _)| u).eq(&order);
         for st in [AppliqueStep::Placement, AppliqueStep::TackDown] {
             let list = of.get(&st).cloned().unwrap_or_default();
             for (n, u) in list.iter().enumerate() {
                 let k = self.index_of_uid(*u).expect("there");
                 let p = &mut self.shapes[k].params;
-                p.stop = (n + 1 == list.len()).then_some(true);
-                (p.trim, p.join) = (None, None);
+                let each = sewn == Sewn::EachPiece && st == AppliqueStep::TackDown;
+                p.stop = (each || n + 1 == list.len()).then_some(true);
+                if reordered {
+                    (p.trim, p.join) = (None, None);
+                }
             }
         }
         for u in &order {
@@ -339,7 +368,7 @@ mod tests {
         let mut d = doc();
         let before = d.plan();
         let leaf = named(&d, "leaf");
-        let made = d.break_apart_applique(&[leaf], false).unwrap();
+        let made = d.break_apart_applique(&[leaf], Sewn::Apart).unwrap();
         assert_eq!(made.len(), 3);
         let steps: Vec<_> = made.iter().map(|&i| d.shapes[i].params.step).collect();
         assert_eq!(steps, [Some(AppliqueStep::Placement), Some(AppliqueStep::TackDown), Some(AppliqueStep::Cover)]);
@@ -372,7 +401,7 @@ mod tests {
     fn appliques_sewn_together_stop_twice_for_all_of_them() {
         let mut d = doc();
         let (leaf, moon) = (named(&d, "leaf"), named(&d, "moon"));
-        let made = d.break_apart_applique(&[leaf, moon], true).unwrap();
+        let made = d.break_apart_applique(&[leaf, moon], Sewn::Together).unwrap();
         let names: Vec<String> = made.iter().map(|&i| d.name_of(i)).collect();
         assert_eq!(
             names,
@@ -392,7 +421,7 @@ mod tests {
             .collect();
         assert_eq!(blue.len(), 3, "two stops in all: {blue:?}");
         // And so in a machine file: the stops are there for the machine.
-        for (bytes, ext) in [(crate::formats::pes::write_pes(&plan), "pes"), (crate::formats::dst::write_dst(&plan), "dst")] {
+        for (bytes, ext) in [(crate::formats::pes::write_pes(&plan).unwrap(), "pes"), (crate::formats::dst::write_dst(&plan), "dst")] {
             let back = crate::formats::read::read_stitch_file(&bytes, ext).unwrap();
             assert_eq!(back.blocks.len(), plan.blocks.len(), "{ext}: every stop and thread change");
         }
@@ -403,21 +432,91 @@ mod tests {
         // Steps broken apart before go in with the rest.
         let mut e = doc();
         let leaf = named(&e, "leaf");
-        e.break_apart_applique(&[leaf], false).unwrap();
+        e.break_apart_applique(&[leaf], Sewn::Apart).unwrap();
         let all: Vec<usize> = (0..e.shapes.len()).filter(|&i| e.name_of(i) != "dot").collect();
-        let made = e.break_apart_applique(&all, true).unwrap();
+        let made = e.break_apart_applique(&all, Sewn::Together).unwrap();
         assert_eq!(made.len(), 6);
         assert_eq!(e.name_of(made[1]), "moon_placement");
+    }
+
+    #[test]
+    fn placed_one_piece_at_a_time_each_tack_down_stops() {
+        let mut d = doc();
+        let (leaf, moon) = (named(&d, "leaf"), named(&d, "moon"));
+        let made = d.break_apart_applique(&[leaf, moon], Sewn::EachPiece).unwrap();
+        let names: Vec<String> = made.iter().map(|&i| d.name_of(i)).collect();
+        assert_eq!(
+            names,
+            ["leaf_placement", "moon_placement", "leaf_tack-down", "moon_tack-down", "leaf_cover", "moon_cover"]
+        );
+        assert_eq!(
+            made.iter().map(|&i| d.shapes[i].params.stop).collect::<Vec<_>>(),
+            [None, Some(true), Some(true), Some(true), None, None]
+        );
+        // Placements | leaf's tack-down | moon's | covers: three stops.
+        let plan = d.plan();
+        let blue = plan.blocks.iter().filter(|b| b.color == [0x33, 0x66, 0x99]).count();
+        assert_eq!(blue, 4, "three stops in all");
+        for (bytes, ext) in [(crate::formats::pes::write_pes(&plan).unwrap(), "pes"), (crate::formats::dst::write_dst(&plan), "dst")] {
+            let back = crate::formats::read::read_stitch_file(&bytes, ext).unwrap();
+            assert_eq!(back.blocks.len(), plan.blocks.len(), "{ext}: every stop and thread change");
+        }
+        // Sewn together again, all at once: back to one stop after the
+        // tack-downs, the order and stitches unchanged.
+        let again = d.break_apart_applique(&made, Sewn::Together).unwrap();
+        assert_eq!(again.iter().map(|&i| d.name_of(i)).collect::<Vec<_>>(), names);
+        assert_eq!(
+            again.iter().map(|&i| d.shapes[i].params.stop).collect::<Vec<_>>(),
+            [None, Some(true), None, Some(true), None, None]
+        );
+        let all_at_once = d.plan();
+        let points: usize = all_at_once.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum::<usize>()).sum();
+        let before: usize = plan.blocks.iter().map(|b| b.runs.iter().map(|r| r.pts.len()).sum::<usize>()).sum();
+        assert_eq!(points, before, "only the stops changed");
+    }
+
+    #[test]
+    fn changing_the_stop_pattern_keeps_edited_step_connections() {
+        use crate::params::Join;
+        let mut d = doc();
+        let both = [named(&d, "leaf"), named(&d, "moon")];
+        let steps = d.break_apart_applique(&both, Sewn::Together).unwrap();
+        d.shapes[steps[0]].params.trim = Some(true);
+        d.shapes[steps[2]].params.join = Some(Join::Jump);
+        for mode in [Sewn::EachPiece, Sewn::Together] {
+            let made = d.break_apart_applique(&steps, mode).unwrap();
+            assert_eq!(d.shapes[made[0]].params.trim, Some(true));
+            assert_eq!(d.shapes[made[2]].params.join, Some(Join::Jump));
+            assert_eq!(d.shapes[made[2]].params.stop, (mode == Sewn::EachPiece).then_some(true));
+        }
+    }
+
+    #[test]
+    fn a_join_a_stop_kept_hidden_isnt_sewn_once_steps_are_together() {
+        use crate::params::Join;
+        let mut d = doc();
+        let both = [named(&d, "leaf"), named(&d, "moon")];
+        let mut e = d.clone();
+        let steps = d.break_apart_applique(&both, Sewn::Apart).unwrap();
+        let plain = e.break_apart_applique(&both, Sewn::Together).unwrap();
+        for name in ["leaf_placement", "moon_tack-down"] {
+            let k = named(&d, name);
+            d.shapes[k].params.join = Some(Join::Run);
+        }
+        let made = d.break_apart_applique(&steps, Sewn::Together).unwrap();
+        assert!(made.iter().all(|&i| d.shapes[i].params.join.is_none()));
+        assert_eq!(made.len(), plain.len());
+        assert_eq!(d.plan().stitch_count(), e.plan().stitch_count(), "no run between the pieces");
     }
 
     #[test]
     fn only_an_applique_is_broken_apart() {
         let mut d = doc();
         let dot = named(&d, "dot");
-        assert!(d.break_apart_applique(&[dot], false).is_err());
+        assert!(d.break_apart_applique(&[dot], Sewn::Apart).is_err());
         let leaf = named(&d, "leaf");
-        let made = d.break_apart_applique(&[leaf], false).unwrap();
-        let err = d.break_apart_applique(&made, false).unwrap_err();
+        let made = d.break_apart_applique(&[leaf], Sewn::Apart).unwrap();
+        let err = d.break_apart_applique(&made, Sewn::Apart).unwrap_err();
         assert!(format!("{err}").contains("already"), "{err}");
     }
 
@@ -427,7 +526,7 @@ mod tests {
         // placements before tack-downs before covers.
         let mut d = doc();
         let (leaf, moon) = (named(&d, "leaf"), named(&d, "moon"));
-        d.break_apart_applique(&[leaf, moon], true).unwrap();
+        d.break_apart_applique(&[leaf, moon], Sewn::Together).unwrap();
         let opt = crate::design::PlanOptions { hat_order: true, ..Default::default() };
         let order = crate::design::plan("t", &d.shapes, &opt);
         let step_blocks: Vec<_> = order
@@ -451,7 +550,7 @@ mod tests {
         let mut named_doc = Document::from_svg(svg, "t", None).unwrap();
         named_doc.shapes[0].params.kind = Some(Kind::Applique);
         named_doc.sync().unwrap();
-        let made = named_doc.break_apart_applique(&[0], false).unwrap();
+        let made = named_doc.break_apart_applique(&[0], Sewn::Apart).unwrap();
         assert_eq!(made.len(), 3);
         for i in made {
             assert_eq!(named_doc.shapes[i].params.kind, Some(Kind::Applique));

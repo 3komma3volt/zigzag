@@ -2,22 +2,25 @@
 use crate::editor::{
     Editor,
     tool::Tool,
-    workspace::{SystemCursor, Workspace},
+    workspace::Workspace,
 };
 use crate::editor::{
     input::{Button, CanvasInput},
-    overlay::{Mark, Overlay},
+    overlay::Overlay,
 };
 use crate::geom::P;
 use crate::params::Kind;
 use crate::stitch::satin_guides::{Bead, GuideLine, SatinGuides};
-use epaint::emath::{Align2, Pos2, Rect, Vec2};
-use epaint::{Color32, Shape, Stroke};
+use epaint::emath::{Pos2, Rect, Vec2};
+use epaint::{Color32, Shape, Stroke, StrokeKind};
 
 /// Logical screen points: the same forgiving band inside and outside an edge.
 pub const OUTLINE_HIT: f32 = 22.0;
 const HANDLE_HIT: f32 = 14.0;
 const LINE_HIT: f32 = 10.0;
+/// With Direct Selection, where the outline is there to take hold of too.
+const DIRECT_HANDLE_HIT: f32 = 8.0;
+const DIRECT_LINE_HIT: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GuideHit {
@@ -46,7 +49,15 @@ pub struct GuideEditor {
     pub drag: Option<GuideDrag>,
     pub hover: Option<GuideHit>,
     pub snap: Option<P>,
+    /// The line of the guides that isn't used (see
+    /// [`crate::design::satin_guide_unused`]), by object and revision.
+    fault: std::cell::RefCell<Option<(usize, u64, Option<(bool, u64)>)>>,
+    /// The direction shown on a satin that has none, by object and revision
+    /// and settings (see [`Workspace::suggested_satin_guides`]).
+    suggested: std::cell::RefCell<Option<Suggested>>,
 }
+
+type Suggested = (usize, u64, u64, Option<std::sync::Arc<SatinGuides>>);
 
 impl GuideEditor {
     fn select(&mut self, guide: (usize, bool, u64), extend: bool) {
@@ -61,14 +72,15 @@ impl GuideEditor {
     }
 
     pub fn selected_for(&self, shape: &crate::svg::Shape) -> Vec<(bool, u64)> {
-        let Some(guides) = &shape.satin_guides else {
-            return Vec::new();
-        };
+        self.selected_in(shape.uid, shape.satin_guides.as_ref())
+    }
+
+    fn selected_in(&self, owner: usize, guides: Option<&SatinGuides>) -> Vec<(bool, u64)> {
+        let Some(guides) = guides else { return Vec::new() };
         self.selected
             .iter()
             .filter_map(|&(uid, slice, id)| {
-                (uid == shape.uid
-                    && slice == self.slice
+                (uid == owner
                     && lines(guides, slice).iter().any(|line| line.id == id))
                 .then_some((slice, id))
             })
@@ -80,6 +92,13 @@ pub struct GuideDrag {
     uid: usize,
     revision: u64,
     base: SatinGuides,
+    /// The columns the satin is found to be by itself, which its directions
+    /// turn. None where it's parted by divisions, or too wide for any.
+    columns: Vec<crate::stitch::satin::Rails>,
+    /// And its parts that are filled, their rows one way each.
+    filled: Vec<Vec<crate::geom::Polyline>>,
+    /// `base`'s line is the one shown on a satin with none of its own.
+    suggested: bool,
     slice: bool,
     hit: Option<GuideHit>,
     press: Pos2,
@@ -106,8 +125,116 @@ fn lines_mut(g: &mut SatinGuides, slice: bool) -> &mut Vec<GuideLine> {
 }
 
 impl GuideDrag {
+    /// Drawn right across from an end of the line shown on a satin with
+    /// none of its own: a new one in its place, not that one squeezed up.
+    fn drawn_anew(&self) -> bool {
+        let Some(GuideHit::End(id, k)) = self.hit.filter(|_| self.suggested) else { return false };
+        let Some([a, b]) = self.base.angle_lines.iter().find(|l| l.id == id).and_then(|l| self.base.line(l)) else {
+            return false;
+        };
+        self.to.dist(if k == 0 { b } else { a }) < a.dist(b) * 0.5 && self.from.dist(self.to) > a.dist(b) * 0.5
+    }
+
+    /// `g` with the line drawn or dragged (`id`) as it is now, and the
+    /// directions it's been taken over out of its way: one drawn over
+    /// another takes its place, and one tilted past its neighbour does too,
+    /// where all of them would be no use crossed. (Dragged back before it's
+    /// let go of, they're back.) Where that's no help, as it is.
+    fn beside(&self, mut g: SatinGuides, (slice, id): (bool, u64)) -> SatinGuides {
+        // (Drawn where one was shown already: that one, as it's drawn now.)
+        if self.suggested
+            && !slice
+            && (self.hit.is_none() || self.drawn_anew())
+            && let Some([a, b]) = g.angle_lines.iter().find(|l| l.id == id).and_then(|l| g.line(l))
+        {
+            let (m, near) = (a.lerp(b, 0.5), (a.dist(b) * 0.15).max(5.0));
+            let over: Vec<u64> = g
+                .angle_lines
+                .iter()
+                .filter(|l| l.id != id && g.line(l).is_some_and(|[a, b]| a.lerp(b, 0.5).dist(m) < near))
+                .map(|l| l.id)
+                .collect();
+            g.angle_lines.retain(|l| !over.contains(&l.id));
+        }
+        if !slice && !self.columns.is_empty() {
+            let columns: Vec<&crate::stitch::satin::Rails> = self.columns.iter().collect();
+            let over = g.crossed_by(&columns, id);
+            let rows = if over.is_empty() { g.other_rows(&self.filled, id) } else { Vec::new() };
+            g.angle_lines.retain(|l| !over.contains(&l.id) && !rows.contains(&l.id));
+            return g;
+        }
+        if g.follows() {
+            return g;
+        }
+        // (Filled, where it's no column whatever's drawn: the one way.)
+        let one_way = |mut g: SatinGuides| {
+            let rows = g.other_rows(&self.filled, id);
+            g.angle_lines.retain(|l| !rows.contains(&l.id));
+            g
+        };
+        if !(slice || self.suggested || self.base.follows()) {
+            return one_way(g);
+        }
+        let middle = |g: &SatinGuides, l: &GuideLine| g.line(l).map(|[a, b]| a.lerp(b, 0.5));
+        let mine = |l: &GuideLine| !slice && l.id == id;
+        let at = lines(&g, slice).iter().find(|l| l.id == id).and_then(|l| middle(&g, l));
+        let mut less = g.clone();
+        if slice && let Some([a, b]) = g.slice_lines.iter().find(|l| l.id == id).and_then(|l| g.line(l)) {
+            // (A division drawn along a direction is in its place.)
+            less.angle_lines.retain(|l| {
+                middle(&g, l).is_none_or(|m| crate::editor::hit::dist_to_polyline(&[a, b], false, m) > 5.0)
+            });
+        }
+        for _ in 0..4 {
+            let out = match less.fault() {
+                Some((false, other)) if slice || other != id => Some(other),
+                _ if slice => None,
+                _ => at.and_then(|at| {
+                    less.angle_lines
+                        .iter()
+                        .filter(|l| !mine(l))
+                        .filter_map(|l| Some((l.id, middle(&less, l)?.dist(at))))
+                        .min_by(|a, b| a.1.total_cmp(&b.1))
+                        .map(|(id, _)| id)
+                }),
+            };
+            let Some(out) = out else { break };
+            less.angle_lines.retain(|l| l.id != out);
+            if less.follows() {
+                return less;
+            }
+        }
+        if slice {
+            // (What it's drawn along goes; each side still wants its own.)
+            return less;
+        }
+        if self.suggested {
+            less = g.clone();
+            less.angle_lines.retain(mine);
+            if less.follows() {
+                return less;
+            }
+        }
+        one_way(g)
+    }
+
     fn preview(&self) -> SatinGuides {
         let mut g = self.base.clone();
+        if self.drawn_anew() {
+            // (From where it was pressed, the same way round as the line
+            // it's in place of.)
+            let mut ends = [self.from, self.to];
+            let id = self.hit.map(GuideHit::id);
+            let was = g.angle_lines.iter().find(|l| Some(l.id) == id).and_then(|l| g.line(l));
+            if g.angle_lines.len() > 1
+                && was.is_some_and(|[a, b]| (b - a).dot(self.to - self.from) < 0.0)
+            {
+                ends.swap(0, 1);
+            }
+            g.angle_lines.retain(|l| Some(l.id) != id);
+            let id = g.add(false, ends.map(Bead::free));
+            return self.beside(g, (false, id));
+        }
         match self.hit {
             Some(GuideHit::End(id, k)) => {
                 if let Some(l) = lines_mut(&mut g, self.slice)
@@ -169,10 +296,14 @@ impl GuideDrag {
                         beads.swap(0, 1);
                     }
                 }
-                g.add(self.slice, beads);
+                let id = g.add(self.slice, beads);
+                g = self.beside(g, (self.slice, id));
             }
         }
-        g
+        match self.hit {
+            Some(hit) if !self.slice => self.beside(g, (false, hit.id())),
+            _ => g,
+        }
     }
 }
 
@@ -184,6 +315,8 @@ impl Workspace {
                 && matches!(ed.doc.shapes[i].geometry, crate::svg::Geometry::Fill { .. })
                 && !ed.doc.shapes[i].params.is_border()
                 && !ed.doc.shapes[i].params.hidden()
+                // (Text's outline is its letters', made afresh as it's typed.)
+                && !ed.doc.is_lettering(i)
         })
     }
 
@@ -194,8 +327,168 @@ impl Workspace {
         .then_some(self.satin_guides.slice)
     }
 
+    /// One more stitch direction on satin `i`, where it's furthest from the
+    /// ones shown, picked to drag. False where there's no telling where it
+    /// would go (it can't be sewn along what it has): it's to be drawn.
+    pub fn add_satin_direction(&mut self, ed: &mut Editor, i: usize) -> bool {
+        self.insert_satin_direction(ed, i, None)
+    }
+
+    fn insert_satin_direction(&mut self, ed: &mut Editor, i: usize, at: Option<P>) -> bool {
+        let shown = self.suggested_satin_guides(ed, i);
+        let Some((g, id)) = shown
+            .as_deref()
+            .or(ed.doc.shapes[i].satin_guides.as_ref())
+            .and_then(|g| ed.doc.insert_satin_direction(i, g, at))
+        else {
+            return false;
+        };
+        let uid = ed.doc.shapes[i].uid;
+        match self.structural(ed, |d| d.set_satin_guides(i, g)) {
+            Ok(()) => self.satin_guides.selected = vec![(uid, false, id)],
+            Err(e) => self.status = e.to_string(),
+        }
+        true
+    }
+
+    /// Satin `i` sewn as ZigZag would again: its directions and divisions
+    /// taken off.
+    pub fn reset_satin_guides(&mut self, ed: &mut Editor, i: usize) {
+        let Some(mut g) = ed.doc.shapes[i].satin_guides.clone() else { return };
+        g.angle_lines.clear();
+        g.slice_lines.clear();
+        g.unread = None;
+        g.invalid = false;
+        self.satin_guides.selected.clear();
+        self.satin_guides.drag = None;
+        if let Err(e) = self.structural(ed, |d| d.set_satin_guides(i, g)) {
+            self.status = e.to_string();
+        }
+    }
+
+    /// Why the selected satin isn't sewn along its guides, with the tools
+    /// that edit them: what the plan said (see
+    /// [`crate::checks::SAID_SATIN_GUIDES`]).
+    pub fn satin_guides_unused<'a>(&self, ed: &'a Editor) -> Option<&'a str> {
+        let i = self.selected_satin_guides(ed).filter(|&i| {
+            self.active_satin_guide_tool(ed, i).is_some()
+                || (self.tool == Tool::Direct && self.satin_guides_visible(ed, i, false))
+        })?;
+        if ed.dirty || ed.planner.pending || ed.design.per_shape.len() != ed.doc.shapes.len() {
+            return None;
+        }
+        ed.design.notes.iter().find_map(|(at, note)| {
+            (*at == i).then(|| note.strip_prefix(crate::checks::SAID_SATIN_GUIDES))??.strip_prefix(": ")
+        })
+    }
+
+    /// The line that's why, if it's one of them.
+    fn satin_guide_fault(&self, ed: &Editor, i: usize) -> Option<(bool, u64)> {
+        self.satin_guides_unused(ed)?;
+        let s = &ed.doc.shapes[i];
+        let (uid, rev) = (s.uid, ed.doc.rev());
+        let mut kept = self.satin_guides.fault.borrow_mut();
+        if !kept.is_some_and(|k| (k.0, k.1) == (uid, rev)) {
+            *kept = Some((uid, rev, crate::design::satin_guide_unused(s)));
+        }
+        kept.and_then(|k| k.2)
+    }
+
+    /// The direction shown on the selected satin while it has none of its
+    /// own, to take hold of as a fill's is (an angle is a line on it from
+    /// the start). It's the satin's once it's moved; till then it's sewn as
+    /// it was.
+    pub fn suggested_satin_guides(&self, ed: &Editor, i: usize) -> Option<std::sync::Arc<SatinGuides>> {
+        // (Not while the shape is being dragged or reshaped.)
+        if self.drag.is_some()
+            || self.path_edit.drag.is_some()
+            || self.view_tools.stitch_edit.is_some()
+            || self.selected_satin_guides(ed) != Some(i)
+            || ed.sel_indices().len() != 1
+        {
+            return None;
+        }
+        let s = &ed.doc.shapes[i];
+        if s.stitches.is_some()
+            || s.satin_guides.as_ref().is_some_and(|g| {
+                g.invalid || g.unread.is_some() || !g.angle_lines.is_empty() || !g.slice_lines.is_empty()
+            })
+        {
+            return None;
+        }
+        let (uid, rev) = (s.uid, ed.doc.rev());
+        let set = {
+            use std::hash::Hasher;
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            s.params.hash_canonical(&mut h);
+            h.finish()
+        };
+        let mut kept = self.satin_guides.suggested.borrow_mut();
+        let same = kept.as_ref().is_some_and(|k| (k.0, k.1) == (uid, rev));
+        // (They come from the satin's columns, which the plan finds: not
+        // before it has, see `satin_info_shown`. Till then, as they were.)
+        if ed.dirty || ed.planner.pending {
+            return kept.as_ref().filter(|_| same).and_then(|k| k.3.clone());
+        }
+        if !same || kept.as_ref().is_some_and(|k| k.2 != set) {
+            *kept = Some((uid, rev, set, ed.doc.suggested_satin_guides(i).map(std::sync::Arc::new)));
+        }
+        kept.as_ref().and_then(|k| k.3.clone())
+    }
+
+    /// The satin whose stitch directions Direct Selection has to take hold
+    /// of, as it has a fill's direction line: not while points of the
+    /// outline are picked, with View › Editable Stitch Direction off or in
+    /// the Shapes view (see `Workspace::with_line`). Divisions are the
+    /// Angle tool's alone.
+    pub fn direct_satin_guides(&self, ed: &Editor) -> Option<usize> {
+        (self.tool == Tool::Direct
+            && self.borrowed.is_none()
+            && self.window().edit_direction
+            && self.view_tools.stitch_edit.is_none()
+            && ed.sel_indices().len() == 1)
+            .then(|| self.selected_satin_guides(ed))
+            .flatten()
+            .filter(|&i| {
+                self.satin_guides_visible(ed, i, false)
+                    && ed.doc.shapes[i].satin_guides.as_ref().is_none_or(|g| !g.invalid)
+            })
+    }
+
+    /// The guides of object `i` picked to act on (its lines, not the
+    /// object): those of the kind the Angle tool is at, or the stitch
+    /// directions with Direct Selection.
+    pub fn picked_satin_guides(&self, ed: &Editor, i: usize) -> Vec<(bool, u64)> {
+        let slice = match self.active_satin_guide_tool(ed, i) {
+            Some(slice) => slice,
+            None if self.direct_satin_guides(ed) == Some(i) => false,
+            None => return Vec::new(),
+        };
+        let shape = &ed.doc.shapes[i];
+        if !self.satin_guides.selected.iter().any(|&(uid, _, _)| uid == shape.uid) {
+            return Vec::new();
+        }
+        // Resolve a highlighted line against the same set the canvas draws.
+        // Merely selecting a suggestion must leave the document alone.
+        let mut picked = match self.suggested_satin_guides(ed, i) {
+            Some(g) => self.satin_guides.selected_in(shape.uid, Some(&g)),
+            None => self.satin_guides.selected_for(shape),
+        };
+        picked.retain(|g| g.0 == slice);
+        picked
+    }
+
     pub fn satin_guides_visible(&self, ed: &Editor, i: usize, slice: bool) -> bool {
-        if self.selected_satin_guides(ed) != Some(i) || ed.doc.shapes[i].satin_guides.is_none() {
+        if self.selected_satin_guides(ed) != Some(i)
+            || (ed.doc.shapes[i].satin_guides.is_none()
+                && (slice || self.suggested_satin_guides(ed, i).is_none()))
+        {
+            return false;
+        }
+        // (Out of the way as a fill's line is: see `angle_indicator`.)
+        if self.tool != Tool::Angle
+            && (self.shows_shapes() || (self.tool == Tool::Direct && self.path_edit.lines_away))
+        {
             return false;
         }
         match self.active_satin_guide_tool(ed, i) {
@@ -204,13 +497,18 @@ impl Workspace {
         }
     }
 
-    fn satin_guide_hit(
+    pub(super) fn satin_guide_hit(
         &self,
         g: &SatinGuides,
         rect: Rect,
         at: Pos2,
         slice: bool,
     ) -> Option<GuideHit> {
+        let (handle_hit, line_hit) = if matches!(self.tool, Tool::Direct | Tool::Select) {
+            (DIRECT_HANDLE_HIT, DIRECT_LINE_HIT)
+        } else {
+            (HANDLE_HIT, LINE_HIT)
+        };
         let own = lines(g, slice);
         let mut ends = Vec::new();
         let mut bodies = Vec::new();
@@ -220,7 +518,7 @@ impl Workspace {
             };
             for (k, &end) in p.iter().enumerate() {
                 let distance = end.distance(at);
-                if distance <= HANDLE_HIT {
+                if distance <= handle_hit {
                     ends.push((distance, GuideHit::End(l.id, k)));
                 }
             }
@@ -234,8 +532,8 @@ impl Workspace {
             // Even a narrow column has a draggable middle. A large endpoint
             // capture radius must not consume its entire direction line.
             let length = d.length();
-            let end_zone = HANDLE_HIT.min(length * 0.25);
-            if t * length >= end_zone && (1.0 - t) * length >= end_zone && distance <= LINE_HIT {
+            let end_zone = handle_hit.min(length * 0.25);
+            if t * length >= end_zone && (1.0 - t) * length >= end_zone && distance <= line_hit {
                 bodies.push((distance, GuideHit::Line(l.id)));
             }
         }
@@ -258,12 +556,15 @@ impl Workspace {
     ) {
         let shape = &ed.doc.shapes[i];
         let uid = shape.uid;
-        let Some(mut g) = shape.satin_guides.clone() else {
-            return;
-        };
         if targets.is_empty() {
             return;
         }
+        // As with a drag, commit the suggested set only with the edit.
+        let shown = self.suggested_satin_guides(ed, i);
+        let Some(base) = shown.as_deref().or(shape.satin_guides.as_ref()) else {
+            return;
+        };
+        let mut g = base.clone();
         let mut next_selection = Vec::new();
         // Resolve legacy directions attached to a division before removing
         // any divisions, while both endpoints can still be looked up.
@@ -328,7 +629,7 @@ impl Workspace {
                 }
             }
         }
-        if shape.satin_guides.as_ref() == Some(&g) {
+        if base == &g {
             return;
         }
         self.satin_guides.drag = None;
@@ -345,6 +646,11 @@ impl Workspace {
         rect: Rect,
         pan: bool,
     ) {
+        // (Direct Selection's were seen to before the outline's: see
+        // `satin_guide_direct`.)
+        if self.tool == Tool::Direct && !pan && self.direct_satin_guides(ed).is_some() {
+            return;
+        }
         self.satin_guides.hover = None;
         self.satin_guides.snap = None;
         let Some(i) = self.selected_satin_guides(ed) else {
@@ -355,11 +661,87 @@ impl Workspace {
             self.satin_guides.drag = None;
             return;
         }
+        self.satin_guide_gesture(ed, input, rect, i, false);
+    }
+
+    /// Direct Selection on the selected satin's stitch directions: an end
+    /// or a line dragged where it is, as a fill's direction line is. True
+    /// when the pointer is theirs this frame, and not the outline's.
+    /// (Drawing a new one is the Angle tool's: a double-click on one
+    /// takes that up.)
+    pub fn satin_guide_direct(
+        &mut self,
+        ed: &mut Editor,
+        input: &CanvasInput,
+        rect: Rect,
+        tol: f64,
+    ) -> bool {
+        let Some(i) = self.direct_satin_guides(ed).filter(|_| !input.escape) else {
+            // (The rest of a drag called off is nobody's.)
+            return self.tool == Tool::Direct && self.satin_guides.drag.take().is_some();
+        };
+        if self.path_edit.drag.is_some() || self.drag.is_some() {
+            return false;
+        }
+        let at = input.press_origin.or(input.interact_pointer_pos()).or_else(|| input.hover_pos());
+        let hit = at.and_then(|at| {
+            let suggested = self.suggested_satin_guides(ed, i);
+            let g = suggested.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref())?;
+            let hit = self.satin_guide_hit(g, rect, at, false)?;
+            Some((at, hit, g.clone()))
+        });
+        // (A point of the outline nearer than the line's end is the one
+        // meant: a line often ends where the outline turns.)
+        let hit = hit.filter(|(at, hit, g)| {
+            let q = self.view.to_design(rect, *at);
+            let of_line = match hit {
+                GuideHit::End(id, k) => g.angle_lines.iter().find(|l| l.id == *id).and_then(|l| g.line(l)).map(|p| p[*k]),
+                GuideHit::Line(_) => None,
+            };
+            let Some(path) = self.outline_of(ed, i) else { return true };
+            crate::bezier::hit_anchor(&path, q, tol).is_none_or(|(s, k)| {
+                of_line.is_some_and(|p| p.dist(q) <= path[s].anchors[k].p.dist(q))
+            })
+        });
+        let pressing = input.buttons[Button::Primary.at()].pressed
+            || input.drag_started_by(Button::Primary)
+            || input.clicked()
+            || input.secondary_clicked();
+        if self.satin_guides.drag.is_none() && hit.is_none() {
+            self.satin_guides.hover = None;
+            if pressing {
+                self.satin_guides.selected.clear();
+            }
+            return false;
+        }
+        if input.double_clicked() {
+            self.satin_guides.drag = None;
+            self.satin_guides.slice = false;
+            self.request_tool(Tool::Angle);
+            return true;
+        }
+        self.satin_guide_gesture(ed, input, rect, i, true);
+        true
+    }
+
+    /// The pointer on the guides of object `i`. `direct`: with Direct
+    /// Selection, on the stitch directions there are; else the Angle
+    /// tool's, of the kind it's at, drawing new ones too.
+    fn satin_guide_gesture(
+        &mut self,
+        ed: &mut Editor,
+        input: &CanvasInput,
+        rect: Rect,
+        i: usize,
+        direct: bool,
+    ) {
+        self.satin_guides.hover = None;
+        self.satin_guides.snap = None;
         let uid = ed.doc.shapes[i].uid;
         self.satin_guides
             .selected
             .retain(|&(owner, _, _)| owner == uid);
-        let slice = self.satin_guides.slice;
+        let slice = !direct && self.satin_guides.slice;
         if self
             .satin_guides
             .drag
@@ -368,14 +750,26 @@ impl Workspace {
         {
             self.satin_guides.drag = None;
         }
-        let saved = ed.doc.shapes[i].satin_guides.as_ref();
+        let suggested = self.suggested_satin_guides(ed, i);
+        let saved = suggested.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref());
+        // The same handles and middle work before and after the first edit.
         let empty = saved.is_none() || saved.is_some_and(|g| g.invalid);
-        self.want_cursor(crate::editor::cursor::Glyph::Cross(Some(
-            crate::editor::icon::Icon::Angle,
-        )));
+        // (The cursors a fill's line has: Direct Selection's arrow, with
+        // the square beside it over a point, and the Angle tool's cross.)
+        if direct {
+            let over = self.satin_guides.drag.is_none()
+                && input.hover_pos().zip(saved).is_some_and(|(at, g)| {
+                    matches!(self.satin_guide_hit(g, rect, at, slice), Some(GuideHit::End(..)))
+                });
+            self.want_cursor(crate::editor::cursor::Glyph::Hollow(over));
+        } else {
+            self.want_cursor(crate::editor::cursor::Glyph::Cross(Some(
+                crate::editor::icon::Icon::Angle,
+            )));
+        }
         if let Some(at) = input.hover_pos() {
             self.satin_guides.hover = saved.and_then(|g| self.satin_guide_hit(g, rect, at, slice));
-            if self.satin_guides.slice {
+            if slice {
                 self.satin_guides.snap = saved
                     .and_then(|g| {
                         g.nearest(self.view.to_design(rect, at))
@@ -383,9 +777,6 @@ impl Workspace {
                     })
                     .filter(|(_, (_, d))| *d * self.view.scale as f64 / 10.0 <= OUTLINE_HIT as f64)
                     .and_then(|(g, (bead, _))| g.point(bead));
-            }
-            if self.satin_guides.hover.is_some() {
-                self.system_cursor = Some(SystemCursor::Grab);
             }
         }
         if input.secondary_clicked()
@@ -397,7 +788,11 @@ impl Workspace {
                 self.satin_guides.select(guide, false);
             }
         }
-        if input.mods.shift && self.satin_guides.drag.is_none() {
+        // Shift-click extends the selection. Wait for a drag before
+        // interpreting the same modifier as an angle constraint.
+        if input.mods.shift && self.satin_guides.drag.is_none()
+            && (slice || !input.drag_started_by(Button::Primary))
+        {
             if input.clicked()
                 && let Some(at) = input.interact_pointer_pos().or_else(|| input.hover_pos())
                 && let Some(g) = saved
@@ -414,7 +809,7 @@ impl Workspace {
             && self.satin_guides.drag.is_none()
             && let Some(at) = input.press_origin.or(input.interact_pointer_pos())
         {
-            let g = if empty {
+            let g = if empty && suggested.is_none() {
                 ed.doc.satin_guide_outline(i).ok()
             } else {
                 saved.cloned()
@@ -422,7 +817,10 @@ impl Workspace {
             let Some(g) = g else { return };
             let q = self.view.to_design(rect, at);
             let hit = self.satin_guide_hit(&g, rect, at, slice);
-            let start = if self.satin_guides.slice {
+            if direct && hit.is_none() {
+                return;
+            }
+            let start = if slice {
                 g.nearest(q)
                     .filter(|(_, d)| {
                         hit.is_some() || *d * self.view.scale as f64 / 10.0 <= OUTLINE_HIT as f64
@@ -434,7 +832,7 @@ impl Workspace {
             if let Some(bead) = start {
                 let start = match hit {
                     Some(GuideHit::End(id, k)) => {
-                        lines(&g, self.satin_guides.slice)
+                        lines(&g, slice)
                             .iter()
                             .find(|l| l.id == id)
                             .unwrap()
@@ -446,11 +844,19 @@ impl Workspace {
                 if let Some(hit) = hit {
                     self.satin_guides.select((uid, slice, hit.id()), false);
                 }
+                let (columns, filled) = if slice || g.divided() {
+                    Default::default()
+                } else {
+                    crate::design::satin_columns_found(&ed.doc.shapes[i])
+                };
                 self.satin_guides.drag = Some(GuideDrag {
                     uid,
                     revision: ed.doc.rev(),
                     base: g,
-                    slice: self.satin_guides.slice,
+                    columns,
+                    filled,
+                    suggested: suggested.is_some(),
+                    slice,
                     hit,
                     press: at,
                     at,
@@ -467,17 +873,32 @@ impl Workspace {
             d.at = at;
             d.to = self.view.to_design(rect, at);
             if !d.slice {
+                // Match Fill's 15° steps for a newly drawn direction.
+                // Project along the snapped axis without reversing the line.
+                if input.mods.shift && d.hit.is_none() {
+                    let v = d.to - d.from;
+                    let step = 15_f64.to_radians();
+                    let angle = (v.y.atan2(v.x) / step).round() * step;
+                    d.to = d.from + P::new(angle.cos(), angle.sin()) * v.len();
+                }
                 d.end = Bead::free(d.to);
             } else if let Some((b, _)) = d.base.nearest(d.to) {
                 d.end = b;
             }
-            self.system_cursor = Some(SystemCursor::Grabbing);
             self.repaint = true;
         }
         if input.buttons[Button::Primary.at()].released
             && let Some(d) = self.satin_guides.drag.take()
         {
             if d.press.distance(d.at) < 3.0 {
+                // Only an empty spot on the satin in Stitch Direction.
+                // A handle click just selects, and Direct keeps its own clicks.
+                if !direct && !d.slice && d.hit.is_none() && input.clicked()
+                    && crate::editor::hit::hit_test(std::slice::from_ref(&ed.doc.shapes[i]), d.from, 0.0).is_some()
+                    && !self.insert_satin_direction(ed, i, Some(d.from))
+                {
+                    self.status = crate::i18n::tr("No room for a line here. Drag across the satin to set a direction.").into();
+                }
                 return;
             }
             let preview = d.preview();
@@ -486,9 +907,16 @@ impl Workspace {
                 .point(d.start)
                 .zip(preview.point(d.end))
                 .is_some_and(|(a, b)| a.dist(b) > 0.6);
-            if changed && (d.hit.is_some() || span) {
+            if d.slice && d.hit.is_none() && span && !d.base.divides([d.start, d.end]) {
+                self.status = crate::i18n::tr("A division goes through the shape, from one side to the other.").into();
+                return;
+            }
+            // (One drawn beside it all is no direction of anything.)
+            let beside = !d.slice && d.hit.is_none() && !d.base.over_shape([d.from, d.to]);
+            if changed && !beside && (d.hit.is_some() || span) {
                 let id = d
                     .hit
+                    .filter(|_| !d.drawn_anew())
                     .map(GuideHit::id)
                     .unwrap_or_else(|| lines(&preview, d.slice).last().unwrap().id);
                 match self.structural(ed, |doc| doc.set_satin_guides(i, preview)) {
@@ -511,34 +939,39 @@ impl Workspace {
         };
         let s = &ed.doc.shapes[i];
         let active_tool = self.active_satin_guide_tool(ed, i);
+        let direct = self.direct_satin_guides(ed) == Some(i);
         let preview = self
             .satin_guides
             .drag
             .as_ref()
             .filter(|d| d.uid == s.uid && d.revision == ed.doc.rev())
             .map(GuideDrag::preview);
-        let Some(g) = preview.as_ref().or(s.satin_guides.as_ref()) else {
+        let suggested = self.suggested_satin_guides(ed, i);
+        let Some(g) = preview.as_ref().or(suggested.as_deref()).or(s.satin_guides.as_ref()) else {
             return;
         };
+        let fault = preview.is_none().then(|| self.satin_guide_fault(ed, i)).flatten();
         for (slice, own) in [(false, &g.angle_lines), (true, &g.slice_lines)] {
-            let editing = active_tool == Some(slice);
+            let editing = active_tool == Some(slice) || (direct && !slice);
             let peer_hint = active_tool.is_some() && !editing;
-            if !editing && !peer_hint && !self.satin_guides_visible(ed, i, slice) {
+            let shown = editing || peer_hint || self.satin_guides_visible(ed, i, slice);
+            // (One that's at fault shows with either tool.)
+            if !shown && fault.is_none_or(|f| f.0 != slice) {
                 continue;
             }
             let ink = if slice {
                 crate::editor::snap::MAGENTA
             } else {
-                self.look.accent
+                // (As a fill's direction line: the outline is blue.)
+                crate::editor::tools::path_edit::LINE_COLOR
             };
-            let ink = if editing {
-                ink
-            } else if peer_hint {
-                ink.gamma_multiply(0.45)
-            } else {
-                ink.gamma_multiply(0.65)
-            };
+            let usual = if peer_hint { ink.gamma_multiply(0.45) } else { ink };
             for l in own {
+                let at_fault = fault == Some((slice, l.id));
+                if !shown && !at_fault {
+                    continue;
+                }
+                let ink = if at_fault { self.look.error } else { usual };
                 let Some(p) = g.line(l) else {
                     continue;
                 };
@@ -553,28 +986,27 @@ impl Workspace {
                     overlay.extend(Shape::dashed_line(&p, halo, 7.0, 4.0));
                     overlay.extend(Shape::dashed_line(&p, stroke, 7.0, 4.0));
                 } else {
-                    overlay.line_segment(p, halo);
-                    overlay.line_segment(p, stroke);
-                    let v = p[1] - p[0];
-                    if v.length() > 1.0 {
-                        let d = v.normalized();
-                        let n = Vec2::new(-d.y, d.x);
-                        let head = (v.length() * 0.3).clamp(4.0, 9.0);
-                        overlay.circle(p[0], 2.5, self.look.toolbar, stroke);
-                        overlay.add(Shape::convex_polygon(
-                            vec![
-                                p[1],
-                                p[1] - d * head + n * (head * 0.55),
-                                p[1] - d * head - n * (head * 0.55),
-                            ],
-                            ink,
-                            halo,
-                        ));
+                    // Keep the new or picked arrow easy to find among its neighbours.
+                    let width = if selected { 3.0 } else if hovered { 2.5 } else { 2.0 };
+                    crate::editor::draw::draw_line_arrow(overlay, &p, Stroke::new(width, ink));
+                }
+                // (A direction's two ends are points, as a fill's line has.)
+                if editing && !slice {
+                    for p in p {
+                        let side = if selected { 9.0 } else { 6.0 };
+                        let r = Rect::from_center_size(p, Vec2::splat(side));
+                        let (fill, edge) = if selected {
+                            (self.look.accent, Color32::WHITE)
+                        } else {
+                            (Color32::WHITE, self.look.accent)
+                        };
+                        overlay.rect_filled(r, 0.0, fill);
+                        overlay.rect_stroke(r, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside);
                     }
                 }
-                if editing && hot {
+                if editing && hot && slice {
                     for (k, p) in p.into_iter().enumerate() {
-                        if slice {
+                        {
                             let points = vec![
                                 p + Vec2::new(0.0, -5.0),
                                 p + Vec2::new(5.0, 0.0),
@@ -586,31 +1018,6 @@ impl Workspace {
                                 if k == 0 { ink } else { self.look.toolbar },
                                 Stroke::new(1.5, ink),
                             ));
-                        } else {
-                            overlay.circle(
-                                p,
-                                5.0,
-                                if k == 0 { self.look.toolbar } else { ink },
-                                Stroke::new(1.5, ink),
-                            );
-                        }
-                    }
-                    if !slice && (hovered || self.satin_guides.selected.len() == 1) {
-                        for (at, text) in [
-                            (p[0] + Vec2::new(8.0, -26.0), crate::i18n::tr("Start")),
-                            (p[1] + Vec2::new(8.0, 10.0), crate::i18n::tr("End")),
-                        ] {
-                            overlay.marks.push(Mark::Label {
-                                at,
-                                anchor: Align2::LEFT_TOP,
-                                text: text.into(),
-                                size: 11.0,
-                                color: ink,
-                                fill: self.look.toolbar,
-                                pad: Vec2::new(8.0, 5.0),
-                                radius: 4.0,
-                                keep_in: Some(rect),
-                            });
                         }
                     }
                 }

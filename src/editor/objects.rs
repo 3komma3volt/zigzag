@@ -256,14 +256,14 @@ impl Editor {
     }
 
     pub fn set_selection_ids(&mut self, ids: &[SelectionId]) {
-        let indices: Vec<_> = ids
+        let uids: Vec<_> = ids
             .iter()
             .filter_map(|id| match id {
-                SelectionId::Shape(uid) => self.doc.shapes.iter().position(|s| s.uid == *uid),
+                SelectionId::Shape(uid) => Some(*uid),
                 SelectionId::Image(_) => None,
             })
             .collect();
-        self.set_selection(&indices);
+        self.restore_selection(&uids);
         self.images = ids
             .iter()
             .filter_map(|id| match id {
@@ -284,26 +284,20 @@ impl Editor {
             }
         }
         let mut any = false;
-        for (k, blk) in self.design.blocks.iter_mut().enumerate() {
-            let shapes = self
-                .design
-                .block_shapes
-                .get(k)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]);
-            if shapes.is_empty()
-                || !shapes
-                    .iter()
-                    .all(|&i| in_indices.get(i).copied().unwrap_or(false))
-            {
-                continue;
-            }
-            for r in &mut blk.runs {
-                for p in &mut r.pts {
+        // A slow drop keeps the displayed fills until the new plan arrives.
+        let preview = self.drag_preview.as_mut().map(|p| &mut p.plan);
+        for plan in std::iter::once(&mut self.design).chain(preview) {
+            for (blk, owners) in plan.blocks.iter_mut().zip(&plan.block_shapes) {
+                if owners.is_empty()
+                    || !owners.iter().all(|&i| in_indices.get(i).copied().unwrap_or(false))
+                {
+                    continue;
+                }
+                for p in blk.runs.iter_mut().flat_map(|r| &mut r.pts) {
                     *p = crate::geom::affine_apply(m, *p);
                 }
+                any = true;
             }
-            any = true;
         }
         if any {
             self.replans += 1;
@@ -675,5 +669,61 @@ mod tests {
         let thick = stroke_shape(vec![P::new(0.0, 0.0), P::new(100.0, 0.0)], false, 100.0, Kind::Satin);
         assert!(touches_box(&thick, P::new(20.0, 40.0), P::new(40.0, 60.0)));
         assert!(!touches_box(&thick, P::new(20.0, 80.0), P::new(40.0, 100.0)));
+    }
+}
+
+/// How an object is sewn, as Copy Style takes it: its stitch settings and
+/// thread.
+#[derive(Clone, Debug)]
+pub struct Style {
+    pub params: Params,
+    pub color: [u8; 3],
+}
+
+impl Editor {
+    /// Copy Style: how object `i` is sewn.
+    pub fn style_of(&self, i: usize) -> Option<Style> {
+        let s = self.doc.shapes.get(i)?;
+        Some(Style { params: s.params.clone(), color: s.color })
+    }
+
+    /// Paste Style: sew objects `indices` (those free to change) as
+    /// `style` says, as one undo step. How it's sewn is what carries over
+    /// (angle, density, stitch length, underlay, pull, width, thread);
+    /// what belongs to each object's own shape stays (where it starts and
+    /// ends, its rails, its place in the order), and so does its kind: a
+    /// fill's settings on a satin line don't make it a fill. How many
+    /// objects took it.
+    pub fn paste_style(&mut self, indices: &[usize], style: &Style) -> anyhow::Result<usize> {
+        let which: Vec<usize> = indices.iter().copied().filter(|&i| self.free(i)).collect();
+        if which.is_empty() {
+            return Ok(0);
+        }
+        let from = &style.params;
+        self.edit(|doc| {
+            for &i in &which {
+                let sh = &mut doc.shapes[i];
+                let p = &mut sh.params;
+                p.angle = from.angle;
+                p.spacing = from.spacing;
+                p.len = from.len;
+                p.underlay = from.underlay;
+                p.satin_underlay = from.satin_underlay;
+                p.fill_underlay = from.fill_underlay;
+                p.pull = from.pull;
+                p.underlay_inset = from.underlay_inset;
+                p.repeats = from.repeats;
+                p.width = from.width;
+                p.short_stitches = from.short_stitches;
+                p.split = from.split;
+                p.lean = from.lean;
+                p.even = from.even;
+                p.style = from.style.clone();
+                p.thread = from.thread;
+                sh.color = style.color;
+            }
+            Ok(())
+        })?;
+        Ok(which.len())
     }
 }

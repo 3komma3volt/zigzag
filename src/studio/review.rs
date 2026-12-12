@@ -129,7 +129,7 @@ pub struct Turn {
     pub outside: bool,
     /// The design's problems when the prompt went (what's new after is
     /// the turn's doing).
-    pub problems: Vec<(Option<String>, String)>,
+    pub problems: crate::tools::Problems,
 }
 
 /// What covers the canvas instead of the document.
@@ -335,10 +335,14 @@ Make a version, look at it with render_preview, then call save_variant with a sh
 Make them genuinely different takes, not small tweaks of one another.";
 
 /// The brief on notes, for the agent.
-const NOTES_BRIEF: &str = "The person pinned numbered notes on the canvas to show where they mean \
-(positions in mm from the hoop center, +x right, +y down; render_preview draws each as a blue pin at its position, \
-or a dashed blue box with the pin at its top-left corner; the pins carry no numbers, so tell them apart by position). When you've dealt with a note, call resolve_note with its number and a few words on what \
-you did.";
+fn notes_brief(teacher: bool) -> String {
+    let action = if teacher {
+        "Use these locations in the lesson. Leave each note open for the person."
+    } else {
+        "When you've dealt with a note, call resolve_note with its number and a few words on what you did."
+    };
+    format!("The person pinned numbered notes on the canvas to show where they mean (positions in mm from the hoop center, +x right, +y down). render_preview draws each as a blue pin or a dashed box with the pin at its top-left corner. The pins carry no numbers, so tell them apart by position. {action}")
+}
 
 /// A note's marker: a speech bubble whose corner is on `tip` (the spot
 /// meant), in the notes' color with a white border.
@@ -943,7 +947,7 @@ impl Studio {
 
     /// The open notes, as the transcript shows them, and what the agent
     /// is told about them (the ones still open from before too).
-    pub(crate) fn notes_for_prompt(&mut self) -> (Vec<String>, String) {
+    pub(crate) fn notes_for_prompt(&mut self, role: crate::agent::Role) -> (Vec<String>, String) {
         let here = self.session.rec;
         // (Here and now: an edit still with the planner's worker counts.)
         self.plan_now();
@@ -959,7 +963,7 @@ impl Studio {
             .filter(|n| n.state == NoteState::Open)
             .map(|n| n.said())
             .collect();
-        let mut told = NOTES_BRIEF.to_string();
+        let mut told = notes_brief(role == crate::agent::Role::Teacher);
         let mut earlier = false;
         for n in &live {
             if n.state == NoteState::Sent {
@@ -2170,7 +2174,8 @@ impl Studio {
         Ok(if list.is_empty() {
             ToolResult::text("No notes on the canvas.")
         } else {
-            ToolResult::json(&json!({ "notes": list, "how": NOTES_BRIEF }))
+            let teacher = matches!(self.agent.caller, crate::tools::Caller::Panel(crate::agent::Role::Teacher));
+            ToolResult::json(&json!({ "notes": list, "how": notes_brief(teacher) }))
         })
     }
 
@@ -2253,7 +2258,7 @@ impl Studio {
             variants: Vec::new(),
             collecting: true,
             outside: true,
-            problems: Vec::new(),
+            problems: Default::default(),
         });
         self.review.prune();
         self.review.open(Showing::Compare(id));
@@ -2626,7 +2631,9 @@ mod tests {
         h.state_mut().add_note(at, None);
         h.state_mut().review.notes[0].text = "longer rays".into();
         assert_eq!(h.state().review.pending(tab), 1);
-        let (shown, told) = h.state_mut().notes_for_prompt();
+        let (_, teacher) = h.state_mut().notes_for_prompt(crate::agent::Role::Teacher);
+        assert!(!teacher.contains("resolve_note"));
+        let (shown, told) = h.state_mut().notes_for_prompt(crate::agent::Role::Work);
         assert_eq!(shown, vec!["longer rays".to_string()]);
         assert!(
             told.contains("1. At (") && told.contains("on sun: longer rays"),

@@ -26,6 +26,15 @@ impl P {
     pub fn dist(self, o: P) -> f64 {
         (self - o).len()
     }
+    /// Compare with a stitch-length threshold. Most steps clear it on
+    /// one axis alone. Use hypot for diagonals and non-finite inputs so
+    /// decisions at the rounding boundary stay identical.
+    #[inline]
+    pub(crate) fn at_least(self, other: P, min: f64) -> bool {
+        let d = self - other;
+        (d.x.is_finite() && d.y.is_finite() && (d.x.abs() >= min || d.y.abs() >= min))
+            || d.len() >= min
+    }
     #[inline]
     pub fn norm(self) -> P {
         let l = self.len();
@@ -350,22 +359,24 @@ pub fn dedupe(pts: &mut Polyline, min: f64) {
         return;
     }
     let last = *pts.last().unwrap();
-    let mut out: Polyline = Vec::with_capacity(pts.len());
-    out.push(pts[0]);
-    for &p in &pts[1..pts.len() - 1] {
-        if out.last().unwrap().dist(p) >= min {
-            out.push(p);
+    // Compact in place. The write cursor never passes the read cursor.
+    let mut kept = 1;
+    for i in 1..pts.len() - 1 {
+        let p = pts[i];
+        if pts[kept - 1].at_least(p, min) {
+            pts[kept] = p;
+            kept += 1;
         }
     }
-    // (As many as are too near the last, which stays: the point before
-    // the one popped may be as near.)
-    while out.len() > 1 && out.last().unwrap().dist(last) < min {
-        out.pop();
+    // As many as are too near the last, which stays.
+    while kept > 1 && pts[kept - 1].dist(last) < min {
+        kept -= 1;
     }
-    if out.last().unwrap().dist(last) > 1e-9 {
-        out.push(last);
+    if pts[kept - 1].dist(last) > 1e-9 {
+        pts[kept] = last;
+        kept += 1;
     }
-    *pts = out;
+    pts.truncate(kept);
 }
 
 /// Resample a polyline into stitches no longer than `len`, keeping every vertex

@@ -291,7 +291,7 @@ pub const SAID_FILLED: &str = "Sewn as a fill, not satin";
 /// across it, sewn in rows of shorter ones that turn with it.
 pub const SAID_ROWS: &str = "Sewn in rows that turn with it";
 /// The authored directions were skipped and regular satin planning took over.
-pub const SAID_SATIN_GUIDES: &str = "Invalid satin guides; using automatic satin";
+pub const SAID_SATIN_GUIDES: &str = "Some satin guides aren't used";
 
 /// Localize satin fallback headings at display time so issue matching and
 /// the detailed planner diagnostics keep their canonical text.
@@ -299,7 +299,7 @@ pub fn display_message(message: &str) -> std::borrow::Cow<'_, str> {
     let (heading, translated, detail) = if let Some(detail) = message.strip_prefix(SAID_FILLED) {
         (SAID_FILLED, tr("Sewn as a fill, not satin"), detail)
     } else if let Some(detail) = message.strip_prefix(SAID_SATIN_GUIDES) {
-        (SAID_SATIN_GUIDES, tr("Invalid satin guides; using automatic satin"), detail)
+        (SAID_SATIN_GUIDES, tr("Some satin guides aren't used"), detail)
     } else {
         return message.into();
     };
@@ -439,7 +439,8 @@ impl StitchIndex {
         } else {
             0.0
         };
-        s.a.lerp(s.b, t).dist(q) <= r
+        let delta = s.a.lerp(s.b, t) - q;
+        delta.x.abs() <= r && delta.y.abs() <= r && delta.len() <= r
     }
 
     fn visit_near(&self, q: P, mut f: impl FnMut(&Seg) -> bool) -> bool {
@@ -1065,7 +1066,7 @@ type Point = (usize, usize, usize);
 
 /// How much thread lies over each square millimetre of a design, as
 /// [`machine_issues`] weighs it (each stitch's length shared among the
-/// squares it crosses), with the first stitch over each: what View ›
+/// squares it crosses), with the stitch that crossed the limit: what View ›
 /// Density Map draws, so its red is where Issues says thread piles up.
 /// A grid over the design, or a map of the squares with thread in them for
 /// one too big for that (a stray stitch far off).
@@ -1074,9 +1075,11 @@ pub struct ThreadDensity {
     origin: P,
     cols: usize,
     rows: usize,
-    /// Thread (mm) over each square, row by row, and the first stitch.
+    /// Thread in design units, row by row. While a cell is within the
+    /// limit, update its owner. The stitch that exceeds it stays responsible.
     mm: Vec<f32>,
-    first: Vec<Option<Point>>,
+    limit: f64,
+    owner: Vec<Option<Point>>,
     /// For a design too big for a grid: the squares with thread, in the
     /// order thread first lay on them.
     scattered: std::collections::HashMap<(i64, i64), (f32, Point)>,
@@ -1089,11 +1092,8 @@ impl ThreadDensity {
     /// multi-hundred-MB allocations from distant stray stitches).
     const MOST: usize = 250_000;
 
-    fn new(b: Bounds) -> ThreadDensity {
-        Self::new_grid(b, true)
-    }
-
-    fn new_grid(b: Bounds, track_first: bool) -> ThreadDensity {
+    fn new_grid(b: Bounds, limit_mm: Option<f64>) -> ThreadDensity {
+        let square = DENSE_CELL * DENSE_CELL / 100.0;
         let wf = (b.width() / DENSE_CELL).ceil().max(0.0);
         let hf = (b.height() / DENSE_CELL).ceil().max(0.0);
         let (cols, rows) = if !b.is_empty()
@@ -1117,7 +1117,8 @@ impl ThreadDensity {
             cols,
             rows,
             mm: vec![0.0; cells],
-            first: if track_first { vec![None; cells] } else { Vec::new() },
+            limit: limit_mm.unwrap_or(f64::INFINITY) * 10.0 * square,
+            owner: if limit_mm.is_some() { vec![None; cells] } else { Vec::new() },
             scattered: Default::default(),
             order: Vec::new(),
         }
@@ -1125,15 +1126,14 @@ impl ThreadDensity {
 
     /// The thread of the stitch from `a` to `b` (stitch point `at`),
     /// shared among the squares it lies over.
-    fn add(&mut self, a: P, b: P, at: Point) {
-        let d = a.dist(b);
+    fn add(&mut self, a: P, b: P, d: f64, at: Point) {
         if !d.is_finite() || d <= 0.0 {
             return;
         }
         let n = ((d / (DENSE_CELL * 0.25)).ceil().max(1.0) as usize).min(4096);
         let add = (d / n as f64) as f32;
         let gridded = self.cols > 0;
-        let track_first = !self.first.is_empty();
+        let track_owner = !self.owner.is_empty();
         for j in 0..n {
             let q = a.lerp(b, (j as f64 + 0.5) / n as f64);
             if gridded {
@@ -1141,10 +1141,10 @@ impl ThreadDensity {
                 let gy = ((q.y - self.origin.y) / DENSE_CELL) as usize;
                 if gx < self.cols && gy < self.rows {
                     let c = gy * self.cols + gx;
-                    self.mm[c] += add;
-                    if track_first {
-                        self.first[c].get_or_insert(at);
+                    if track_owner && self.mm[c] as f64 <= self.limit {
+                        self.owner[c] = Some(at);
                     }
+                    self.mm[c] += add;
                 }
             } else if q.x.is_finite() && q.y.is_finite() {
                 let cell = (
@@ -1154,7 +1154,12 @@ impl ThreadDensity {
                 let order = &mut self.order;
                 self.scattered
                     .entry(cell)
-                    .and_modify(|(t, _)| *t += add)
+                    .and_modify(|(t, owner)| {
+                        if *t as f64 <= self.limit {
+                            *owner = at;
+                        }
+                        *t += add;
+                    })
                     .or_insert_with(|| {
                         order.push(cell);
                         (add, at)
@@ -1164,13 +1169,13 @@ impl ThreadDensity {
     }
 
     /// Every stitch of `design` weighed (for the Density Map: skips the
-    /// per-cell first-stitch array).
+    /// per-cell owner array).
     pub fn of(design: &Design) -> ThreadDensity {
-        let mut t = ThreadDensity::new_grid(design.bounds(), false);
+        let mut t = ThreadDensity::new_grid(design.bounds(), None);
         for (bi, block) in design.blocks.iter().enumerate() {
             for (ri, run) in block.runs.iter().enumerate() {
                 for (k, s) in run.pts.windows(2).enumerate() {
-                    t.add(s[0], s[1], (bi, ri, k + 1));
+                    t.add(s[0], s[1], s[0].dist(s[1]), (bi, ri, k + 1));
                 }
             }
         }
@@ -1178,16 +1183,16 @@ impl ThreadDensity {
     }
 
     /// The squares with thread over them: each one's top left corner
-    /// (units), its thread (mm a square millimetre) and the first stitch
-    /// over it; row by row (in the order thread first lay on them, for a
-    /// design too big for a grid).
+    /// (units), its thread (mm a square millimetre) and the stitch that
+    /// crossed the limit (or the last stitch if still within it).
+    /// Row by row, or in sewing order for a design too big for a grid.
     fn squares(&self) -> impl Iterator<Item = (P, f64, Point)> + '_ {
         let corner = |x: f64, y: f64| {
             P::new(self.origin.x + x * DENSE_CELL, self.origin.y + y * DENSE_CELL)
         };
         let square = DENSE_CELL * DENSE_CELL / 100.0;
         let grid = (0..self.mm.len()).filter_map(move |c| {
-            let at = self.first[c]?;
+            let at = self.owner[c]?;
             let (x, y) = ((c % self.cols) as f64, (c / self.cols) as f64);
             Some((corner(x, y), self.mm[c] as f64 / 10.0 / square, at))
         });
@@ -1243,7 +1248,7 @@ impl ThreadDensity {
         grid.chain(scattered)
     }
 
-    /// Every occupied square's thread density (mm/mm²), independent of `first`.
+    /// Every occupied square's thread density (mm/mm²), independent of `owner`.
     fn densities(&self) -> impl Iterator<Item = f64> + '_ {
         let square = DENSE_CELL * DENSE_CELL / 100.0;
         let grid = self
@@ -1321,6 +1326,17 @@ impl Place {
 /// narrow, too small) or one this doesn't know.
 pub fn places(shapes: &[Shape], design: &Design, opt: &PlanOptions, cloth: [u8; 3], issue: &Issue) -> Vec<Place> {
     let m = issue.message.as_str();
+    if m.starts_with(SAID_SATIN_GUIDES)
+        && m.contains("rows cross a gap")
+        && let Some(g) = issue.shape.and_then(|i| shapes.get(i)).and_then(|s| s.guides())
+        && let Some(p) = g.checked_rails().err().and_then(|error| error.gap)
+    {
+        return vec![Place {
+            points: vec![p],
+            label: "Satin rows cross this gap".into(),
+            ..Default::default()
+        }];
+    }
     // A satin too thin: where it is, the stitches across its column that
     // are under the limit (a crescent's tips, a letter's hairlines).
     if m.starts_with(SAID_SATIN_THIN) || m.contains("% of this satin is under") {
@@ -1472,7 +1488,8 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
             .then(|| y as usize * gw + x as usize)
     };
     let mut piled: Vec<((i64, i64), Point)> = Vec::new();
-    let mut thread = ThreadDensity::new(b);
+    let mut thread = ThreadDensity::new_grid(b, Some(lim.thickest_thread));
+    let mut upto = Vec::new();
     for (bi, block) in design.blocks.iter().enumerate() {
         // A piece: the runs from one cut to the next.
         let mut piece: Option<(usize, f64, (usize, usize))> = None;
@@ -1513,7 +1530,6 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
             }
             let p = piece.get_or_insert((0, 0.0, (ri, 0)));
             p.0 += run.pts.len().saturating_sub(1);
-            p.1 += crate::geom::polyline_length(&run.pts);
             for (k, &q) in run.pts.iter().enumerate() {
                 let cell = spot_of(q);
                 let count = match if dense { in_grid(cell) } else { None } {
@@ -1525,15 +1541,36 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     piled.push((cell, (bi, ri, k)));
                 }
             }
-            // Tiny stitches one after another: each stretch once, as far
-            // as it goes on. (`upto[k]`: the length of the stitches
-            // before stitch `k`.)
-            let mut upto = Vec::with_capacity(run.pts.len());
+            // Measure each stitch once for length, density, and the
+            // prefix sums used to locate stretches of tiny stitches.
+            upto.clear();
+            upto.reserve(run.pts.len());
             upto.push(0.0);
-            for s in run.pts.windows(2) {
-                upto.push(upto[upto.len() - 1] + s[0].dist(s[1]));
+            for (k, s) in run.pts.windows(2).enumerate() {
+                let d = s[0].dist(s[1]);
+                upto.push(upto[k] + d);
+                if d < shortest {
+                    short.add(owner(bi, ri, k + 1), s[1], -d, || Place {
+                        lines: vec![s.to_vec()],
+                        points: s.to_vec(),
+                        label: format!("{:.2} mm stitch", d / 10.0),
+                        ..Default::default()
+                    });
+                }
+                if d > long_stitch {
+                    long.add(owner(bi, ri, k + 1), s[1], d, || Place {
+                        lines: vec![s.to_vec()],
+                        points: s.to_vec(),
+                        label: format!("{:.1} mm stitch", d / 10.0),
+                        ..Default::default()
+                    });
+                }
+                // The thread of this stitch, shared among the squares it
+                // lies over.
+                thread.add(s[0], s[1], d, (bi, ri, k + 1));
             }
             let stitches = upto.len() - 1;
+            p.1 += upto[stitches];
             let tiny_from = |k: usize| {
                 k + TINY_STITCHES <= stitches
                     && upto[k + TINY_STITCHES] - upto[k] < TINY * TINY_STITCHES as f64
@@ -1560,28 +1597,6 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     ..Default::default()
                 });
                 k = end;
-            }
-            for (k, s) in run.pts.windows(2).enumerate() {
-                let d = s[0].dist(s[1]);
-                if d < shortest {
-                    short.add(owner(bi, ri, k + 1), s[1], -d, || Place {
-                        lines: vec![s.to_vec()],
-                        points: s.to_vec(),
-                        label: format!("{:.2} mm stitch", d / 10.0),
-                        ..Default::default()
-                    });
-                }
-                if d > long_stitch {
-                    long.add(owner(bi, ri, k + 1), s[1], d, || Place {
-                        lines: vec![s.to_vec()],
-                        points: s.to_vec(),
-                        label: format!("{:.1} mm stitch", d / 10.0),
-                        ..Default::default()
-                    });
-                }
-                // The thread of this stitch, shared among the squares it
-                // lies over.
-                thread.add(s[0], s[1], (bi, ri, k + 1));
             }
         }
         close(&mut piece, &mut pieces);
@@ -1806,6 +1821,10 @@ fn join_squares(squares: Vec<Place>) -> Vec<Place> {
     out
 }
 
+/// A piece of a fill smaller than this across, units, is a speck: no
+/// stitch is as short (0.3 mm), so it's never a letter or a dot of one.
+const SPECK: f64 = 3.0;
+
 fn ring_bounds(rings: &[Polyline]) -> Bounds {
     let mut b = Bounds::empty();
     rings.iter().flatten().for_each(|&p| b.add(p));
@@ -1819,8 +1838,8 @@ enum Facts {
     Fill {
         parts: usize,
         small_parts: usize,
-        /// A hole under 1 mm across.
-        narrow_gap: bool,
+        /// Center of the first hole narrower than the configured limit.
+        narrow_gap: Option<P>,
     },
     /// Widest and mean width, mm (the mean by length: a stem counts for
     /// more than a serif's tip), and the share of its length narrower
@@ -1871,7 +1890,7 @@ fn satin_facts_key(tag: u8, s: &Shape, opt: &PlanOptions) -> u64 {
     s.part.hash(&mut h);
     s.joined.hash(&mut h);
     s.params.hash_canonical(&mut h);
-    format!("{:?}", s.satin_guides).hash(&mut h);
+    s.satin_guides.hash(&mut h);
     let ns = if narrow_satin == 0.0 { 0.0f64.to_bits() } else { narrow_satin.to_bits() };
     ns.hash(&mut h);
     widest.to_bits().hash(&mut h);
@@ -1938,6 +1957,32 @@ fn sews_as_satin(s: &Shape, opt: &PlanOptions) -> bool {
 /// options the design was planned with, for how narrow a satin may be; what
 /// overlaps cover comes from the plan itself.)
 pub fn check(
+    shapes: &[Shape],
+    design: &Design,
+    opt: &PlanOptions,
+    hoop_mm: Option<(f64, f64)>,
+    cloth: [u8; 3],
+) -> Vec<Issue> {
+    // The travel index and the density grid are independent scans.
+    // Retain their original order before the stable sort by severity.
+    let mut out = if !design.travels.is_empty() && design.stitch_count() >= 4096 {
+        crate::design::in_parallel(vec![false, true], |machine| {
+            if machine {
+                machine_issues(design, opt)
+            } else {
+                object_issues(shapes, design, opt, hoop_mm, cloth)
+            }
+        }).into_iter().flatten().collect::<Vec<_>>()
+    } else {
+        let mut out = object_issues(shapes, design, opt, hoop_mm, cloth);
+        out.extend(machine_issues(design, opt));
+        out
+    };
+    out.sort_by_key(|i| std::cmp::Reverse(i.level));
+    out
+}
+
+fn object_issues(
     shapes: &[Shape],
     design: &Design,
     opt: &PlanOptions,
@@ -2044,13 +2089,12 @@ pub fn check(
         });
     }
 
-    // (What's said below is of a whole object, or the whole design.)
-    let mut add = |shape: Option<usize>, level: Level, message: String| {
+    let mut add = |shape, at, level, message| {
         out.push(Issue {
             shape,
             level,
             message,
-            at: None,
+            at,
         })
     };
 
@@ -2060,6 +2104,7 @@ pub fn check(
             // (Turned a quarter turn, does it fit?)
             let turned = b.height() <= w * 10.0 && b.width() <= h * 10.0;
             add(
+                None,
                 None,
                 Level::Error,
                 format!(
@@ -2080,6 +2125,7 @@ pub fn check(
         {
             add(
                 None,
+                None,
                 Level::Warning,
                 SAID_OFF_CENTER.into(),
             );
@@ -2096,6 +2142,7 @@ pub fn check(
                 let turned =
                     (w * 10.0 - b.height()).min(h * 10.0 - b.width()) / 2.0 >= clearance;
                 add(
+                    None,
                     None,
                     Level::Info,
                     format!(
@@ -2128,7 +2175,7 @@ pub fn check(
                 } else {
                     Level::Info
                 };
-                add(Some(i), level, note.clone());
+                add(Some(i), None, level, note.clone());
             }
         }
         match (&s.geometry, kind) {
@@ -2136,6 +2183,7 @@ pub fn check(
                 if design.covered.get(i).copied().unwrap_or(false) {
                     add(
                         Some(i),
+                        None,
                         Level::Info,
                         format!("{SAID_COVERED}; it won't be sewn."),
                     );
@@ -2147,6 +2195,7 @@ pub fn check(
                 if w.max(h) < lim.smallest_fill {
                     add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{SAID_TOO_SMALL}: {:.1} mm across. Make it bigger, or use Run.",
@@ -2161,15 +2210,22 @@ pub fn check(
                     narrow_gap,
                 } = facts(&s.geometry, Some(fill_facts_key(lim)), || {
                     let comps = satin::components(rings, *rule);
+                    // (Letters are counted by what can be sewn of them, not
+                    // the specks an outline crossing itself leaves.)
+                    let letters: Vec<Bounds> = comps
+                        .iter()
+                        .map(|c| ring_bounds(c))
+                        .filter(|b| b.width().max(b.height()) >= SPECK)
+                        .collect();
                     Facts::Fill {
-                        parts: comps.len(),
-                        small_parts: comps
+                        parts: letters.len(),
+                        small_parts: letters
                             .iter()
-                            .filter(|c| ring_bounds(c).height() < lim.smallest_letters * 10.0)
+                            .filter(|b| b.height() < lim.smallest_letters * 10.0)
                             .count(),
-                        narrow_gap: comps.iter().flat_map(|c| c.iter().skip(1)).any(|hole| {
+                        narrow_gap: comps.iter().flat_map(|c| c.iter().skip(1)).find_map(|hole| {
                             let hb = ring_bounds(std::slice::from_ref(hole));
-                            hb.width().min(hb.height()) < lim.narrowest_gap * 10.0
+                            (hb.width().min(hb.height()) < lim.narrowest_gap * 10.0).then(|| hb.center())
                         }),
                     }
                 })
@@ -2179,6 +2235,7 @@ pub fn check(
                 if parts >= 3 && small_parts * 2 > parts {
                     add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!("{SAID_SMALL_TYPE} (under {} mm tall): fill won't read. Use Satin, or make it taller.", lim.smallest_letters),
                     );
@@ -2187,6 +2244,7 @@ pub fn check(
                     // thin and ragged on is best as the fill it is.)
                     add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{SAID_NARROW_FILL}: {:.1} mm wide. Satin looks cleaner.",
@@ -2194,9 +2252,10 @@ pub fn check(
                         ),
                     );
                 }
-                if narrow_gap {
+                if narrow_gap.is_some() {
                     add(
                         Some(i),
+                        narrow_gap,
                         Level::Warning,
                         format!("{SAID_GAP} {} mm: thread will close it up.", lim.narrowest_gap),
                     );
@@ -2214,6 +2273,7 @@ pub fn check(
                     {
                         add(
                             Some(i),
+                            None,
                             Level::Info,
                             format!(
                                 "{SAID_ROWS}: up to {max:.1} mm wide, so rows are split into stitches under {:.0} mm.",
@@ -2223,6 +2283,7 @@ pub fn check(
                     }
                     Some(split) if max > split => add(
                         Some(i),
+                        None,
                         Level::Info,
                         format!(
                             "Long stitches split: up to {max:.1} mm wide, split past {split:.1} mm."
@@ -2230,6 +2291,7 @@ pub fn check(
                     ),
                     None if max > opt.limits.widest_satin => add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{SAID_SATIN_LONG} is up to {max:.1} mm wide; over {} mm they snag. Turn on auto split, or use Fill.",
@@ -2240,6 +2302,7 @@ pub fn check(
                     // stitches between the two are sewn whole.)
                     Some(split) if max > opt.limits.widest_satin => add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{SAID_SATIN_LONG} is up to {max:.1} mm wide; over {} mm they snag. They're split only past {split:.1} mm: split them sooner, or use Fill.",
@@ -2251,6 +2314,7 @@ pub fn check(
                 if share >= NARROW_ALL {
                     add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{SAID_SATIN_THIN} {mean:.1} mm wide on average: too thin to look smooth. Use Run."
@@ -2266,6 +2330,7 @@ pub fn check(
                     };
                     add(
                         Some(i),
+                        None,
                         Level::Warning,
                         format!(
                             "{:.0}% of this satin is under {:.1} mm (thin strokes, points): ragged there. {what}",
@@ -2278,8 +2343,6 @@ pub fn check(
             _ => {}
         }
     }
-    out.extend(machine_issues(design, opt));
-    out.sort_by_key(|i| std::cmp::Reverse(i.level));
     out
 }
 
@@ -2333,11 +2396,11 @@ mod tests {
     fn satin_fallback_headings_are_localized_for_display() {
         crate::i18n::set_thread_language(Some("pt_BR"));
         let fill = display_message("Sewn as a fill, not satin: diagnostic detail.").into_owned();
-        let guides = display_message("Invalid satin guides; using automatic satin: diagnostic detail.")
+        let guides = display_message("Some satin guides aren't used: diagnostic detail.")
             .into_owned();
         crate::i18n::set_thread_language(None);
         assert_eq!(fill, "Bordado como preenchimento em vez de cetim: diagnostic detail.");
-        assert_eq!(guides, "Guias de cetim inválidas; usando cetim automático: diagnostic detail.");
+        assert_eq!(guides, "Algumas guias de cetim não são usadas: diagnostic detail.");
     }
 
     fn issues(shapes: &[Shape], hoop: Option<(f64, f64)>) -> Vec<Issue> {
@@ -2505,6 +2568,32 @@ mod tests {
             i.iter().any(|x| x.message.contains("small lettering")),
             "{i:?}"
         );
+    }
+
+    #[test]
+    fn specks_beside_a_shape_arent_small_lettering() {
+        // A big shape with the specks a distorted outline leaves where it
+        // crosses itself: single points, and a crumb under 0.3 mm.
+        let says = |rings: Vec<Polyline>| {
+            let s = shape(Geometry::Fill { rings, rule: FillRule::NonZero }, Kind::Fill);
+            issues(&[s], None).iter().any(|x| x.message.contains("small lettering"))
+        };
+        let point = |x: f64, y: f64| vec![P::new(x, y); 5];
+        assert!(!says(vec![
+            rect(0.0, 0.0, 400.0, 400.0),
+            point(500.0, 0.0),
+            point(500.0, 400.0),
+            rect(500.0, 200.0, 2.0, 2.0),
+        ]));
+        // Letters with specks among them are still letters, and so are dots.
+        let mut letters: Vec<Polyline> = (0..3).map(|k| rect(k as f64 * 30.0, 0.0, 20.0, 30.0)).collect();
+        letters.extend([point(200.0, 0.0), point(210.0, 0.0)]);
+        assert!(says(letters));
+        assert!(says(vec![
+            rect(0.0, 0.0, 10.0, 45.0),
+            rect(30.0, 0.0, 5.0, 5.0),
+            rect(50.0, 0.0, 5.0, 5.0),
+        ]));
     }
 
     #[test]
@@ -2689,6 +2778,53 @@ mod tests {
             stitch_shapes: vec![spans],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn density_points_to_the_layer_that_took_the_cell_over_the_limit() {
+        let layer: Vec<_> = (0..=14)
+            .map(|i| P::new(if i % 2 == 0 { 0.0 } else { 9.0 }, 0.0))
+            .collect();
+        let mut d = sewn(vec![(layer.clone(), false), (layer, true)]);
+        d.stitch_shapes[0][1] = vec![(0, 1)];
+        for far in [false, true] {
+            if far {
+                // Separate run far away: the sparse grid must give the same answer.
+                d.blocks[0].runs.push(crate::design::Run {
+                    pts: vec![P::new(1e8, 1e8)],
+                    trim_before: true,
+                });
+            }
+            let found = machine_issues(&d, &PlanOptions::default());
+            let thick = found
+                .iter()
+                .find(|i| i.message.starts_with(SAID_THICK))
+                .unwrap();
+            assert_eq!(thick.shape, Some(1));
+            assert_eq!(thick.at, Some(P::new(5.0, 5.0)));
+            let mut opt = PlanOptions::default();
+            opt.limits.thickest_thread = 12.0;
+            let earlier = machine_issues(&d, &opt);
+            let thick = earlier.iter().find(|i| i.message.starts_with(SAID_THICK)).unwrap();
+            assert_eq!(thick.shape, Some(0));
+        }
+    }
+
+    #[test]
+    fn a_narrow_hole_has_its_own_location() {
+        let s = shape(
+            Geometry::Fill {
+                rings: vec![rect(0.0, 0.0, 200.0, 200.0), rect(20.0, 30.0, 8.0, 40.0)],
+                rule: FillRule::EvenOdd,
+            },
+            Kind::Fill,
+        );
+        let found = issues(&[s], None);
+        let gap = found
+            .iter()
+            .find(|i| i.message.starts_with(SAID_GAP))
+            .unwrap();
+        assert_eq!(gap.at, Some(P::new(24.0, 50.0)));
     }
 
     /// A line of stitches `step` apart from `from` towards `to`.

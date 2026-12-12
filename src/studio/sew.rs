@@ -959,27 +959,47 @@ impl Studio {
         }
     }
 
+    /// Check the actual stitch bounds, even if a hoop warning was
+    /// ignored. The card and every send path use the same placement.
+    fn send_problem(&self, s: &Snapshot) -> Option<String> {
+        // (A plan only on its way isn't a problem: sending waits for it.)
+        if self.ed.planner.failed
+            && let Some(reason) = self.plan_problem()
+        {
+            return Some(reason);
+        }
+        let b = self.design_bounds();
+        if b.is_empty() || self.ed.design.stitch_count() == 0 {
+            return Some(tr("There's nothing to sew yet.").into());
+        }
+        let machine = s.info.as_ref().map(|i| (i.max_width as f64, i.max_height as f64));
+        if let Some((w, h)) = machine
+            && (b.width() > w || b.height() > h)
+        {
+            return Some(tr!(
+                "Too big for this machine: it sews up to {size}.",
+                size = crate::units::fmt_size(w, h)
+            ));
+        }
+        let (w, h) = self.hoop_dims();
+        let hoop = (w * 10.0, h * 10.0);
+        if b.width() > hoop.0 || b.height() > hoop.1 {
+            return Some(tr("Too big for the hoop.").into());
+        }
+        let outside = |(w, h): (f64, f64)| {
+            b.min.x < -w / 2.0 || b.max.x > w / 2.0 || b.min.y < -h / 2.0 || b.max.y > h / 2.0
+        };
+        if !self.machine.centered && (outside(hoop) || machine.is_some_and(outside)) {
+            return Some(tr("Part of it is outside the hoop: move it in, or choose Centered.").into());
+        }
+        None
+    }
+
     /// Before sending: the design, the size check, options, Send.
     fn send_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let ctx = ui.ctx().clone();
         let p = pal_ui(ui);
-        let total = self.ed.design.stitch_count();
-        let b = self.design_bounds();
-        let (w, h) = (b.width() / 10.0, b.height() / 10.0);
-        let max = s
-            .info
-            .as_ref()
-            .map(|i| (i.max_width as f64 / 10.0, i.max_height as f64 / 10.0));
-        // As placed, all of it has to land inside the machine's area.
-        let outside = !self.machine.centered
-            && max.is_some_and(|(mw, mh)| {
-                b.min.x < -mw * 5.0
-                    || b.max.x > mw * 5.0
-                    || b.min.y < -mh * 5.0
-                    || b.max.y > mh * 5.0
-            });
-        let too_big =
-            max.is_some_and(|(mw, mh)| w > mw || h > mh) || self.design_over_hoop() || outside;
+        let problem = self.send_problem(s);
         let mut send = false;
         card(ui, None, |ui| {
             title(
@@ -993,24 +1013,8 @@ impl Studio {
             if s.upload.is_some() {
                 return;
             }
-            if too_big {
-                crate::theme::callout(
-                    ui,
-                    p.error,
-                    Icon::Warning,
-                    &match max {
-                        Some((mw, mh)) if w > mw || h > mh => {
-                            tr!(
-                                "Too big for this machine: it sews up to {size}.",
-                                size = crate::units::fmt_size(mw * 10.0, mh * 10.0)
-                            )
-                        }
-                        _ if outside => {
-                            tr("Part of it is outside the hoop: move it in, or choose Centered.").into()
-                        }
-                        _ => tr("Too big for the hoop.").into(),
-                    },
-                );
+            if let Some(reason) = &problem {
+                crate::theme::callout(ui, p.error, Icon::Warning, reason);
             }
             // The two choices as rows of a form (their names in one
             // column, as in the panels), then the one thing to do, the
@@ -1049,7 +1053,7 @@ impl Studio {
                     ));
             });
             ui.add_space(space::XS);
-            ui.add_enabled_ui(total > 0 && !too_big, |ui| {
+            ui.add_enabled_ui(problem.is_none(), |ui| {
                 send = ui
                     .add_sized(
                         [ui.available_width(), 30.0],
@@ -1066,10 +1070,20 @@ impl Studio {
 
     /// Encode the design and send it.
     pub fn send_design(&mut self, ctx: &egui::Context) {
+        if let Err(reason) = self.try_send_design(ctx) {
+            self.ws.status = reason;
+        }
+    }
+
+    pub(crate) fn try_send_design(&mut self, ctx: &egui::Context) -> Result<(), String> {
         self.plan_now();
+        if let Some(reason) = self.plan_problem().or_else(|| self.send_problem(&self.machine.snapshot())) {
+            return Err(reason);
+        }
         let pen = zigzag::formats::pen::encode(&self.ed.design);
         self.machine.send(&self.ed.design, pen, ctx);
         self.keep_sent();
+        Ok(())
     }
 
     /// What the machine is doing and what to do about it.
@@ -2281,6 +2295,44 @@ mod tests {
     }
 
     #[test]
+    fn placement_issues_block_sending_until_the_design_fits() {
+        let (mut h, _) = studio(fast());
+        let ctx = h.ctx.clone();
+        let s = h.state_mut();
+        let machine = s.machine.snapshot();
+        let b = s.design_bounds();
+        s.ed.doc.settings.hoop = (b.width() / 10.0 + 2.0, b.height() / 10.0 + 2.0);
+        let all = (0..s.ed.doc.shapes.len()).collect::<Vec<_>>();
+        s.structural(|d| {
+            d.transform(
+                &all,
+                zigzag::geom::translation(zigzag::geom::P::new(50.0, 0.0)),
+            )
+        })
+        .unwrap();
+        s.plan_now();
+        s.machine.centered = false;
+        assert!(s.send_problem(&machine).unwrap().contains("outside"));
+        assert!(s.try_send_design(&ctx).unwrap_err().contains("outside"));
+        s.machine.centered = true;
+        assert!(s.send_problem(&machine).is_none());
+        s.ed.doc.settings.hoop = (10.0, 10.0);
+        s.replan();
+        s.ed.issues.clear();
+        assert!(s.send_problem(&machine).unwrap().contains("Too big"));
+        // A plan still being made is no reason not to send (sending waits
+        // for it), so the card doesn't show an error after every edit.
+        s.ed.doc.settings.hoop = (b.width() / 10.0 + 2.0, b.height() / 10.0 + 2.0);
+        s.replan();
+        s.ed.planner.pending = true;
+        assert_eq!(s.send_problem(&machine), None);
+        s.ed.planner.pending = false;
+        s.ed.planner.failed = true;
+        assert!(s.send_problem(&machine).unwrap().contains("Couldn't update"));
+        assert!(s.try_send_design(&ctx).unwrap_err().contains("Couldn't update"));
+    }
+
+    #[test]
     fn agents_can_send_and_follow_the_machine() {
         let (mut h, _) = studio(SimConfig {
             needs_homing: false,
@@ -2295,6 +2347,12 @@ mod tests {
         until(&mut h, "connected", |s| {
             s.link == Link::Connected && s.status.is_some()
         });
+        let hoop = h.state().hoop_dims();
+        h.state_mut().ed.doc.settings.hoop = (1.0, 1.0);
+        let refused = h.state_mut().run_tool("send_to_skitch", &serde_json::json!({}));
+        assert!(refused.is_error);
+        assert!(h.state().machine.snapshot().upload.is_none());
+        h.state_mut().ed.doc.settings.hoop = hoop;
         let r = h
             .state_mut()
             .run_tool("send_to_skitch", &serde_json::json!({}));
