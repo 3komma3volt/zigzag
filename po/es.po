@@ -3342,6 +3342,10 @@ msgid "Stopped to send your message now."
 msgstr "Detenido para enviar tu mensaje ahora."
 
 #: src/studio/agent.rs
+msgid "Lesson ended."
+msgstr "Lección terminada."
+
+#: src/studio/agent.rs
 msgid "The agent works through the studio's MCP server, which {why}."
 msgstr "El agente trabaja a través del servidor MCP del estudio, que {why}."
 
@@ -10019,6 +10023,10 @@ msgstr "Mover barra de tareas"
 #: src/studio/teach/drawing.rs
 msgid "Zoom in to place the points accurately."
 msgstr "Acerca la vista para colocar los puntos con precisión."
+
+#: src/studio/teach/drawing.rs
+msgid "Click round the outline, point by point."
+msgstr "Haz clic alrededor del contorno, punto por punto."
 
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"

@@ -3303,6 +3303,10 @@ msgid "Stopped to send your message now."
 msgstr "已停止，以便立即发送你的消息。"
 
 #: src/studio/agent.rs
+msgid "Lesson ended."
+msgstr "课程已结束。"
+
+#: src/studio/agent.rs
 msgid "The agent works through the studio's MCP server, which {why}."
 msgstr "智能体通过工作室的 MCP 服务器工作，该服务器{why}。"
 
@@ -9901,6 +9905,10 @@ msgstr "移动任务栏"
 #: src/studio/teach/drawing.rs
 msgid "Zoom in to place the points accurately."
 msgstr "放大视图，以便准确放置各点。"
+
+#: src/studio/teach/drawing.rs
+msgid "Click round the outline, point by point."
+msgstr "沿轮廓逐点点按。"
 
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"

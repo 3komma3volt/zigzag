@@ -17,7 +17,7 @@ const SLOT: &str = "data-zigzag-source-slot";
 const SHOWN: &str = "data-reference-opacity";
 /// How strongly one is drawn till then, of its own opacity: a backdrop,
 /// for the stitches to stand out from.
-const DIMMED: f32 = 0.35;
+pub const DIMMED: f32 = 0.35;
 /// On a photo's frame: the id of the `<image>` that's its picture.
 pub const PHOTO: &str = "data-zigzag-photo";
 /// What the id of a photo's picture starts with. One that no frame names

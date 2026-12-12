@@ -16,9 +16,9 @@ enum Job {
     Decode(Arc<str>),
     Import(PathBuf, u32),
 }
-struct Pixels {
+pub(crate) struct Pixels {
     size: [usize; 2],
-    original_size: [u32; 2],
+    pub(crate) original_size: [u32; 2],
     rgba: Vec<u8>,
 }
 enum Reply {
@@ -48,7 +48,7 @@ pub(crate) struct Images {
 }
 
 #[derive(Debug, PartialEq)]
-enum ImportError {
+pub(crate) enum ImportError {
     Read,
     TooLarge,
     Invalid,
@@ -122,7 +122,7 @@ fn decode(source: &str) -> Result<Pixels, String> {
     .map_err(|e| e.to_string())?;
     pixels(&bytes)
 }
-fn import(path: &std::path::Path) -> Result<(Arc<str>, Pixels), ImportError> {
+pub(crate) fn import(path: &std::path::Path) -> Result<(Arc<str>, Pixels), ImportError> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)
@@ -255,6 +255,11 @@ impl Images {
             aspect,
         });
         self.prune();
+    }
+
+    /// A picture read elsewhere (a lesson's, before it's imported).
+    pub(crate) fn keep(&mut self, ctx: &egui::Context, source: &Arc<str>, pixels: Pixels) {
+        self.insert(ctx, source, Ok(pixels));
     }
 
     fn prune(&mut self) {
@@ -584,6 +589,8 @@ impl Studio {
                 }) {
                     Ok(()) => {
                         self.images.insert(ctx, &source, Ok(p));
+                        // (What stood in for it while its lesson was written.)
+                        self.teach.early = None;
                         self.ws.status = tr("Reference image added and locked. Right-click it in Layers to unlock it or change its opacity.").into();
                     }
                     Err(_) => self.ws.status = ImportError::Worker.message(),
@@ -708,6 +715,9 @@ impl Studio {
                 visible.push(source);
             }
         }
+        // (And a lesson's picture, shown before the lesson: see `teach::early`.)
+        let early = self.early_picture();
+        visible.extend(early.iter().map(|(s, _)| Arc::downgrade(s)));
         self.images.set_visible(visible);
         for source in &photos {
             let _ = self.images.texture(painter.ctx(), source);
@@ -763,6 +773,17 @@ impl Studio {
             }
             mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
             painter.add(mesh);
+        }
+        if let Some((source, [w, h])) = early
+            && let Some((texture, _)) = self.images.texture(painter.ctx(), &source)
+        {
+            let at = |x, y| self.ws.view.to_screen(rect, zigzag::geom::P::new(x, y));
+            painter.image(
+                texture.id(),
+                Rect::from_two_pos(at(-w, -h), at(w, h)),
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1., 1.)),
+                Color32::from_white_alpha((zigzag::document::references::DIMMED * 255.).round() as u8),
+            );
         }
         let sources: Vec<_> = self
             .images

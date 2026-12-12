@@ -3303,6 +3303,10 @@ msgid "Stopped to send your message now."
 msgstr "메시지를 지금 보내기 위해 중지했습니다."
 
 #: src/studio/agent.rs
+msgid "Lesson ended."
+msgstr "레슨을 끝냈습니다."
+
+#: src/studio/agent.rs
 msgid "The agent works through the studio's MCP server, which {why}."
 msgstr "에이전트는 스튜디오의 MCP 서버를 통해 작동하는데, 서버가 {why}."
 
@@ -9901,6 +9905,10 @@ msgstr "작업 표시줄 이동"
 #: src/studio/teach/drawing.rs
 msgid "Zoom in to place the points accurately."
 msgstr "점을 정확히 놓을 수 있도록 확대하세요."
+
+#: src/studio/teach/drawing.rs
+msgid "Click round the outline, point by point."
+msgstr "윤곽선을 따라 한 점씩 클릭합니다."
 
 #: src/studio/teach.rs src/studio/teach/kept.rs
 msgid "Lesson"

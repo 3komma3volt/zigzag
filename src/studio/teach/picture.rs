@@ -176,6 +176,17 @@ impl Studio {
         self.teach.making_pictures.push(Making { call, at, rx });
     }
 
+    /// A picture that's been made, on the canvas of the document its
+    /// teacher is talking in.
+    fn show_made(&mut self, result: &crate::mcp::ToolResult) {
+        let Some(crate::mcp::Content::Text(t)) = result.content.first().filter(|_| !result.is_error) else { return };
+        let Ok(v) = serde_json::from_str::<Value>(t) else { return };
+        if let (Some(path), Some(i)) = (v["path"].as_str(), self.agent_tab()) {
+            let rec = if i == self.tabs.active { self.session.rec } else { self.tabs.list[i].rec };
+            self.show_early(std::path::Path::new(path), rec);
+        }
+    }
+
     /// Each frame: pictures that are ready, answered.
     pub(crate) fn picture_tick(&mut self) {
         if self.teach.making_pictures.is_empty() {
@@ -198,6 +209,7 @@ impl Studio {
                 Ok(result) => {
                     self.mcp_ui.note(&m.call.name, &m.call.args, m.at, &result);
                     self.log_call(&m.call.name, &m.call.args, m.at, &result);
+                    self.show_made(&result);
                     let _ = m.call.reply.send(result);
                 }
                 Err(mpsc::TryRecvError::Empty) => still.push(m),

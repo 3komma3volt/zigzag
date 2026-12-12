@@ -619,10 +619,11 @@ pub fn tool_specs() -> Value {
                     "title": { "type": "string", "description": "What the lesson is, in a few words: \"A satin border round the leaf\"." },
                     "reference_drawing": {
                         "type": "object",
-                        "description": "For a complete picture use the plan returned by reference_shapes with draft true. ZigZag supplies ordinary drawing steps for every part, starting with the reference import. Only put extra steps after the drawing in steps.",
+                        "description": "For a complete picture use the plan returned by reference_shapes. ZigZag supplies ordinary drawing steps for every part, starting with the reference import, and checks each. The whole picture is tried out of sight before any of it is shown. Give it in parts, so the person isn't kept waiting for every caption: captions for the import and the first two or three parts, without draft, then the next few while those are drawn (the answer says which come next). Only put extra steps after the drawing in steps, with the last captions.",
                         "properties": {
                             "id": { "type": "string", "description": "The reference_drawing id from the latest reference_shapes call in this tab." },
-                            "captions": { "type": "array", "items": { "type": "string" }, "description": "One sentence about importing the reference, then one per entry of reference_drawing.parts in that order. Explain the part and the listed tool." }
+                            "captions": { "type": "array", "items": { "type": "string" }, "description": "The first call: one sentence about importing the reference, then one for each of the first entries of reference_drawing.parts, in that order. Later calls: one for each of the entries that come next. Explain the part and the listed tool." },
+                            "from_part": { "type": "integer", "description": "Only after drawing a part yourself in its place: the `n` of the entry these captions start at." }
                         },
                         "required": ["id", "captions"]
                     },
@@ -836,7 +837,7 @@ pub fn tool_specs() -> Value {
         crate::teach::picture::spec(),
         json!({
             "name": "reference_shapes",
-            "description": "What's in a picture, as the shapes a lesson draws over it by hand: for teaching how to draw something pictorial (an animal, a person, a scene) from a picture rather than from coordinates alone. It traces the picture out of sight and changes nothing. Its shapes come back to front, the largest first kept, each with its thread (by the name the picker has it), its box and either a tool to draw it with in one drag (`ellipse`, `rectangle`) or a few points to click round its edge (`path`, with Curvature) or along it (`line`, with the Pen), in mm where the picture lies once a lesson step imports it with File › Import Reference Image… (80 mm on its longer side, in the middle of the hoop, locked and faded under the drawing). Small highlights are retained. For a full illustration use the returned reference_drawing id with teach and draft true. Check left_out and compare the draft with the source.",
+            "description": "What's in a picture, as the shapes a lesson draws over it by hand: for teaching how to draw something pictorial (an animal, a person, a scene) from a picture rather than from coordinates alone. It traces the picture out of sight and changes nothing. Its shapes come back to front, the largest first kept, each with its thread (by the name the picker has it), its box and either a tool to draw it with in one drag (`ellipse`, `rectangle`) or a few points to click round its edge (`path`, with Curvature) or along it (`line`, with the Pen), in mm where the picture lies once a lesson step imports it with File › Import Reference Image… (80 mm on its longer side, in the middle of the hoop, locked and faded under the drawing). Small highlights are retained. For a full illustration use the returned reference_drawing id with teach. Check left_out and compare the draft with the source.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

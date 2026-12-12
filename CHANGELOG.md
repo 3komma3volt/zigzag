@@ -62,6 +62,17 @@
   back the hoop, guides and view as well as the shapes. Changing a later
   step while a lesson is paused no longer skips the ones before it. A
   draft made for another design or selection isn't shown on this one.
+- A lesson drawn over a picture shows the picture on the canvas, faded, as
+  soon as the teacher has it, while the lesson is being written. The whole
+  drawing is tried out of sight first; once every part can be drawn, the
+  first ones are shown while the teacher writes the rest. Pictures with
+  fur, leaves and other ragged edges are drawn by as many points as they
+  need (their lessons stopped with "did not create the expected outline").
+  A lesson is 50 steps at most: a busy picture is drawn without its
+  smallest details.
+- Lessons play at 4× and 8× too: the speed on the lesson's bar.
+- End on a lesson's bar stops the teacher as well. It went on reading and
+  planning until it next had a step to show.
 - The browser editor's engine (zigzag-embroidery/editor) is built on the
   editor the desktop and iPad apps share. Any of their commands runs in
   it by name (`run_tool`), and Fix Issues is in it: what each issue's

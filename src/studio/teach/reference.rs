@@ -23,6 +23,9 @@ pub(crate) const FRAME_MM: f64 = 80.0;
 /// The most shapes given, and the most points to click round one.
 const MOST_SHAPES: usize = 40;
 const MOST_POINTS: usize = 24;
+/// The most for an edge those can't follow (fur, leaves): the drawing plan
+/// clicks them over more than one step.
+const FULL_POINTS: usize = 64;
 
 /// What a shape is drawn with.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +64,9 @@ pub(crate) struct Read {
     pub(crate) corners: Vec<bool>,
     /// Its outer edge as traced (design units): what tells a repeat.
     pub(crate) outline: Vec<P>,
+    /// The edge it's drawn by, where parts are cut from it after: round
+    /// them all. (Else it's `outline`.)
+    pub(crate) joined: Option<Vec<P>>,
     /// An earlier part it repeats (its index), and whether flipped side
     /// to side: Duplicate (and Flip Horizontal) and a drag, not drawn
     /// again.
@@ -291,6 +297,7 @@ fn find_cuts(shapes: &mut [Read]) {
             shapes[i].hint = Hint::Path;
             shapes[i].oval = None;
             shapes[i].extras.clear();
+            shapes[i].joined = Some(both);
         }
     }
 }
@@ -646,6 +653,25 @@ fn few(ring: &[P], closed: bool) -> Vec<P> {
 /// wrong points for a curve through them: it bulged and dipped between
 /// them, and turns of that rough polygon were taken for corners.)
 pub(super) fn fit_points(ring: &[P]) -> (Vec<P>, Vec<bool>) {
+    fit_most(ring, MOST_POINTS)
+}
+
+/// The same, with as many points more as it takes for the curve to stay by
+/// an edge with more corners than one step can click.
+pub(super) fn fit_closely(ring: &[P]) -> (Vec<P>, Vec<bool>) {
+    let b = bounds(ring);
+    let near = stray_allowed((b[2] - b[0]).hypot(b[3] - b[1])) * 2.0;
+    let mut fit = fit_points(ring);
+    for most in [MOST_POINTS * 3 / 2, MOST_POINTS * 2, FULL_POINTS] {
+        if stray(ring, &fit.0, &fit.1) <= near {
+            break;
+        }
+        fit = fit_most(ring, most);
+    }
+    fit
+}
+
+fn fit_most(ring: &[P], most: usize) -> (Vec<P>, Vec<bool>) {
     let b = bounds(ring);
     let size = (b[2] - b[0]).hypot(b[3] - b[1]);
     let dense = resample(ring, (size / 500.0).max(0.5));
@@ -661,7 +687,7 @@ pub(super) fn fit_points(ring: &[P]) -> (Vec<P>, Vec<bool>) {
     // another than a click allows.
     let mut chosen: Vec<(usize, bool)> = Vec::new();
     for i in edge_corners(&dense, size) {
-        if chosen.len() >= MOST_POINTS {
+        if chosen.len() >= most {
             break;
         }
         if chosen.iter().all(|&(j, _)| dense[j].dist(dense[i]) >= gap) {
@@ -682,7 +708,7 @@ pub(super) fn fit_points(ring: &[P]) -> (Vec<P>, Vec<bool>) {
         let corners = corners_of(&pts, true);
         return (pts, corners);
     }
-    while chosen.len() < MOST_POINTS {
+    while chosen.len() < most {
         chosen.sort_by_key(|&(i, _)| i);
         let m = chosen.len();
         let pts: Vec<(P, bool)> = chosen.iter().map(|&(i, c)| (dense[i], c)).collect();
@@ -803,7 +829,6 @@ fn stray_allowed(size: f64) -> f64 {
 
 /// How far Curvature's curve through `points` strays from `ring` at most
 /// (design units): from the edge to the curve, or the curve to the edge.
-#[cfg(test)]
 pub(crate) fn stray(ring: &[P], points: &[P], corners: &[bool]) -> f64 {
     let pts: Vec<(P, bool)> = points.iter().copied().zip(corners.iter().copied()).collect();
     let sp = zigzag::bezier::curvature_spline(&pts, true);
@@ -1048,6 +1073,7 @@ pub(crate) fn read(image: &zigzag::trace::Image, colors: Option<u32>, most: usiz
                     corners,
                     points: points.iter().map(|p| [p.x / 10.0, p.y / 10.0]).collect(),
                     outline: outer,
+                    joined: None,
                     copy_of: None,
                     cut: None,
                     oval,
@@ -1072,6 +1098,7 @@ pub(crate) fn read(image: &zigzag::trace::Image, colors: Option<u32>, most: usiz
                     corners,
                     points: points.iter().map(|p| [p.x / 10.0, p.y / 10.0]).collect(),
                     outline: Vec::new(),
+                    joined: None,
                     copy_of: None,
                     cut: None,
                     oval: None,
@@ -1189,6 +1216,8 @@ impl Studio {
             })
             .collect();
         let drawing = self.prepare_drawing(&path, &shapes, &list);
+        // (The person sees it now, not when the lesson's written.)
+        self.show_early(&path, self.session.rec);
         Ok(crate::mcp::ToolResult::json(&json!({
             "reference_drawing": drawing,
             "picture_mm": [r(size[0]), r(size[1])],
@@ -1255,6 +1284,7 @@ mod tests {
                 points: Vec::new(),
                 corners: Vec::new(),
                 outline,
+                joined: None,
                 copy_of: None,
                 cut: None,
                 oval: None,

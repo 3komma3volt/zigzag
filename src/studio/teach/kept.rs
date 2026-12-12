@@ -40,7 +40,7 @@ pub(crate) struct Kept {
     end: Option<u64>,
 }
 
-/// The lesson as given, as [`Lesson::parse`] reads it.
+/// The lesson as given, as [`Lesson::read`] reads it.
 fn given(l: &Lesson) -> Value {
     json!({
         "title": l.title,
@@ -229,7 +229,7 @@ impl Studio {
                 }
             },
         };
-        let Ok(mut lesson) = Lesson::with_keys(&kept.lesson, &self.prefs.shortcuts) else {
+        let Ok(mut lesson) = Lesson::read(&kept.lesson, &self.prefs.shortcuts) else {
             self.teach.kept_seen.insert(id.to_string(), None);
             return false;
         };

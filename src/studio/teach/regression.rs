@@ -321,7 +321,7 @@ fn reference_drawing_keeps_every_layer_and_exact_curve_in_playback() {
     let v: Value = serde_json::from_str(text).unwrap();
     let plan = &v["reference_drawing"];
     assert_eq!(plan["captions_needed"], 7, "{v}");
-    let mut args = json!({"reference_drawing":{"id":plan["id"],"captions":["Import"]}});
+    let mut args = json!({"reference_drawing":{"id":plan["id"],"captions":[]}});
     assert!(h.state_mut().run_tool("teach", &args).is_error);
     assert!(!h.state().teach.is_open());
     args["reference_drawing"]["captions"] = json!(["Import", "Head", "Muzzle", "Eye", "Eye", "Light", "Light"]);
@@ -388,4 +388,195 @@ fn reference_drawing_keeps_every_layer_and_exact_curve_in_playback() {
     h.state_mut().new_tab();
     assert!(h.state().expand_drawing(&args).is_err());
     let _ = std::fs::remove_file(path);
+}
+
+/// A picture of `svg`, 800 px square, read as the plan of a drawing.
+fn picture_plan(h: &mut Harness<'static, Studio>, svg: &str, most: u32) -> (std::path::PathBuf, Value) {
+    let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
+    let mut pix = resvg::tiny_skia::Pixmap::new(800, 800).unwrap();
+    resvg::render(&tree, resvg::tiny_skia::Transform::identity(), &mut pix.as_mut());
+    let path = std::env::temp_dir().join(format!("zigzag-plan-{}.png", crate::history::new_id()));
+    pix.save_png(&path).unwrap();
+    h.state_mut().egui_ctx = Some(h.ctx.clone());
+    h.state_mut().set_document(Document::empty());
+    h.run_steps(3);
+    let r = h.state_mut().run_tool("reference_shapes", &json!({"path":path,"colors":3,"most":most}));
+    assert!(!r.is_error, "{}", said(&r));
+    (path, serde_json::from_str::<Value>(&said(&r)).unwrap()["reference_drawing"].clone())
+}
+
+/// An edge with more tips than one step can click (a bear's fur): it was
+/// given 24 points, which missed whole ends of it, and the part could never
+/// be drawn as it was checked to be. And the picture is given in parts: the
+/// first few are shown while the rest are still to be captioned.
+#[test]
+fn a_furry_picture_is_drawn_whole_and_in_parts() {
+    let tips: Vec<String> = (0..44)
+        .map(|k| {
+            let (a, r) = (k as f64 / 44.0 * std::f64::consts::TAU, if k % 2 == 0 { 360.0 } else { 285.0 });
+            format!("{:.1},{:.1}", 400.0 + r * a.cos(), 400.0 + r * a.sin())
+        })
+        .collect();
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="white"/>
+        <polygon points="{}" fill="#6e3820"/><circle cx="300" cy="350" r="45" fill="#161619"/><circle cx="500" cy="350" r="45" fill="#161619"/>
+        <path d="M300 520 Q400 600 500 520 Q400 680 300 520Z" fill="#161619"/></svg>"##,
+        tips.join(" ")
+    );
+    let mut h = harness();
+    let (path, plan) = picture_plan(&mut h, &svg, 24);
+    let n = plan["captions_needed"].as_u64().unwrap() as usize;
+    assert_eq!(n, 5, "{plan}");
+    // (At the fastest a lesson plays: every click still lands.)
+    h.state_mut().prefs.teach_speed = SPEEDS[SPEEDS.len() - 1];
+    let give = |h: &mut Harness<'static, Studio>, captions: &[&str]| {
+        h.state_mut().run_tool("teach", &json!({"reference_drawing":{"id":plan["id"],"captions":captions}}))
+    };
+    // A draft is of all of it, and there are only so many captions.
+    let r = h.state_mut().run_tool("teach", &json!({"draft":true,"reference_drawing":{"id":plan["id"],"captions":["Picture","Fur"]}}));
+    assert!(r.is_error && !h.state().teach.is_open());
+    assert!(give(&mut h, &["a", "b", "c", "d", "e", "f"]).is_error);
+    // All of it can be tried before the first parts are shown.
+    let first = json!({"reference_drawing":{"id":plan["id"],"captions":["Picture","Fur"]}});
+    let first = h.state().expand_drawing(&first).unwrap().unwrap();
+    let whole = h.state().whole_drawing(&first).expect("more than was given");
+    assert!(whole.len() > first["steps"].as_array().unwrap().len() && flag(&first, "more"));
+    let r = give(&mut h, &["Picture", "Fur"]);
+    assert!(!r.is_error, "{}", said(&r));
+    let all: String = r.content.iter().filter_map(|c| match c { crate::mcp::Content::Text(t) => Some(t.as_str()), _ => None }).collect();
+    assert!(all.contains("Left of the picture: part 2"), "{all}");
+    let has = |h: &Harness<'static, Studio>| h.state().teach.open.as_ref().unwrap().lesson.steps.len();
+    let begun = has(&h);
+    assert!(begun > 2, "the fur takes more than one step");
+    h.run_steps(20);
+    // The next ones join while those are drawn; the last few once they are.
+    assert!(!give(&mut h, &["An eye"]).is_error);
+    assert_eq!(has(&h), begun + 1);
+    play(&mut h, 60000);
+    assert_eq!(h.state().teach.failure(), None);
+    assert!(!give(&mut h, &["The other eye", "The mouth"]).is_error);
+    play(&mut h, 60000);
+    let s = h.state();
+    assert_eq!(s.teach.failure(), None);
+    assert!(s.teach.finished());
+    assert_eq!((s.image_placements().len(), s.ed.doc.shapes.len()), (1, 4), "each once");
+    let fur = s.ed.doc.edit_path(0).unwrap();
+    assert!(fur[0].closed && fur[0].anchors.len() > 24, "{}", fur[0].anchors.len());
+    let _ = std::fs::remove_file(path);
+}
+
+/// A picture with more details than a lesson has steps for is done without
+/// the smallest, and a lesson is done at so many steps.
+#[test]
+fn a_busy_picture_and_a_long_lesson_have_an_end() {
+    let dots: String = (0..36).map(|k| format!(r##"<path d="M{x} {y} l34 -{r} l14 {r} l-30 {r} Z" fill="#161619"/>"##, x = 110 + (k % 6) * 100, y = 140 + (k / 6) * 100, r = 18 + k / 2)).collect();
+    let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="white"/><rect x="40" y="40" width="720" height="720" fill="#ffd888"/>{dots}</svg>"##);
+    let mut h = harness();
+    let (path, plan) = picture_plan(&mut h, &svg, 40);
+    let s = h.state();
+    let steps = s.teach.drawing.as_ref().unwrap().steps_len();
+    assert!(steps <= 45, "{steps}");
+    assert_eq!(plan["parts"][0]["n"], 1, "the largest is kept");
+    let _ = std::fs::remove_file(path);
+    // 50 steps, in as many calls as it takes.
+    let mut h = harness();
+    let steps = |n: usize| -> Vec<Value> { (0..n).map(|k| json!({"say":format!("Step {k}."),"do":[{"tool":if k % 2 == 0 {"Hand"} else {"Select"}}]})).collect() };
+    for n in [30, 15] {
+        let r = h.state_mut().run_tool("teach", &json!({"more":true,"steps":steps(n)}));
+        assert!(!r.is_error, "{}", said(&r));
+    }
+    assert!(h.state_mut().run_tool("teach", &json!({"more":true,"steps":steps(6)})).is_error);
+    assert!(!h.state_mut().run_tool("teach", &json!({"more":true,"steps":steps(5)})).is_error);
+    let r = h.state_mut().run_tool("teach", &json!({"steps":steps(1)}));
+    assert!(r.is_error && said(&r).contains("The lesson is done"), "{}", said(&r));
+    assert!(h.state().teach.open.as_ref().unwrap().more.is_none(), "nothing more is waited for");
+}
+
+/// The whole of a picture is tried out of sight, by the app itself, before
+/// the first parts of it are shown: none are if a later one can't be drawn.
+/// `cargo build --features gui`, then run with `--ignored`.
+#[test]
+#[ignore = "runs the built app"]
+fn a_picture_is_tried_whole_before_any_of_it_is_shown() {
+    use std::time::{Duration, Instant};
+    let app = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/debug/zigzag-studio");
+    assert!(app.is_file(), "build the app first: {}", app.display());
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="800" height="800" fill="white"/>
+        <path d="M400 60 L740 400 L600 740 L200 740 L60 400 Z" fill="#6e3820"/><circle cx="300" cy="350" r="45" fill="#161619"/>
+        <path d="M300 520 Q400 600 500 520 Q400 680 300 520Z" fill="#161619"/></svg>"##;
+    for spoiled in [false, true] {
+        let mut h = harness();
+        let (path, plan) = picture_plan(&mut h, svg, 24);
+        h.state_mut().teach.rehearse_with = Some(app.clone());
+        if spoiled {
+            h.state_mut().teach.drawing.as_mut().unwrap().spoil();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let call = crate::mcp::Call {
+            name: "teach".into(),
+            args: json!({"reference_drawing":{"id":plan["id"],"captions":["Picture","The base"]}}),
+            reply: tx,
+            deadline: Instant::now() + Duration::from_secs(120),
+            panel: false,
+            remote: None,
+        };
+        assert!(h.state_mut().rehearse_start(call, Instant::now()).is_ok());
+        assert!(!h.state().teach.is_open(), "nothing shown yet");
+        let began = Instant::now();
+        while h.state().teach.rehearsal.is_some() {
+            assert!(began.elapsed() < Duration::from_secs(40));
+            h.step();
+            let ctx = h.ctx.clone();
+            h.state_mut().rehearse_poll(&ctx);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let r = rx.try_recv().unwrap();
+        let told: String = r.content.iter().filter_map(|c| match c { crate::mcp::Content::Text(t) => Some(t.as_str()), _ => None }).collect();
+        assert_eq!(r.is_error, spoiled, "{told}");
+        assert_eq!(h.state().teach.is_open(), !spoiled);
+        if spoiled {
+            assert!(told.contains("none of it has been shown") && h.state().ed.doc.shapes.is_empty(), "{told}");
+        } else {
+            assert!(told.contains("Left of the picture") && told.contains("the whole drawing as its parts will leave it"), "{told}");
+            assert!(r.content.iter().any(|c| matches!(c, crate::mcp::Content::Image(_))));
+            play(&mut h, 20000);
+            assert_eq!((h.state().teach.failure(), h.state().ed.doc.shapes.len()), (None, 1));
+        }
+        h.state_mut().teach_end();
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// End on the lesson's bar ends the turn that was giving it: its agent
+/// went on reading and planning for minutes after. A lesson that's been
+/// shown to its end leaves the agent to say its closing line.
+#[test]
+fn ending_a_lesson_ends_its_agents_turn() {
+    for (more, stops) in [(true, true), (false, false)] {
+        let mut h = harness();
+        h.state_mut().agent.role = crate::agent::Role::Teacher;
+        h.state_mut().agent.start_fake_run();
+        let mut lesson = sun_lesson();
+        lesson["more"] = json!(more);
+        teach(&mut h, lesson);
+        h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+        play(&mut h, 4000);
+        assert!(h.state().teach.finished() && h.state().agent.running());
+        h.get_by_label("End the lesson").click();
+        h.run_steps(3);
+        let s = h.state();
+        assert!(!s.teach.is_open());
+        assert_eq!(s.agent.running(), !stops, "more to come: {more}");
+        let said = s.agent.log.iter().any(|e| matches!(e, crate::agent::Entry::Info(t) if t == "Lesson ended."));
+        assert_eq!(said, stops);
+        h.state_mut().agent.stop();
+    }
+    // In the middle of a step, with nothing more said to follow: stopped.
+    let mut h = harness();
+    h.state_mut().agent.start_fake_run();
+    teach(&mut h, sun_lesson());
+    h.state_mut().teach.open.as_mut().unwrap().from_panel = true;
+    h.run_steps(10);
+    h.state_mut().teach_end_back();
+    assert!(!h.state().agent.running() && !h.state().teach.ended);
 }

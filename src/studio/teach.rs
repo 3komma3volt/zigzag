@@ -38,6 +38,7 @@ use zigzag::geom::P;
 use zigzag::{i18n::tr, tr};
 
 pub(crate) mod ask;
+pub(crate) mod early;
 mod state;
 use state::{lesson_key, Source};
 pub(crate) mod kept;
@@ -52,7 +53,7 @@ pub const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
 
 /// The speeds a lesson is played at (1 is a hand's pace), as the bar's
 /// button steps through them.
-pub const SPEEDS: [f32; 5] = [0.5, 0.75, 1.0, 1.5, 2.0];
+pub const SPEEDS: [f32; 7] = [0.5, 0.75, 1.0, 1.5, 2.0, 4.0, 8.0];
 
 /// The speed of [`SPEEDS`] nearest `x`.
 pub fn speed_near(x: f32) -> f32 {
@@ -772,6 +773,9 @@ impl Lesson {
     /// The most steps in a lesson, and actions in a step.
     const STEPS: usize = 40;
     const ACTS: usize = 30;
+    /// The most in a lesson, however many calls it's given in: it's done
+    /// then.
+    pub(crate) const MOST: usize = 50;
 
     #[cfg(test)]
     pub fn parse(args: &Value) -> Result<Lesson, String> {
@@ -779,13 +783,19 @@ impl Lesson {
     }
 
     fn with_keys(args: &Value, keys: &Overrides) -> Result<Lesson, String> {
+        if args.get("steps").and_then(Value::as_array).is_some_and(|s| s.len() > Self::STEPS) {
+            return Err(format!("at most {} steps in a call: teach the rest in another", Self::STEPS));
+        }
+        Self::read(args, keys)
+    }
+
+    /// A lesson of any length: one that was given in several calls (kept,
+    /// or rehearsed from its start).
+    fn read(args: &Value, keys: &Overrides) -> Result<Lesson, String> {
         let title = text_of(args, "title")?.unwrap_or("").trim().to_string();
         let steps = args.get("steps").and_then(Value::as_array).ok_or("`steps` is the list of steps")?;
         if steps.is_empty() {
             return Err("a lesson needs at least one step".into());
-        }
-        if steps.len() > Self::STEPS {
-            return Err(format!("at most {} steps in a lesson: teach the rest in another", Self::STEPS));
         }
         let mut out = Vec::new();
         for (k, s) in steps.iter().enumerate() {
@@ -2574,6 +2584,8 @@ pub struct Teach {
     pub(crate) pictures_making: Arc<Mutex<std::collections::HashSet<String>>>,
     /// `make_picture` calls whose pictures are being made (teach/picture.rs).
     pub(crate) making_pictures: Vec<picture::Making>,
+    /// The picture the lesson being written is drawn over (teach/early.rs).
+    pub(crate) early: Option<early::Early>,
     /// (Tests) Where made pictures are kept.
     #[cfg(test)]
     pub(crate) test_pictures: Option<std::path::PathBuf>,
@@ -3920,9 +3932,20 @@ impl Studio {
     pub(crate) fn teach_end_back(&mut self) {
         let Some(run) = &self.teach.open else { return };
         let beside = self.teach.split.is_some();
-        self.teach.ended = run.from_panel && self.agent.running();
+        // Over for its agent too: it would read and plan on, for minutes,
+        // till it next had a step to show. (A lesson shown to its end, with
+        // nothing more coming, is left to say its closing line.)
+        let saying = matches!(run.state, State::Done) && run.more.is_none();
+        let working = run.from_panel && self.agent.running();
+        self.teach.ended = working && saying;
         let was = self.teach.was.take();
         self.teach_close(Outcome::Ended);
+        if working && !saying {
+            if self.teach.held.as_ref().is_some_and(|c| c.panel) {
+                self.teach.held = None;
+            }
+            self.agent.end_lesson();
+        }
         if let Some(ctx) = &self.teach.ctx {
             // (A menu or a list the lesson left open.)
             egui::Popup::close_all(ctx);
@@ -5447,6 +5470,7 @@ impl Studio {
         self.teach_picture_tick(false);
         self.teach_ask_tick();
         self.picture_tick();
+        self.early_tick(ctx);
         let Some(mut run) = self.teach.open.take() else {
             self.teach.ticked = None;
             // The tree goes back to being built only for who asks.
@@ -5528,7 +5552,7 @@ impl Studio {
                 None if self.teach.rehearsing => rehearse::SPEED,
                 // (The rest of a step that Next was pressed in.)
                 None if run.rush && matches!(run.state, State::Acting(_)) => RUSH,
-                None => self.prefs.teach_speed.clamp(0.25, 4.0) as f64,
+                None => self.prefs.teach_speed.clamp(0.25, 8.0) as f64,
             };
             self.teach.clock += dt * speed;
             self.teach.pace = speed;
@@ -8002,9 +8026,17 @@ impl Studio {
 
     pub(crate) fn tool_teach(&mut self, args: &Value) -> Result<crate::mcp::ToolResult, String> {
         let expanded = self.expand_drawing(args)?;
-        let res = self.tool_teach_inner(expanded.as_ref().unwrap_or(args));
+        let args = expanded.as_ref().unwrap_or(args);
+        let mut res = self.tool_teach_inner(args);
         if res.is_err() {
             self.teach.origin_next = None;
+        }
+        // (A picture drawn in parts: which come next, for their captions.)
+        if let Some(next) = self.drawing_next(args) {
+            match &mut res {
+                Ok(r) => r.content.push(crate::mcp::Content::Text(next)),
+                Err(why) => *why = format!("{why} {next}"),
+            }
         }
         res
     }
@@ -8093,6 +8125,21 @@ impl Studio {
         if !joins && self.teach.split.as_ref().is_none_or(|s| s.teacher_live == goes_on) {
             self.teach_check(&lesson)?;
         }
+        // A lesson is only so long: what's shown by then is the lesson.
+        if joins || goes_on {
+            let has = self.teach.open.as_ref().map_or(0, |r| if joins { r.lesson.steps.len() } else { r.at.min(r.lesson.steps.len()) });
+            let room = Lesson::MOST.saturating_sub(has);
+            if lesson.steps.len() > room {
+                return Err(if room == 0 {
+                    if let Some(run) = &mut self.teach.open {
+                        run.more = None;
+                    }
+                    format!("The lesson is done: it has {has} steps, as many as one takes. Nothing was added. Call teach no more; say in a line or two what was shown.")
+                } else {
+                    format!("A lesson takes {} steps and this one has {has}: {room} more at most. Give only what finishes it, without `more`.", Lesson::MOST)
+                });
+            }
+        }
         let (n, more) = (lesson.steps.len(), lesson.more);
         let from = self.teach_start(lesson);
         let a = from.unwrap_or(0);
@@ -8145,7 +8192,7 @@ mod tests {
 
     include!("teach/regression.rs");
 
-    fn harness<'a>() -> Harness<'a, Studio> {
+    pub(super) fn harness<'a>() -> Harness<'a, Studio> {
         let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400.0, 1000.0))
@@ -8156,7 +8203,7 @@ mod tests {
     }
 
     /// Run the lesson to its end (or `most` frames).
-    fn play(h: &mut Harness<'_, Studio>, most: usize) {
+    pub(super) fn play(h: &mut Harness<'_, Studio>, most: usize) {
         for _ in 0..most {
             h.step();
             let t = &h.state().teach;
@@ -8167,7 +8214,7 @@ mod tests {
         h.run_steps(3);
     }
 
-    fn teach(h: &mut Harness<'_, Studio>, lesson: Value) {
+    pub(super) fn teach(h: &mut Harness<'_, Studio>, lesson: Value) {
         let r = h.state_mut().run_tool("teach", &lesson);
         assert!(!r.is_error, "{:?}", r.content);
     }
@@ -10126,6 +10173,7 @@ mod tests {
             n as f32
         };
         let (slow, usual, fast) = (frames(0.5), frames(1.0), frames(2.0));
+        assert!(frames(4.0) < fast * 0.65 && frames(8.0) < fast * 0.45);
         assert!((slow / usual - 2.0).abs() < 0.2, "{slow} {usual}");
         assert!((usual / fast - 2.0).abs() < 0.2, "{usual} {fast}");
         // The bar's button goes on to the next speed, and round.
@@ -10133,13 +10181,13 @@ mod tests {
         teach(&mut h, json!({ "steps": [{ "say": "The Hand.", "do": [{ "tool": "Hand" }] }] }));
         h.state_mut().teach_play(false);
         h.run_steps(3);
-        for want in [1.5, 2.0, 0.5, 0.75, 1.0] {
+        for want in [1.5, 2.0, 4.0, 8.0, 0.5, 0.75, 1.0] {
             h.get_by_label(&format!("{}×", h.state().prefs.teach_speed)).click();
             h.run_steps(2);
             assert_eq!(h.state().prefs.teach_speed, want);
         }
         assert_eq!(speed_near(1.2), 1.0);
-        assert_eq!(speed_near(9.0), 2.0);
+        assert_eq!(speed_near(9.0), 8.0);
     }
 
     #[test]

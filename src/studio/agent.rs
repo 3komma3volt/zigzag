@@ -2047,6 +2047,21 @@ impl AgentState {
         }
     }
 
+    /// The lesson it was giving was ended from its bar, and its turn with
+    /// it: what's queued still goes.
+    pub fn end_lesson(&mut self) {
+        let waiting = self.deferred.take().is_some();
+        if let Some(r) = self.run.take() {
+            if let Ok(mut c) = r.child.lock() {
+                end_run(&mut c);
+            }
+            self.settle(false);
+        } else if !waiting {
+            return;
+        }
+        self.log.push(Entry::Info(tr("Lesson ended.").into()));
+    }
+
     /// The run is over: a step still marked as running isn't (it would
     /// spin for good). `ok`: how the run ended.
     fn settle(&mut self, ok: bool) {

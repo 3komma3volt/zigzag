@@ -150,6 +150,8 @@ impl Drawn {
 pub(crate) struct Look {
     pub png: Vec<u8>,
     pub drawn: Vec<Drawn>,
+    /// Of a whole picture, of which the first steps are being shown.
+    pub whole: bool,
 }
 
 impl Look {
@@ -694,6 +696,7 @@ impl Studio {
         }
         let screen = self.egui_ctx.as_ref().map(|c| c.content_rect().size()).unwrap_or(Vec2::new(1400.0, 900.0));
         let join = self.joins_from();
+        let whole = if join.is_none() { self.whole_drawing(&call.args) } else { None };
         let dir = match join {
             Some(_) => self.rehearsal_join(&call.args),
             // (Its rehearsal says nothing of more to come: it's played to
@@ -703,6 +706,9 @@ impl Studio {
                 if let Some(o) = lesson.as_object_mut() {
                     o.remove("more");
                     o.remove("draft");
+                }
+                if let Some(all) = &whole {
+                    lesson["steps"] = Value::Array(all.clone());
                 }
                 self.rehearsal_folder(&lesson, screen).ok()
             }
@@ -734,6 +740,7 @@ impl Studio {
             report: None,
             join,
             draft,
+            whole: whole.is_some(),
         });
         Ok(())
     }
@@ -784,9 +791,10 @@ impl Studio {
         let Some(p) = r.parked.take() else { return };
         let join = r.join;
         let draft = r.draft;
+        let whole = r.whole;
         let source = r.source.take();
         let look = report.as_ref().zip(r.dir.as_ref()).and_then(|(rep, dir)| {
-            Some(Look { png: std::fs::read(dir.join(PICTURE)).ok()?, drawn: rep.drawn.clone() })
+            Some(Look { png: std::fs::read(dir.join(PICTURE)).ok()?, drawn: rep.drawn.clone(), whole: false })
         });
         // (The folder of a lesson that starts is kept while it's open, for
         // the steps that join it.)
@@ -841,6 +849,11 @@ impl Studio {
             self.teach.draft_dir = dir.map(|dir| Origin { dir });
             let result = self.draft_said(&p.call.args, report.as_ref(), look);
             self.rehearsal_said(p, result);
+            ctx.request_repaint();
+            return;
+        }
+        if whole {
+            self.whole_tested(p, report, look, dir);
             ctx.request_repaint();
             return;
         }
@@ -903,6 +916,31 @@ impl Studio {
             }
         }
         ctx.request_repaint();
+    }
+
+    /// The whole of a picture has been tried out of sight: its first steps,
+    /// the ones given, are shown if all of it can be.
+    fn whole_tested(&mut self, p: Parked, report: Option<Report>, look: Option<Look>, dir: Option<PathBuf>) {
+        if let Some(why) = report.as_ref().and_then(|r| r.failed.clone()) {
+            if let Some(dir) = dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            self.rehearsal_said(p, crate::mcp::ToolResult::error(format!(
+                "{why} That was found trying the whole picture out of sight, on a copy of the design: none of it has been shown to the person. Call reference_shapes again with a lower `most` or fewer `colors` for a simpler drawing, or teach that part with steps of your own."
+            )));
+            return;
+        }
+        // (The folder's lesson is the steps as given from now on: what
+        // joins them is tried after them, and Next finds how each ends.)
+        if let Some(dir) = &dir
+            && let Some(mut state) = std::fs::read(dir.join(STATE)).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        {
+            state["lesson"]["steps"] = p.call.args["steps"].clone();
+            let _ = std::fs::write(dir.join(STATE), state.to_string());
+        }
+        self.teach.drew = look.map(|l| Look { whole: true, ..l });
+        self.teach.rehearsal_failed = None;
+        self.teach_after_rehearsal(p, dir);
     }
 
     fn rehearsal_said(&mut self, p: Parked, result: crate::mcp::ToolResult) {
@@ -981,7 +1019,11 @@ impl Studio {
         }
         if look.redrawn(&before) {
             let (new, picture) = look.content(&before);
-            result.content.push(crate::mcp::Content::Text(if last {
+            result.content.push(crate::mcp::Content::Text(if look.whole {
+                format!(
+                    "The picture is the whole drawing as its parts will leave it (all of it was tried out of sight, and can be drawn).{new} Compare it with the original while the first parts are shown: give what's wrong or missing a step of your own with the last captions. Now write the next captions."
+                )
+            } else if last {
                 format!(
                     "The picture is the drawing as the lesson leaves it.{new} Look at it before you answer: if something that was drawn is plainly wrong (not where it belongs, or not reading as what it's meant to be), say so, and show how to put it right in a short lesson of its own; if it's as it should be, go on as said."
                 )
@@ -1097,6 +1139,9 @@ pub(crate) struct Rehearsal {
     join: Option<usize>,
     /// A draft: carried out here and looked at, and not shown.
     draft: bool,
+    /// The whole of a picture whose first steps were given: none of them
+    /// is shown unless all of it can be.
+    whole: bool,
 }
 
 impl Rehearsal {
@@ -1510,7 +1555,7 @@ pub(super) fn copy_in(dir: &Path) -> Result<Copy, String> {
     let doc = crate::session::read_copy(&dir.join(DESIGN), name).map_err(|e| format!("{e:#}"))?;
     s.set_document(doc);
     s.rehearsal_restore(&state);
-    let lesson = Lesson::with_keys(&state["lesson"], &s.prefs.shortcuts)?;
+    let lesson = Lesson::read(&state["lesson"], &s.prefs.shortcuts)?;
     let number = |v: &Value| v.as_f64();
     let screen = match state["screen"].as_array().map(Vec::as_slice) {
         Some([w, h]) => Vec2::new(number(w).unwrap_or(1400.0) as f32, number(h).unwrap_or(900.0) as f32),
@@ -2157,7 +2202,7 @@ mod tests {
         now[0].x = (now[0].x.0 + 5.0, now[0].x.1 + 5.0);
         now.push(Drawn { name: "wheel".into(), kind: "Fill".into(), color: "#000000".into(), x: (10.0, 20.0), y: (30.0, 44.0) });
         s.teach.told = Some(was.clone());
-        s.teach.drew = Some(Look { png: vec![1, 2, 3], drawn: now.clone() });
+        s.teach.drew = Some(Look { png: vec![1, 2, 3], drawn: now.clone(), whole: false });
         let r = s.with_look(ToolResult::text("Steps 1 to 2 are being shown."), false);
         let texts: Vec<&str> = r.content.iter().filter_map(|c| match c { Content::Text(t) => Some(t.as_str()), _ => None }).collect();
         assert_eq!(texts.len(), 2);
@@ -2166,7 +2211,7 @@ mod tests {
         assert!(matches!(r.content.last(), Some(Content::Image(png)) if png == &vec![1, 2, 3]));
         // The next answer says what's new since that one.
         now.push(Drawn { name: "hub".into(), kind: "Fill".into(), color: "#c0c0c0".into(), x: (12.0, 18.0), y: (33.0, 41.0) });
-        s.teach.drew = Some(Look { png: vec![4], drawn: now.clone() });
+        s.teach.drew = Some(Look { png: vec![4], drawn: now.clone(), whole: false });
         let r = s.with_look(ToolResult::text("Steps 3 to 4 are being shown."), false);
         let said = match &r.content[1] { Content::Text(t) => t.clone(), _ => String::new() };
         assert!(said.contains("hub (") && !said.contains("wheel ("), "{said}");
@@ -2175,12 +2220,12 @@ mod tests {
         let mut typed = now.clone();
         typed[1].kind = "Satin".into();
         typed[1].color = "#123456".into();
-        s.teach.drew = Some(Look { png: vec![6], drawn: typed });
+        s.teach.drew = Some(Look { png: vec![6], drawn: typed, whole: false });
         let r = s.with_look(ToolResult::text("Step 5 is being shown."), false);
         assert!(r.content.len() == 1 && s.teach.drew.is_none() && s.teach.told.is_some(), "{:?}", r.content.len());
         // A step that couldn't be shown is answered as it was, and what
         // the agent was last told of stands for the steps it gives again.
-        s.teach.drew = Some(Look { png: vec![5], drawn: Vec::new() });
+        s.teach.drew = Some(Look { png: vec![5], drawn: Vec::new(), whole: false });
         let r = s.with_look(ToolResult::error("Step 6 couldn't be shown."), false);
         assert!(r.content.len() == 1 && s.teach.drew.is_none());
         assert_eq!(s.teach.told.as_ref().map(|t| t.len()), Some(now.len()));
@@ -2188,7 +2233,7 @@ mod tests {
         // drew something, and nothing is kept for a lesson to come.
         let mut moved = now.clone();
         moved[0].y = (moved[0].y.0 - 3.0, moved[0].y.1 - 3.0);
-        s.teach.drew = Some(Look { png: vec![7], drawn: moved });
+        s.teach.drew = Some(Look { png: vec![7], drawn: moved, whole: false });
         let r = s.with_look(ToolResult::text("Shown: all 6 steps."), true);
         assert!(r.content.len() == 3 && matches!(r.content.last(), Some(Content::Image(png)) if png == &vec![7]));
         assert!(s.teach.told.is_none() && s.teach.drew.is_none());
