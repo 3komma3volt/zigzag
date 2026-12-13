@@ -220,6 +220,14 @@ pub fn locked_end() -> String {
 pub const WIDGET_CLEAR_PX: f64 = 15.0;
 /// Corners with a side shorter than this on screen show no widget.
 pub const WIDGET_SIDE_PX: f64 = 36.0;
+/// How near a widget takes the pointer, on screen.
+const WIDGET_REACH_PX: f64 = 6.0;
+/// The three on a touch screen: further in from the corner's point and the
+/// selection box's handle, taken hold of from further off, and not shown
+/// where they'd leave no room between them to move the shape by.
+const TOUCH_WIDGET_CLEAR_PX: f64 = 22.0;
+const TOUCH_WIDGET_SIDE_PX: f64 = 72.0;
+const TOUCH_WIDGET_REACH_PX: f64 = 16.0;
 
 /// Whether anchor `k` of `sp` is a point with no handles in a straight
 /// stretch: its neighbours either side of it, in line with it (as a point
@@ -893,11 +901,15 @@ impl Workspace {
         let shown = (direct && !self.path_edit.selected.is_empty())
             .then(|| Self::corners_of_points(c, &self.path_edit.selected));
         let px = 10.0 / self.view.scale as f64;
-        let clear = WIDGET_CLEAR_PX * px + self.outline_reach(ed);
+        let (clear, side) = match self.window().touch {
+            true => (TOUCH_WIDGET_CLEAR_PX, TOUCH_WIDGET_SIDE_PX),
+            false => (WIDGET_CLEAR_PX, WIDGET_SIDE_PX),
+        };
+        let clear = clear * px + self.outline_reach(ed);
         c.corners
             .iter()
             .filter(|(c, _)| shown.as_ref().is_none_or(|s| s.contains(&c.at_ref)))
-            .filter(|(c, _)| c.lu.min(c.lv) > WIDGET_SIDE_PX * px)
+            .filter(|(c, _)| c.lu.min(c.lv) > side * px)
             .filter_map(|&(c, r)| {
                 // Along the bisector: half the angle between the sides
                 // has this cosine and sine.
@@ -917,12 +929,18 @@ impl Workspace {
 
     /// The corner whose widget is under `q` (design units), if one is.
     pub fn corner_at(&self, ed: &Editor, q: P) -> Option<AnchorRef> {
-        let reach = 6.0 * 10.0 / self.view.scale as f64;
+        self.corner_near(ed, q).map(|(c, _)| c)
+    }
+
+    /// And how far off it is (design units).
+    pub(super) fn corner_near(&self, ed: &Editor, q: P) -> Option<(AnchorRef, f64)> {
+        let reach = if self.window().touch { TOUCH_WIDGET_REACH_PX } else { WIDGET_REACH_PX };
+        let reach = reach * 10.0 / self.view.scale as f64;
         self.corner_widgets(ed)
             .into_iter()
-            .filter(|(_, w)| w.dist(q) <= reach)
-            .min_by(|a, b| a.1.dist(q).total_cmp(&b.1.dist(q)))
-            .map(|(c, _)| c.at_ref)
+            .map(|(c, w)| (c.at_ref, w.dist(q)))
+            .filter(|(_, d)| *d <= reach)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// The handles drawn and grabbable: the selected points' (and their
@@ -954,13 +972,15 @@ impl Workspace {
 
     pub fn direct_hit(&self, ed: &Editor, path: Option<&BezPath>, q: P, tol: f64) -> Hit {
         if let Some(path) = path {
-            if let Some(at) = self.corner_at(ed, q) {
-                return Hit::Corner(at);
-            }
             let anchor = bezier::hit_anchor(path, q, tol);
             // (A finger reaches further, to a point and the handles close
             // by it at once: the point, where it's the nearer.)
             let nearer = anchor.filter(|_| self.window().touch).map(|(s, k)| (path[s].anchors[k].p - q).len());
+            if let Some((at, d)) = self.corner_near(ed, q)
+                && nearer.is_none_or(|n| d <= n)
+            {
+                return Hit::Corner(at);
+            }
             for (a, out) in self.shown_handles(path) {
                 let d = (handle_pos(path, a, out) - q).len();
                 if d <= tol && nearer.is_none_or(|n| d <= n) {
@@ -2457,16 +2477,19 @@ impl Workspace {
                 } else {
                     (Color32::WHITE, BLUE)
                 };
-                overlay.circle_filled(w, 4.5, fill);
-                overlay.circle_stroke(w, 4.5, Stroke::new(line, BLUE));
-                overlay.circle_filled(w, 1.5, ink);
+                let r = if self.window().touch { 6.5 } else { 4.5 };
+                overlay.circle_filled(w, r, fill);
+                overlay.circle_stroke(w, r, Stroke::new(line, BLUE));
+                overlay.circle_filled(w, r / 3.0, ink);
             }
             return;
         };
         if let Some(r) = d.radius
             && let Some(pos) = self.window().pointer
         {
-            overlay.label(pos + Vec2::new(14.0, 14.0),
+            // (Clear of the finger.)
+            let by = if self.window().touch { Vec2::new(-30.0, -62.0) } else { Vec2::new(14.0, 14.0) };
+            overlay.label(pos + by,
                 tr!("Radius {radius}", radius = crate::editor::units::fmt(r)),
             );
         }

@@ -707,6 +707,14 @@ impl Workspace {
                 GuideHit::Line(_) => None,
             };
             let Some(path) = self.outline_of(ed, i) else { return true };
+            // (Nor a corner's widget, on a touch screen, where both are
+            // taken hold of from further off.)
+            if self.window().touch
+                && let Some((_, d)) = self.corner_near(ed, q)
+                && of_line.is_none_or(|p| d < p.dist(q))
+            {
+                return false;
+            }
             crate::bezier::hit_anchor(&path, q, tol).is_none_or(|(s, k)| {
                 of_line.is_some_and(|p| p.dist(q) <= path[s].anchors[k].p.dist(q))
             })
