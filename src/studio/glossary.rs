@@ -555,7 +555,7 @@ pub struct StitchEntry {
 }
 
 /// Object › Stitch Type, in its order.
-pub const STITCHES: [Kind; 13] = [
+pub const STITCHES: [Kind; 14] = [
     Kind::Fill,
     Kind::Satin,
     Kind::Run,
@@ -567,6 +567,7 @@ pub const STITCHES: [Kind; 13] = [
     Kind::Cross,
     Kind::Tartan,
     Kind::Motif,
+    Kind::Couching,
     Kind::Manual,
     Kind::Skip,
 ];
@@ -602,6 +603,12 @@ pub fn stitch(k: Kind) -> StitchEntry {
             "",
             "A line with prongs into the shape, like a blanket's edge.",
             "Edging appliqué, and a hand-sewn look.",
+        ),
+        Kind::Couching => (
+            "Couching",
+            "",
+            "Yarn laid along the line and held down by small triangles, each pointing the way it's sewn. The machine stops before each line.",
+            "Bold lines and letters in yarn, on machines with a couching foot \"Y\" (Brother Stellaire, Luminaire).",
         ),
         Kind::Applique => (
             "Appliqué",

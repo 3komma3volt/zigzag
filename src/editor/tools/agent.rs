@@ -913,6 +913,19 @@ impl Workspace {
                     json!(p.width.unwrap_or(crate::params::defaults::BLANKET_WIDTH)),
                 );
             }
+            Kind::Couching => {
+                settings.insert(
+                    "spacing_mm".into(),
+                    json!(
+                        p.spacing
+                            .unwrap_or(crate::params::defaults::COUCHING_SPACING)
+                    ),
+                );
+                settings.insert(
+                    "width_mm".into(),
+                    json!(p.width.unwrap_or(crate::params::defaults::COUCHING_WIDTH)),
+                );
+            }
             Kind::Applique => {
                 settings.insert(
                     "width_mm".into(),
@@ -3122,7 +3135,7 @@ impl Workspace {
         };
         if let Some(k) = args.get("kind") {
             let k = k.as_str().and_then(Kind::parse).ok_or(
-                "`kind` must be fill, satin, run, contour, blanket, applique, meander, ripple, cross, tartan, motif, manual, photo or skip",
+                "`kind` must be fill, satin, run, contour, blanket, couching, applique, meander, ripple, cross, tartan, motif, manual, photo or skip",
             )?;
             if !allowed.contains(&k) {
                 let why = if matches!(ed.doc.shapes[i].geometry, Geometry::Stroke { .. }) {
@@ -3156,6 +3169,7 @@ impl Workspace {
             let (least, most) = match p.kind {
                 Some(Kind::Meander) => (0.1, 8.0),
                 Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
+                Some(Kind::Couching) => (1.5, 6.0),
                 Some(Kind::Photo) => (
                     *crate::photo::SPACING_MM.start(),
                     *crate::photo::SPACING_MM.end(),
@@ -3168,6 +3182,7 @@ impl Workspace {
             let (least, most) = match p.kind {
                 Some(Kind::Meander) => (0.1, 8.0),
                 Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
+                Some(Kind::Couching) => (1.5, 6.0),
                 Some(Kind::Photo) => (
                     *crate::photo::SPACING_MM.start(),
                     *crate::photo::SPACING_MM.end(),

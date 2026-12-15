@@ -32,6 +32,9 @@ pub fn kind_help(k: Kind, on_filled_shape: bool) -> &'static str {
             tr("Blanket (E-stitch) edge: a line with prongs into the shape. Classic appliqué and patch edge. (B)")
         }
         (Kind::Blanket, false) => tr("Blanket (E-stitch): a line with prongs to one side. (B)"),
+        (Kind::Couching, _) => {
+            tr("Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line.")
+        }
         (Kind::Applique, _) => {
             tr("Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin.")
         }
@@ -336,6 +339,7 @@ pub fn kind_blurb(k: Kind) -> &'static str {
         Kind::Run => tr("A line of stitches for details; triple run is bolder."),
         Kind::Contour => tr("Rows following the outline inward."),
         Kind::Blanket => tr("A line with prongs, for appliqué and patch edges."),
+        Kind::Couching => tr("Yarn held down along a line, with the couching foot."),
         Kind::Applique => tr("Fabric instead of stitches, with stops to place and trim it."),
         Kind::Manual => tr("Every point is a needle point, exactly as drawn."),
         Kind::Meander => tr("One wandering line, quilting style: light and soft."),
@@ -365,6 +369,7 @@ pub fn stitch_type_guide(ui: &mut egui::Ui, collapse: bool, order: &mut Vec<Kind
         Kind::Cross,
         Kind::Tartan,
         Kind::Motif,
+        Kind::Couching,
     ];
     stitch_type_row(ui, &kinds, order, collapse, |ui, k| {
         // (In no scope, which wouldn't go on to the next line.)

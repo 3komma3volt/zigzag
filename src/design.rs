@@ -3059,6 +3059,38 @@ fn blanket_pieces(shape: &Shape, geometry: &Geometry) -> Vec<Piece> {
     }
 }
 
+/// Couching (see [`crate::stitch::couching`]): each of the shape's lines
+/// (a filled shape's, its outline, or with `border=0` the rows that
+/// fill it) a group of its own, sewn the way it was
+/// drawn, as its triangles point that way. The machine stops before each:
+/// the yarn is threaded through the foot and laid at the line's start.
+fn couching_runs(shape: &Shape, geometry: &Geometry) -> ShapeRuns {
+    let p = &shape.params;
+    let pitch = mm(p.spacing_set().unwrap_or(defaults::COUCHING_SPACING));
+    let w = mm(p.width.unwrap_or(defaults::COUCHING_WIDTH));
+    let lines: Vec<(Polyline, bool)> = match geometry {
+        // Filled: rows of yarn round and round inward, a triangle's width
+        // apart, so the triangles of one row meet the next's.
+        Geometry::Fill { rings, rule } if p.couching_fills() => {
+            crate::stitch::couching::fill_lines(rings, *rule, w.max(mm(1.0)))
+                .into_iter()
+                .map(|l| (l, false))
+                .collect()
+        }
+        Geometry::Fill { rings, .. } => rings.iter().filter(|r| r.len() >= 3).map(|r| (r.clone(), true)).collect(),
+        Geometry::Stroke { lines, .. } => lines.iter().map(|(l, c)| (l.clone(), *c)).collect(),
+    };
+    let groups: Vec<Vec<Piece>> = lines
+        .into_iter()
+        .map(|(l, c)| crate::stitch::couching::couching(&l, c, pitch, w))
+        .filter(|s| s.len() >= 2)
+        .map(|s| vec![Piece::fixed(s)])
+        .collect();
+    let mut sr = ShapeRuns::new(groups, None);
+    sr.stops = (0..sr.groups.len()).collect();
+    sr
+}
+
 /// Appliqué: placement line, stop, tack-down, stop, satin cover.
 fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeRuns {
     let p = &shape.params;
@@ -3345,6 +3377,7 @@ fn shape_runs(
         (_, Kind::Skip) => ShapeRuns::new(Vec::new(), None),
         (_, Kind::Manual) => ShapeRuns::new(manual_pieces(geometry), None),
         (_, Kind::Blanket) => ShapeRuns::new(vec![blanket_pieces(shape, geometry)], None),
+        (_, Kind::Couching) => couching_runs(shape, geometry),
         (Geometry::Fill { rings, rule }, Kind::Fill) => {
             if let Some(m) = shape_motif(p) {
                 notes.extend(crate::stitch::motif::problems(
@@ -3931,6 +3964,9 @@ pub fn line_reach(s: &Shape) -> f64 {
             if p.kind == Some(Kind::Blanket) {
                 let bw = p.width.map(mm).unwrap_or(mm(defaults::BLANKET_WIDTH));
                 (*width / 2.0).max(bw)
+            } else if p.kind == Some(Kind::Couching) {
+                let cw = p.width.map(mm).unwrap_or(mm(defaults::COUCHING_WIDTH));
+                (*width / 2.0).max(cw / 2.0)
             } else {
                 let w = if p.kind == Some(Kind::Satin) {
                     p.width.map(mm).unwrap_or(*width)
@@ -6997,6 +7033,13 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             force_trim |= shape.params.trim == Some(true);
             stop_next |= shape.params.stop == Some(true);
             join_next = shape.params.join.or(join_next);
+        }
+        // (Couched yarn is cut by hand: the machine stops after it, the
+        // thread cut, before whatever's sewn next, for the yarn and the
+        // foot to come off.)
+        if shape.params.kind == Some(Kind::Couching) {
+            force_trim = true;
+            stop_next = true;
         }
         join_next = join_next.filter(|_| !force_trim && !stop_next);
         same_shape = false;
@@ -11525,6 +11568,40 @@ mod tests {
             kind,
             [0, 0, 0],
         )
+    }
+
+    #[test]
+    fn couching_stops_before_each_line_and_after() {
+        // Two lines couched as one object, then a run in the same thread.
+        let mut yarn = stroke(&[(0.0, 0.0), (300.0, 0.0)], 5.0, Kind::Couching);
+        if let Geometry::Stroke { lines, .. } = &mut yarn.geometry {
+            lines.push((vec![P::new(0.0, 100.0), P::new(300.0, 100.0)], false));
+        }
+        let mut detail = stroke(&[(0.0, 200.0), (300.0, 200.0)], 5.0, Kind::Run);
+        detail.uid = 1;
+        let d = plan("t", &[yarn, detail], &PlanOptions::default());
+        // A block for each line of yarn and one for the run after them:
+        // the machine stops between them, in the one thread.
+        assert_eq!(d.blocks.len(), 3, "{:?}", d.blocks.iter().map(|b| b.runs.len()).collect::<Vec<_>>());
+        assert!(d.blocks.iter().all(|b| b.color == [0, 0, 0]));
+        for (b, y) in d.blocks.iter().zip([0.0, 100.0]) {
+            let pts: Vec<P> = b.runs.iter().flat_map(|r| r.pts.iter().copied()).collect();
+            // Sewn the way it was drawn: left to right, from the line's start.
+            assert!(pts.first().unwrap().x < 5.0, "{:?}", pts.first());
+            assert!(pts.iter().all(|p| (p.y - y).abs() <= 9.0 + 1e-6));
+            // Its triangles: 1.8 mm across, every 3 mm.
+            let bases = pts.windows(2).filter(|w| (w[0].y - y).abs() > 8.0 && (w[1].y - y).abs() > 8.0).count();
+            assert_eq!(bases, 10);
+        }
+        // The thread's cut at each stop (as at every new block).
+        let cmds = crate::formats::commands(
+            &d,
+            &crate::formats::StreamOptions::new(&Default::default(), 120.0),
+        );
+        let ops: Vec<crate::formats::Op> = cmds.iter().map(|c| c.op).collect();
+        let stops: Vec<usize> = (0..ops.len()).filter(|&i| ops[i] == crate::formats::Op::ColorChange).collect();
+        assert_eq!(stops.len(), 2);
+        assert!(stops.iter().all(|&i| ops[i - 1] == crate::formats::Op::Trim));
     }
 
     #[test]

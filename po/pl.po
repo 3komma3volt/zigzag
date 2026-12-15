@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Ścieg festonowy"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Aplikacja"
 
@@ -5831,6 +5835,18 @@ msgid "Prong length"
 msgstr "Długość zęba"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Odstęp między trójkątami przytrzymującymi włóczkę"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Jak daleko trójkąty sięgają w poprzek włóczki"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Haftuj stopką do couchingu „Y” z przewleczoną przez nią włóczką, z prędkością 350 ściegów na minutę. Maszyna zatrzymuje się przed każdą linią."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Haftuje tylko linię umieszczenia, potem maszyna się zatrzymuje (Rozdziel aplikację)."
 
@@ -11110,6 +11126,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Ścieg festonowy (ścieg E): linia z zębami po jednej stronie. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: włóczka ułożona wzdłuż linii i przytrzymana małymi trójkątami, do stopki do couchingu „Y” firmy Brother. Maszyna zatrzymuje się przed każdą linią."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Aplikacja: haftuje linię położenia, zatrzymuje się, by można było położyć tkaninę, przyszywa ją, zatrzymuje się do przycięcia, a potem pokrywa krawędź satyną."
 
@@ -11168,6 +11188,10 @@ msgstr "Rzędy biegnące wzdłuż konturu do środka."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Linia z zębami, do krawędzi aplikacji i naszywek."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Włóczka przyszyta wzdłuż linii stopką do couchingu."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

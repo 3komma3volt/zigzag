@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "毛毯边"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "钉线绣"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "贴布绣"
 
@@ -5693,6 +5697,18 @@ msgid "Prong length"
 msgstr "齿长"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "固定毛线的三角形之间的距离"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "三角形横跨毛线的宽度"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "使用钉线绣压脚“Y”并将毛线穿过其中，以每分钟 350 针刺绣。机器会在每条线开始前停下。"
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "只绣定位线，然后机器停止（拆分贴布绣）。"
 
@@ -10858,6 +10874,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "毛毯边（E 字针）：一侧带齿的线。（B）"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "钉线绣：沿线铺放毛线，并用小三角形固定，适用于 Brother 钉线绣压脚“Y”。机器会在每条线开始前停下。"
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "贴布绣：先绣定位线，停下让你铺上布料，再绣固定线，停下让你修剪，最后用缎纹包边。"
 
@@ -10916,6 +10936,10 @@ msgstr "沿轮廓向内的行。"
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "带齿的线，用于贴布绣和徽章包边。"
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "用钉线绣压脚沿线固定毛线。"
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

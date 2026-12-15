@@ -3732,6 +3732,7 @@ impl Setting {
             Kind::Fill | Kind::Tartan => Some(f.fill_spacing),
             Kind::Contour => Some(defaults::CONTOUR_SPACING),
             Kind::Blanket => Some(defaults::BLANKET_SPACING),
+            Kind::Couching => Some(defaults::COUCHING_SPACING),
             Kind::Meander => Some(defaults::MEANDER_SPACING),
             Kind::Ripple => Some(defaults::RIPPLE_SPACING),
             Kind::Photo => Some(zigzag::photo::FlashOptions::default().spacing_mm),
@@ -3742,6 +3743,7 @@ impl Setting {
         let width = |s: &Shape| {
             s.params.width.unwrap_or(match kind {
                 Kind::Blanket => defaults::BLANKET_WIDTH,
+                Kind::Couching => defaults::COUCHING_WIDTH,
                 Kind::Applique => defaults::APPLIQUE_WIDTH,
                 _ => design::default_satin_width(s),
             })

@@ -467,6 +467,16 @@ pub fn draw_kind(out: &mut Overlay, r: Rect, k: crate::params::Kind, c: Color32,
                 p.line_segment([at(x, 0.8), at(x, 0.2)], s);
             }
         }
+        Kind::Couching => {
+            // A line with three triangles on it, pointing the way it's sewn.
+            p.line_segment([at(0.0, 0.5), at(1.0, 0.5)], s);
+            for i in 0..3 {
+                let x = 0.08 + i as f32 * 0.32;
+                p.line_segment([at(x + 0.2, 0.5), at(x, 0.25)], s);
+                p.line_segment([at(x, 0.25), at(x, 0.75)], s);
+                p.line_segment([at(x, 0.75), at(x + 0.2, 0.5)], s);
+            }
+        }
         Kind::Applique => {
             let inner = r.shrink(5.0);
             let dash = Stroke::new(1.0, c.gamma_multiply(0.7));

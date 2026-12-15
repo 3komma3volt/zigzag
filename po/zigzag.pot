@@ -217,6 +217,10 @@ msgid "Blanket"
 msgstr ""
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr ""
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr ""
 
@@ -5759,6 +5763,18 @@ msgid "Prong length"
 msgstr ""
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr ""
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr ""
 
@@ -10981,6 +10997,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr ""
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr ""
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr ""
 
@@ -11038,6 +11058,10 @@ msgstr ""
 
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
+msgstr ""
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
 msgstr ""
 
 #: src/studio/widgets.rs

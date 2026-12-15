@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Festón"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Aplique"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Longitud de púa"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Distancia entre los triángulos que sujetan la lana"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Cuánto abarcan los triángulos a lo ancho de la lana"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Borda con el prensatelas de couching \"Y\" y la lana enhebrada en él, a 350 puntadas por minuto. La máquina se detiene antes de cada línea."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Borda solo la línea de colocación y luego la máquina se detiene (Separar aplique)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Festón (puntada E): una línea con púas hacia un lado. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: lana colocada a lo largo de la línea y sujeta con pequeños triángulos, para el prensatelas de couching \"Y\" de Brother. La máquina se detiene antes de cada línea."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Aplique: borda una línea de colocación, se para para que pongas la tela, la fija, se para para que recortes y luego cubre el borde con satén."
 
@@ -11042,6 +11062,10 @@ msgstr "Filas que siguen el contorno hacia dentro."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Una línea con púas, para bordes de aplique y parches."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Lana sujeta a lo largo de una línea, con el prensatelas de couching."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

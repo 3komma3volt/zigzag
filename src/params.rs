@@ -7,7 +7,7 @@
 //! Parameters on a group apply to everything inside it; children override.
 //!
 //! Tokens (separated by spaces, underscores, commas or semicolons):
-//!   fill | satin | run | contour | blanket | applique | meander | ripple | cross | tartan | manual | photo | skip   stitch type
+//!   fill | satin | run | contour | blanket | couching | applique | meander | ripple | cross | tartan | manual | photo | skip   stitch type
 //!   a=DEG      fill angle
 //!   s=MM       row / zigzag spacing
 //!   l=MM       max stitch length
@@ -19,6 +19,7 @@
 //!   r=N        running-stitch passes (3 = bean)
 //!   w=MM       satin width (overrides stroke width)
 //!   border     satin on a filled shape follows its outline instead of filling it
+//!              (couching: border=0 fills the shape with rows of yarn)
 //!   spiral     contour fill as one spiral from the center (Ink/Stitch's circular fill)
 //!   style=S    satin top stitches: satin, s (S-stitch) or zigzag
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
@@ -72,6 +73,10 @@ pub enum Kind {
     Contour,
     /// Blanket / E-stitch edge: a run with prongs into the shape.
     Blanket,
+    /// Yarn couched down with Brother's couching foot "Y": a line of small
+    /// triangles, each pointing the way it's sewn (see
+    /// [`crate::stitch::couching`]). Each line starts after a machine stop.
+    Couching,
     /// Fabric appliqué: placement line, stop, tack-down, stop, satin cover.
     Applique,
     /// Every path vertex is a needle point (imported machine files, hand digitizing).
@@ -103,6 +108,7 @@ impl Kind {
             Kind::Skip => "skip",
             Kind::Contour => "contour",
             Kind::Blanket => "blanket",
+            Kind::Couching => "couching",
             Kind::Applique => "applique",
             Kind::Manual => "manual",
             Kind::Meander => "meander",
@@ -121,6 +127,7 @@ impl Kind {
             "skip" | "off" | "nostitch" => Some(Kind::Skip),
             "contour" => Some(Kind::Contour),
             "blanket" | "estitch" => Some(Kind::Blanket),
+            "couching" => Some(Kind::Couching),
             "applique" | "appliqué" => Some(Kind::Applique),
             "manual" => Some(Kind::Manual),
             "meander" => Some(Kind::Meander),
@@ -644,6 +651,10 @@ pub mod defaults {
     pub const CONTOUR_SPACING: f64 = 0.45;
     pub const BLANKET_SPACING: f64 = 2.5;
     pub const BLANKET_WIDTH: f64 = 2.5;
+    /// Couching: a triangle every 3 mm, 1.8 mm across, as Brother's
+    /// built-in couching designs are sewn.
+    pub const COUCHING_SPACING: f64 = 3.0;
+    pub const COUCHING_WIDTH: f64 = 1.8;
     pub const APPLIQUE_WIDTH: f64 = 3.0;
     /// An appliqué's tack-down zigzag, sewn centered on the cut edge, mm.
     pub const APPLIQUE_TACK_WIDTH: f64 = 1.2;
@@ -965,6 +976,11 @@ impl Params {
     pub fn is_border(&self) -> bool {
         self.border.unwrap_or(false)
     }
+    /// Couching on a filled shape: whether the yarn fills it (`border=0`)
+    /// instead of following its outline (the default).
+    pub fn couching_fills(&self) -> bool {
+        self.border == Some(false)
+    }
     pub fn satin_style(&self) -> crate::stitch::satin::SatinStyle {
         self.style.unwrap_or_default()
     }
@@ -1277,6 +1293,8 @@ impl Params {
         }
         if self.border == Some(true) {
             t.push("border".into());
+        } else if self.border == Some(false) {
+            t.push("border=0".into());
         }
         if self.spiral == Some(true) {
             t.push("spiral".into());

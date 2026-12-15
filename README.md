@@ -176,6 +176,7 @@ skips them).
 | **Run** | Running stitch, single or triple (bean) | Strokes and outlines |
 | **Contour** | Rows that follow the outline inward, or one spiral out from the center (Ink/Stitch's circular fill) | Filled shapes |
 | **Blanket** | E-stitch: a line with prongs into the shape | Edges, appliqué |
+| **Couching** | Yarn held down by small triangles, each pointing the way the line is sewn, for Brother's couching foot "Y" (Stellaire, Luminaire); the thread is cut and the machine stops before each line, so the yarn can be cut and laid at the next. A filled shape can also be filled with rows of yarn (`border=0`) | Strokes, outlines and filled shapes |
 | **Appliqué** | Placement line → stop → tack-down → stop → satin cover | Filled shapes |
 | **Manual** | Every path point is a needle point | Imported machine files, pen tool |
 | **Meander** | One wandering line through the shape, quilting style: light and soft | Filled shapes |
@@ -409,7 +410,7 @@ escapes are decoded, and group settings apply to everything inside the group.
 | `fu=walk+rows` | fill underlay passes: an edge walk, rows or both (`fu=none`; the fabric decides unless set) |
 | `ss=0` | short stitches off |
 | `r=3` | running passes (3 = bean) |
-| `contour` `blanket` `applique` `manual` | the other stitch types |
+| `contour` `blanket` `couching` `applique` `manual` | the other stitch types |
 | `split=7` | satin auto-split length (mm); `split=0` off |
 | `t=e8a33c` | thread color override |
 | `o=2` | sewing order |

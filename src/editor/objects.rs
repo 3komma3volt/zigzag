@@ -11,7 +11,7 @@ use crate::i18n::tr;
 use crate::trn;
 
 /// Every stitch type, in the order the Stitch panel shows them.
-pub const ALL_KINDS: [Kind; 13] = [
+pub const ALL_KINDS: [Kind; 14] = [
     Kind::Fill,
     Kind::Satin,
     Kind::Run,
@@ -23,6 +23,7 @@ pub const ALL_KINDS: [Kind; 13] = [
     Kind::Cross,
     Kind::Tartan,
     Kind::Motif,
+    Kind::Couching,
     Kind::Manual,
     Kind::Skip,
 ];
@@ -38,6 +39,7 @@ pub fn allowed_kinds(s: &Shape) -> Vec<Kind> {
             Kind::Satin,
             Kind::Run,
             Kind::Blanket,
+            Kind::Couching,
             Kind::Manual,
             Kind::Skip,
         ],
@@ -528,6 +530,7 @@ pub fn kind_name(k: Kind) -> &'static str {
         Kind::Skip => "Off",
         Kind::Contour => "Contour",
         Kind::Blanket => "Blanket",
+        Kind::Couching => "Couching",
         Kind::Applique => "Appliqué",
         Kind::Manual => "Manual",
         Kind::Meander => "Meander",

@@ -46,7 +46,7 @@ fn look(s: &Shape) -> Option<Look> {
         (Geometry::Stroke { .. }, Kind::Satin) => Look::Columns,
         (Geometry::Fill { .. }, Kind::Satin) if s.params.is_border() => Look::Columns,
         (Geometry::Stroke { .. }, _) => Look::Line,
-        (Geometry::Fill { .. }, Kind::Run | Kind::Blanket | Kind::Manual) => Look::Line,
+        (Geometry::Fill { .. }, Kind::Run | Kind::Blanket | Kind::Couching | Kind::Manual) => Look::Line,
         (Geometry::Fill { .. }, _) => Look::Area,
     })
 }

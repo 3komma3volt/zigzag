@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "블랭킷"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "카우칭"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "아플리케"
 
@@ -5693,6 +5697,18 @@ msgid "Prong length"
 msgstr "갈래 길이"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "털실을 고정하는 삼각형 사이의 거리"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "삼각형이 털실을 가로지르는 폭"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "카우칭 노루발 \"Y\"에 털실을 끼우고 분당 350땀으로 수를 놓으세요. 선마다 시작 전에 기계가 멈춥니다."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "배치선만 박은 뒤 기계가 멈춥니다(아플리케 분리)."
 
@@ -10858,6 +10874,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "블랭킷(E 스티치): 한쪽으로 갈래가 난 선. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "카우칭: 선을 따라 털실을 놓고 작은 삼각형으로 고정합니다. Brother 카우칭 노루발 \"Y\"용. 선마다 시작 전에 기계가 멈춥니다."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "아플리케: 위치 선을 수놓고, 원단을 올리도록 멈추고, 고정 스티치로 붙이고, 다듬도록 멈춘 다음 가장자리를 새틴으로 덮습니다."
 
@@ -10916,6 +10936,10 @@ msgstr "윤곽선을 따라 안쪽으로 들어가는 줄."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "갈래가 난 선. 아플리케 및 패치 가장자리용."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "카우칭 노루발로 선을 따라 털실을 고정합니다."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

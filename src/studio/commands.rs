@@ -336,6 +336,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
         Item(Action::Kind(Kind::Cross), "Cross-Stitch", None),
         Item(Action::Kind(Kind::Tartan), "Tartan", None),
         Item(Action::Kind(Kind::Motif), "Motif Fill", None),
+        Item(Action::Kind(Kind::Couching), "Couching", None),
         Item(Action::Kind(Kind::Manual), "Manual Stitches", None),
         Sep,
         Item(Action::Kind(Kind::Skip), "Don't Stitch", plain(Key::X)),
@@ -1053,7 +1054,7 @@ impl Studio {
                     || (ms.has_sel_stroke
                         && matches!(
                             k,
-                            Kind::Satin | Kind::Run | Kind::Blanket | Kind::Manual | Kind::Skip
+                            Kind::Satin | Kind::Run | Kind::Blanket | Kind::Couching | Kind::Manual | Kind::Skip
                         ))
             }
             _ => true,

@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Festonsteek"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Applicatie"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Tandlengte"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Afstand tussen de driehoekjes die het garen vasthouden"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Hoe ver de driehoekjes over het garen reiken"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Borduur met de couchingvoet \"Y\" en het garen erdoor geregen, op 350 steken per minuut. De machine stopt voor elke lijn."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Borduurt alleen de plaatsingslijn, daarna stopt de machine (Applicatie opsplitsen)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Festonsteek (E-steek): een lijn met tanden naar één kant. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: garen langs de lijn gelegd en vastgezet met kleine driehoekjes, voor de couchingvoet \"Y\" van Brother. De machine stopt voor elke lijn."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Applicatie: borduurt een plaatsingslijn, stopt zodat je stof kunt leggen, zet die vast, stopt zodat je kunt bijknippen, en bedekt dan de rand met satijnsteek."
 
@@ -11042,6 +11062,10 @@ msgstr "Rijen die de omtrek naar binnen volgen."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Een lijn met tanden, voor randen van applicaties en emblemen."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Garen langs een lijn vastgezet, met de couchingvoet."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

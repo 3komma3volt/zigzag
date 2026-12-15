@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "ブランケット"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "カウチング"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "アップリケ"
 
@@ -5693,6 +5697,18 @@ msgid "Prong length"
 msgstr "突起の長さ"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "毛糸を押さえる三角形の間隔"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "三角形が毛糸をまたぐ幅"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "カウチング押さえ「Y」に毛糸を通し、毎分350針で刺しゅうします。線ごとに、その前でミシンが止まります。"
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "配置線だけを縫い、その後ミシンが止まります（アップリケを分解）。"
 
@@ -10858,6 +10874,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "ブランケット（E ステッチ）：片側に突起のある線。（B）"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "カウチング：線に沿って毛糸を置き、小さな三角形で押さえます。Brother のカウチング押さえ「Y」用。線ごとに、その前でミシンが止まります。"
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "アップリケ：位置線を縫い、布を置くために停止し、布を押さえ縫いし、布を切るために停止してから、縁をサテンで覆います。"
 
@@ -10916,6 +10936,10 @@ msgstr "輪郭に沿って内側へ向かう列。"
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "突起のある線。アップリケやワッペンの縁に。"
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "カウチング押さえで、線に沿って毛糸を縫い留めます。"
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Point de feston"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Appliqué"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Longueur des dents"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Distance entre les triangles qui maintiennent la laine"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Largeur des triangles de part et d’autre de la laine"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Brodez avec le pied de couching « Y », la laine enfilée dedans, à 350 points par minute. La machine s’arrête avant chaque ligne."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Brode seulement la ligne de placement, puis la machine s’arrête (Séparer l’appliqué)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Point de feston (point E) : une ligne avec des dents d’un côté. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching : de la laine posée le long de la ligne et maintenue par de petits triangles, pour le pied de couching « Y » de Brother. La machine s’arrête avant chaque ligne."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Appliqué : brode une ligne de placement, s’arrête pour que vous posiez le tissu, le fixe, s’arrête pour que vous le découpiez, puis recouvre le bord de satin."
 
@@ -11042,6 +11062,10 @@ msgstr "Des rangs qui suivent le contour vers l’intérieur."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Une ligne avec des dents, pour les bords d’appliqués et d’écussons."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "De la laine fixée le long d’une ligne, avec le pied de couching."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

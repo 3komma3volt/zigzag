@@ -6093,7 +6093,7 @@ impl Studio {
             s.photo.is_some() && s.params.kind == Some(Kind::Photo)
         });
         let takes = |k: Kind| match k {
-            Kind::Satin | Kind::Run | Kind::Blanket | Kind::Manual | Kind::Skip => count,
+            Kind::Satin | Kind::Run | Kind::Blanket | Kind::Couching | Kind::Manual | Kind::Skip => count,
             Kind::Photo => n_photos,
             _ => n_fills,
         };
@@ -7106,6 +7106,59 @@ impl Studio {
                         0.1,
                         tr("Prong length"),
                     );
+                }
+            }
+            Kind::Couching => {
+                if filled {
+                    fm.row(tr("Shape"), |ui, _| {
+                        let mut fills = pr.couching_fills();
+                        if mixed_choice(&mixed, Setting::Border, |many| theme::segmented_of(
+                            ui,
+                            "couching-shape",
+                            &mut fills,
+                            &[(false, tr("Outline")), (true, tr("Fill"))], many)) {
+                            pr.border = fills.then_some(false);
+                        }
+                    });
+                }
+                if fm.basic() {
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Spacing,
+                        tr("Spacing"),
+                        &mut pr.spacing,
+                        defaults::COUCHING_SPACING,
+                        1.5..=6.0,
+                        " mm",
+                        0.1,
+                        tr("Distance between the triangles that hold the yarn down"),
+                    );
+                    set_row(
+                        fm,
+                        &mixed,
+                        Setting::Width,
+                        tr("Width"),
+                        &mut pr.width,
+                        defaults::COUCHING_WIDTH,
+                        0.8..=4.0,
+                        " mm",
+                        0.1,
+                        tr("How far the triangles reach across the yarn"),
+                    );
+                    fm.row("", |ui, _| {
+                        let dim = pal_ui(ui).secondary;
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tr(
+                                    "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line.",
+                                ))
+                                .size(11.0)
+                                .color(dim),
+                            )
+                            .wrap(),
+                        );
+                    });
                 }
             }
             Kind::Applique => {
@@ -10293,7 +10346,7 @@ mod tests {
         h.state_mut().select_index(Some(line));
         h.run_steps(4);
         let on: Vec<&str> = tiles(&h).iter().filter(|t| t.1).map(|t| t.0).collect();
-        assert_eq!(on, ["Satin", "Run", "Blanket", "Manual"]);
+        assert_eq!(on, ["Satin", "Run", "Blanket", "Couching", "Manual"]);
         // (Off has no tile: see the next test.)
         for k in ALL_KINDS.into_iter().filter(|&k| k != Kind::Skip) {
             assert!(

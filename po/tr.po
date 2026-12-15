@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Battaniye"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Aplike"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Diş uzunluğu"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Yünü tutan üçgenler arası mesafe"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Üçgenlerin yünün üzerinden ne kadar uzandığı"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Couching ayağı \"Y\" ile, yün ipliği içinden geçirilmiş olarak, dakikada 350 dikişle işleyin. Makine her çizgiden önce durur."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Yalnızca yerleştirme çizgisini diker, sonra makine durur (Aplikeyi Ayır)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Battaniye (E dikişi): bir yana dişleri olan bir çizgi. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: çizgi boyunca yerleştirilen ve küçük üçgenlerle tutturulan yün ipliği, Brother'ın couching ayağı \"Y\" için. Makine her çizgiden önce durur."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Aplike: bir yerleşim çizgisi diker, kumaşı sermeniz için durur, kumaşı tutturur, kırpmanız için durur, sonra kenarı saten ile kaplar."
 
@@ -11042,6 +11062,10 @@ msgstr "Anahattı içe doğru izleyen sıralar."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Aplike ve arma kenarları için dişli bir çizgi."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Couching ayağıyla bir çizgi boyunca tutturulan yün ipliği."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

@@ -89,6 +89,14 @@
       "use_for": "Decorative fills, from a little drawing of your own: draw it, then **Object › Use as Motif**."
     },
     {
+      "id": "couching",
+      "key": "",
+      "name": "Couching",
+      "sample": "glossary/couching.zzplan",
+      "summary": "Yarn laid along the line and held down by small triangles, each pointing the way it's sewn. The machine stops before each line.",
+      "use_for": "Bold lines and letters in yarn, on machines with a couching foot \"Y\" (Brother Stellaire, Luminaire)."
+    },
+    {
       "id": "manual",
       "key": "",
       "name": "Manual Stitches",

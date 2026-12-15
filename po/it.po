@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Punto coperta"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Toppa"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Lunghezza dente"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Distanza tra i triangoli che fermano il filato"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Quanto si estendono i triangoli sopra il filato"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Ricama con il piedino per couching \"Y\" e il filato infilato al suo interno, a 350 punti al minuto. La macchina si ferma prima di ogni linea."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Ricama solo la linea di posizionamento, poi la macchina si ferma (Separa toppa)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Punto coperta (punto E): una linea con denti su un lato. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: filato posato lungo la linea e fermato da piccoli triangoli, per il piedino per couching \"Y\" di Brother. La macchina si ferma prima di ogni linea."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Toppa: ricama una linea di posizionamento, si ferma perché tu posi il tessuto, lo fissa, si ferma perché tu lo rifili, poi copre il bordo con il punto piatto."
 
@@ -11042,6 +11062,10 @@ msgstr "File che seguono il contorno verso l'interno."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Una linea con denti, per bordi di toppe."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Filato fermato lungo una linea, con il piedino per couching."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

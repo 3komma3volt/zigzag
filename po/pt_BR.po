@@ -220,6 +220,10 @@ msgid "Blanket"
 msgstr "Caseado"
 
 #: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Aplicação"
 
@@ -5762,6 +5766,18 @@ msgid "Prong length"
 msgstr "Comprimento da ponta"
 
 #: src/studio/dock.rs
+msgid "Distance between the triangles that hold the yarn down"
+msgstr "Distância entre os triângulos que prendem a lã"
+
+#: src/studio/dock.rs
+msgid "How far the triangles reach across the yarn"
+msgstr "Quanto os triângulos se estendem sobre a lã"
+
+#: src/studio/dock.rs
+msgid "Sew with the couching foot \"Y\" and the yarn threaded through it, at 350 stitches a minute. The machine stops before each line."
+msgstr "Borde com o calcador de couching \"Y\" e a lã passada por ele, a 350 pontos por minuto. A máquina para antes de cada linha."
+
+#: src/studio/dock.rs
 msgid "Sews the placement line alone, then the machine stops (Break Apart Appliqué)."
 msgstr "Borda só a linha de posicionamento, depois a máquina para (Separar aplicação)."
 
@@ -10984,6 +11000,10 @@ msgid "Blanket (E-stitch): a line with prongs to one side. (B)"
 msgstr "Caseado (ponto E): uma linha com pontas para um lado. (B)"
 
 #: src/studio/widgets.rs
+msgid "Couching: yarn laid along the line and held down by small triangles, for Brother's couching foot \"Y\". The machine stops before each line."
+msgstr "Couching: lã colocada ao longo da linha e presa por pequenos triângulos, para o calcador de couching \"Y\" da Brother. A máquina para antes de cada linha."
+
+#: src/studio/widgets.rs
 msgid "Appliqué: sews a placement line, stops for you to lay fabric, tacks it down, stops for you to trim, then covers the edge with satin."
 msgstr "Aplicação: borda uma linha de posicionamento, para para você colocar o tecido, fixa-o, para para você aparar e depois cobre a borda com cetim."
 
@@ -11042,6 +11062,10 @@ msgstr "Fileiras seguindo o contorno para dentro."
 #: src/studio/widgets.rs
 msgid "A line with prongs, for appliqué and patch edges."
 msgstr "Uma linha com pontas, para bordas de aplicação e de patch."
+
+#: src/studio/widgets.rs
+msgid "Yarn held down along a line, with the couching foot."
+msgstr "Lã presa ao longo de uma linha, com o calcador de couching."
 
 #: src/studio/widgets.rs
 msgid "Fabric instead of stitches, with stops to place and trim it."

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- New stitch type: Couching, for yarn sewn down with Brother's couching
+  foot "Y" (Stellaire XJ2/XE2, Luminaire). It's a line of small
+  triangles, each pointing the way the line is sewn, as the machines'
+  own couching designs are: forward to the point, back to a corner,
+  across the yarn, and forward again, so only one stitch in each goes
+  backward. Spacing (3 mm) and Width (1.8 mm) are in the Stitch panel;
+  `couching s=3 w=1.8` in a layer name. Each line is sewn the way it was
+  drawn. In the PES (and every other format) the thread is cut and the
+  machine stops before each line, and again before anything sewn after
+  the yarn, so the yarn can be cut and laid and the foot taken off.
+  The file doesn't tell the machine to show the "Y" foot: put it on by
+  hand, and slow the machine to 350 stitches a minute.
+  On a filled shape, Shape in the Stitch panel couches its Outline (the
+  default) or Fills it: rows of yarn a triangle's width apart that follow
+  the outline inward, each led on to the next so a plain shape is one
+  line of yarn (`couching border=0`).
+
 ## 0.1.22 — 2026-12-12
 
 - A satin's stitches can be turned by hand. Select a satin and yellow

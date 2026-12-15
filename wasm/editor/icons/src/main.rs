@@ -142,7 +142,7 @@ fn main() {
         entries.push((name.to_string(), markup(o)));
     }
     for k in [
-        Kind::Fill, Kind::Satin, Kind::Run, Kind::Skip, Kind::Contour, Kind::Blanket, Kind::Applique,
+        Kind::Fill, Kind::Satin, Kind::Run, Kind::Skip, Kind::Contour, Kind::Blanket, Kind::Couching, Kind::Applique,
         Kind::Manual, Kind::Meander, Kind::Ripple, Kind::Cross, Kind::Tartan, Kind::Motif, Kind::Photo,
     ] {
         let mut o = Overlay::default();

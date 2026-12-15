@@ -427,6 +427,10 @@ impl Studio {
                 let (spacing, len) = match kind {
                     Kind::Satin => (p.satin_spacing(&fabric), 0.0),
                     Kind::Run | Kind::Blanket => (0.0, p.run_len(&fabric)),
+                    Kind::Couching => (
+                        p.spacing_set().unwrap_or(zigzag::params::defaults::COUCHING_SPACING),
+                        0.0,
+                    ),
                     Kind::Contour => (p.contour_spacing(), p.run_len(&fabric)),
                     Kind::Meander => (p.meander_spacing(), p.run_len(&fabric)),
                     Kind::Ripple => (p.ripple_spacing(), p.run_len(&fabric)),
