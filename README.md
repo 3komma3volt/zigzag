@@ -16,6 +16,10 @@ with embroidery machines—or send designs directly to a **Brother Skitch
 (PP1) over Bluetooth**, or to a **Brother or Baby Lock machine with Wireless
 LAN over your network**.
 
+If your embroidery machine reads designs from a USB drive,
+[**ZigZag Connect**](https://zigzag.diy/connect-usb/) lets you send designs
+from ZigZag over Wi-Fi while the USB stick stays in your machine.
+
 Draw in Illustrator, draw in ZigZag, or let an agent draw. The Rust engine
 and `zigzag` command-line tool power the same workflow outside the editor.
 
