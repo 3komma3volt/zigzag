@@ -9,10 +9,6 @@
 [iPad](https://apps.apple.com/us/app/zigzag-embroidery/id6841150393) or
 [Android](https://play.google.com/store/apps/details?id=dev.zigzag.studio)
 
-<a href="https://www.youtube.com/watch?v=jHyS5McgbJA">
-  <img src="packaging/media/intro-video.jpg" alt="Watch the ZigZag introduction on YouTube (5 minutes)" width="720">
-</a>
-
 ZigZag is a visual embroidery editor. Turn SVG artwork into stitches,
 fine-tune it in the editor, and export it for your machine, or send it there
 directly. Draw in Illustrator, draw in ZigZag, or let an AI agent draw: it has
@@ -43,7 +39,7 @@ If your embroidery machine reads designs from a USB drive,
 [**ZigZag Connect**](https://zigzag.diy/connect-usb/) lets you send designs
 from ZigZag over Wi-Fi while the USB stick stays in your machine.
 
-![The ZigZag studio](examples/studio.png)
+https://github.com/user-attachments/assets/94812f25-82f4-429f-85db-5e20c1d5e723
 
 ## Trace an image
 
@@ -90,7 +86,11 @@ contain only the embroidery. Older traces stay ordinary objects.
 
 ## See ZigZag in action
 
-https://github.com/user-attachments/assets/94812f25-82f4-429f-85db-5e20c1d5e723
+**The five-minute introduction**
+
+<a href="https://www.youtube.com/watch?v=jHyS5McgbJA">
+  <img src="packaging/media/intro-video.jpg" alt="Watch the ZigZag introduction on YouTube (5 minutes)" width="720">
+</a>
 
 **Stitching on a Brother Skitch (PP1)**
 
