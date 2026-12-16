@@ -41,49 +41,6 @@ from ZigZag over Wi-Fi while the USB stick stays in your machine.
 
 https://github.com/user-attachments/assets/94812f25-82f4-429f-85db-5e20c1d5e723
 
-## Trace an image
-
-Open, place or paste an image in the desktop editor. Drag a corner of the
-Trace Image window to enlarge the preview. Choose **Crop** and drag over
-the original, or click **Edit image** beside it to change hue, saturation and brightness.
-Compare **Original** and **Edited** before checking the result. Edits leave the
-source file alone. A photo saved in a design keeps its edited pixels.
-
-- In **Shapes**, lower **Detail** for fewer points, or raise it to follow
-  the pixels more closely. The reset arrow beside a setting restores that
-  value. **Reset to Defaults** also clears the crop and image edits.
-- Choose **Line Drawing** for running or satin stitches. For scanned
-  drawings, raise **Threshold** to pick up lighter marks. For photos, try
-  **Sketch** for soft pencil lines, **Ink** for bold strokes, or **Outlines**
-  for clean edges. Check **Edited** to see the lines before stitching.
-  **Detail** sets the starting values under **Advanced**. Reset a slider
-  there to let it follow **Detail** again.
-- **Remove background** works by color on plain backgrounds. On a busy
-  scene, **Automatic** uses Apple Vision on supported Macs, an existing
-  [rembg](https://github.com/danielgatis/rembg) installation on your PATH,
-  or U²-Netp. You can also choose **U²-Netp**, **U²-Net**, **IS-Net** or
-  **BiRefNet lite** yourself. The download button shows the size of a
-  missing model. ZigZag checks each download and keeps it for later use.
-  Your picture stays on your computer.
-- In **Clean up mask**, lower **Strength** to keep faint details or raise
-  it to remove more background. **Fill gaps** closes breaks in the
-  outline. For separate objects, turn on **Keep detached parts** and
-  lower **Smallest part** until the missing pieces appear. Adjusting
-  these settings reuses the saved mask, even after you reopen the design.
-
-Each part of a new trace is an object of its own, ready to select and
-edit. To change the trace itself, choose **Undo** once. It's then one
-piece, linked to its picture: double-click it or choose **Edit Trace** in
-the Stitch panel. **Apply** replaces it in place and keeps the size and
-rotation. **Convert to Stitches** separates a linked trace again. A photo
-stays linked until you convert it.
-
-Photos and linked traces embed the **original picture**, including cropped
-areas, in the SVG along with the settings and any background mask. This
-increases the file size. Before sharing, convert all of them and save a
-copy to remove the embedded original. Machine files
-contain only the embroidery. Older traces stay ordinary objects.
-
 ## See ZigZag in action
 
 **The five-minute introduction**
