@@ -1,0 +1,52 @@
+[package]
+name = "zigzag-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../../src/core.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+bzip2 = "0.6"
+i_overlay = { version = "9", default-features = false }
+kurbo = "0.13"
+# Unpacking a Coloreel CSE (a zip).
+miniz_oxide = "0.8"
+resvg.workspace = true
+roxmltree = { version = "0.21", default-features = false }
+serde = { workspace = true, optional = true }
+serde_json.workspace = true
+simplecss = "0.2"
+svgtypes = "0.15"
+ttf-parser.workspace = true
+usvg.workspace = true
+vectorcraft-trace.workspace = true
+
+# Bluetooth upload to the Brother Skitch (PP1). Optional so the core
+# pipeline builds anywhere without Bluetooth system libraries.
+btleplug = { version = "0.13", optional = true }
+futures = { version = "0.3", optional = true }
+tokio = { workspace = true, optional = true }
+uuid = { version = "1", optional = true, features = ["v4"] }
+
+# On Linux, btleplug talks to BlueZ over D-Bus; vendoring libdbus avoids
+# needing libdbus-1-dev installed to build.
+[target.'cfg(target_os = "linux")'.dependencies]
+libdbus-sys = { version = "0.2", optional = true, features = ["vendored"] }
+
+[build-dependencies]
+serde_json.workspace = true
+
+[features]
+# The web file engine leaves out Coloreel's XML and unzip code.
+cse = []
+# Extra operations used by the windowless editor.
+editor = []
+# Save and restore trace options in the studio.
+gui-gl = ["dep:serde"]
+ble = ["dep:btleplug", "dep:futures", "dep:tokio", "dep:uuid", "dep:libdbus-sys"]

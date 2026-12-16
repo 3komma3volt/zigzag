@@ -19,7 +19,7 @@
 use crate::app::Studio;
 use crate::canvas::StitchView;
 use eframe::egui::{self, Color32, Painter, Rect, Stroke};
-use zigzag::checks::{Fix, Issue, Level, Place};
+use zigzag::checks::{Fix, Issue, Level, Place, fix_for};
 use zigzag::params::Kind;
 use zigzag::editor::objects::shape_bounds;
 use zigzag::geom::{Bounds, P};
@@ -87,6 +87,7 @@ pub(crate) fn fix_label(fix: Fix) -> String {
         Fix::Center => tr("Center").into(),
         Fix::Turn => tr("Turn").into(),
         Fix::BiggerHoop => tr("Bigger Hoop").into(),
+        Fix::FillHoles => tr("Fill Holes").into(),
         Fix::Scale(pct) => zigzag::tr!("{n}% Bigger", n = pct.saturating_sub(100)),
         Fix::Widen(_) => tr("Widen").into(),
         Fix::Remove => tr("Remove").into(),
@@ -188,6 +189,17 @@ fn was_tried(tried: &[Tried], tab: u32, issue: &Issue, fix: Fix, shapes: &[zigza
     })
 }
 
+/// The fix shown in blue, and the one Auto-Fix All makes: only the fix
+/// with no judgement in it ([`fix_for`]), while it's still offered
+/// (`fixes`, less those tried). Never a choice in its place: a resize,
+/// removing the object or its pieces, or the document's Connect stay a
+/// person's to pick, and a fix that changed nothing doesn't turn into
+/// the next one down.
+pub(crate) fn automatic_fix(issue: &Issue, fixes: &[(Fix, String)]) -> Option<Fix> {
+    let fix = fix_for(issue)?;
+    (fixes.first()?.0 == fix).then_some(fix)
+}
+
 /// Auto-Fix All under way: see [`Studio::auto_fix_issues`].
 pub(crate) struct AutoFixing {
     /// Whose design it is (its tab).
@@ -232,17 +244,26 @@ fn auto_fix_run(
         FixJob::All => {}
     }
     let mut made = 0;
+    // (Each fix made once an object, or once the design: an issue that
+    // comes back with other numbers is the same issue, and the same fix
+    // again would only go on. A lip's highlight grown, then 25% bigger,
+    // round after round, spread its pieces far out of the lip.)
+    let mut done: Vec<(Option<usize>, Fix)> = Vec::new();
     // (No more fixes than could ever be wanted.)
     for _ in 0..200 {
         let next = ed.issues.iter().find_map(|i| {
-            let fixes = ws.fix_options(&ed, i);
-            fixes.into_iter().map(|f| f.0).find(|f| !was_tried(&tried, tab, i, *f, &ed.doc.shapes)).map(|f| (i.clone(), f))
+            let uid = uid_of(i, &ed.doc.shapes);
+            let mut fixes = ws.fix_options(&ed, i);
+            fixes.retain(|f| !was_tried(&tried, tab, i, f.0, &ed.doc.shapes));
+            automatic_fix(i, &fixes)
+                .filter(|f| !done.contains(&(uid, *f)))
+                .map(|f| (i.clone(), f))
         });
         let Some((issue, fix)) = next else {
             break;
         };
-        // (Named before its fix, which may take objects away.)
         let t = Tried::new(tab, &issue, fix, &ed.doc.shapes);
+        done.push((t.shape, fix));
         if ws.fix_issue_with(&mut ed, &issue, fix).made.is_empty() {
             tried.push(t);
         } else {
@@ -419,10 +440,9 @@ impl Studio {
         fixes
     }
 
-    /// Whether any listed issue has a fix to offer (Fix All, Auto-Fix All
-    /// and the Fix Issues command, which are one thing).
+    /// Whether any listed issue can be fixed automatically.
     pub(crate) fn can_auto_fix(&self) -> bool {
-        self.dock_ui.auto_fixing.is_none() && self.ed.issues.iter().any(|i| !self.issue_fixes(i).is_empty())
+        self.dock_ui.auto_fixing.is_none() && self.ed.issues.iter().any(|i| automatic_fix(i, &self.issue_fixes(i)).is_some())
     }
 
     /// Auto-Fix All: every issue given its first fix (the one its row has
@@ -633,11 +653,35 @@ impl Studio {
             IssueAct::View => self.show_issue(issue),
             IssueAct::Next => self.step_issue(false),
             IssueAct::Prev => self.step_issue(true),
-            IssueAct::Close => {
-                if self.dock_ui.issue_shown.take().is_some_and(|s| s.editing) && self.ws.view_tools.stitch_edit.is_some() {
-                    self.leave_stitch_edit();
-                }
-            }
+            IssueAct::Close => self.close_issue(),
+        }
+    }
+
+    fn close_issue(&mut self) {
+        if self.dock_ui.issue_shown.take().is_some_and(|s| s.editing) && self.ws.view_tools.stitch_edit.is_some() {
+            self.leave_stitch_edit();
+        }
+    }
+
+    pub(crate) fn ignore_issues(&mut self, issues: &[Issue]) {
+        // (Not while Auto-Fix All works on the design as it was: which are
+        // ignored is part of the design, and it would drop its fixes.)
+        if self.dock_ui.auto_fixing.is_some() {
+            return;
+        }
+        // Ignoring refilters the list without changing the plan.
+        if self.ed.ignore_issues(issues, true)
+            && let Some(shown) = &self.dock_ui.issue_shown
+            && self.ed.ignored.iter().any(|i| same(i, &shown.found.issue))
+        {
+            self.close_issue();
+        }
+    }
+
+    /// List `issues` again (see [`Self::ignore_issues`]).
+    pub(crate) fn restore_issues(&mut self, issues: &[Issue]) {
+        if self.dock_ui.auto_fixing.is_none() {
+            self.ed.ignore_issues(issues, false);
         }
     }
 
@@ -763,8 +807,9 @@ impl Studio {
             }
             _ => format!("{whose}: {what}"),
         };
-        let fixes = self.issue_fixes(issue);
-        let ask = fixes.is_empty() && self.can_ask_agent(ctx);
+        let ignored = self.ed.ignored.iter().any(|i| same(i, issue));
+        let fixes = if ignored { Vec::new() } else { self.issue_fixes(issue) };
+        let ask = !ignored && fixes.is_empty() && self.can_ask_agent(ctx);
         let busy = self.agent.running() || self.dock_ui.auto_fixing.is_some();
         let agent = self.agent.kind.name();
         let p = crate::theme::pal(ctx);
@@ -787,7 +832,7 @@ impl Studio {
                             // little low in a pill, the letters' own middle
                             // being above the line's; these are set a point up.)
                             let grey = Color32::from_white_alpha(40);
-                            if total > 1
+                            if !ignored && total > 1
                                 && pill(ui, "‹", 12.0, Color32::WHITE, grey, true).on_hover_text(zigzag::i18n::tr("Previous")).clicked()
                             {
                                 act = Some(IssueAct::Prev);
@@ -795,7 +840,7 @@ impl Studio {
                             ui.label(egui::RichText::new(&label).size(12.5).color(Color32::WHITE));
                             // (Each way of fixing it, the usual one first.)
                             for (n, (fix, what)) in fixes.iter().enumerate() {
-                                let fill = if n == 0 { p.accent } else { grey };
+                                let fill = if n == 0 && automatic_fix(issue, &fixes).is_some() { p.accent } else { grey };
                                 if pill(ui, &fix_label(*fix), 12.0, Color32::WHITE, fill, !busy).on_hover_text(what).clicked() {
                                     act = Some(IssueAct::Fix(*fix));
                                 }
@@ -809,7 +854,7 @@ impl Studio {
                             {
                                 act = Some(IssueAct::Ask);
                             }
-                            if total > 1
+                            if !ignored && total > 1
                                 && pill(ui, "›", 12.0, Color32::WHITE, grey, true).on_hover_text(zigzag::i18n::tr("Next")).clicked()
                             {
                                 act = Some(IssueAct::Next);
@@ -1109,8 +1154,8 @@ mod tests {
         assert_eq!(h.state().ed.undo.len(), n + 1, "its fix is made");
     }
 
-    /// Show Hidden lists the issues hidden in the design too, each with
-    /// Unhide, which lists it again.
+    /// Show Ignored lists the issues ignored in the design too, each with
+    /// Restore, which lists it again.
     #[test]
     fn hidden_issues_are_shown_and_unhidden() {
         let mut h = harness();
@@ -1124,10 +1169,10 @@ mod tests {
         assert!(s.ed.ignore_issues(std::slice::from_ref(&one), true));
         s.run_action(crate::commands::Action::ShowIssues);
         h.run_steps(3);
-        assert!(h.query_by_label("Unhide").is_none());
+        assert!(h.query_by_label("Restore").is_none());
         h.state_mut().dock_ui.show_hidden = true;
         h.run_steps(3);
-        let at = h.get_by_label("Unhide").rect().center();
+        let at = h.get_by_label("Restore").rect().center();
         h.hover_at(at);
         h.step();
         h.drag_at(at);
@@ -1136,6 +1181,120 @@ mod tests {
         h.run_steps(3);
         assert_eq!(h.state().ed.issues.len(), n);
         assert!(h.state().ed.ignored.is_empty());
+    }
+
+    #[test]
+    fn auto_fix_all_preserves_small_lettering() {
+        use zigzag::document::{Document, TextSpec};
+
+        let mut doc = Document::empty();
+        let spec = TextSpec { text: "A".into(), size_mm: 1.2, kind: Kind::Fill, ..Default::default() };
+        doc.add_lettering(&spec, (0., 0.)).unwrap();
+        let fixed = auto_fix_run(doc, Default::default(), Default::default(), 0, vec![], FixJob::All);
+        assert_eq!(fixed.doc.shapes.len(), 1, "Auto-Fix deleted the only letter");
+        assert!(fixed.doc.lettering(0).is_some());
+    }
+
+    /// Auto-Fix All makes only the no-judgement fix, never a choice
+    /// offered after it, and not the next one down once that's tried.
+    #[test]
+    fn auto_fix_makes_no_choices() {
+        let issue = |message: &str| Issue { shape: Some(0), level: Level::Warning, message: message.into(), at: None };
+        let offered = |fixes: &[Fix]| fixes.iter().map(|f| (*f, String::new())).collect::<Vec<_>>();
+        let pieces = issue("2 pieces hard to trim: under 3 stitches or 1 mm between cuts.");
+        assert_eq!(automatic_fix(&pieces, &offered(&[Fix::RemovePieces, Fix::Connect])), None);
+        assert_eq!(automatic_fix(&pieces, &offered(&[Fix::Connect])), None);
+        let small = issue("Too small to fill: 0.4 mm across.");
+        assert_eq!(automatic_fix(&small, &offered(&[Fix::Remove])), None);
+        let long = issue("Stitches too long: this satin is 13 mm wide.");
+        assert_eq!(automatic_fix(&long, &offered(&[Fix::AutoSplit, Fix::Kind(Kind::Fill)])), Some(Fix::AutoSplit));
+        // (Auto split tried, and it changed nothing.)
+        assert_eq!(automatic_fix(&long, &offered(&[Fix::Kind(Kind::Fill)])), None);
+    }
+
+    /// A gap too narrow to stay open is filled in by Auto-Fix All, and
+    /// that's the fix shown in blue.
+    #[test]
+    fn auto_fix_all_fills_a_narrow_gap() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="-15 -15 30 30">
+            <path id="card" fill="#c00" fill-rule="evenodd" d="M-15 -15H15V15H-15Z M-5 -5H-4.5V-4.5H-5Z"/>
+        </svg>"##;
+        let doc = zigzag::document::Document::from_svg(svg, "gap", None).unwrap();
+        let mut s = Studio::with_file(None, None);
+        s.set_document(doc.clone());
+        s.plan_now();
+        let gap = s.ed.issues.iter().find(|i| i.message.starts_with("Gap under")).expect("a gap issue").clone();
+        assert_eq!(automatic_fix(&gap, &s.issue_fixes(&gap)), Some(Fix::FillHoles));
+        let fixed = auto_fix_run(doc, Default::default(), Default::default(), 0, vec![], FixJob::All);
+        assert_eq!(fixed.doc.shapes.len(), 1);
+        assert!(fixed.made > 0);
+        let mut ed = zigzag::editor::Editor::new(fixed.doc);
+        let mut ws = zigzag::editor::workspace::Workspace::default();
+        ws.plan_now(&mut ed);
+        assert!(!ed.issues.iter().any(|i| i.message.starts_with("Gap under")), "{:?}", ed.issues);
+    }
+
+    #[test]
+    fn auto_fix_all_keeps_the_size_near_the_hoop_edge() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100">
+            <path id="edge_run" fill="none" stroke="#dd3311" d="M-49 0 H49"/>
+        </svg>"##;
+        let mut doc = zigzag::document::Document::from_svg(svg, "edge", None).unwrap();
+        doc.settings.hoop = (100., 100.);
+        let mut s = Studio::with_file(None, None);
+        s.set_document(doc.clone());
+        s.plan_now();
+        assert!(s.ed.issues.iter().any(|i| s.issue_fixes(i).iter().any(|f| f.0 == Fix::ShrinkToFit)));
+        assert!(!s.can_auto_fix(), "the only fix requires a manual choice");
+        let before = shape_bounds(&doc.shapes[0]).width() / 10.;
+        let fixed = auto_fix_run(doc, Default::default(), Default::default(), 0, vec![], FixJob::All);
+        let after = shape_bounds(&fixed.doc.shapes[0]).width() / 10.;
+        assert!((after - before).abs() < 0.001, "Auto-Fix resized {before} mm to {after} mm");
+    }
+
+    /// Ignore, on an issue in the list, ignores that one alone (one undo
+    /// step), and with every issue ignored the list offers Show.
+    #[test]
+    fn hide_on_an_issue_hides_that_one() {
+        let mut h = harness();
+        let all: Vec<usize> = (0..h.state().ed.doc.shapes.len()).collect();
+        h.state_mut().run_tool("transform_objects", &serde_json::json!({ "objects": all, "move_by_mm": [60.0, 0.0] }));
+        h.run_steps(3);
+        let s = h.state_mut();
+        s.plan_now();
+        let n = s.ed.issues.len();
+        assert!(n > 0);
+        let undo = s.ed.undo.len();
+        s.run_action(crate::commands::Action::ShowIssues);
+        let first = s.ed.issues[0].clone();
+        s.show_issue(&first);
+        h.run_steps(3);
+        assert!(h.state().dock_ui.issue_shown.is_some());
+        let at = h.get_all_by_label("Ignore").next().expect("an Ignore on each issue").rect().center();
+        h.hover_at(at);
+        h.step();
+        h.drag_at(at);
+        h.step();
+        h.drop_at(at);
+        h.run_steps(3);
+        assert_eq!(h.state().ed.issues.len(), n - 1);
+        assert_eq!(h.state().ed.ignored.len(), 1);
+        assert!(same(&h.state().ed.ignored[0], &first));
+        assert!(h.state().dock_ui.issue_shown.is_none(), "dismiss the ignored issue's toolbar");
+        assert_eq!(h.state().ed.undo.len(), undo + 1, "one undo step");
+        let rest = h.state().ed.issues.clone();
+        h.state_mut().ed.ignore_issues(&rest, true);
+        h.run_steps(3);
+        assert!(h.query_by_label("Restore").is_none());
+        let at = h.get_by_label("Show").rect().center();
+        h.hover_at(at);
+        h.step();
+        h.drag_at(at);
+        h.step();
+        h.drop_at(at);
+        h.run_steps(3);
+        assert!(h.state().dock_ui.show_hidden, "Show lists the hidden ones");
+        assert!(h.query_by_label("Restore").is_some());
     }
 
     /// Auto-Fix All makes each issue's first fix, as one undo step.
@@ -1168,6 +1327,35 @@ mod tests {
         assert!(!s.ed.issues.clone().iter().any(|i| !s.issue_fixes(i).is_empty()), "none left with a fix to try");
         assert!(s.ws.apply_history(&mut s.ed, zigzag::editor::History::Undo));
         assert_eq!(s.ed.doc.to_svg().unwrap(), before);
+    }
+
+    /// Auto-Fix All never makes an object bigger or wider: one satin of
+    /// two points far apart, thin at its tips, keeps its size and place
+    /// (grown and scaled round after round, a lip's highlight spread far
+    /// out of the lip).
+    #[test]
+    fn auto_fix_all_leaves_sizes_alone() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100"><path id="tips_satin" fill="#cccccc" d="M -30 0 L -18 -1.5 L -18 1.5 Z M 30 0 L 18 -1.5 L 18 1.5 Z"/></svg>"##;
+        let mut s = Studio::with_file(None, None);
+        s.set_document(zigzag::document::Document::from_svg(svg, "tips", None).unwrap());
+        s.plan_now();
+        let thin = s.ed.issues.iter().find(|i| i.message.contains("% of this satin is under")).cloned();
+        let thin = thin.unwrap_or_else(|| panic!("{:?}", s.ed.issues));
+        assert!(s.issue_fixes(&thin).iter().any(|f| matches!(f.0, Fix::Widen(_) | Fix::Scale(_))));
+        let bounds = |s: &Studio| {
+            let b = shape_bounds(&s.ed.doc.shapes[0]);
+            (b.min.x, b.min.y, b.max.x, b.max.y)
+        };
+        let before = bounds(&s);
+        s.auto_fix_issues();
+        let ctx = egui::Context::default();
+        let t = std::time::Instant::now();
+        while s.dock_ui.auto_fixing.is_some() && t.elapsed().as_secs() < 60 {
+            s.auto_fix_done(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(s.dock_ui.auto_fixing.is_none());
+        assert_eq!(bounds(&s), before);
     }
 
     /// A setting changed while Auto-Fix All works (which leaves the

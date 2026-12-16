@@ -141,7 +141,7 @@ impl Prepared {
         };
         let image = match finder {
             Some((f, cache)) => cache.render(edited.as_ref().unwrap_or(&original), &f)
-                .ok_or_else(|| zigzag::matte::STOPPED.to_string())?,
+                .ok_or_else(|| crate::matte::STOPPED.to_string())?,
             None => match edited {
                 Some(image) => image,
                 None => return Ok(Self { image: original, thumbnail: None, picture, cut }),
@@ -196,6 +196,9 @@ pub struct TraceUi {
     mask: Arc<Foreground>,
     models: models::Models,
     cleanup: Option<MaskOptions>,
+    /// Follow the checkbox until the user opens or closes the details explicitly.
+    background_open: Option<bool>,
+    adjustments_open: bool,
     line_settings: lines::Settings,
     prepared: Arc<OnceLock<Result<Prepared, String>>>,
     blurs: Arc<SketchCache>,
@@ -210,14 +213,16 @@ pub struct TraceUi {
     satin: bool,
     satin_mm: f64,
     threshold: f64,
-    cropping: bool,
+    /// While choosing a crop, the preview to restore on cancel.
+    before_crop: Option<(View, controls::PreviewZoom)>,
     /// The crop box while it's being chosen (left, top, right and bottom,
-    /// as parts of the picture), taken with Done; and what's dragging it.
+    /// as parts of the picture) and what's dragging it.
     crop_box: [f32; 4],
     crop_drag: Option<controls::CropDrag>,
     /// Where the picture being cropped is drawn.
     crop_img: egui::Rect,
     view: View,
+    zoom: controls::PreviewZoom,
     initial_width: f64,
     initial_threads: Option<crate::palettes::Source>,
     initial_dark: bool,
@@ -268,15 +273,23 @@ impl TraceUi {
         self.whole.as_ref().or_else(|| self.prepared.get()?.as_ref().ok())
     }
 
-    /// Whether removing the background takes finding the subject: it's
-    /// asked for, and the background isn't one that can go by its color.
-    /// (Asked for by the person, always: a picture opens without it.)
-    fn finds_subject(&self) -> bool {
-        let explicit = self.models.choice.is_some();
+    fn remove_background(&self) -> bool {
         match self.mode {
-            Mode::Shapes => self.opts.remove_background && (explicit || !self.plain.0),
-            Mode::Photo => self.flash.remove_background && (explicit || !self.plain.1),
+            Mode::Shapes => self.opts.remove_background,
+            Mode::Photo => self.flash.remove_background,
         }
+    }
+
+    /// A plain background can go by color unless a model was explicitly chosen.
+    fn needs_mask(&self) -> bool {
+        self.models.explicit_model().is_some() || match self.mode {
+            Mode::Shapes => !self.plain.0,
+            Mode::Photo => !self.plain.1,
+        }
+    }
+
+    fn finds_subject(&self) -> bool {
+        self.remove_background() && self.needs_mask()
     }
 
     fn want(&self) -> Want {
@@ -491,20 +504,14 @@ fn embedded(bytes: &[u8], image: &Image) -> Arc<str> {
 fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, aspect: f64, by_color: bool, editing: bool) {
     theme::form(ui, "photo-form", |f| {
         if !editing {
-            f.row(tr("Width"), |ui, l| {
-                ui.add(crate::units::drag_mm(width_mm, 5.0..=400.0, 0.5))
-                    .labelled_by(l);
-                theme::caption(ui, format!("× {}", crate::units::fmt_mm(*width_mm * aspect)));
-            });
+            controls::dimensions(f, width_mm, aspect);
         }
-        let defaults = FlashOptions::default();
-        slider(f, tr("Angle"), &mut fl.angle, -90.0..=90.0, "°", defaults.angle);
+        slider(f, tr("Angle"), &mut fl.angle, -90.0..=90.0, "°");
         f.row(tr("Spacing"), |ui, l| {
             ui.add(crate::units::drag_mm(&mut fl.spacing_mm, zigzag::photo::SPACING_MM, 0.05))
                 .labelled_by(l);
-            controls::reset(ui, tr("Spacing"), &mut fl.spacing_mm, defaults.spacing_mm);
         });
-        slider(f, tr("Contrast"), &mut fl.contrast, -100.0..=100.0, "%", defaults.contrast);
+        slider(f, tr("Contrast"), &mut fl.contrast, -100.0..=100.0, "%");
         f.row(tr("Fabric"), |ui, _| {
             theme::segmented(
                 ui,
@@ -515,7 +522,7 @@ fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, a
         });
         if fl.remove_background && by_color {
             let mut percent = fl.background_tolerance * 100.;
-            slider(f, tr("Tolerance"), &mut percent, 0.0..=100., "%", FlashOptions::default().background_tolerance * 100.);
+            slider(f, tr("Tolerance"), &mut percent, 0.0..=100., "%");
             fl.background_tolerance = percent / 100.;
         }
     });
@@ -622,6 +629,8 @@ impl Studio {
             image: Arc::new(image),
             mask: Arc::default(),
             cleanup: models.choice.map(|_| MaskOptions::default()),
+            background_open: None,
+            adjustments_open: false,
             models,
             line_settings: Default::default(),
             prepared: Arc::default(),
@@ -633,11 +642,12 @@ impl Studio {
             satin: false,
             satin_mm: 1.5,
             threshold: 128.,
-            cropping: false,
+            before_crop: None,
             crop_box: controls::WHOLE,
             crop_drag: None,
             crop_img: egui::Rect::NOTHING,
             view: View::Result,
+            zoom: Default::default(),
             initial_width: opts.width_mm,
             initial_threads: threads,
             initial_dark: flash.dark_fabric,
@@ -814,7 +824,7 @@ impl Studio {
             let source = prepared.get_or_init(|| {
                 let raw = mask.raw.get().filter(|_| want.isolate);
                 if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    return Err(zigzag::matte::STOPPED.into());
+                    return Err(crate::matte::STOPPED.into());
                 }
                 Prepared::new(image.clone(), want.edits, raw, want.cleanup,
                     want.finder.map(|f| (f, blurs.as_ref())), &repaint)
@@ -947,8 +957,8 @@ impl Studio {
         let (mut ok, mut cancel) = (false, false);
         let previous_model = t.models.choice;
         let busy = t.running.is_some();
-        // (Enter is the crop's Done first, and only then the window's Open.)
-        let cropping = t.cropping;
+        // Enter applies a crop before it can open a design.
+        let cropping = t.cropping();
         egui::Window::new(tr("Trace Image"))
             .id(egui::Id::unique("trace-image-window"))
             .title_frame(crate::theme::title_frame(ctx))
@@ -976,7 +986,11 @@ impl Studio {
                         if theme::segmented(ui, "trace-view", &mut t.view, &[
                             (View::Result, result), (View::Edited, tr("Edited")), (View::Original, tr("Original")),
                         ]) {
-                            t.cropping = false;
+                            // (The box let go, the zoom kept: in the view
+                            // picked, as it was before Crop.)
+                            if let Some((_, zoom)) = t.before_crop.take() {
+                                t.zoom = zoom;
+                            }
                             t.crop_drag = None;
                         }
                         ui.add_space(space::S);
@@ -1000,17 +1014,17 @@ impl Studio {
                                 .and_then(|s| s.thumbnail.as_ref()).or(t.original.as_ref()),
                             _ => t.original.as_ref(),
                         };
-                        if let Some(tex) = tex {
-                            let size = tex.size_vec2();
-                            let s = (preview.x / size.x).min(preview.y / size.y);
-                            let img = egui::Rect::from_center_size(r.center(), size * s);
-                            ui.painter().image(
-                                tex.id(),
-                                img,
-                                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
-                                if first { Color32::from_white_alpha(90) } else { Color32::WHITE },
-                            );
-                            if t.cropping {
+                        if let Some((id, size)) = tex.map(|tex| (tex.id(), tex.size_vec2())) {
+                            let img = t.zoom.image_rect(ui, r, size);
+                            // Sample just the visible part, keeping the cloth's
+                            // rounded corners when the image fills the frame.
+                            let visible = img.intersect(r);
+                            let uv = |p: egui::Pos2| ((p - img.min) / img.size()).to_pos2();
+                            let part = egui::Rect::from_min_max(uv(visible.min), uv(visible.max));
+                            let radius = if img.expand(0.5).contains_rect(r) { 6. } else { 0. };
+                            let tint = if first { Color32::from_white_alpha(90) } else { Color32::WHITE };
+                            ui.painter_at(r).add(egui::epaint::RectShape::filled(visible, radius, tint).with_texture(id, part));
+                            if t.cropping() {
                                 t.drag_crop(ui, img);
                             }
                         }
@@ -1022,12 +1036,12 @@ impl Studio {
                             working(ui.painter(), r.center(), doing, time);
                         }
                         t.picture_tools(ui, r);
-                        if t.cropping && !typing && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        if t.cropping() && !typing && ui.input(|i| i.key_pressed(Key::Enter)) {
                             t.finish_crop();
                         }
                         ui.add_space(space::S);
                         let line = match &t.result {
-                            _ if t.cropping => tr("Drag the box or its handles, then choose Done.").to_string(),
+                            _ if t.cropping() => tr("Drag the box or its handles.").to_string(),
                             Some(Ok(Made::Photo(p))) => {
                                 let mut parts = vec![
                                     trn!("{n} color", "{n} colors", n = 1),
@@ -1062,6 +1076,11 @@ impl Studio {
                             }
                             Some(Err(e)) => tr(e).to_string(),
                             None => tr("Tracing…").into(),
+                        };
+                        let line = if t.zoom.is_zoomed() && matches!(t.result, Some(Ok(_))) {
+                            format!("{} · {line}", tr("Drag to pan"))
+                        } else {
+                            line
                         };
                         // (No wider than the picture, however much there is to say
                         // or however many colors a photo comes to: cut short,
@@ -1098,8 +1117,13 @@ impl Studio {
                     // Options.
                     ui.vertical(|ui| {
                         ui.set_width(OPTIONS_WIDTH);
+                        ui.spacing_mut().item_spacing.y = space::S;
+                        let top = ui.cursor().top();
+                        t.mode_selector(ui);
+                        ui.add_space(space::S);
+                        let remaining = height - (ui.cursor().top() - top);
                         egui::ScrollArea::vertical().id_salt("trace-controls")
-                            .max_height(height).auto_shrink([false,true]).show(ui, |ui| {
+                            .max_height(remaining).auto_shrink([false,true]).show(ui, |ui| {
                                 t.controls(ui, &thread_choices);
                             });
                     });
@@ -1110,7 +1134,7 @@ impl Studio {
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
                         let accent = theme::pal_ui(ui).accent;
-                        let ready = !cropping && !t.cropping && matches!(t.result, Some(Ok(_)))
+                        let ready = !cropping && !t.cropping() && matches!(t.result, Some(Ok(_)))
                             && t.running.is_none()
                             && t.traced.as_ref() == Some(&t.want());
                         let label = match t.target {
@@ -1213,6 +1237,58 @@ mod tests {
         panic!("the picture was never read");
     }
 
+    // A saved mask can come from a version or platform that offers models
+    // this Mac cannot run. The mask still overrides white removal.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn reopening_on_a_mac_keeps_an_explicit_mask_on_white() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let pixels = (0..8000)
+            .map(|i| match (i % 100, i / 100) {
+                (10..50, 10..70) => Color32::RED,
+                (50..90, 10..70) => Color32::BLUE,
+                _ => Color32::WHITE,
+            })
+            .collect();
+        h.state_mut().open_pasted_image(&egui::ColorImage::new([100, 80], pixels));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert!(t.plain.0);
+        t.choose_model(Some(&crate::matte::U2NETP));
+        t.opts.remove_background = true;
+        // The embedded mask keeps only the blue rectangle.
+        let alpha = (0..8000)
+            .map(|i| match (i % 100, i / 100) {
+                (50..90, 10..70) => 255,
+                _ => 0,
+            })
+            .collect();
+        t.mask.raw.set(Ok(Some(alpha))).unwrap();
+        wait_for_trace(&mut h);
+        let before = traced(&h);
+        assert_eq!(before.shapes, 1);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        relink(&mut h);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "test", None).unwrap();
+        let saved = doc.saved_trace(doc.trace_id(0).unwrap()).unwrap();
+        assert!(saved.mask.is_some() && saved.settings.contains("u2netp"));
+        h.state_mut().set_document(doc);
+        h.state_mut().edit_trace(0);
+        wait_for_trace(&mut h);
+        let after = traced(&h);
+        assert_eq!(after.shapes, before.shapes);
+        assert_eq!(after.svg, before.svg);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert!(t.models.active().is_none());
+        assert_eq!(t.models.explicit_model(), Some("u2netp"));
+        t.reset();
+        assert!(t.models.explicit_model().is_none());
+    }
+
     /// A new trace is separate parts: one Undo has it linked to its picture.
     fn relink(h: &mut Harness<'_, Studio>) {
         assert!(h.state().ed.doc.trace_id(0).is_none(), "converted by itself");
@@ -1307,8 +1383,8 @@ mod tests {
         let png = photo_png(&dir);
         static FONTS: std::sync::OnceLock<std::sync::Arc<egui_system_font_provider::SystemFontProvider>> =
             std::sync::OnceLock::new();
-        // How far right of the window's Shapes | Photo choice its last
-        // line starts, with every row there is above it.
+        // Measure from the footer edge. The centered mode selector changes
+        // width with its translation, but the checkbox column stays put.
         let starts = |code: Option<&str>, mode: Mode| -> f32 {
             i18n::set_thread_language(None);
             let mut h = Harness::builder()
@@ -1329,15 +1405,30 @@ mod tests {
             t.opts.lines = true;
             t.flash.remove_background = true;
             h.run_steps(4);
-            let last = tr("Remove background");
-            // (The choice's first: the status bar has a Shapes of its own,
-            // lower down.)
+            let last = h.get_by_label(tr("Remove background")).rect();
+            let right = h.get_by_label(tr("Open")).rect().right();
+            // The status bar has a Shapes of its own, lower down.
             let choice = h
                 .query_all_by_label(tr("Shapes"))
                 .map(|n| n.rect())
                 .min_by(|a, b| a.top().total_cmp(&b.top()))
                 .expect("the window's Shapes");
-            let at = h.get_by_label(last).rect().left() - choice.left();
+            let tabs = choice.union(h.get_by_label(tr("Line Drawing")).rect());
+            assert!((right - tabs.center().x - OPTIONS_WIDTH / 2.).abs() < 1.5,
+                "{code:?} {mode:?}: {tabs:?}, panel ends at {right}");
+            let at = last.left() - right;
+            if mode == Mode::Shapes {
+                h.get_by_label(tr("Adjust image")).click();
+                h.run_steps(3);
+                let header = h.get_by_label(tr("Adjust image")).rect();
+                let mut column = None;
+                for name in [tr("Hue"), tr("Saturation"), tr("Brightness")] {
+                    let bar = h.get_by_role_and_label(egui::accesskit::Role::Slider, name).rect();
+                    assert!(bar.top() > header.bottom() && bar.left() > last.left() && bar.right() + 64. <= right,
+                        "{code:?}: {bar:?}, panel ends at {right}");
+                    assert_eq!(*column.get_or_insert(bar.x_range()), bar.x_range());
+                }
+            }
             i18n::set_thread_language(None);
             at
         };
@@ -1736,10 +1827,12 @@ mod tests {
     }
 
     #[test]
-    fn edits_expand_inline_and_background_choices_survive_retracing() {
+    fn image_adjustments_fold_in_the_options_and_background_choices_survive_retracing() {
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400., 1000.))
+            .with_pixels_per_point(2.)
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        crate::theme::install_look(&h.ctx);
         let mut image = egui::ColorImage::filled([100, 100], Color32::WHITE);
         for y in 25..75 {
             for x in 25..75 {
@@ -1752,45 +1845,72 @@ mod tests {
         let t = h.state().trace.as_ref().unwrap();
         assert!(t.opts.remove_background && t.flash.remove_background && !t.finds_subject());
         assert!(h.query_all_by_label("Hue").next().is_none());
+        assert_eq!(h.query_by_label("Collapse · Remove background").is_none(), models::AVAILABLE.is_empty());
         let checks = ["Sew thin lines as lines", "Order for sewing",
             "Remove background"].map(|name| h.get_by_label(name).rect());
+        let specks = h.get_by_role_and_label(egui::accesskit::Role::Label, "Ignore specks").rect();
+        assert!((specks.left() - checks[0].left()).abs() < 1., "{specks:?} {checks:?}");
         for pair in checks.windows(2) {
             assert!((pair[0].left() - pair[1].left()).abs() < 1.);
             assert!((0.0..15.0).contains(&(pair[1].top() - pair[0].bottom())));
         }
         let crop = h.get_by_label("Crop").rect();
-        assert!(crop.right() < checks[0].left() && crop.bottom() > checks[0].top());
+        assert!(crop.right() < checks[0].left() && crop.bottom() < checks[0].top());
         h.get_by_label("Remove background").click();
         h.run_steps(3);
-        h.get_by_label("Edit image").click();
+        assert_eq!(h.query_by_label("Expand · Remove background").is_none(), models::AVAILABLE.is_empty());
+        let header = h.get_by_label("Adjust image").rect();
+        assert!(header.top() > specks.bottom() && header.bottom() < checks[0].top());
+        assert!((header.left() - checks[0].left()).abs() < 1.);
+        let expand = h.get_by_label("Expand · Adjust image");
+        assert!((expand.rect().left() - header.right() - space::XS).abs() < 1.);
+        expand.click();
         h.run_steps(3);
-        // Right of the button, beside Crop, clear of the picture and of the
-        // buttons along the bottom; a click in it doesn't put it away,
-        // and one outside it does.
-        let edit = h.get_by_label("Edit image").rect();
-        assert!((edit.center().y - crop.center().y).abs() < 1. && edit.left() > crop.right());
-        for name in ["Hue", "Saturation", "Brightness"] {
-            let label = || h.get_by_role_and_label(egui::accesskit::Role::Label, name);
-            let (at, reset) = (label().rect(), h.get_by_label("Reset to Defaults").rect());
-            assert!(at.left() > edit.right() + 10. && at.top() > edit.top() && at.bottom() < reset.top(), "{name}");
+        // Opening the group leaves the preview and the controls above it in place.
+        assert_eq!(crop, h.get_by_label("Crop").rect());
+        assert_eq!(header, h.get_by_label("Adjust image").rect());
+        assert!(h.query_by_label("Reset").is_none());
+        let detail = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Detail").rect();
+        let rows = ["Hue", "Saturation", "Brightness"].map(|name| {
+            let label = h.get_by_role_and_label(egui::accesskit::Role::Label, name).rect();
+            let slider = h.get_by_role_and_label(egui::accesskit::Role::Slider, name).rect();
+            assert!(label.right() < slider.left() && (slider.left() - detail.left()).abs() < 1.);
+            assert!(label.top() > header.bottom() && (slider.center().y - label.center().y).abs() < 1.);
+            (label, slider)
+        });
+        for (label, slider) in &rows[1..] {
+            assert!((label.right() - rows[0].0.right()).abs() < 1.);
+            assert_eq!(slider.x_range(), rows[0].1.x_range());
         }
-        h.get_by_role_and_label(egui::accesskit::Role::Label, "Hue").click();
-        h.run_steps(3);
-        assert!(h.query_all_by_label("Hue").next().is_some());
+        let [(_, hue), (_, saturation), (_, brightness)] = rows;
+        assert!((hue.center().y + brightness.center().y - 2. * saturation.center().y).abs() < 1.);
+        assert!(brightness.bottom() < h.get_by_label("Sew thin lines as lines").rect().top());
+        assert!(h.query_by_label_contains("Reset ·").is_none());
+        drag_between(&mut h, hue.center(), hue.right_center() - egui::vec2(10., 0.));
+        assert!(h.state().trace.as_ref().unwrap().edits.hue > 90.);
         h.get_by_label("Original").click();
         h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_some());
+        assert!(h.state().trace.as_ref().unwrap().view == View::Original);
+        h.get_by_label("Collapse · Adjust image").click();
+        h.run_steps(3);
         assert!(h.query_all_by_label("Hue").next().is_none());
+        assert!(h.state().trace.as_ref().unwrap().edits.hue > 90.);
         // (Its colors don't show on the original: opened, they're on Edited.)
-        h.get_by_label("Edit image").click();
+        h.get_by_label("Adjust image").click();
         h.run_steps(3);
         assert!(h.state().trace.as_ref().unwrap().view == View::Edited);
-        h.get_by_label("Edit image").click();
-        h.run_steps(3);
-        assert!(h.query_all_by_label("Hue").next().is_none());
         // (One choice, for Shapes and Photo.)
         h.get_by_label("Photo").click();
         h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_some());
         assert!(!h.state().trace.as_ref().unwrap().flash.remove_background);
+        h.get_by_label("Line Drawing").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_some());
+        h.get_by_label("Adjust image").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_none());
         h.query_all_by_label("Shapes")
             .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
             .expect("the trace mode above the status bar")
@@ -1802,14 +1922,26 @@ mod tests {
         wait_for_trace(&mut h);
         let t = h.state().trace.as_ref().unwrap();
         assert!(!t.opts.remove_background && !t.flash.remove_background);
-        h.get_by_label("Reset · Crop").click();
+        let crop_marked = |h: &Harness<'_, Studio>| {
+            let rect = h.get_by_label("Crop").rect();
+            let accent = theme::pal(&h.ctx).accent;
+            h.output().shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Circle(c) if rect.contains(c.center) && c.fill == accent))
+        };
+        assert!(crop_marked(&h));
+        assert!(h.query_by_label("Reset · Crop").is_none());
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        h.get_by_label("Apply crop").click();
         h.run_steps(3);
         let t = h.state().trace.as_ref().unwrap();
         assert!(t.edits.crop.is_none());
         assert_eq!(t.edits.hue, 45.);
+        assert!(!crop_marked(&h));
         h.get_by_label("Reset to Defaults").click();
         h.run_steps(3);
         let t = h.state().trace.as_ref().unwrap();
+        assert_eq!(t.edits, ImageEdits::default());
         assert!(t.opts.remove_background && t.flash.remove_background && !t.finds_subject());
     }
 
@@ -1825,21 +1957,18 @@ mod tests {
         let crop = |h: &Harness<'_, Studio>| h.state().trace.as_ref().unwrap().edits.crop;
         let boxed = |h: &Harness<'_, Studio>| h.state().trace.as_ref().unwrap().crop_box;
         let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        let crop_button = h.get_by_label("Crop").rect();
         h.get_by_label("Crop").click();
         h.run_steps(3);
+        assert_eq!(h.get_by_label("Apply crop").rect(), crop_button);
+        let cancel = h.get_by_label("Cancel crop").rect();
+        assert!(cancel.right() < crop_button.left() && cancel.center().y == crop_button.center().y);
         let id = h.state().trace.as_ref().unwrap().original.as_ref().unwrap().id();
         let img = h.output().shapes.iter().find(|s| s.shape.texture_id() == id).unwrap()
             .shape.visual_bounding_rect();
         let drag = |h: &mut Harness<'_, Studio>, from: [f32; 2], to: [f32; 2]| {
             let [from, to] = [from, to].map(|v| img.lerp_inside(Vec2::from(v)));
-            h.hover_at(from);
-            h.run_steps(1);
-            h.drag_at(from);
-            h.run_steps(1);
-            h.hover_at(to);
-            h.run_steps(2);
-            h.drop_at(to);
-            h.run_steps(2);
+            drag_between(h, from, to);
         };
         // Round all of it at first, its corner and sides there to drag.
         assert_eq!(boxed(&h), controls::WHOLE);
@@ -1858,41 +1987,142 @@ mod tests {
         assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
         drag(&mut h, [0.2, 0.2], [0.2, 0.2]);
         assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
-        assert!(crop(&h).is_none(), "not until Done");
-        // Its corner under Done is still there to drag.
-        let corner = h.get_by_label("Done").rect().left_center();
+        assert!(crop(&h).is_none(), "not until applied");
+        // A corner over the checkmark is still draggable.
+        let corner = h.get_by_label("Apply crop").rect().left_center();
         let v = (corner - img.min) / img.size();
-        drag(&mut h, [0.9, 0.9], [v.x, v.y]);
+        drag(&mut h, [0.9, 0.1], [v.x, v.y]);
         let b = boxed(&h);
-        assert!((b[2] - v.x).abs() < 0.01 && (b[3] - v.y).abs() < 0.01, "{b:?} {v:?}");
-        drag(&mut h, [v.x, v.y], [0.9, 0.9]);
+        assert!((b[2] - v.x).abs() < 0.01 && (b[1] - v.y).abs() < 0.01, "{b:?} {v:?}");
+        drag(&mut h, [v.x, v.y], [0.9, 0.1]);
         assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
-        // Enter is Done, and doesn't open the design with it.
+        // Enter applies the crop without opening the design.
         h.key_press(Key::Enter);
         h.run_steps(3);
         let near = |h: &Harness<'_, Studio>, want: [u32; 4]| {
             crop(h).is_some_and(|c| c.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1))
         };
         assert!(near(&h, [96, 10, 144, 90]), "{:?}", crop(&h));
-        // Cropped again, the box is where it was; put back round all of it.
         wait_for_trace(&mut h);
         h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.view == View::Result, "a changed crop should show the trace");
+        let preview = t.preview.as_ref().unwrap().id();
+        assert!(h.output().shapes.iter().any(|s| s.shape.texture_id() == preview));
+        // Start over from the whole picture without losing the committed crop.
         h.get_by_label("Crop").click();
         h.run_steps(3);
-        assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
+        assert_eq!(boxed(&h), controls::WHOLE);
         // (Left for another view: as it was.)
-        drag(&mut h, [0.6, 0.5], [0.1, 0.5]);
+        drag(&mut h, [0.6, 0.5], [0.1, 0.2]);
         h.get_by_label("Edited").click();
         h.run_steps(2);
-        assert!(!h.state().trace.as_ref().unwrap().cropping && near(&h, [96, 10, 144, 90]));
+        assert!(!h.state().trace.as_ref().unwrap().cropping() && near(&h, [96, 10, 144, 90]));
+        // Cancel discards only the new box and restores the previous view.
+        h.get_by_label("Zoom In").click();
+        h.run_steps(3);
         h.get_by_label("Crop").click();
         h.run_steps(3);
-        h.get_by_label("Reset · Crop").click();
-        h.run_steps(2);
+        drag(&mut h, [0.1, 0.2], [0.7, 0.8]);
+        h.get_by_label("Cancel crop").click();
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(!t.cropping() && t.view == View::Edited && t.zoom.is_zoomed());
+        assert!(near(&h, [96, 10, 144, 90]));
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().trace.as_ref().unwrap().cropping() && near(&h, [96, 10, 144, 90]));
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        assert_eq!(boxed(&h), controls::WHOLE);
         assert!(crop(&h).is_some());
-        h.get_by_label("Done").click();
+        h.get_by_label("Apply crop").click();
         h.run_steps(3);
         assert!(crop(&h).is_none());
+        // Another view picked mid-crop keeps the zoom it had.
+        h.get_by_label("Zoom In").click();
+        h.run_steps(3);
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        h.get_by_label("Edited").click();
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(!t.cropping() && t.view == View::Edited && t.zoom.is_zoomed());
+    }
+
+    fn drag_between(h: &mut Harness<'_, Studio>, from: egui::Pos2, to: egui::Pos2) {
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        h.hover_at(to);
+        h.run_steps(2);
+        h.drop_at(to);
+        h.run_steps(2);
+    }
+
+    #[test]
+    fn zoom_and_pan_only_move_the_preview() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([160, 100], Color32::RED));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        let (asked, width) = (t.asked, t.opts.width_mm);
+        let id = t.preview.as_ref().unwrap().id();
+        let picture = |h: &Harness<'_, Studio>| {
+            let image = h.output().shapes.iter().find(|s| s.shape.texture_id() == id).unwrap();
+            let egui::Shape::Rect(r) = &image.shape else { panic!("missing preview") };
+            assert!(image.clip_rect.contains_rect(r.rect));
+            (image.clip_rect, r.brush.as_ref().unwrap().uv)
+        };
+        let (frame, fitted) = picture(&h);
+        let plus = h.get_by_label("Zoom In").rect();
+        let minus = h.get_by_label("Zoom Out").rect();
+        assert!(plus.center().distance(frame.right_bottom() - Vec2::splat(25.)) < 1.);
+        assert!(minus.right() < plus.left() && minus.center().y == plus.center().y);
+        let crop = h.get_by_label("Crop").rect();
+        assert!(crop.center().distance(frame.right_top() + egui::vec2(-25., 25.)) < 1.);
+
+        h.get_by_label("Adjust image").click();
+        h.run_steps(3);
+        assert_eq!(picture(&h), (frame, fitted));
+        h.get_by_label("Adjust image").click();
+        h.run_steps(3);
+        assert_eq!(picture(&h), (frame, fitted));
+
+        for _ in 0..3 {
+            h.get_by_label("Zoom In").click();
+            h.run_steps(3);
+        }
+        let (clip, enlarged) = picture(&h);
+        assert_eq!(clip, frame);
+        assert!((enlarged.width() - 0.5).abs() < 0.001);
+        assert!(h.query_by_label_contains("Drag to pan").is_some());
+        let delta = egui::vec2(45., -30.);
+        drag_between(&mut h, frame.center(), frame.center() + delta);
+        let panned = picture(&h).1.center();
+        let expected = enlarged.center() - delta * enlarged.size() / frame.size();
+        assert!(panned.distance(expected) < 0.001);
+        h.get_by_label("Zoom Out").click();
+        h.run_steps(3);
+        let smaller = picture(&h).1;
+        assert!(smaller.width() > enlarged.width() && smaller.width() < fitted.width());
+        assert!(smaller.center().distance(panned) < 0.001);
+        drag_between(&mut h, frame.center(), frame.right_bottom());
+        assert!(picture(&h).1.min.distance(egui::Pos2::ZERO) < 0.001, "stop at the edges");
+        h.query_all_by_label("Zoom to Fit")
+            .find(|n| frame.contains(n.rect().center())).unwrap().click();
+        h.run_steps(3);
+        assert_eq!(picture(&h).1, fitted);
+        assert!(h.query_by_label_contains("Drag to pan").is_none());
+        let t = h.state().trace.as_ref().unwrap();
+        assert_eq!((t.asked, t.opts.width_mm, t.edits.crop), (asked, width, None));
     }
 
     #[test]
@@ -1909,26 +2139,18 @@ mod tests {
                 .memory(|m| m.area_rect(egui::Id::unique("trace-image-window")))
                 .unwrap()
         };
-        let drag = |h: &mut Harness<'_, Studio>, from, to| {
-            h.hover_at(from);
-            h.run_steps(1);
-            h.drag_at(from);
-            h.run_steps(1);
-            h.hover_at(to);
-            h.run_steps(2);
-            h.drop_at(to);
-            h.run_steps(2);
-        };
         let before = window(&h);
         let start = before.max - Vec2::splat(4.);
         let n = h.state().trace.as_ref().unwrap().asked;
-        drag(&mut h, start, start + Vec2::new(100., 80.));
+        drag_between(&mut h, start, start + Vec2::new(100., 80.));
         let after = window(&h);
         assert!(
             after.width() > before.width() + 60. && after.height() > before.height() + 50.,
             "{before:?} {after:?}"
         );
         assert_eq!(h.state().trace.as_ref().unwrap().asked, n);
+        h.get_by_label("Zoom In").click();
+        h.run_steps(3);
         h.get_by_label("Crop").click();
         h.run_steps(3);
         let id = h.state().trace.as_ref().unwrap().original.as_ref().unwrap().id();
@@ -1940,31 +2162,35 @@ mod tests {
             .unwrap()
             .shape
             .visual_bounding_rect();
-        drag(
-            &mut h,
-            bounds.right_center(),
-            bounds.center(),
-        );
-        // (Nothing's cut until Done.)
+        drag_between(&mut h, bounds.right_center(), bounds.center());
+        // The crop still needs confirmation.
         assert!(h.state().trace.as_ref().unwrap().edits.crop.is_none());
-        h.get_by_label("Done").click();
+        h.get_by_label("Apply crop").click();
         h.run_steps(3);
         let t = h.state_mut().trace.as_mut().unwrap();
         assert!((t.aspect - 1.).abs() < 0.03, "{:?}", t.edits.crop);
+        assert!(t.view == View::Result);
         t.edits.hue = 120.;
         t.opts.detail = 12.;
         wait_for_trace(&mut h);
         assert_eq!(traced(&h).colors, vec![[0, 255, 0]]);
-        h.get_by_label("Reset · Detail").click();
-        h.run_steps(2);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.edits.saturation = -90.;
+        t.edits.brightness = 50.;
+        let edits = t.edits;
+        h.get_by_label("Adjust image").click();
+        h.run_steps(3);
         let t = h.state().trace.as_ref().unwrap();
-        assert_eq!(t.opts.detail, TraceOptions::default().detail);
-        assert!(t.edits.crop.is_some());
+        assert_eq!(t.edits, edits);
+        assert_eq!(t.opts.detail, 12.);
+        assert!(h.query_by_label("Reset · Detail").is_none());
         h.get_by_label("Reset to Defaults").click();
         h.run_steps(2);
+        assert!(h.query_all_by_label("Hue").next().is_none());
         wait_for_trace(&mut h);
         let t = h.state().trace.as_ref().unwrap();
         assert_eq!(t.edits, ImageEdits::default());
+        assert_eq!(t.opts.detail, TraceOptions::default().detail);
         assert_eq!(t.aspect, 0.5);
         assert_eq!(traced(&h).colors, vec![[255, 0, 0]]);
     }
@@ -2193,7 +2419,7 @@ mod tests {
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
         h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
         let t = h.state_mut().trace.as_mut().unwrap();
-        t.choose_model(Some(&zigzag::matte::U2NETP));
+        t.choose_model(Some(&crate::matte::U2NETP));
         t.opts.remove_background = true;
         let alpha = (0..8000).map(|i| if i % 100 < 30 { 70 } else { 255 }).collect();
         t.mask.raw.set(Ok(Some(alpha))).unwrap();
@@ -2257,8 +2483,104 @@ mod tests {
         assert!(t.models.choice.is_none() && t.cleanup.is_none());
     }
 
+    /// On a Mac, Vision finds the subject: there's no model to choose.
     #[test]
-    fn background_fields_line_up_under_their_checkbox() {
+    #[cfg(target_os = "macos")]
+    fn a_mac_has_no_model_to_choose() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        h.state_mut().trace.as_mut().unwrap().opts.remove_background = true;
+        h.run_steps(5);
+        assert!(models::AVAILABLE.is_empty());
+        assert!(h.query_by_role_and_label(egui::accesskit::Role::Label, "Model").is_none());
+        assert!(h.state().trace.as_ref().unwrap().models.choice.is_none());
+    }
+
+    #[test]
+    fn required_download_stays_visible_with_background_settings_collapsed() {
+        // Use a distinct filename so this works even if IS-Net is installed.
+        const MISSING: crate::matte::Model = crate::matte::Model {
+            file: "missing-test-file.onnx",
+            ..crate::matte::ISNET
+        };
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        h.get_by_label("Expand · Remove background").click();
+        h.run_steps(3);
+        // Simulate choosing a model even on systems that use Vision.
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.choose_model(Some(&MISSING));
+        assert!(t.models.pending());
+        h.get_by_label("Collapse · Remove background").click();
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Download ").is_none());
+        h.get_by_label("Remove background").click();
+        h.run_steps(8);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.finds_subject() && t.models.pending() && t.mask.missing());
+        assert!(h.query_by_label_contains("Download ").is_some(), "Trace is waiting for a hidden Download button");
+    }
+
+    #[test]
+    fn background_details_open_without_enabling_removal_or_retracing() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        let asked = t.asked;
+        assert!(!t.remove_background() && t.needs_mask());
+        assert!(h.query_by_label("Clean up").is_none());
+        let row = h.get_by_label("Remove background").rect();
+        let divider = |h: &Harness<'_, Studio>| {
+            let above = h.get_by_label("Order for sewing").rect();
+            h.output().shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::LineSegment { points: [a, b], .. }
+                    if (a.x - row.left()).abs() < 1. && b.x > row.right()
+                    && a.y == b.y && a.y > above.bottom() && a.y < row.top()
+            ))
+        };
+        assert!(!divider(&h));
+        let expand = h.get_by_label("Expand · Remove background");
+        let gap = expand.rect().left() - row.right();
+        assert!((0.0..=space::S).contains(&gap));
+        expand.click();
+        h.run_steps(3);
+        assert_eq!(h.get_by_label("Remove background").rect(), row);
+        assert!(!divider(&h));
+        h.get_by_label("Clean up").click();
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(!t.opts.remove_background && !t.flash.remove_background);
+        assert!(t.cleanup.is_some() && t.mask.missing());
+        assert_eq!(t.asked, asked);
+        t.mask.raw.set(Ok(Some(vec![255; 8000]))).unwrap();
+        h.get_by_label("Remove background").click();
+        h.run_steps(3);
+        wait_for_trace(&mut h);
+        let asked = h.state().trace.as_ref().unwrap().asked;
+        assert!(!divider(&h));
+        h.get_by_label("Collapse · Remove background").click();
+        h.run_steps(3);
+        assert!(!divider(&h));
+        assert!(h.query_by_label("Clean up").is_none());
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.opts.remove_background && t.flash.remove_background && t.cleanup.is_some());
+        assert_eq!(t.asked, asked);
+    }
+
+    // (The Model row, which a Mac hasn't: see a_mac_has_no_model_to_choose.)
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn background_fields_line_up_with_the_main_settings() {
         let mut h = Harness::builder()
             .with_size(Vec2::new(1200., 900.))
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
@@ -2269,20 +2591,18 @@ mod tests {
         t.cleanup = Some(MaskOptions::default());
         h.run_steps(5);
         let left = |name: &str| h.get_by_label(name).rect().left();
-        let label = |name: &str| h.get_by_role_and_label(egui::accesskit::Role::Label, name).rect().left();
-        let step = label("Model") - left("Remove background");
-        assert!((15.0..30.0).contains(&step), "{step}");
-        // The mask's rows in the model's columns: labels, and controls.
-        for name in ["Mask", "Strength", "Fill gaps"] {
-            assert!((label(name) - label("Model")).abs() < 1., "{name}");
+        let label = |name: &str| h.get_by_role_and_label(egui::accesskit::Role::Label, name).rect();
+        for name in ["Model", "Mask", "Strength", "Fill gaps"] {
+            assert!((label(name).right() - label("Ignore specks").right()).abs() < 1., "{name}");
         }
-        let row = h.get_by_role_and_label(egui::accesskit::Role::Label, "Model").rect().center().y;
+        let row = label("Model").center().y;
         let menu = h
             .query_all_by_role(egui::accesskit::Role::ComboBox)
             .map(|n| n.rect())
             .find(|r| (r.center().y - row).abs() < 3.)
             .unwrap()
             .left();
+        assert!((menu - label("Ignore specks").right() - space::S).abs() < 1.);
         for name in ["Clean up", "Keep detached parts"] {
             assert!((left(name) - menu).abs() < 1., "{name}: {} {menu}", left(name));
         }
@@ -2371,6 +2691,53 @@ mod tests {
     }
 
     #[test]
+    fn trace_dimensions_follow_the_units_preference_without_resizing() {
+        use crate::units::Unit;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let trace = h.state_mut().trace.as_mut().unwrap();
+        trace.opts.width_mm = 101.6;
+        trace.set_crop(Some([0, 10, 100, 60]));
+        for (mode, drawing) in [(Mode::Shapes, false), (Mode::Shapes, true), (Mode::Photo, false)] {
+            let trace = h.state_mut().trace.as_mut().unwrap();
+            (trace.mode, trace.drawing) = (mode, drawing);
+            wait_for_trace(&mut h);
+            let asked = h.state().trace.as_ref().unwrap().asked;
+            for (unit, width, height) in [
+                (Unit::Mm, "101.6 mm", "× 50.8 mm"),
+                (Unit::Cm, "10.16 cm", "× 5.08 cm"),
+                (Unit::Pt, "288.0 pt", "× 144 pt"),
+                (Unit::Px, "384.0 px", "× 192 px"),
+                (Unit::In, "4.000 in", "× 2 in"),
+            ] {
+                h.state_mut().set_units(unit);
+                h.run_steps(3);
+                let field = h.get_by_role_and_label(egui::Role::SpinButton, "Width");
+                assert_eq!(field.accesskit_node().value().as_deref(), Some(width));
+                h.get_by_label(height);
+                let trace = h.state().trace.as_ref().unwrap();
+                assert_eq!((trace.opts.width_mm, trace.asked), (101.6, asked));
+            }
+        }
+        // With inches selected, typing a bare width also updates the cropped height.
+        h.get_by_role_and_label(egui::Role::SpinButton, "Width").click();
+        h.run_steps(3);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+        h.event(egui::Event::Text("2.5".into()));
+        h.run_steps(2);
+        h.key_press(Key::Enter);
+        h.run_steps(3);
+        h.get_by_label("× 1.25 in");
+        h.state_mut().set_units(Unit::Mm);
+        h.run_steps(3);
+        let width = h.get_by_role_and_label(egui::Role::SpinButton, "Width");
+        assert_eq!(width.accesskit_node().value().as_deref(), Some("63.5 mm"));
+        assert!((h.state().trace.as_ref().unwrap().opts.width_mm - 63.5).abs() < 1e-9);
+    }
+
+    #[test]
     fn only_new_traces_offer_a_width_in_shapes_and_photo() {
         let mut studio = Studio::with_file(None, None);
         studio.open_pasted_image(&egui::ColorImage::filled([80, 60], Color32::RED));
@@ -2405,7 +2772,7 @@ mod tests {
         }).collect();
         h.state_mut().open_pasted_image(&egui::ColorImage::new([100, 80], pixels));
         let t = h.state_mut().trace.as_mut().unwrap();
-        t.choose_model(Some(&zigzag::matte::U2NETP));
+        t.choose_model(Some(&crate::matte::U2NETP));
         t.opts.remove_background = true;
         t.edits.hue = 20.;
         t.set_crop(Some([10, 0, 90, 80]));

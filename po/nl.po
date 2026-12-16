@@ -583,15 +583,15 @@ msgstr "Zet om in tekst"
 msgid "View"
 msgstr "Weergave"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "Zoom in"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "Zoom uit"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Zoom passend"
 
@@ -2832,6 +2832,38 @@ msgstr[1] "{n} lagen"
 msgid "Moved {what} in the sewing order."
 msgstr "{what} verplaatst in de borduurvolgorde."
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "ankerpunt"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "midden"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "snijpunt"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "pad"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "uitlijning"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "horizontaal"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "verticaal"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "hulplijn"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "Selecteer een kleine tekening (een lijn) en de vormen om ermee te vullen."
@@ -2934,7 +2966,7 @@ msgstr "Lijn in rechte steek getekend."
 msgid "Brush style"
 msgstr "Penseelstijl"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "Breedte"
 
@@ -5151,27 +5183,27 @@ msgstr "Alles automatisch oplossen"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "Voert voor elk probleem de eerste oplossing uit, de blauwe. Eén stap ongedaan maken; een oplossing die niet helpt wordt teruggedraaid"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "Alles negeren"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "Negeer alle vermelde problemen, in dit ontwerp: Problemen oplossen en agents laten ze met rust"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "Genegeerde tonen ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "Verberg alle"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "Ook de in dit ontwerp genegeerde problemen tonen, grijs, elk met Herstellen"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "Verberg alle vermelde problemen, in dit ontwerp: Problemen oplossen en agents laten ze met rust"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "Verborgen tonen ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "Toon ook de problemen die in dit ontwerp verborgen zijn, grijs, elk met Tonen"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "Toon {n} probleem"
-msgstr[1] "Toon {n} problemen"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "{n} probleem herstellen"
+msgstr[1] "{n} problemen herstellen"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5325,7 +5357,7 @@ msgstr "Een andere willekeurige schikking"
 msgid "Drag the corners."
 msgstr "Sleep de hoeken."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "Herstel"
 
@@ -5608,11 +5640,11 @@ msgstr "Pas alles aan {palette} aan"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "Wijzig elke kleur in het ontwerp in de dichtstbijzijnde kleur uit dit palet"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "Vouw uit"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "Vouw samen"
 
@@ -5687,6 +5719,10 @@ msgstr "{thread} · stop"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "Wordt al in de geselecteerde volgorde geborduurd."
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "Verberg alle"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5947,10 +5983,10 @@ msgid "No problems found."
 msgstr "Geen problemen gevonden."
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "Geen problemen gevonden ({n} verborgen)."
-msgstr[1] "Geen problemen gevonden ({n} verborgen)."
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "Geen problemen gevonden ({n} genegeerd)."
+msgstr[1] "Geen problemen gevonden ({n} genegeerd)."
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5985,12 +6021,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "Op het canvas tonen: wat er mis is licht op, de rest vervaagt"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "Tonen"
+msgid "Restore"
+msgstr "Herstellen"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "Dit probleem weer tonen"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "Negeren"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "Negeer dit probleem, in dit ontwerp: Problemen oplossen en agents laten het met rust"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6993,6 +7037,10 @@ msgstr "Draaien"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "Grotere ring"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "Gaten vullen"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -9067,7 +9115,7 @@ msgstr "Machinenaam"
 msgid "Rename {name}"
 msgstr "Wijzig naam van {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "Gereed"
 
@@ -11427,12 +11475,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "Eerst de vlakken, dan de omtrekken, dan de rand; elk garen in één keer en de stukken ervan één object: minder garenwissels en keren afknippen. Uit: elk overgetrokken stuk een eigen object, in de getrokken volgorde: het meeste detail, met meer wissels en afknippen."
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "Eén garen in rijen over de foto: breed waar die donker is, een enkele lijn waar die licht is. Wijzig de grootte of deze instellingen in het paneel Steek, en hij wordt opnieuw geborduurd."
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "Geen aparte achtergrond gevonden. De hele afbeelding blijft behouden."
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "Eén garen in rijen over de foto: breed waar die donker is, een enkele lijn waar die licht is. Wijzig de grootte of deze instellingen in het paneel Steek, en hij wordt opnieuw geborduurd."
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11458,10 +11506,6 @@ msgstr "Losse delen houden"
 msgid "Smallest"
 msgstr "Kleinste"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "Kleinste deel"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "Drempel"
@@ -11471,12 +11515,16 @@ msgid "Colors"
 msgstr "Kleuren"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "Tot"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "Negeer spikkels"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "Tot"
+msgid "Adjust image"
+msgstr "Afbeelding aanpassen"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11491,8 +11539,12 @@ msgid "Brightness"
 msgstr "Helderheid"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "Afbeelding bewerken"
+msgid "Cancel crop"
+msgstr "Uitsnijden annuleren"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "Uitsnede toepassen"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11570,10 +11622,6 @@ msgstr "Krachtige lijnen, met de donkerste delen ingevuld, zoals een inkttekenin
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "Eén strakke lijn langs elke rand, met weinig spikkels. Past bij een rechte steek."
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "Terug naar wat Detail instelt"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "Kan de achtergrond niet verwijderen: {error}"
@@ -11643,8 +11691,8 @@ msgid "Tracing…"
 msgstr "Overtrekken…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "Sleep het kader of de grepen en kies Gereed."
+msgid "Drag the box or its handles."
+msgstr "Sleep het kader of de grepen."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11657,6 +11705,10 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} garenwissel"
 msgstr[1] "{n} garenwissels"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "Sleep om de weergave te verschuiven"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

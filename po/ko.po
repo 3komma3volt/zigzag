@@ -583,15 +583,15 @@ msgstr "텍스트로 변환"
 msgid "View"
 msgstr "보기"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "확대"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "축소"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "화면에 맞추기"
 
@@ -2815,6 +2815,38 @@ msgstr[0] "레이어 {n}개"
 msgid "Moved {what} in the sewing order."
 msgstr "{what}: 자수 순서를 이동했습니다."
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "기준점"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "중앙"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "교차점"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "패스"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "정렬"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "가로"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "세로"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "안내선"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "작은 그림(선)과 그것으로 채울 도형을 선택하세요."
@@ -2916,7 +2948,7 @@ msgstr "런 스티치 선을 그렸습니다."
 msgid "Brush style"
 msgstr "브러시 스타일"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "폭"
 
@@ -5084,26 +5116,26 @@ msgstr "모두 자동 수정"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "각 문제의 첫 번째 수정(파란색)을 적용합니다. 실행 취소 한 번으로 되돌리며, 도움이 안 되는 수정은 되돌립니다"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "모두 무시"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "이 디자인에서 목록의 모든 문제 무시: 문제 수정과 에이전트가 건드리지 않습니다"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "무시한 문제 보기 ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "모두 숨기기"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "이 디자인에서 무시한 문제도 회색으로 나열하고 각각 복원할 수 있습니다"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "이 디자인에서 목록의 모든 문제 숨기기: 문제 수정과 에이전트가 건드리지 않습니다"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "숨긴 항목 보기 ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "이 디자인에서 숨긴 문제도 회색으로 나열하고 각각 다시 표시할 수 있습니다"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "문제 {n}개 다시 보기"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "문제 {n}개 복원"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5257,7 +5289,7 @@ msgstr "다른 무작위 배치"
 msgid "Drag the corners."
 msgstr "모퉁이를 드래그하세요."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "재설정"
 
@@ -5537,11 +5569,11 @@ msgstr "모두 {palette}에 맞추기"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "디자인의 모든 색상을 이 팔레트에서 가장 가까운 색으로 변경"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "펼치기"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "접기"
 
@@ -5616,6 +5648,10 @@ msgstr "{thread} · 정지"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "이미 선택한 순서대로 수놓습니다."
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "모두 숨기기"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5871,9 +5907,9 @@ msgid "No problems found."
 msgstr "문제가 없습니다."
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "문제가 없습니다({n}개 숨김)."
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "문제가 없습니다 ({n}개 무시됨)."
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5908,12 +5944,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "캔버스에 표시: 문제 부분은 강조하고 나머지는 흐리게"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "다시 표시"
+msgid "Restore"
+msgstr "복원"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "이 문제를 다시 나열"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "무시"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "이 디자인에서 이 문제 무시: 문제 수정과 에이전트가 건드리지 않습니다"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6909,6 +6953,10 @@ msgstr "돌리기"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "더 큰 후프"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "구멍 메우기"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -8947,7 +8995,7 @@ msgstr "자수기 이름"
 msgid "Rename {name}"
 msgstr "이름 변경: {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "완료"
 
@@ -11292,12 +11340,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "면을 먼저, 그다음 윤곽선, 마지막에 테두리. 실마다 한 번에 수놓고 조각을 하나의 개체로 합칩니다: 실 교체와 실 자르기가 줄어듭니다. 끄면: 트레이스한 조각마다 별도 개체로 트레이스 순서 그대로: 가장 세밀하지만 교체와 자르기가 늘어납니다."
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "실 하나로 사진을 가로지르는 줄을 놓습니다. 어두운 곳은 넓게, 밝은 곳은 한 줄로 놓입니다. 크기를 바꾸거나 스티치 패널에서 이 설정을 바꾸면 다시 수놓습니다."
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "구분되는 배경을 찾지 못했습니다. 그림 전체를 그대로 둡니다."
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "실 하나로 사진을 가로지르는 줄을 놓습니다. 어두운 곳은 넓게, 밝은 곳은 한 줄로 놓입니다. 크기를 바꾸거나 스티치 패널에서 이 설정을 바꾸면 다시 수놓습니다."
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11323,10 +11371,6 @@ msgstr "떨어진 부분 유지"
 msgid "Smallest"
 msgstr "최소"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "최소 부분"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "임계값"
@@ -11336,12 +11380,16 @@ msgid "Colors"
 msgstr "색상"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "최대"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "작은 점 무시"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "최대"
+msgid "Adjust image"
+msgstr "이미지 조정"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11356,8 +11404,12 @@ msgid "Brightness"
 msgstr "밝기"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "이미지 편집"
+msgid "Cancel crop"
+msgstr "자르기 취소"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "자르기 적용"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11435,10 +11487,6 @@ msgstr "굵은 선과 가장 어두운 부분은 채움, 잉크 그림처럼."
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "각 가장자리를 따라 깔끔한 선 하나, 반점은 적게. 러닝 스티치에 어울립니다."
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "세부 설정값으로 되돌리기"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "배경을 제거할 수 없습니다: {error}"
@@ -11508,8 +11556,8 @@ msgid "Tracing…"
 msgstr "따라 그리는 중…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "상자나 핸들을 드래그한 다음 완료를 선택하세요."
+msgid "Drag the box or its handles."
+msgstr "상자나 핸들을 드래그하세요."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11520,6 +11568,10 @@ msgstr[0] "모양 {n}개"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "실 교체 {n}회"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "드래그하여 화면 이동"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

@@ -404,6 +404,26 @@ pub fn commands_owned(d: &Design, opt: &StreamOptions) -> (Vec<Cmd>, Vec<Option<
     (cmds, owners)
 }
 
+/// How big `b` (design units) is in a machine file, in mm: its corners on
+/// the writer's grid, as the file checker measures it. The size a file
+/// just opened is given its hoop by, so the app and the checker agree.
+pub fn size_on_grid_mm(b: Bounds) -> (f64, f64) {
+    if b.is_empty() {
+        return (0.0, 0.0);
+    }
+    let (min, max) = (machine_point(b.min), machine_point(b.max));
+    ((max.x - min.x) / 10.0, (max.y - min.y) / 10.0)
+}
+
+// The command stream and the checker's hoop measurement use the same grid.
+fn machine_point(p: P) -> P {
+    P::new(
+        // (Plus nothing: a minus zero is zero.)
+        p.x.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
+        p.y.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
+    )
+}
+
 // Most writers only need the commands. Keep a parallel ownership table
 // only for callers that will use it.
 fn build_commands(
@@ -429,14 +449,7 @@ fn build_commands(
     // stitched to the origin: a malformed design can't make the splitter
     // allocate or loop without bound, wrap a writer's fields, or draw a
     // line to the hoop's centre.
-    let rnd = |p: P| {
-        P::new(
-            // (Plus nothing: a minus zero is zero.)
-            p.x.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
-            p.y.round().clamp(-COORD_LIMIT, COORD_LIMIT) + 0.0,
-        )
-    };
-    let r = |p: P| (p.x.is_finite() && p.y.is_finite()).then(|| rnd(p));
+    let r = |p: P| (p.x.is_finite() && p.y.is_finite()).then(|| machine_point(p));
     let mut pos: Option<P> = None;
     // Normalize only when tying off, once per cut instead of once per stitch.
     let mut prev_dir = P::new(1.0, 0.0);
@@ -459,7 +472,7 @@ fn build_commands(
         // on each axis gives steps of floor(delta/n) or ceil(delta/n).
         let n = (distance / step).ceil() as usize;
         out.extend((1..=n).map(|i| {
-            let q = rnd(from.lerp(to, i as f64 / n as f64));
+            let q = machine_point(from.lerp(to, i as f64 / n as f64));
             Cmd { x: q.x, y: q.y, op }
         }));
         true
@@ -574,7 +587,7 @@ fn build_commands(
                 // The iterator already rounded and clamped q. Only a short
                 // step can need a correction (and another clamp).
                 let q = if opt.min_stitch > 0.0 && !q.at_least(cur, opt.min_stitch) {
-                    let fixed = rnd(round_keeping(cur, cur_raw, q, run.pts[k], opt.min_stitch));
+                    let fixed = machine_point(round_keeping(cur, cur_raw, q, run.pts[k], opt.min_stitch));
                     if fixed == cur || fixed.dist(cur) < opt.min_stitch {
                         continue;
                     }

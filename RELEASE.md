@@ -20,8 +20,9 @@ your Mac's keychain.
 
 ### Publish
 
-1. Update `version` in `Cargo.toml` and regenerate `Cargo.lock` plus the three
-   standalone WebAssembly lockfiles (`wasm/Cargo.lock`, `wasm/editor/Cargo.lock`,
+1. Update `version` under `[workspace.package]` in `Cargo.toml` and regenerate
+   `Cargo.lock` plus the three standalone WebAssembly lockfiles
+   (`wasm/Cargo.lock`, `wasm/editor/Cargo.lock`,
    `wasm/editor/icons/Cargo.lock`) with Cargo so `--locked` web-release builds
    match the new version:
 

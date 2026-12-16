@@ -583,15 +583,15 @@ msgstr "转换为文字"
 msgid "View"
 msgstr "显示"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "放大"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "缩小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "缩放以适合"
 
@@ -2815,6 +2815,38 @@ msgstr[0] "{n} 个图层"
 msgid "Moved {what} in the sewing order."
 msgstr "已在刺绣顺序中移动{what}。"
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "锚点"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "中心"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "交点"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "路径"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "对齐"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "水平"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "垂直"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "参考线"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "选择一个小图形（线条）和要用它填充的形状。"
@@ -2916,7 +2948,7 @@ msgstr "已画出一条平针线。"
 msgid "Brush style"
 msgstr "画笔样式"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "宽度"
 
@@ -5084,26 +5116,26 @@ msgstr "全部自动修复"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "对每个问题执行第一个修复（蓝色按钮）。只需撤销一步；无效的修复会被撤回"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "全部忽略"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "在此图案中忽略列出的所有问题：“修复问题”和智能体都不会处理它们"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "显示已忽略 ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "全部隐藏"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "同时以灰色列出此图案中已忽略的问题，每个都可恢复"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "在此图案中隐藏列出的所有问题：“修复问题”和智能体都不会处理它们"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "显示已隐藏 ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "同时列出此图案中已隐藏的问题（灰色），每项可取消隐藏"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "取消隐藏 {n} 个问题"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "恢复 {n} 个问题"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5257,7 +5289,7 @@ msgstr "换一种随机排列"
 msgid "Drag the corners."
 msgstr "拖移各个角。"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "重置"
 
@@ -5537,11 +5569,11 @@ msgstr "全部匹配到{palette}"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "将图案中的每种颜色改为此色板中最接近的颜色"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "展开"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "折叠"
 
@@ -5616,6 +5648,10 @@ msgstr "{thread} · 停止"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "已按所选顺序刺绣。"
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "全部隐藏"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5871,9 +5907,9 @@ msgid "No problems found."
 msgstr "未发现问题。"
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "未发现问题（已隐藏 {n} 个）。"
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "未发现问题（已忽略 {n} 个）。"
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5908,12 +5944,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "在画布上显示：突出问题所在，其余部分变暗"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "取消隐藏"
+msgid "Restore"
+msgstr "恢复"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "重新列出此问题"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "忽略"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "在此图案中忽略这个问题：“修复问题”和智能体都不会处理它"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6909,6 +6953,10 @@ msgstr "旋转"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "更大绣框"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "填补孔洞"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -8947,7 +8995,7 @@ msgstr "机器名称"
 msgid "Rename {name}"
 msgstr "重新命名 {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "完成"
 
@@ -11292,12 +11340,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "先绣面，再绣轮廓，最后绣边框；每种线一次绣完，其部分合为一个对象：换线和剪线更少。关闭：每个描摹的部分各为一个对象，按描摹顺序：细节最多，换线和剪线也更多。"
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。调整它的大小，或在“针迹”面板中更改这些设置，它就会重新绣。"
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "未找到可分离的背景，保留整张图片。"
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "用一根绣线沿照片一行行绣出：暗处宽，亮处只是一条线。调整它的大小，或在“针迹”面板中更改这些设置，它就会重新绣。"
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11323,10 +11371,6 @@ msgstr "保留分离的部分"
 msgid "Smallest"
 msgstr "最小"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "最小部分"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "阈值"
@@ -11336,12 +11380,16 @@ msgid "Colors"
 msgstr "颜色"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "最多"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "忽略杂点"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "最多"
+msgid "Adjust image"
+msgstr "调整图像"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11356,8 +11404,12 @@ msgid "Brightness"
 msgstr "亮度"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "编辑图像"
+msgid "Cancel crop"
+msgstr "取消裁剪"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "应用裁剪"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11435,10 +11487,6 @@ msgstr "粗重的线条，最暗的部分填满，像墨水画。"
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "沿每条边缘一条干净的线，杂点很少。适合平针。"
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "回到细节设定的值"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "无法去除背景：{error}"
@@ -11508,8 +11556,8 @@ msgid "Tracing…"
 msgstr "正在描摹…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "拖动方框或其控制点，然后选择“完成”。"
+msgid "Drag the box or its handles."
+msgstr "拖动方框或其控制点。"
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11520,6 +11568,10 @@ msgstr[0] "{n} 个形状"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "换线 {n} 次"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "拖动以平移视图"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

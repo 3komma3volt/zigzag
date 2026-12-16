@@ -81,9 +81,217 @@ pub(crate) fn smoothed(img: &Raster) -> Raster {
     Raster { width: img.width, height: img.height, rgba }
 }
 
+/// ZigZag: vote for each palette colour separately, giving neighbours
+/// exponentially less weight with distance. Filtering the shared labels
+/// keeps both sides of every edge together and cannot invent a new colour.
+pub(crate) fn regions(q: &mut crate::Quantized, w: usize, width: f64) {
+    // Bound the work on Automatic's initial, potentially full-tone palette.
+    // ZigZag asks for at most ten colours on the limited-palette pass.
+    if w == 0 || q.labels.is_empty() || !width.is_finite() || width < 0.5 || !(2..=16).contains(&q.palette.len()) {
+        return;
+    }
+    // Each half-width halves the weight of a pixel's contribution. In a
+    // uniform background a long stripe this wide gets about half the vote.
+    let decay = 0.5_f32.powf(2.0 / width as f32);
+    // Work on the palette together so the same samples can be used for
+    // all colours and each finished pixel can be written back in place.
+    match q.palette.len() {
+        2..=4 => vote::<4>(&mut q.labels, w, decay),
+        5..=8 => vote::<8>(&mut q.labels, w, decay),
+        9..=12 => vote::<12>(&mut q.labels, w, decay),
+        _ => vote::<16>(&mut q.labels, w, decay),
+    }
+}
+
+/// Carry the exact forward sums across strips. On the return pass only
+/// one strip needs to hold per-pixel votes. Splitting the longer side
+/// keeps storage proportional to the short side times sqrt(long side).
+fn vote<const N: usize>(labels: &mut [u16], w: usize, decay: f32) {
+    let h = labels.len() / w;
+    let across = w >= h;
+    let (long, short) = (w.max(h), w.min(h));
+    let span = long.isqrt().max(1);
+    let strips = long.div_ceil(span);
+    let zero = [0.0; N];
+    let mut starts = vec![zero; strips * short];
+    let mut scratch = vec![zero; span * short];
+
+    // Forward along a row, resetting at transparent pixels. Each pixel
+    // adds one vote for its original colour.
+    let unit: [[f32; N]; N] = std::array::from_fn(|c| std::array::from_fn(|k| f32::from(k == c)));
+    let forward = |sum: [f32; N], label: u16| {
+        let Some(vote) = unit.get(label as usize) else { return zero };
+        std::array::from_fn(|k| vote[k] + decay * sum[k])
+    };
+    // Fold in the next completed sum, subtracting the contribution
+    // from this pixel and its predecessors to avoid counting it twice.
+    let backward = |sum: &mut [f32; N], next: &mut Option<[f32; N]>, label: u16| {
+        if label == crate::TRANSPARENT {
+            *next = None;
+            return;
+        }
+        if let Some(other) = next {
+            for k in 0..N {
+                sum[k] += decay * (other[k] - decay * sum[k]);
+            }
+        }
+        *next = Some(*sum);
+    };
+    // Finish a horizontal row (or part of it), then accumulate downwards.
+    let row = |src: &[u16], dst: &mut [[f32; N]], mut left, right: &mut Option<[f32; N]>, above: &mut [[f32; N]]| {
+        for (&label, v) in src.iter().zip(dst.iter_mut()) {
+            left = forward(left, label);
+            *v = left;
+        }
+        for ((&label, v), top) in src.iter().zip(dst).zip(above).rev() {
+            backward(v, right, label);
+            if label != crate::TRANSPARENT {
+                for k in 0..N {
+                    v[k] += decay * top[k];
+                }
+            }
+            *top = *v;
+        }
+    };
+
+    // Save just the state entering each strip. For horizontal strips
+    // the vertical sum needs the complete horizontal filter first.
+    let mut top = vec![zero; if across { span } else { w }];
+    if across {
+        for (y, src) in labels.chunks_exact(w).enumerate() {
+            let mut sum = zero;
+            for (i, part) in src.chunks(span).take(strips - 1).enumerate() {
+                sum = part.iter().copied().fold(sum, forward);
+                starts[(i + 1) * h + y] = sum;
+            }
+        }
+    } else {
+        for (y, src) in labels.chunks_exact(w).take((strips - 1) * span).enumerate() {
+            row(src, &mut scratch[..w], zero, &mut None, &mut top);
+            if (y + 1) % span == 0 {
+                let i = (y + 1) / span;
+                starts[i * w..(i + 1) * w].copy_from_slice(&top);
+            }
+        }
+    }
+
+    let mut right = vec![None; if across { h } else { 0 }];
+    let mut below = vec![None; top.len()];
+    for (i, checkpoint) in starts.chunks_exact(short).enumerate().rev() {
+        let start = i * span;
+        let end = (start + span).min(long);
+        let (xs, ys) = if across { (start..end, 0..h) } else { (0..w, start..end) };
+        let cols = xs.len();
+        if across {
+            top.fill(zero);
+            below.fill(None);
+        } else {
+            top.copy_from_slice(checkpoint);
+        }
+        for (j, y) in ys.clone().enumerate() {
+            let src = &labels[y * w + xs.start..y * w + xs.end];
+            let dst = &mut scratch[j * cols..(j + 1) * cols];
+            if across {
+                row(src, dst, checkpoint[y], &mut right[y], &mut top);
+            } else {
+                row(src, dst, zero, &mut None, &mut top);
+            }
+        }
+        for (j, y) in ys.enumerate().rev() {
+            let dst = &mut labels[y * w + xs.start..y * w + xs.end];
+            let scores = &mut scratch[j * cols..(j + 1) * cols];
+            for ((label, votes), bottom) in dst.iter_mut().zip(scores).zip(&mut below) {
+                backward(votes, bottom, *label);
+                if *label != crate::TRANSPARENT {
+                    // Original colour wins ties, then palette order.
+                    let mut best = votes[*label as usize];
+                    for (k, &score) in votes.iter().enumerate() {
+                        if score > best {
+                            best = score;
+                            *label = k as u16;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoothing_keeps_the_palette_and_respects_transparent_gaps() {
+        use crate::TRANSPARENT as gap;
+        // A thin stripe amid colour 0, and one separated from it by transparency.
+        let mut q = crate::Quantized {
+            labels: [0, 0, 1, 0, 0, gap, 1, gap, 0, 0].repeat(5),
+            palette: vec![[20; 3], [180; 3]],
+        };
+        let original = q.clone();
+        regions(&mut q, 10, 0.0);
+        assert_eq!(q, original);
+        regions(&mut q, 10, 4.0);
+        assert_eq!(q.palette, original.palette);
+        assert_eq!(q.labels, [0, 0, 0, 0, 0, gap, 1, gap, 0, 0].repeat(5));
+    }
+
+    /// Full-image reference, one palette entry at a time. Border states
+    /// and rounding must match even when a gap crosses a strip boundary.
+    fn reference_regions(labels: &[u16], w: usize, colours: u16, width: f64) -> Vec<u16> {
+        use crate::TRANSPARENT;
+        let decay = 0.5_f32.powf(2.0 / width as f32);
+        let mut out = labels.to_vec();
+        let mut best = vec![0.0; labels.len()];
+        for c in 0..colours {
+            let mut v: Vec<f32> = labels.iter().map(|&l| f32::from(l == c)).collect();
+            for (stride, vertical) in [(1, false), (w, true)] {
+                let connected = |i: usize| {
+                    (vertical || !i.is_multiple_of(w)) && labels[i] != TRANSPARENT && labels[i - stride] != TRANSPARENT
+                };
+                for i in stride..v.len() {
+                    if connected(i) {
+                        v[i] += decay * v[i - stride];
+                    }
+                }
+                for i in (stride..v.len()).rev() {
+                    if connected(i) {
+                        v[i - stride] += decay * (v[i] - decay * v[i - stride]);
+                    }
+                }
+            }
+            for (i, &score) in v.iter().enumerate() {
+                if labels[i] != TRANSPARENT && (score > best[i] || (score == best[i] && labels[i] == c)) {
+                    best[i] = score;
+                    out[i] = c;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn region_strips_match_full_image_votes() {
+        for (w, h) in [(1, 29), (35, 1), (23, 23), (71, 37), (31, 83)] {
+            for n in [2, 5, 8, 9, 16] {
+                let labels: Vec<u16> = (0..w * h).map(|i| {
+                    let v = hash((i % w) as u32, (i / w) as u32, 7);
+                    if v.is_multiple_of(11) { crate::TRANSPARENT } else { v as u16 % n }
+                }).collect();
+                for width in [0.5, 2.0, 7.0, 50.0] {
+                    let mut q = crate::Quantized { labels: labels.clone(), palette: vec![[0; 3]; n as usize] };
+                    regions(&mut q, w, width);
+                    assert_eq!(q.labels, reference_regions(&labels, w, n, width), "{w}x{h}, {n} colours, width {width}");
+                }
+            }
+        }
+        // At half decay the two neighbours together equal the centre vote.
+        let mut q = crate::Quantized { labels: vec![0, 1, 0], palette: vec![[0; 3]; 2] };
+        regions(&mut q, 3, 2.0);
+        assert_eq!(q.labels, [0, 1, 0]);
+    }
 
     #[test]
     fn noise_goes_and_an_edge_stays() {

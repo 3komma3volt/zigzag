@@ -67,6 +67,8 @@ pub mod threads;
 pub mod tool;
 pub mod tools;
 pub mod touch;
+#[cfg(test)]
+mod trace_tests;
 pub mod units;
 pub mod view;
 pub mod workspace;
@@ -298,7 +300,8 @@ impl Editor {
     /// Sort the issues again by which are ignored (after a change of which
     /// are: an edit, an undo).
     pub fn refilter_issues(&mut self) {
-        let keys = &self.doc.settings.ignored;
+        // (As keys are made now: some were saved worded as for more.)
+        let keys: Vec<String> = self.doc.settings.ignored.iter().map(|k| crate::checks::issue_key_now(k).into_owned()).collect();
         let shapes = &self.doc.shapes;
         let mut all = std::mem::take(&mut self.issues);
         all.append(&mut self.ignored);
@@ -317,7 +320,7 @@ impl Editor {
     /// again): one undo step. True if anything changed.
     pub fn ignore_issues(&mut self, issues: &[Issue], ignore: bool) -> bool {
         let keys: Vec<String> = issues.iter().map(|i| crate::checks::issue_key(i, &self.doc.shapes)).collect();
-        let now = &self.doc.settings.ignored;
+        let now: Vec<String> = self.doc.settings.ignored.iter().map(|k| crate::checks::issue_key_now(k).into_owned()).collect();
         let changes = if ignore {
             keys.iter().any(|k| !now.contains(k))
         } else {
@@ -335,7 +338,7 @@ impl Editor {
                     }
                 }
             } else {
-                list.retain(|k| !keys.contains(k));
+                list.retain(|k| !keys.iter().any(|key| *key == crate::checks::issue_key_now(k)));
             }
             Ok(())
         })

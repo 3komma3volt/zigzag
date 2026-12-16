@@ -657,7 +657,7 @@ impl Workspace {
             overlay.marks.push(Mark::Label {
                 at: q + Vec2::new(8.0, -8.0),
                 anchor: Align2::LEFT_BOTTOM,
-                text: label.to_string(),
+                text: shown(label).to_string(),
                 size: 11.0,
                 color: Color32::WHITE,
                 fill: MAGENTA,
@@ -666,6 +666,23 @@ impl Workspace {
                 keep_in: None,
             });
         }
+    }
+}
+
+/// A snap's label in the window's language. Snaps keep the English one:
+/// tests and callers tell them apart by it.
+fn shown(label: &str) -> &str {
+    use crate::i18n::tr;
+    match label {
+        "anchor" => tr("anchor"),
+        "center" => tr("center"),
+        "intersect" => tr("intersect"),
+        "path" => tr("path"),
+        "align" => tr("align"),
+        "horizontal" => tr("horizontal"),
+        "vertical" => tr("vertical"),
+        "guide" => tr("guide"),
+        other => other,
     }
 }
 

@@ -81,6 +81,10 @@ pub struct TraceParams {
     pub swatches: Vec<[u8; 3]>,
     /// Paths (fidelity) 0–100: higher follows the pixels more tightly.
     pub paths: f64,
+    /// ZigZag: width in pixels for smoothing the boundaries between
+    /// posterized colours before removing small connected components.
+    #[serde(skip)]
+    pub region_width: f64,
     /// Corners 0–100: higher keeps more corners.
     pub corners: f64,
     /// Noise: areas smaller than this many pixels are ignored: each joins the color it shares the
@@ -151,6 +155,7 @@ impl Default for TraceParams {
             color_group: None,
             swatches: vec![],
             paths: 50.0,
+            region_width: 0.0,
             corners: 75.0,
             noise: 25,
             method: Method::Abutting,

@@ -169,7 +169,7 @@ pub struct Prefs {
     /// The font text was last set in: what new text starts in.
     pub last_font: Option<String>,
     /// The model Trace Image's Remove Background last used,
-    /// by its id (see `zigzag::matte::MODELS`): `None` for the default.
+    /// by its id (see `crate::matte::MODELS`): `None` for the default.
     pub matte_model: Option<String>,
     /// The thread chart colors are named from (Brother or Janome).
     pub thread_chart: crate::threads::Brand,

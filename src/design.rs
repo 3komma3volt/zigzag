@@ -1595,7 +1595,23 @@ fn satin_rails_with_guide_status(shape: &Shape) -> (Vec<Result<Sewn, (Vec<Polyli
     if divided && !g.invalid && let Some(why) = unused.take() {
         let found: Vec<Rails> = automatic.iter().flatten().map(|(r, _)| r.clone()).collect();
         match g.usable_rails(why, &found) {
-            Ok((rails, why)) => return (drawn(rails).0, true, Some(why)),
+            Ok((parts, why)) => {
+                // (A part that can't follow them as one column is sewn as
+                // satin finds that part by itself.)
+                let mut sewn = Vec::new();
+                for part in parts {
+                    match part {
+                        Ok(rails) => sewn.push(Ok((rails, satin::NO_LAPS))),
+                        Err(region) => {
+                            let mut alone = shape.clone();
+                            alone.geometry = Geometry::Fill { rings: vec![region], rule: crate::geom::FillRule::NonZero };
+                            alone.satin_guides = None;
+                            sewn.extend(automatic_satin_rails(&alone));
+                        }
+                    }
+                }
+                return (sewn, true, Some(why));
+            }
             Err(why) => unused = Some(why),
         }
     }
@@ -1907,7 +1923,7 @@ thread_local! {
 /// computer's cores (each takes the next item as it's free). With one
 /// item, or one core, just in turn. A panic in `f` is the caller's, as
 /// it would be in turn.
-pub(crate) fn in_parallel<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+pub fn in_parallel<T: Send, R: Send>(items: Vec<T>, f: impl Fn(T) -> R + Sync) -> Vec<R> {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
     if IN_PARALLEL.with(|p| p.get()) {
@@ -4741,7 +4757,7 @@ impl Design {
     /// fills cut by the other group can change. Keep the cuts within each
     /// group and leave actual holes in the artwork alone. Routing waits
     /// until release, so even a slow plan needn't leave a gap mid-drag.
-    pub(crate) fn preview_lift(
+    pub fn preview_lift(
         &self,
         shapes: &[Shape],
         moving: &[bool],
@@ -10322,7 +10338,7 @@ mod tests {
     fn a_plan_from_a_warm_cache_is_the_plan_from_nothing() {
         for file in ["badge.svg", "groups.svg", "lettering.svg"] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("examples")
+                .join("../../examples")
                 .join(file);
             let base = crate::document::Document::open(&path).unwrap();
             let opt = PlanOptions {

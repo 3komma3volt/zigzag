@@ -2,11 +2,17 @@
 //! the model host. Tracing and mask cleanup always run on this computer.
 use super::*;
 use anyhow::{Context, Result, ensure};
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, Ordering},
+#[cfg(not(target_os = "macos"))]
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use crate::matte::{self, Model};
+
+// Studio uses Vision on a Mac, even when the library has ONNX enabled.
+pub(super) const AVAILABLE: &[&Model] = if cfg!(target_os = "macos") {
+    &[]
+} else {
+    &matte::MODELS
 };
-use zigzag::matte::{self, Matte, Model};
 
 fn model_path(model: &Model) -> Result<PathBuf> {
     Ok(crate::dock::config_file("models")
@@ -86,19 +92,25 @@ fn download(model: &Model, stop: &AtomicBool) -> Result<()> {
     result
 }
 
-// Keep one optimized graph between pictures. Never hold the lock while
-// running inference or warming up a new model.
-static LOADED: Mutex<Option<(&'static str, Arc<Matte>)>> = Mutex::new(None);
-
 pub(super) fn mask(
     image: &Image,
     model: Option<&'static Model>,
     stop: &AtomicBool,
 ) -> Result<Option<Vec<u8>>> {
     ensure!(!stop.load(Ordering::Relaxed), matte::STOPPED);
-    let Some(model) = model else {
-        return foreground::mask(image);
-    };
+    match model {
+        None => foreground::mask(image),
+        Some(model) => Ok(Some(run(image, model, stop)?)),
+    }
+}
+
+// Keep one optimized graph between pictures. Never hold the lock while
+// running inference or warming up a new model.
+#[cfg(not(target_os = "macos"))]
+static LOADED: Mutex<Option<(&'static str, Arc<matte::Matte>)>> = Mutex::new(None);
+
+#[cfg(not(target_os = "macos"))]
+fn run(image: &Image, model: &'static Model, stop: &AtomicBool) -> Result<Vec<u8>> {
     let cached = {
         let mut cache = LOADED.lock().unwrap_or_else(|e| e.into_inner());
         match cache.as_ref() {
@@ -113,7 +125,7 @@ pub(super) fn mask(
         graph
     } else {
         let path = model_path(model)?;
-        let graph = Arc::new(Matte::load(&path, model).inspect_err(|_| {
+        let graph = Arc::new(matte::Matte::load(&path, model).inspect_err(|_| {
             // Only a damaged file is fetched again: any other trouble (too
             // little memory, say) may pass, and the download's a big one.
             if model.verify(&path).is_err_and(|e| !e.is::<std::io::Error>()) {
@@ -124,12 +136,21 @@ pub(super) fn mask(
         *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some((model.id, graph.clone()));
         graph
     };
-    Ok(Some(graph.mask_unless(image, stop)?))
+    graph.mask_unless(image, stop)
+}
+
+/// On a Mac there are no models to choose ([`AVAILABLE`] is empty), so
+/// this isn't reached: Vision finds the subject.
+#[cfg(target_os = "macos")]
+fn run(_: &Image, model: &'static Model, _: &AtomicBool) -> Result<Vec<u8>> {
+    anyhow::bail!("{} isn't available on a Mac", model.title)
 }
 
 pub(super) struct Models {
     // None uses the existing automatic path, including color-only removal.
     pub choice: Option<&'static Model>,
+    // A saved mask can have an explicit model that isn't available here.
+    pub(super) restored_model: Option<String>,
     // Automatic can mean a different model on the computer reopening the SVG.
     pub restored_method: Option<String>,
     automatic: Option<&'static Model>,
@@ -149,8 +170,10 @@ impl Drop for Models {
 impl Models {
     pub fn new(id: Option<&str>) -> Self {
         // Preserve existing rembg installations. Elsewhere the small
-        // built-in model works without a Python setup.
+        // built-in model works without a Python setup (not on a Mac, which
+        // has no models: before macOS 14's Vision, rembg it is).
         let automatic = if foreground::native()
+            || !AVAILABLE.contains(&matte::DEFAULT)
             || std::env::var_os("PATH").is_some_and(|paths| {
                 std::env::split_paths(&paths).any(|p| {
                     p.join(if cfg!(windows) { "rembg.exe" } else { "rembg" })
@@ -161,10 +184,11 @@ impl Models {
         } else {
             Some(matte::DEFAULT)
         };
-        let choice = id.and_then(matte::model);
+        let choice = id.and_then(matte::model).filter(|m| AVAILABLE.contains(m));
         Self {
             choice,
             automatic,
+            restored_model: None,
             restored_method: None,
             stop: Arc::default(),
             missing: choice.or(automatic).is_some_and(|m| !installed(m)),
@@ -172,6 +196,10 @@ impl Models {
             error: None,
             saved_masks: Vec::new(),
         }
+    }
+
+    pub(super) fn explicit_model(&self) -> Option<&str> {
+        self.choice.map(|m| m.id).or(self.restored_model.as_deref())
     }
 
     pub fn active(&self) -> Option<&'static Model> {
@@ -187,7 +215,10 @@ impl Models {
     }
 
     pub(super) fn mask_method(&self) -> &str {
-        self.restored_method.as_deref().unwrap_or_else(|| self.local_method())
+        self.restored_method
+            .as_deref()
+            .or(self.restored_model.as_deref())
+            .unwrap_or_else(|| self.local_method())
     }
 
     pub fn downloading(&self) -> bool {
@@ -210,6 +241,7 @@ impl Models {
         if mask.encoded.get().is_some() || matches!(mask.raw.get(), Some(Ok(_))) {
             self.saved_masks.push((self.mask_method().to_owned(), mask.clone()));
         }
+        self.restored_model = None;
         self.restored_method = None;
         self.choice = choice;
         let id = self.local_method();
@@ -241,39 +273,53 @@ impl TraceUi {
     pub(super) fn choose_model(&mut self, choice: Option<&'static Model>) {
         self.models.select(choice, &mut self.mask);
         self.cleanup = choice.map(|_| MaskOptions::default());
-        self.whole = None;
-        self.running = None;
-        self.traced = None;
+        // Selecting a model cancels any running worker, even an unmasked one.
+        if self.remove_background() || self.running.is_some() {
+            self.whole = None;
+            self.running = None;
+            self.traced = None;
+        }
     }
 
-    pub(super) fn model_controls(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn model_controls(&mut self, ui: &mut egui::Ui, expanded: bool) {
         let mut chosen = self.models.choice;
-        theme::form_under(ui, "trace-background-model", 1, |f| {
-            f.row(tr("Model"), |ui, l| {
-                egui::ComboBox::from_id_salt("background-method")
-                    .width(ui.available_width())
-                    .truncate()
-                    .selected_text(chosen.map_or(tr("Automatic"), |m| m.title))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut chosen, None, tr("Automatic"));
-                        for m in matte::MODELS {
-                            let mb = crate::library::size_text(m.bytes);
-                            ui.selectable_value(
-                                &mut chosen,
-                                Some(m),
-                                format!("{} · {}", m.title, mb),
-                            )
-                            .on_hover_text(about(m));
-                        }
-                    })
-                    .response
-                    .labelled_by(l);
+        // (No choice on a Mac: Vision it is.)
+        if expanded && !AVAILABLE.is_empty() {
+            theme::form_for(ui, "trace-background-model", true, |f| {
+                f.row(tr("Model"), |ui, l| {
+                    egui::ComboBox::from_id_salt("background-method")
+                        .width(ui.available_width())
+                        .truncate()
+                        .selected_text(chosen.map_or(tr("Automatic"), |m| m.title))
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut chosen, None, tr("Automatic"));
+                            for m in AVAILABLE {
+                                let mb = crate::library::size_text(m.bytes);
+                                ui.selectable_value(
+                                    &mut chosen,
+                                    Some(m),
+                                    format!("{} · {}", m.title, mb),
+                                )
+                                .on_hover_text(about(m));
+                            }
+                        })
+                        .response
+                        .labelled_by(l);
+                });
             });
-        });
+        }
         if chosen != self.models.choice {
             self.choose_model(chosen);
         }
-        if !self.finds_subject() {
+        if !self.needs_mask() {
+            return;
+        }
+        // Only settings collapse. Keep the required download, its progress
+        // and any error or retry visible whenever removal is enabled.
+        if !self.remove_background() {
+            if expanded {
+                self.mask_controls(ui);
+            }
             return;
         }
         if let Some(m) = self.models.active() {
@@ -319,10 +365,12 @@ impl TraceUi {
             }
             return;
         }
-        self.mask_controls(ui);
+        if expanded {
+            self.mask_controls(ui);
+        }
     }
 }
-fn about(m: &zigzag::matte::Model) -> &str {
+fn about(m: &crate::matte::Model) -> &str {
     match m.id {
         "u2netp" => tr("Tiny and fast; rougher edges."),
         "u2net" => tr("The full U²-Net: smoother edges than U²-Netp."),
@@ -353,7 +401,9 @@ mod tests {
 
     #[test]
     fn model_changes_cancel_old_work_and_reuse_only_matching_masks() {
-        let mut models = Models::new(Some("u2netp"));
+        // (Set by hand: a Mac has no models to choose from a saved id.)
+        let mut models = Models::new(None);
+        models.choice = Some(&matte::U2NETP);
         let mut mask = Arc::new(Foreground::default());
         mask.raw.set(Ok(Some(vec![0, 255]))).unwrap();
         let previous = mask.clone();
@@ -366,5 +416,13 @@ mod tests {
         models.select(Some(&matte::U2NETP), &mut mask);
         assert!(Arc::ptr_eq(&mask, &previous));
         assert!(!models.pending());
+    }
+
+    /// A saved preference cannot enable ONNX inference on a Mac.
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_saved_model_is_ignored_on_a_mac() {
+        let models = Models::new(Some("u2netp"));
+        assert!(models.choice.is_none() && models.active().is_none());
     }
 }

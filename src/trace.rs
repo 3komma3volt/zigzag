@@ -40,7 +40,8 @@ pub struct TraceOptions {
     /// satin stitches) instead of thin filled shapes.
     pub lines: bool,
     pub line_width_mm: f64,
-    /// 0–100: how closely outlines follow the pixels (more detail, more points).
+    /// 0–100: how closely outlines follow the pixels. Lower values also
+    /// smooth fine texture in posterized fills before fitting the curves.
     pub detail: f64,
     /// Areas smaller than this across (mm) are dropped as specks.
     pub speckle_mm: f64,
@@ -237,6 +238,15 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         None
     };
 
+    // At 0%, smooth features around half a millimetre wide. Allow a few
+    // pixels on coarse sources, but never more than 2% of the short side.
+    // Ease off toward 100% and leave thin strokes intact when requested.
+    let region_width = if o.lines {
+        0.0
+    } else {
+        let limit = f64::from(r.width.min(r.height)) / 50.0;
+        px(0.55).max(3.0).min(limit) * (1.0 - detail / 100.0).powf(1.6)
+    };
     let color_params = |method_colors: Option<u32>| TraceParams {
         mode: Mode::Color,
         palette: if method_colors.is_some() {
@@ -247,6 +257,7 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         colors: method_colors.unwrap_or(6),
         color_detail: 85.0,
         paths: detail,
+        region_width,
         corners: 60.0,
         noise: speck_area.round().clamp(0.0, 1e6) as u32,
         // (White is traced as a colour and left out after, only where it's
@@ -1371,6 +1382,50 @@ mod tests {
             "{:?}",
             t.colors
         );
+    }
+
+    #[test]
+    fn posterized_detail_controls_the_width_of_features_along_a_shared_edge() {
+        // Two shaded regions, with 1, 3 and 12 px teeth attached to the
+        // dark one. None are separate specks. Probe the actual fills,
+        // since fewer anchors alone needn't change what's sewn.
+        let image = Image {
+            raster: Raster::from_fn(480, 320, |x, y| {
+                let tooth = x == 100 || (200..203).contains(&x) || (300..312).contains(&x);
+                let shade = (x / 6) as u8;
+                let v = if y < 150 || tooth && y < 190 { shade } else { 170 + shade };
+                [v, v, v, 255]
+            }),
+        };
+        let teeth = |detail, width_mm| {
+            let traced = trace(&image, &TraceOptions {
+                colors: 2,
+                remove_background: false,
+                detail,
+                width_mm,
+                ..Default::default()
+            }).unwrap();
+            assert_eq!(traced.method, "posterized");
+            assert_eq!(traced.colors.len(), 2);
+            let doc = crate::document::Document::from_svg(&traced.svg, "teeth", None).unwrap();
+            let bounds = fill_bounds(&doc);
+            let scale = bounds.width() / 480.;
+            [100.5, 201.5, 306.].map(|x| {
+                let p = bounds.min + P::new(x * scale, 170. * scale);
+                let mut colors = doc.shapes.iter().filter_map(|s| match &s.geometry {
+                    crate::svg::Geometry::Fill { rings, rule } if crate::geom::point_inside(rings, *rule, p) => Some(s.color),
+                    _ => None,
+                });
+                let color = colors.next().expect("no gap along the edge");
+                assert!(colors.next().is_none(), "no overlap along the edge");
+                color[0] < 128
+            })
+        };
+        assert_eq!(teeth(0., 40.), [false, false, true]);
+        assert_eq!(teeth(60., 40.), [false, true, true]);
+        assert_eq!(teeth(100., 40.), [true, true, true]);
+        // Enlarging the design makes the same three pixels wide enough to sew.
+        assert_eq!(teeth(0., 120.), [false, true, true]);
     }
 
     /// A badge: a dark ring round it all, a red disc and two blue bars

@@ -581,15 +581,15 @@ msgstr "In Text umwandeln"
 msgid "View"
 msgstr "Ansicht"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "Vergrößern"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "Verkleinern"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Einpassen"
 
@@ -2830,6 +2830,38 @@ msgstr[1] "{n} Ebenen"
 msgid "Moved {what} in the sewing order."
 msgstr "{what} in der Stickreihenfolge verschoben."
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "Ankerpunkt"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "Mitte"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "Schnittpunkt"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "Pfad"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "Ausrichtung"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "horizontal"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "vertikal"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "Hilfslinie"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "Wähle eine kleine Zeichnung (eine Linie) und die Formen, die damit gefüllt werden sollen."
@@ -2932,7 +2964,7 @@ msgstr "Geradstichlinie gezeichnet."
 msgid "Brush style"
 msgstr "Pinselstil"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "Breite"
 
@@ -5149,27 +5181,27 @@ msgstr "Alle automatisch beheben"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "Führt für jedes Problem die erste Korrektur aus, die blaue. Ein Rückgängig-Schritt; eine Korrektur, die nicht hilft, wird zurückgenommen"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "Alle ignorieren"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "Alle aufgelisteten Probleme in diesem Design ignorieren: Probleme beheben und Agenten lassen sie in Ruhe"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "Ignorierte zeigen ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "Alle ausblenden"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "Auch die in diesem Design ignorierten Probleme auflisten, grau, jeweils mit Wiederherstellen"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "Alle aufgelisteten Probleme in diesem Design ausblenden: Probleme beheben und Agenten lassen sie in Ruhe"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "Ausgeblendete zeigen ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "Auch die in diesem Design ausgeblendeten Probleme auflisten, grau, jeweils mit Einblenden"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "{n} Problem einblenden"
-msgstr[1] "{n} Probleme einblenden"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "{n} Problem wiederherstellen"
+msgstr[1] "{n} Probleme wiederherstellen"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5323,7 +5355,7 @@ msgstr "Eine andere zufällige Anordnung"
 msgid "Drag the corners."
 msgstr "Zieh die Ecken."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "Zurücksetzen"
 
@@ -5606,11 +5638,11 @@ msgstr "Alle an {palette} angleichen"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "Jede Farbe im Design in die ähnlichste dieser Palette ändern"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "Ausklappen"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "Einklappen"
 
@@ -5685,6 +5717,10 @@ msgstr "{thread} · Stopp"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "Wird schon in der gewählten Reihenfolge gestickt."
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "Alle ausblenden"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5945,10 +5981,10 @@ msgid "No problems found."
 msgstr "Keine Probleme gefunden."
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "Keine Probleme gefunden ({n} ausgeblendet)."
-msgstr[1] "Keine Probleme gefunden ({n} ausgeblendet)."
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "Keine Probleme gefunden ({n} ignoriert)."
+msgstr[1] "Keine Probleme gefunden ({n} ignoriert)."
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5983,12 +6019,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "Auf der Arbeitsfläche zeigen: das Problem hervorgehoben, der Rest abgedunkelt"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "Einblenden"
+msgid "Restore"
+msgstr "Wiederherstellen"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "Dieses Problem wieder auflisten"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "Ignorieren"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "Dieses Problem in diesem Design ignorieren: Probleme beheben und Agenten lassen es in Ruhe"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6991,6 +7035,10 @@ msgstr "Drehen"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "Größerer Rahmen"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "Löcher füllen"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -9065,7 +9113,7 @@ msgstr "Maschinenname"
 msgid "Rename {name}"
 msgstr "{name} umbenennen"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "Fertig"
 
@@ -11425,12 +11473,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "Erst Flächen, dann Umrisse, dann der Rand; jedes Garn in einem Durchgang, seine Teile ein Objekt: weniger Garnwechsel und Fadenschnitte. Aus: jedes nachgezeichnete Teil ein eigenes Objekt, in der Reihenfolge der Nachzeichnung: die meisten Details, mehr Wechsel und Fadenschnitte."
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "Ein Garn in Reihen über das Foto: breit, wo es dunkel ist, eine einzelne Linie, wo es hell ist. Ändere die Größe oder diese Einstellungen im Bereich „Stich“, und es wird neu gestickt."
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "Kein eigener Hintergrund gefunden. Das ganze Bild bleibt erhalten."
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "Ein Garn in Reihen über das Foto: breit, wo es dunkel ist, eine einzelne Linie, wo es hell ist. Ändere die Größe oder diese Einstellungen im Bereich „Stich“, und es wird neu gestickt."
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11456,10 +11504,6 @@ msgstr "Getrennte Teile behalten"
 msgid "Smallest"
 msgstr "Kleinster"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "Kleinster Teil"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "Schwelle"
@@ -11469,12 +11513,16 @@ msgid "Colors"
 msgstr "Farben"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "Bis"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "Ohne Flecken"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "Bis"
+msgid "Adjust image"
+msgstr "Bild anpassen"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11489,8 +11537,12 @@ msgid "Brightness"
 msgstr "Helligkeit"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "Bild bearbeiten"
+msgid "Cancel crop"
+msgstr "Zuschneiden abbrechen"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "Zuschnitt anwenden"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11568,10 +11620,6 @@ msgstr "Kräftige Linien, die dunkelsten Teile gefüllt, wie eine Tuschezeichnun
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "Eine saubere Linie entlang jeder Kante, mit wenigen Sprenkeln. Passt zum Geradstich."
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "Zurück zum Wert von Detail"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "Der Hintergrund konnte nicht entfernt werden: {error}"
@@ -11641,8 +11689,8 @@ msgid "Tracing…"
 msgstr "Zeichnet nach…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "Ziehe den Rahmen oder seine Griffe und wähle dann „Fertig“."
+msgid "Drag the box or its handles."
+msgstr "Ziehe den Rahmen oder seine Griffe."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11655,6 +11703,10 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} Garnwechsel"
 msgstr[1] "{n} Garnwechsel"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "Zum Verschieben ziehen"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

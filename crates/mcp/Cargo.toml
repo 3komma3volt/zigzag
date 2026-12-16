@@ -1,0 +1,18 @@
+[package]
+name = "zigzag-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../../src/mcp_bridge.rs"
+
+# Build the bridge on its own without compiling the embroidery engine.
+[[example]]
+name = "zigzag-mcp"
+path = "main.rs"
+
+[dependencies]
+serde_json.workspace = true

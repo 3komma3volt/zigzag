@@ -1,6 +1,5 @@
 //! Line drawing controls adapted from MJLHThomassen's PR #115.
 use super::*;
-use crate::icons::Icon;
 use zigzag::trace::LineMethod;
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -118,22 +117,13 @@ fn line_method_about(m: LineMethod) -> String {
     }
     .to_string()
 }
-/// Keep the reset button still as the value changes.
+/// Room for the value and unit without moving the slider.
 const VALUE_W: f32 = 48.0;
 
-/// A bar in a row with its value ([`VALUE_W`]) and reset after it:
-/// shorter by the reset and by what the value's wider than a field is, so
-/// the row's as wide as a bar and its value were (the Angle's), which fit
-/// the options' column in every language.
+/// Keep the numeric field on the same row even after a long label.
 fn bar_width(ui: &mut egui::Ui) {
-    let gap = ui.spacing().item_spacing.x;
-    let wider = (VALUE_W - ui.spacing().interact_size.x).max(0.0);
-    // (And no wider than the row has room for, after a long label.)
-    let room = ui.available_width() - VALUE_W - 18.0 - 2.0 * gap;
-    let w = (ui.spacing().slider_width - (18.0 + gap + wider))
-        .min(room)
-        .max(40.0);
-    ui.spacing_mut().slider_width = w;
+    let room = ui.available_width() - VALUE_W - ui.spacing().item_spacing.x;
+    ui.spacing_mut().slider_width = room.clamp(40.0, 100.0);
 }
 
 /// A bar's value, to read or type: [`VALUE_W`] wide.
@@ -143,8 +133,7 @@ fn value(ui: &mut egui::Ui, field: egui::DragValue) -> egui::Response {
 /// Pixels' unit, after a value (not translated, as in every field).
 const PX: &str = " px";
 
-/// A slider for a setting that follows `auto` until it's changed (`Some`);
-/// its reset puts it back to following.
+/// A setting follows Detail until edited, or again after Reset to Defaults.
 fn auto_bar(
     ui: &mut egui::Ui,
     l: egui::Id,
@@ -175,14 +164,6 @@ fn auto_bar(
     .labelled_by(l);
     if r.changed() {
         *v = Some(x);
-    }
-    let rr = ui
-        .add_enabled_ui(v.is_some(), |ui| {
-            theme::icon_button(ui, Icon::Refresh, tr("Reset"), false, 18.0)
-        })
-        .inner;
-    if rr.on_hover_text(tr("Back to what Detail sets")).clicked() {
-        *v = None;
     }
     r
 }

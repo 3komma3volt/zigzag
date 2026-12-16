@@ -12,21 +12,35 @@ The first `trial` build compiles its own dependencies, even if you've already
 built with `--release`. Repeat the same command after each edit to reuse
 that work. Use `--features gui,ble` if you're testing Bluetooth.
 
-For quicker edits, you can use the development profile with lighter
-optimization and no debug symbols. This keeps debug assertions enabled.
+The `trial` profile skips optimization for the Studio app and splits it
+into 256 codegen units. This lets the compiler reuse most of the window
+code after a small edit. The stitch engine, editor, shared controls and
+dependencies keep release-level optimization. Studio and the core crate
+enable debug assertions so the app finds the checkout's fonts and leaves
+the installed app's `zigzag://` link registration alone.
+
+Use `--release` for runtime benchmarks. It optimizes the whole app with
+thin LTO and one codegen unit.
+
+For the development profile with optimization level 1 and no debug symbols, run
 
 ```sh
 cargo run --config profile.dev.opt-level=1 --config profile.dev.debug=0 --features gui --bin zigzag-studio
 ```
 
 To time a rebuild, add `--timings` just after `cargo run`. Cargo writes
-the report to `target/cargo-timings/cargo-timing.html` by default.
+the report to `target/cargo-timings/cargo-timing.html` by default. Run the
+command once to warm the cache, edit a control in `src/studio/trace_ui.rs`,
+then repeat it with the same features. Only the Studio binary should appear
+in the new report. Append `-- --help` to time the build and process startup
+without opening a window.
 
 For release builds, use
 
 ```sh
 cargo build --release                        # CLI + MCP bridge, no system deps
 cargo build --release --features gui,ble     # + the studio editor and Skitch upload
+cargo install --locked --path .              # Install the CLI and MCP bridge
 ```
 
 Linux needs the usual X11/Wayland and OpenGL dev libraries for `gui`. libdbus
@@ -38,6 +52,25 @@ only ZigZag's own releases, built with `ZIGZAG_OFFICIAL_BUILD=1`, do.
 `ZIGZAG_SERVER` points any build at a server of your own.
 
 ## Where things are
+
+The workspace manifests in `crates/` point to the existing files in `src/`.
+The root package builds Studio, the CLI and the MCP bridge and re-exports
+the library as `zigzag`. The CLI and bridge entry points call their own
+packages. To build just the bridge without the embroidery engine, run
+`cargo build -p zigzag-mcp --example zigzag-mcp`.
+
+The `matte` feature exposes `zigzag::matte` with ONNX inference on all
+desktop platforms. Studio on macOS uses Vision and needs only the model
+catalog to read saved traces.
+
+| Package | What it builds |
+| --- | --- |
+| `zigzag-core` | Document, stitch planning, file formats, tracing and machine support |
+| `zigzag-editor` | Window-independent editing tools and optional wgpu rendering |
+| `zigzag-studio-ui` | Shared egui controls, icons, theme, units and canvas input |
+| `zigzag-matte` | Background removal models and optional ONNX inference |
+| `zigzag-cli` | The `zigzag` command |
+| `zigzag-mcp` | The standalone MCP bridge |
 
 ```
 zigzag/

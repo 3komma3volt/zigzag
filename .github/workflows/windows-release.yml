@@ -76,7 +76,8 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: windows-release-${{ steps.tag.outputs.tag }}
+          key: windows-x86_64-msvc
+          cache-on-failure: true
 
       - name: Regenerate AppIcon.ico
         shell: pwsh

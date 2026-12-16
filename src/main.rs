@@ -355,7 +355,7 @@ enum SkitchCmd {
     },
 }
 
-fn main() -> Result<()> {
+pub fn run() -> Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Convert {

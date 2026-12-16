@@ -583,15 +583,15 @@ msgstr "テキストに変換"
 msgid "View"
 msgstr "表示"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "拡大"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "縮小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "全体を表示"
 
@@ -2815,6 +2815,38 @@ msgstr[0] "{n} 個のレイヤー"
 msgid "Moved {what} in the sewing order."
 msgstr "{what}の縫製順を移動しました。"
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "アンカーポイント"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "中央"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "交点"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "パス"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "整列"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "水平方向"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "垂直方向"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "ガイド"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "小さな描画（線）と、それで塗りつぶすシェイプを選択してください。"
@@ -2916,7 +2948,7 @@ msgstr "ランニングステッチの線を描きました。"
 msgid "Brush style"
 msgstr "ブラシの種類"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "幅"
 
@@ -5084,26 +5116,26 @@ msgstr "すべて自動修正"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "各問題の最初の修正（青いボタン）を実行します。取り消しは1回で済み、効果のない修正は元に戻されます"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "すべて無視"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "このデザインで、表示中の問題をすべて無視します。「問題を修正」もエージェントも手を付けません"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "無視した問題を表示 ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "すべて隠す"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "このデザインで無視した問題もグレーで一覧にし、それぞれ戻せます"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "このデザインで、表示中の問題をすべて隠します。「問題を修正」もエージェントも手を付けません"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "非表示を表示 ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "このデザインで非表示にした問題もグレーで一覧にし、それぞれ再表示できます"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "{n} 件の問題を再表示"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "{n} 件の問題を戻す"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5257,7 +5289,7 @@ msgstr "別のランダムな配置にします"
 msgid "Drag the corners."
 msgstr "角をドラッグします。"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "リセット"
 
@@ -5537,11 +5569,11 @@ msgstr "すべてを {palette} に合わせる"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "デザインのすべての色を、このパレットで最も近い色に変更します"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "展開"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "折りたたむ"
 
@@ -5616,6 +5648,10 @@ msgstr "{thread} · 停止"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "すでに選択した順に縫われています。"
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "すべて隠す"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5871,9 +5907,9 @@ msgid "No problems found."
 msgstr "問題は見つかりません。"
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "問題は見つかりません（{n} 件を非表示）。"
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "問題は見つかりません（{n} 件を無視）。"
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5908,12 +5944,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "キャンバスに表示：問題の箇所を強調し、ほかは薄く表示します"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "再表示"
+msgid "Restore"
+msgstr "戻す"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "この問題を再び一覧に表示"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "無視"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "このデザインで、この問題を無視します。「問題を修正」もエージェントも手を付けません"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6909,6 +6953,10 @@ msgstr "回転"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "大きい枠"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "穴を埋める"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -8947,7 +8995,7 @@ msgstr "ミシン名"
 msgid "Rename {name}"
 msgstr "{name} の名前を変更"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "完了"
 
@@ -11292,12 +11340,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "面を先に、次に輪郭、最後に縁。糸ごとに一度で縫い、その部分を1つのオブジェクトにまとめます：糸替えと糸切りが減ります。オフ：トレースした部分ごとに別のオブジェクトで、トレース順のまま：最も細かく、糸替えと糸切りは増えます。"
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "背景を見分けられませんでした。画像全体を残します。"
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11323,10 +11371,6 @@ msgstr "離れた部分を残す"
 msgid "Smallest"
 msgstr "最小"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "最小の部分"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "しきい値"
@@ -11336,12 +11380,16 @@ msgid "Colors"
 msgstr "色数"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "最大"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "小点を無視"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "最大"
+msgid "Adjust image"
+msgstr "画像を調整"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11356,8 +11404,12 @@ msgid "Brightness"
 msgstr "明るさ"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "画像を編集"
+msgid "Cancel crop"
+msgstr "切り抜きをキャンセル"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "切り抜きを適用"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11435,10 +11487,6 @@ msgstr "太い線で、いちばん暗い部分は塗りつぶし。インク画
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "各エッジに沿ってきれいな線を1本、斑点は少なめ。ランニングステッチに向いています。"
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "ディテールの設定値に戻す"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "背景を削除できませんでした：{error}"
@@ -11508,8 +11556,8 @@ msgid "Tracing…"
 msgstr "トレース中…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "枠またはハンドルをドラッグし、「完了」を選びます。"
+msgid "Drag the box or its handles."
+msgstr "枠またはハンドルをドラッグします。"
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11520,6 +11568,10 @@ msgstr[0] "{n} 個のシェイプ"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "糸替え {n} 回"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "ドラッグで表示位置を移動"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

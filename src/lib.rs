@@ -4,42 +4,22 @@
 //! → [`formats`] writers (PES, DST, PEN, preview) → optional upload to a
 //! Brother Skitch over Bluetooth ([`machine`], `ble` feature).
 
-pub mod bezier;
-pub mod boolean;
-pub mod checks;
-pub mod cloth;
-pub mod cloud;
-pub mod design;
-pub mod distort;
-pub mod document;
-pub mod edited;
+// Keep the public API shared by the studio, examples and web builds.
+pub use zigzag_core::*;
+
 #[cfg(feature = "editor")]
-pub mod editor;
-pub mod formats;
-pub mod geom;
-#[cfg(any(target_arch = "wasm32", test))]
-mod hypot;
-pub mod i18n;
-pub mod issue_text;
-pub mod limits;
-pub mod machine;
-#[cfg(feature = "matte")]
-pub mod matte;
-pub mod params;
-pub mod pathtools;
-pub mod photo;
-pub mod recolor;
-pub mod route;
-pub mod safe_write;
-pub mod stitch;
-pub mod svg;
-pub mod trace;
+pub use zigzag_editor::editor;
 
-use anyhow::Result;
-use std::path::Path;
+#[cfg(any(feature = "matte", feature = "gui-gl"))]
+pub use zigzag_matte as matte;
 
-/// Load an SVG and produce a stitch plan centered on the hoop, using the
-/// settings saved in the file.
-pub fn design_from_svg(path: &Path) -> Result<design::Design> {
-    Ok(document::Document::open(path)?.plan())
+#[cfg(all(test, feature = "matte"))]
+#[test]
+fn matte_feature_exposes_the_model_runner() {
+    use matte::{MODELS, Matte, Model, model, threads};
+
+    let _: [&Model; 4] = MODELS;
+    let _: fn(&Matte, &trace::Image) -> anyhow::Result<Vec<u8>> = Matte::mask;
+    assert_eq!(model(matte::DEFAULT.id), Some(matte::DEFAULT));
+    assert!(threads() > 0);
 }

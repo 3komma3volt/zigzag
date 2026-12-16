@@ -1,6 +1,6 @@
 //! Small custom widgets and formatting helpers.
 
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use zigzag::params::{Kind, Params};
 use zigzag::{i18n::tr, tr};
 pub use zigzag::editor::objects::kind_name;
@@ -330,7 +330,7 @@ pub fn draw_reference_icon(p: &egui::Painter, center: Pos2, c: Color32) {
 pub fn draw_kind_icon(p: &egui::Painter, r: Rect, k: Kind, c: Color32) {
     let mut o = zigzag::editor::overlay::Overlay::default();
     zigzag::editor::icon::draw_kind(&mut o, r, k, c, p.pixels_per_point());
-    crate::canvas::paint_overlay(p, o);
+    crate::paint_overlay(p, o);
 }
 
 /// What each stitch type is for, in a sentence.
@@ -632,7 +632,7 @@ pub fn compact_color_picker(ui: &mut egui::Ui, c: &mut [u8; 3]) -> bool {
         ui.data_mut(|d| d.insert_temp(text_id, text.clone()));
     } else {
         if r.lost_focus()
-            && let Some(v) = crate::palettes::parse_hex(&text)
+            && let Some(v) = parse_hex(&text)
             && v != *c
         {
             *c = v;
@@ -641,4 +641,13 @@ pub fn compact_color_picker(ui: &mut egui::Ui, c: &mut [u8; 3]) -> bool {
         ui.data_mut(|d| d.remove::<String>(text_id));
     }
     changed
+}
+
+pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
+    let h = s.trim().trim_start_matches('#');
+    if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = |k: usize| u8::from_str_radix(&h[k..k + 2], 16).ok();
+    Some([v(0)?, v(2)?, v(4)?])
 }

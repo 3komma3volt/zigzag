@@ -21,7 +21,7 @@ dir=$root/try
 mkdir -p "$dir" "$root/base"
 key=$(cd "$repo" && {
   git ls-files -co --exclude-standard src | sort | xargs cat
-  cat Cargo.toml Cargo.lock tools/census/fonts.txt
+  cat Cargo.toml crates/core/Cargo.toml Cargo.lock tools/census/fonts.txt
 } | shasum | cut -c1-12)
 jobs=$(mktemp); trap 'rm -f "$jobs"' EXIT
 names=()

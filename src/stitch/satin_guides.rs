@@ -6,7 +6,7 @@ use super::bend::{self, Crossing};
 use super::satin::{Rails, pairs};
 use crate::bezier::{self, BezPath};
 use crate::geom::{
-    Affine, FillRule, IDENTITY, P, Polyline, affine_apply, affine_inv, affine_mul, cross,
+    Affine, Banded, Bounds, FillRule, IDENTITY, P, Polyline, affine_apply, affine_inv, affine_mul, cross,
     point_inside, polyline_length,
 };
 use std::hash::{Hash, Hasher};
@@ -124,7 +124,7 @@ impl Hash for SatinGuides {
 }
 
 #[derive(Debug)]
-pub(crate) struct GuideError {
+pub struct GuideError {
     pub message: String,
     pub gap: Option<P>,
     /// The line that's the trouble, where it's one: a division (true) or
@@ -829,7 +829,7 @@ impl SatinGuides {
     /// strokes are outline edges and sample rows. Two butting columns can
     /// supply the same join, with their endpoints in either order.
     #[cfg(feature = "editor")]
-    pub(crate) fn suggest_divisions(&mut self, columns: &[Rails]) {
+    pub fn suggest_divisions(&mut self, columns: &[Rails]) {
         if columns.len() < 2 || columns.len() > SUGGESTED_COLUMNS {
             return;
         }
@@ -872,7 +872,7 @@ impl SatinGuides {
 
     /// A virtual division must end on the actual outline, even on a curve.
     #[cfg(feature = "editor")]
-    pub(crate) fn division_at(&self, rails: &[Rails], p: P) -> Option<[Bead; 2]> {
+    pub fn division_at(&self, rails: &[Rails], p: P) -> Option<[Bead; 2]> {
         let [a, b] = Self::row_at(rails, p)?;
         let beads = [self.nearest(a)?.0, self.nearest(b)?.0];
         self.divides(beads).then_some(beads)
@@ -934,13 +934,28 @@ impl SatinGuides {
     /// first of those can't: one bad division mustn't take the good ones'
     /// part in the stitches away, so that moving them does nothing.
     /// A part left with no direction of its own is sewn as `found`, the
-    /// columns the shape is by itself, lies there. `first` is what
-    /// [`Self::checked_rails`] said.
-    pub(crate) fn usable_rails(&self, first: GuideError, found: &[Rails]) -> Result<(Vec<Rails>, GuideError), GuideError> {
+    /// columns the shape is by itself, lies there. A part that can't be one
+    /// column whatever its directions (a lumpy traced spot's) comes back as
+    /// its outline, to be sewn as satin finds it by itself: the rest still
+    /// follow the guides, so a division moved still moves its stitches.
+    /// `first` is what [`Self::checked_rails`] said.
+    pub(crate) fn usable_rails(&self, first: GuideError, found: &[Rails]) -> Result<(Vec<Result<Rails, Polyline>>, GuideError), GuideError> {
         let mut omitted = Omitted::default();
         loop {
-            let mut why = match self.resolve(Some((found, &mut Vec::new())), Some(&mut omitted)) {
-                Ok(rails) => return Ok((rails, omitted.first.unwrap_or(first))),
+            let mut why = match self.resolve_parts(Some((found, &mut Vec::new())), Some(&mut omitted)) {
+                Ok(parts) => {
+                    let mut own = None;
+                    let parts = parts
+                        .into_iter()
+                        .map(|p| {
+                            p.map_err(|(region, why)| {
+                                own.get_or_insert(why);
+                                region
+                            })
+                        })
+                        .collect();
+                    return Ok((parts, omitted.first.or(own).unwrap_or(first)));
+                }
                 Err(why) => why,
             };
             // (No direction to be had there: the division only cuts off a
@@ -950,6 +965,11 @@ impl SatinGuides {
             }
             // A sliver or a failure discovered while building the rails
             // can invalidate earlier splits. Only those need another pass.
+            // (One that's no line's fault is said as it is: `first`,
+            // found with no directions supplied, would only ask for one.)
+            if why.line.is_none() {
+                return Err(omitted.first.unwrap_or(why));
+            }
             if !omitted.record(why) || omitted.divisions.len() >= self.slice_lines.len() {
                 return Err(omitted.first.unwrap_or(first));
             }
@@ -959,7 +979,7 @@ impl SatinGuides {
     /// Only an interactive division edit supplies missing directions. Loading,
     /// checking and sewing an existing file must never invent authorial guides.
     #[cfg(feature = "editor")]
-    pub(crate) fn complete_divisions(&mut self, rails: &[Rails]) -> Result<(), GuideError> {
+    pub fn complete_divisions(&mut self, rails: &[Rails]) -> Result<(), GuideError> {
         let mut extra = Vec::new();
         self.resolve(Some((rails, &mut extra)), None)?;
         if !extra.is_empty() {
@@ -976,9 +996,21 @@ impl SatinGuides {
 
     fn resolve(
         &self,
+        suggest: Option<(&[Rails], &mut Vec<[P; 2]>)>,
+        omitted: Option<&mut Omitted>,
+    ) -> Result<Vec<Rails>, GuideError> {
+        self.resolve_parts(suggest, omitted)?.into_iter().map(|p| p.map_err(|(_, why)| why)).collect()
+    }
+
+    /// [`Self::resolve`], a region by region. With `omitted` (sewing
+    /// round what can't be used), a region that can't be one column, no
+    /// line's fault, is its outline and why instead.
+    fn resolve_parts(
+        &self,
         mut suggest: Option<(&[Rails], &mut Vec<[P; 2]>)>,
         mut omitted: Option<&mut Omitted>,
-    ) -> Result<Vec<Rails>, GuideError> {
+    ) -> Result<Vec<Result<Rails, (Polyline, GuideError)>>, GuideError> {
+        let lenient = omitted.is_some();
         if self.invalid {
             return Err(
                 say!(GUIDES_INVALID).into(),
@@ -1000,7 +1032,19 @@ impl SatinGuides {
         if regions.iter().any(|ring| ring.len() < 3 || !simple(ring)) {
             return Err(say!(GUIDES_CROSSED).into());
         }
-        let mut unbridged = regions.len().saturating_sub(1);
+        // (Only a hole, an outline inside another, has to be opened by a
+        // division. Spots apart from each other, a traced highlight's, are
+        // each a region of their own already.)
+        let mut unbridged = if regions.len() <= 1 {
+            0
+        } else {
+            // Even-odd parity of all the other rings is the parity of
+            // the whole shape with this ring's own contribution removed.
+            let all = Banded::new(&regions, FillRule::EvenOdd);
+            regions.iter().filter(|r| {
+                all.inside(r[0]) != point_inside(std::slice::from_ref(r), FillRule::EvenOdd, r[0])
+            }).count()
+        };
         let mut split_slices = Vec::new();
         let mut split_ids = Vec::new();
         let mut all_slices = Vec::new();
@@ -1092,6 +1136,14 @@ impl SatinGuides {
             edges[owners[0]].push(owners[1]);
             edges[owners[1]].push(owners[0]);
         }
+        // Most directions on a compound trace miss almost every spot.
+        let bounds: Vec<_> = regions.iter().map(|r| {
+            let mut b = Bounds::empty();
+            for &p in r {
+                b.add(p);
+            }
+            b
+        }).collect();
         let mut assigned = vec![vec![]; regions.len()];
         for l in &self.angle_lines {
             if omitted.as_ref().is_some_and(|o| o.directions.contains(&l.id)) {
@@ -1107,15 +1159,20 @@ impl SatinGuides {
             // most of it was drawn over: an outline that wanders across it
             // more than once (a rough edge does, where the line leaves)
             // still has the one direction there.
+            let mut line = Bounds::empty();
+            line.add(p[0]);
+            line.add(p[1]);
+            let candidates = regions.iter().enumerate().filter(|&(i, _)| {
+                let b = &bounds[i];
+                b.min.x <= line.max.x && b.max.x >= line.min.x && b.min.y <= line.max.y && b.max.y >= line.min.y
+            });
             let owner = if free {
-                regions
-                    .iter()
-                    .enumerate()
+                candidates
                     .flat_map(|(i, r)| free_chords(r, p).into_iter().map(move |(over, chord)| (over, i, chord)))
                     .max_by(|x, y| x.0.total_cmp(&y.0))
                     .map(|(_, i, chord)| (i, chord))
             } else {
-                let mut owners = regions.iter().enumerate().filter(|(_, r)| angle_chord(r, p));
+                let mut owners = candidates.filter(|(_, r)| angle_chord(r, p));
                 owners.next().filter(|_| owners.next().is_none()).map(|(i, _)| (i, p))
             };
             let Some((owner, p)) = owner else {
@@ -1133,24 +1190,8 @@ impl SatinGuides {
             }
             assigned[owner].push((l.id, p));
         }
-        let mut order = Vec::new();
-        let start = edges.iter().position(|e| e.len() <= 1).unwrap_or(0);
-        let mut stack = vec![start];
-        while let Some(at) = stack.pop() {
-            if order.contains(&at) {
-                continue;
-            }
-            order.push(at);
-            for &next in edges[at].iter().rev() {
-                if !order.contains(&next) {
-                    stack.push(next);
-                }
-            }
-        }
-        if order.len() != regions.len() {
-            return Err(say!(GUIDES_SEQUENCE).into());
-        }
-        let mut rails: Vec<Rails> = order
+        let order = region_order(&edges);
+        let mut rails: Vec<Result<Rails, (Polyline, GuideError)>> = order
             .into_iter()
             .map(|i| {
                 let caps: Vec<_> = split_slices
@@ -1165,22 +1206,52 @@ impl SatinGuides {
                     extra.push(row);
                     assigned[i].push((0, row));
                 }
-                region_rails(&regions[i], &assigned[i], &caps).map_err(|mut error| {
+                let made = region_rails(&regions[i], &assigned[i], &caps).map_err(|mut error| {
                     if assigned[i].is_empty() {
                         let beside = split_slices.iter().rposition(|slice| adjacent(&regions[i], slice));
                         error.bare = beside.map(|k| split_ids[k]);
                     }
                     error.message = say!(GUIDES_REGION, region = i + 1, why = error.message);
                     error
-                })
+                });
+                match made {
+                    Ok(r) => Ok(Ok(r)),
+                    Err(why) if lenient && why.line.is_none() && why.bare.is_none() => Ok(Err((regions[i].clone(), why))),
+                    Err(why) => Err(why),
+                }
             })
             .collect::<Result<_, _>>()?;
         if self.reverse {
             rails.reverse();
-            rails = rails.iter().map(super::satin::reversed).collect();
+            rails = rails.into_iter().map(|r| r.map(|r| super::satin::reversed(&r))).collect();
         }
         Ok(rails)
     }
+}
+
+/// Visit each spot from its first end, then any components without ends.
+/// Scanning the starts once keeps disconnected traces linear in the number
+/// of regions and joins, while preserving the drawing order of equal choices.
+fn region_order(edges: &[Vec<usize>]) -> Vec<usize> {
+    let mut order = Vec::with_capacity(edges.len());
+    let mut seen = vec![false; edges.len()];
+    let mut stack = Vec::new();
+    let ends = (0..edges.len()).filter(|&i| edges[i].len() <= 1);
+    for start in ends.chain(0..edges.len()) {
+        if seen[start] {
+            continue;
+        }
+        stack.push(start);
+        while let Some(at) = stack.pop() {
+            if seen[at] {
+                continue;
+            }
+            seen[at] = true;
+            order.push(at);
+            stack.extend(edges[at].iter().rev().copied());
+        }
+    }
+    order
 }
 
 /// Take a stitch well inside this part, far from either end of the new
@@ -1889,6 +1960,44 @@ mod tests {
         assert_eq!(rails.len(), 1);
         assert_eq!(rails[0].sync.len(), 5);
         assert!(pairs(&rails[0], 1.0).len() > 100);
+    }
+
+    #[test]
+    fn spots_start_from_the_first_end_and_visit_each_region_once() {
+        // A chain with its middle first, an isolated spot, and a cycle.
+        let edges = [vec![2, 3], vec![], vec![0], vec![0], vec![5, 6], vec![4, 6], vec![4, 5]];
+        assert_eq!(region_order(&edges), [1, 2, 0, 3, 4, 5, 6]);
+    }
+
+    /// Spots apart from each other (a traced highlight's) are a region
+    /// each, not holes to open with a division; a hole still is one.
+    #[test]
+    fn separate_spots_are_regions_not_holes() {
+        let mut g = SatinGuides::new(bezier::from_svg_d("M0 0H40V100H0Z M100 0H140V100H100Z"));
+        add(&mut g, false, P::new(0.0, 50.0), P::new(40.0, 50.0));
+        add(&mut g, false, P::new(100.0, 50.0), P::new(140.0, 50.0));
+        assert_eq!(g.rails().map(|r| r.len()), Ok(2));
+        let mut holed = SatinGuides::new(bezier::from_svg_d("M0 0H100V100H0Z M30 30V70H70V30Z"));
+        add(&mut holed, false, P::new(0.0, 10.0), P::new(30.0, 35.0));
+        assert_eq!(holed.rails().err(), Some(say!(GUIDES_HOLE).to_string()));
+    }
+
+    /// A part that can't be one column whatever its direction (a lumpy
+    /// traced spot's, as this one is) comes back as its outline, to be
+    /// sewn as satin finds it; the parts that can still follow their
+    /// directions, so moving a division still moves stitches.
+    #[test]
+    fn a_part_that_cant_be_a_column_is_left_to_automatic_satin() {
+        let lumpy = "M64.9 -72.0 L63.6 -71.8 L61.5 -71.7 L60.5 -70.2 L70.7 -69.8 L78.2 -69.3 L76.4 -68.0 L69.5 -68.0 L60.5 -67.8 L60.3 -69.8 L55.0 -69.9 L55.1 -83.8 L60.5 -83.9 L62.4 -84.9 L64.5 -85.9 L65.1 -85.9Z";
+        let mut g = SatinGuides::new(bezier::from_svg_d(&format!("M0 -100H40V0H0Z {lumpy}")));
+        add(&mut g, true, P::new(0.0, -50.0), P::new(40.0, -50.0));
+        add(&mut g, false, P::new(0.0, -75.0), P::new(40.0, -75.0));
+        add(&mut g, false, P::new(0.0, -25.0), P::new(40.0, -25.0));
+        add(&mut g, false, P::new(58.0, -86.0), P::new(58.0, -68.0));
+        let first = g.checked_rails().unwrap_err();
+        assert!(first.line.is_none(), "{first:?}");
+        let (parts, why) = g.usable_rails(first, &[]).map_err(|e| e.message).unwrap();
+        assert_eq!(parts.iter().map(Result::is_ok).collect::<Vec<_>>(), [true, true, false], "{}", why.message);
     }
 
     /// A division over the open side of a curve, both ends on its inner

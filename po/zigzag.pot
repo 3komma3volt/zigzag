@@ -580,15 +580,15 @@ msgstr ""
 msgid "View"
 msgstr ""
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr ""
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr ""
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr ""
 
@@ -2829,6 +2829,38 @@ msgstr[1] ""
 msgid "Moved {what} in the sewing order."
 msgstr ""
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr ""
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr ""
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr ""
@@ -2931,7 +2963,7 @@ msgstr ""
 msgid "Brush style"
 msgstr ""
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr ""
 
@@ -5148,25 +5180,25 @@ msgstr ""
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr ""
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr ""
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr ""
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr ""
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
 msgstr ""
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr ""
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr ""
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr ""
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -5322,7 +5354,7 @@ msgstr ""
 msgid "Drag the corners."
 msgstr ""
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr ""
 
@@ -5605,11 +5637,11 @@ msgstr ""
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr ""
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr ""
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr ""
 
@@ -5683,6 +5715,10 @@ msgstr ""
 
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Hide All"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -5944,8 +5980,8 @@ msgid "No problems found."
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
 msgstr[0] ""
 msgstr[1] ""
 
@@ -5982,11 +6018,19 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr ""
 
 #: src/studio/dock.rs
-msgid "Unhide"
+msgid "Restore"
 msgstr ""
 
 #: src/studio/dock.rs
 msgid "List this issue again"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr ""
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
 msgstr ""
 
 #: src/studio/dock.rs
@@ -6989,6 +7033,10 @@ msgstr ""
 
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
+msgstr ""
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
 msgstr ""
 
 #: src/studio/issue_spot.rs
@@ -9064,7 +9112,7 @@ msgstr ""
 msgid "Rename {name}"
 msgstr ""
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr ""
 
@@ -11424,11 +11472,11 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgid "No separate background found. The whole picture is kept."
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
-msgid "No separate background found. The whole picture is kept."
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
@@ -11455,10 +11503,6 @@ msgstr ""
 msgid "Smallest"
 msgstr ""
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr ""
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr ""
@@ -11468,11 +11512,15 @@ msgid "Colors"
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr ""
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
+msgid "Adjust image"
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
@@ -11488,7 +11536,11 @@ msgid "Brightness"
 msgstr ""
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
+msgid "Cancel crop"
+msgstr ""
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
 msgstr ""
 
 #: src/studio/trace_ui/lines.rs
@@ -11567,10 +11619,6 @@ msgstr ""
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr ""
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr ""
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr ""
@@ -11640,7 +11688,7 @@ msgid "Tracing…"
 msgstr ""
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
+msgid "Drag the box or its handles."
 msgstr ""
 
 #: src/studio/trace_ui.rs
@@ -11654,6 +11702,10 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] ""
 msgstr[1] ""
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr ""
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

@@ -1,0 +1,18 @@
+[package]
+name = "zigzag-studio-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../../src/studio/ui.rs"
+
+[dependencies]
+usvg = { workspace = true, optional = true }
+zigzag = { package = "zigzag-editor", path = "../editor", optional = true, features = ["editor"] }
+egui = { version = "0.37", default-features = false, optional = true }
+
+[features]
+gui-gl = ["dep:zigzag", "dep:egui", "dep:usvg"]

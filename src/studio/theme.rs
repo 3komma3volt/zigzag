@@ -4,8 +4,8 @@
 //! sections, segmented controls).
 
 use crate::icons::{self, Icon};
-use eframe::egui::{
-    self, Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Rect,
+use egui::{
+    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Rect,
     Response, Sense, Shadow, Stroke, TextStyle, Theme, Vec2, Visuals,
 };
 use std::sync::Arc;
@@ -291,7 +291,7 @@ pub fn install(ctx: &egui::Context) {
 /// The app's fonts and spacing on `ctx`, and nothing that reaches other
 /// contexts (for tests that measure text as the app draws it, which run
 /// beside tests that don't: their headings stay in the ordinary weight).
-pub(crate) fn install_look(ctx: &egui::Context) {
+pub fn install_look(ctx: &egui::Context) {
     let mut fonts = FontDefinitions::default();
     let mut heavy = false;
     if let Some((name, bytes, index)) = system_font() {
@@ -812,47 +812,6 @@ pub fn form_for(ui: &mut egui::Ui, id: &str, advanced: bool, add: impl FnOnce(&m
     form_with(ui, id, advanced, Some(right), add)
 }
 
-/// What a ticked checkbox opens, under it: its left edge is where the
-/// checkbox's words start.
-pub fn under_checkbox<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    let left = ui.spacing().icon_width + ui.spacing().icon_spacing;
-    egui::Frame::new()
-        .inner_margin(egui::Margin { left: left.round() as i8, ..Default::default() })
-        .show(ui, add)
-        .inner
-}
-
-/// A form in [`under_checkbox`]: its labels start at the left, level with
-/// the checkboxes round them. `depth` checkboxes in, its controls still
-/// start where the other forms' do, if its labels leave them the room.
-pub fn form_under(ui: &mut egui::Ui, id: &str, depth: u8, add: impl FnOnce(&mut Form)) {
-    let left = (ui.spacing().icon_width + ui.spacing().icon_spacing).round();
-    let label_w = LABEL_W - f32::from(depth) * left;
-    let right = ui.max_rect().right();
-    let cell_ids = ui.make_persistent_id(("form-cell-heights", id));
-    egui::Grid::new(id).num_columns(2).spacing([space::S, space::S]).min_col_width(label_w).show(ui, |ui| {
-        add(&mut Form {
-            ui,
-            tight: None,
-            left: Some(label_w),
-            all: true,
-            part: Part::Whole,
-            heading: None,
-            group: None,
-            mark: false,
-            left_out: 0,
-            placed: None,
-            was: Vec::new(),
-            in_hand: false,
-            shown: Vec::new(),
-            wrap_at: Some(right),
-            cells: Vec::new(),
-            last_label: egui::Id::unique("form-top"),
-            cell_ids,
-        });
-    });
-}
-
 /// What becomes of a panel's advanced rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Advanced {
@@ -1023,7 +982,6 @@ fn form_rows(
                 let mut f = Form {
                     ui,
                     tight: Some(label_w),
-                    left: None,
                     all: advanced,
                     part,
                     heading: None,
@@ -1052,7 +1010,6 @@ fn form_rows(
             let mut f = Form {
                 ui,
                 tight: None,
-                left: None,
                 all: advanced,
                     part,
                     heading: None,
@@ -1122,9 +1079,6 @@ pub struct Form<'a> {
     /// In a narrow panel, how wide the labels' column is: every row is one
     /// line, its label and its controls cut short to fit.
     tight: Option<f32>,
-    /// Its labels start at the left, in a column this wide at least (see
-    /// [`form_under`]).
-    left: Option<f32>,
     /// Every row shows (Advanced), not only the basic ones.
     all: bool,
     /// Which rows are being drawn.
@@ -1296,17 +1250,7 @@ impl Form<'_> {
                 ui.label_inputs_by(l.id, |ui| add(ui, l.id))
             });
         }
-        let left = self.left;
         let put_label = |ui: &mut egui::Ui| {
-            if let Some(w) = left {
-                let row = egui::Layout::left_to_right(egui::Align::Center);
-                return ui
-                    .allocate_ui_with_layout(Vec2::new(w, 22.0), row, |ui| {
-                        ui.set_min_height(22.0);
-                        ui.add(egui::Label::new(egui::RichText::new(label).color(p.secondary)).extend())
-                    })
-                    .inner;
-            }
             ui.allocate_ui_with_layout(
                 Vec2::new(LABEL_W, 22.0),
                 egui::Layout::right_to_left(egui::Align::Center),

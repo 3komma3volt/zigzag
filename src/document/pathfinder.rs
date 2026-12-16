@@ -1443,7 +1443,7 @@ mod tests {
     fn the_pathfinder_holds_on_the_example_badge() {
         pathfinder_holds_on(
             "badge",
-            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg")),
+            include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/badge.svg")),
         );
     }
 }

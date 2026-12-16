@@ -78,6 +78,9 @@ pub enum Fix {
     Turn,
     /// A bigger hoop of the document's machine, one the design fits.
     BiggerHoop,
+    /// A fill's holes too narrow to stay open, filled in: thread closes
+    /// them up anyway (see `Document::fill_small_holes`).
+    FillHoles,
     // The rest are choices: never made unasked ([`fixes_for`] offers them).
     /// The object made this much bigger, in percent of its size (130:
     /// 30% bigger), about its middle.
@@ -175,6 +178,7 @@ pub fn fix_for(issue: &Issue) -> Option<Fix> {
         _ if on_object && m.starts_with(SAID_HOLES) => Fix::ShortStitches,
         _ if m.starts_with(SAID_THICK) => Fix::RemoveOverlaps,
         _ if on_object && m.starts_with(SAID_JUMPS) => Fix::TrimBefore,
+        _ if on_object && m.starts_with(SAID_GAP) => Fix::FillHoles,
         _ if !on_object && m.starts_with(SAID_TOO_BIG) && m.ends_with(SAID_TURN_FITS) => Fix::Turn,
         _ if !on_object && m.starts_with(SAID_TOO_BIG) => Fix::BiggerHoop,
         _ if !on_object && m == SAID_OFF_CENTER => Fix::Center,
@@ -186,10 +190,32 @@ pub fn fix_for(issue: &Issue) -> Option<Fix> {
 }
 /// What says which issue `issue` is, to ignore it by (see
 /// `Settings::ignored`): its object's element, and what it's about without
-/// its numbers, so it stays ignored as the object changes size.
+/// its numbers, so it stays ignored as the object changes size. Worded as
+/// for one where it counts something, so it stays ignored as the count
+/// goes from one to more.
 pub fn issue_key(issue: &Issue, shapes: &[Shape]) -> String {
+    let what = one_wording(numbers_hashed(&brief(&issue.message)));
+    match issue.shape.and_then(|i| shapes.get(i)) {
+        Some(s) => format!("{}{}:{what}", s.id, if s.outline { "~" } else { "" }),
+        None => format!(":{what}"),
+    }
+}
+
+/// A key as [`issue_key`] makes it now, from one saved by an older
+/// version (worded as for more than one: "# stitches too short").
+pub fn issue_key_now(key: &str) -> std::borrow::Cow<'_, str> {
+    for (more, one) in wordings() {
+        if let Some(head) = key.strip_suffix(more.as_str()).filter(|h| h.ends_with(':')) {
+            return format!("{head}{one}").into();
+        }
+    }
+    key.into()
+}
+
+/// `text` with each number in it as one `#`, and no stop at its end.
+fn numbers_hashed(text: &str) -> String {
     let mut what = String::new();
-    for c in brief(&issue.message).chars() {
+    for c in text.chars() {
         if c.is_ascii_digit() || ((c == '.' || c == ',') && what.ends_with('#')) {
             if !what.ends_with('#') {
                 what.push('#');
@@ -198,11 +224,57 @@ pub fn issue_key(issue: &Issue, shapes: &[Shape]) -> String {
             what.push(c);
         }
     }
-    let what = what.trim_end_matches(['.', ',']);
-    match issue.shape.and_then(|i| shapes.get(i)) {
-        Some(s) => format!("{}{}:{what}", s.id, if s.outline { "~" } else { "" }),
-        None => format!(":{what}"),
+    what.trim_end_matches(['.', ',']).to_string()
+}
+
+/// Each sentence that counts something, briefly: as for more than one,
+/// and as for one (see [`numbers_hashed`]).
+fn wordings() -> &'static [(String, String)] {
+    static WORDINGS: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
+    WORDINGS.get_or_init(|| {
+        // (Each value as a number: brief, then hashed, as a message is.)
+        let key = |template: &str| {
+            let mut filled = String::new();
+            let mut rest = template;
+            while let Some(i) = rest.find('{') {
+                filled.push_str(&rest[..i]);
+                filled.push('2');
+                rest = rest[i..].find('}').map_or("", |e| &rest[i + e + 1..]);
+            }
+            filled.push_str(rest);
+            numbers_hashed(&brief(&filled))
+        };
+        crate::issue_text::ALL
+            .iter()
+            .filter_map(|s| Some((key(s.other?), key(s.one))))
+            .filter(|(more, one)| more != one)
+            .collect()
+    })
+}
+
+fn one_wording(what: String) -> String {
+    match wordings().iter().find(|(more, _)| *more == what) {
+        Some((_, one)) => one.clone(),
+        None => what,
     }
+}
+
+/// Whether `hole` (a ring inside another of its shape's) is too narrow to
+/// stay open, `across` units: its box's narrower side.
+fn narrow_hole(hole: &Polyline, across: f64) -> bool {
+    let b = ring_bounds(std::slice::from_ref(hole));
+    b.width().min(b.height()) < across
+}
+
+/// A fill's holes narrower than `across` units, as the "Gap under"
+/// warning finds them: each ring inside another of its rings (a hole cut
+/// in it, or a sliver where two of its outlines overlap) that's narrow.
+pub fn narrow_holes(rings: &[Polyline], rule: crate::geom::FillRule, across: f64) -> Vec<Polyline> {
+    satin::components(rings, rule)
+        .into_iter()
+        .flat_map(|c| c.into_iter().skip(1))
+        .filter(|hole| narrow_hole(hole, across))
+        .collect()
 }
 
 /// Where the issues are explained, one section each (see [`guide_for`]).
@@ -1359,10 +1431,29 @@ impl ThreadDensity {
             v as f64 / 10.
         };
         let mut over = Self::spots(over, |cell| value(cell) >= limit * WELL_OVER);
-        over.sort_unstable_by_key(|&((x, y), _)| std::cmp::Reverse(Self::prefer(x, y)));
+        // Most preferred first: `Reverse(prefer)`, as one ascending key.
+        Self::sort_cells(&mut over, true);
         over.into_iter()
             .map(|((x, y), at)| (self.center(x, y), value((x, y)), at))
             .collect()
+    }
+
+    /// Rows top to bottom, each left to right; `aligned_first` puts
+    /// [`Self::prefer`]'s aligned squares ahead of the rest. One sort, so the
+    /// web build carries one copy of the sorting code (each distinct key
+    /// is its own ~4.6 KB copy).
+    #[cfg_attr(target_arch = "wasm32", inline(never))]
+    fn sort_cells(cells: &mut [((i64, i64), Point)], aligned_first: bool) {
+        // Native builds can afford a separate key for the frequent row
+        // sort, keeping the alignment check out of its comparisons.
+        #[cfg(not(target_arch = "wasm32"))]
+        if !aligned_first {
+            cells.sort_unstable_by_key(|&((x, y), _)| (y, x));
+            return;
+        }
+        cells.sort_unstable_by_key(move |&((x, y), _)| {
+            (!(aligned_first && x % 4 == 3 && y % 4 == 3), y, x)
+        });
     }
 
     /// `cells` without those in spots smaller than [`LEAST_SPOT`], unless
@@ -1379,7 +1470,7 @@ impl ThreadDensity {
             }
             i
         }
-        cells.sort_unstable_by_key(|&((x, y), _)| (y, x));
+        Self::sort_cells(&mut cells, false);
         let mut of: Vec<usize> = (0..cells.len()).collect();
         // (The row above is passed through once, in step with this one.)
         let mut above = 0;
@@ -2007,6 +2098,11 @@ enum Facts {
     Fill {
         parts: usize,
         small_parts: usize,
+        /// Parts over [`PICTURE_PART`] smallest letters both ways.
+        big_parts: usize,
+        /// The most parts side by side in a row, as letters are (see
+        /// [`most_in_a_row`]).
+        in_a_row: usize,
         /// Center of the first hole narrower than the configured limit.
         narrow_gap: Option<P>,
     },
@@ -2109,7 +2205,7 @@ fn satin_widths(s: &Shape, opt: &PlanOptions) -> Option<(f64, f64, f64)> {
 /// too wide, and not too much of it too narrow. (Satin isn't suggested
 /// where it would have a warning of its own: changed to it and back, each
 /// said to use the other.)
-fn sews_as_satin(s: &Shape, opt: &PlanOptions) -> bool {
+pub fn sews_as_satin(s: &Shape, opt: &PlanOptions) -> bool {
     let settings = satin_facts_key(2, s, opt);
     let found = facts(&s.geometry, Some(settings), || {
         let mut satin = s.clone();
@@ -2363,6 +2459,8 @@ fn object_issues(
                 let Facts::Fill {
                     parts,
                     small_parts,
+                    big_parts,
+                    in_a_row,
                     narrow_gap,
                 } = facts(&s.geometry, Some(fill_facts_key(lim)), || {
                     let comps = satin::components(rings, *rule);
@@ -2379,16 +2477,28 @@ fn object_issues(
                             .iter()
                             .filter(|b| b.height() < lim.smallest_letters * 10.0)
                             .count(),
-                        narrow_gap: comps.iter().flat_map(|c| c.iter().skip(1)).find_map(|hole| {
-                            let hb = ring_bounds(std::slice::from_ref(hole));
-                            (hb.width().min(hb.height()) < lim.narrowest_gap * 10.0).then(|| hb.center())
-                        }),
+                        big_parts: letters
+                            .iter()
+                            .filter(|b| b.width().min(b.height()) > PICTURE_PART * lim.smallest_letters * 10.0)
+                            .count(),
+                        in_a_row: most_in_a_row(&letters, lim.smallest_letters * 10.0),
+                        narrow_gap: comps
+                            .iter()
+                            .flat_map(|c| c.iter().skip(1))
+                            .find(|hole| narrow_hole(hole, lim.narrowest_gap * 10.0))
+                            .map(|hole| ring_bounds(std::slice::from_ref(hole)).center()),
                     }
                 })
                 else {
                     continue;
                 };
-                if parts >= 3 && small_parts * 2 > parts {
+                // (Not where one of its parts is a shape far bigger than
+                // letters, both ways: a traced lip with crumbs round it
+                // is a picture. A joined-up word is long but short.)
+                // Nor where no three of them sit side by side in a row, as
+                // letters do: a traced highlight's spots and specks are
+                // scattered.
+                if parts >= 3 && small_parts * 2 > parts && big_parts == 0 && in_a_row >= 3 {
                     add(
                         Some(i),
                         None,
@@ -2488,6 +2598,37 @@ const NARROW_ALL: f64 = 0.8;
 /// For this share: wide in places, too thin to look right in others.
 const NARROW_PART: f64 = 0.25;
 
+/// The most of `parts` (their boxes) that follow one another in a row, as
+/// a line of letters does, found the way text lines are: each beside the
+/// last (starting past its middle), sharing at least half the height of
+/// the shorter, and no further from it than one and a half of the
+/// taller's height (a word space is under one), or `letter` (units), the
+/// height small lettering is under (dots and stops are small for their
+/// gaps). Text set round a curve still is, a pair at a time.
+fn most_in_a_row(parts: &[Bounds], letter: f64) -> usize {
+    // (No more than a page of text is looked at: it's letters long before.)
+    let mut boxes: Vec<&Bounds> = parts.iter().take(2_000).collect();
+    boxes.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+    let follows = |a: &Bounds, b: &Bounds| {
+        let shared = a.max.y.min(b.max.y) - a.min.y.max(b.min.y);
+        b.min.x >= a.center().x
+            && shared >= 0.5 * a.height().min(b.height())
+            && b.min.x - a.max.x <= (1.5 * a.height().max(b.height())).max(letter)
+    };
+    let mut most = vec![1usize; boxes.len()];
+    for i in 0..boxes.len() {
+        for j in 0..i {
+            if most[j] + 1 > most[i] && follows(boxes[j], boxes[i]) {
+                most[i] = most[j] + 1;
+            }
+        }
+    }
+    most.into_iter().max().unwrap_or(0)
+}
+/// A part of a fill this many times the smallest letters' height, across
+/// and up, is a shape of a picture, not a letter.
+const PICTURE_PART: f64 = 3.0;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2526,6 +2667,25 @@ mod tests {
             P::new(x + w, y + h),
             P::new(x, y + h),
         ]
+    }
+
+    /// An ignored issue stays ignored as its count goes from one to more,
+    /// and keys saved worded as for more still match.
+    #[test]
+    fn ignore_key_holds_from_one_to_more() {
+        let issue = |message: String| Issue { shape: None, level: Level::Warning, message, at: None };
+        let short = |n: usize| {
+            issue(say!(TOO_SHORT, n = n, limit = 0.3, worst = 0.1, x = 1.5, y = -2.0))
+        };
+        assert_eq!(issue_key(&short(1), &[]), issue_key(&short(3), &[]));
+        assert_eq!(issue_key(&short(1), &[]), ":# stitch too short");
+        let pieces = |n: usize| {
+            issue(say!(HARD_TO_TRIM, n = n, few = 3, limit = 1.0, worst = 0.5, x = 0, y = 0))
+        };
+        assert_eq!(issue_key(&pieces(1), &[]), issue_key(&pieces(4), &[]));
+        assert_eq!(issue_key_now("rect1:# stitches too short"), "rect1:# stitch too short");
+        assert_eq!(issue_key_now("rect1:# stitch too short"), "rect1:# stitch too short");
+        assert_eq!(issue_key_now(":Close to the hoop's edge"), ":Close to the hoop's edge");
     }
 
     #[test]
@@ -2704,6 +2864,41 @@ mod tests {
             i.iter().any(|x| x.message.contains("small lettering")),
             "{i:?}"
         );
+    }
+
+    /// A traced lip: one big shape and the crumbs round it, more of them
+    /// than of it. A picture, not small lettering.
+    #[test]
+    fn a_big_shape_with_crumbs_isnt_small_lettering() {
+        let mut lip = vec![rect(0.0, 0.0, 480.0, 500.0)];
+        lip.extend((0..4).map(|k| rect(500.0 + k as f64 * 20.0, 0.0, 10.0, 10.0)));
+        let traced = shape(Geometry::Fill { rings: lip, rule: FillRule::NonZero }, Kind::Fill);
+        let i = issues(&[traced], None);
+        assert!(!i.iter().any(|x| x.message.starts_with(SAID_SMALL_TYPE)), "{i:?}");
+    }
+
+    /// A traced highlight: a few spots and specks scattered over the
+    /// picture (these are a lip highlight's, mm), none three in a row.
+    #[test]
+    fn scattered_spots_arent_small_lettering() {
+        let spot = |x: f64, y: f64, w: f64, h: f64| rect(x * 10.0, y * 10.0, w * 10.0, h * 10.0);
+        let highlight = vec![spot(23.4, 39.2, 6.2, 3.6), spot(41.8, 26.2, 5.0, 2.6), spot(31.2, 42.0, 1.4, 1.8)];
+        let specks = vec![
+            spot(42.2, 26.2, 4.2, 1.2),
+            spot(44.8, 26.4, 2.2, 1.7),
+            spot(31.4, 42.2, 1.4, 1.6),
+            spot(24.2, 41.0, 2.2, 0.9),
+            spot(41.8, 27.4, 0.5, 1.2),
+        ];
+        for rings in [highlight, specks] {
+            let traced = shape(Geometry::Fill { rings, rule: FillRule::NonZero }, Kind::Fill);
+            let i = issues(&[traced], None);
+            assert!(!i.iter().any(|x| x.message.starts_with(SAID_SMALL_TYPE)), "{i:?}");
+        }
+        // Letters round a curve still are.
+        let arc: Vec<Polyline> = (0..6).map(|k| rect(k as f64 * 25.0, (k as f64 * 0.6).powi(2) * 5.0, 18.0, 30.0)).collect();
+        let curved = shape(Geometry::Fill { rings: arc, rule: FillRule::NonZero }, Kind::Fill);
+        assert!(issues(&[curved], None).iter().any(|x| x.message.starts_with(SAID_SMALL_TYPE)));
     }
 
     #[test]

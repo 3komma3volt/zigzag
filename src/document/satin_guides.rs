@@ -80,7 +80,7 @@ impl Document {
 
     /// A click follows the stitches under the pointer. The panel's plus
     /// uses the longest stretch without a line.
-    pub(crate) fn insert_satin_direction(
+    pub fn insert_satin_direction(
         &self,
         index: usize,
         guides: &SatinGuides,

@@ -5,6 +5,9 @@
 // window. `attach_console` gives a launch from a terminal its output back.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use zigzag_matte as matte;
+use zigzag_studio_ui::{canvas_input, icons, theme, units, widgets};
+
 mod about;
 mod account;
 mod agent;
@@ -21,7 +24,6 @@ mod backing;
 mod brush;
 mod build_tools;
 mod canvas;
-mod canvas_input;
 mod check_limits;
 mod capture;
 mod chrome;
@@ -51,7 +53,6 @@ mod glossary;
 mod gpu;
 mod guide;
 mod history;
-mod icons;
 mod instance;
 mod kits;
 mod lasso;
@@ -109,7 +110,6 @@ mod sync;
 mod tabs;
 mod taskbar;
 mod teach;
-mod theme;
 mod thread_match;
 mod threads;
 mod tool_options;
@@ -117,12 +117,10 @@ mod tools;
 mod touch;
 mod trace_ui;
 mod ui_scale;
-mod units;
 mod update;
 mod view_tools;
 mod issue_spot;
 mod zoom;
-mod widgets;
 mod wlan;
 
 /// Runs `cmd` without a console window of its own. ZigZag is a window app

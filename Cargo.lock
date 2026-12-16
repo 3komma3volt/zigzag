@@ -6305,25 +6305,17 @@ dependencies = [
 
 [[package]]
 name = "zigzag"
-version = "0.1.23"
+version = "0.1.24"
 dependencies = [
  "anyhow",
  "base64",
- "btleplug",
- "bzip2",
  "clap",
  "eframe",
- "egui-wgpu",
  "egui_kittest",
  "egui_system_font_provider",
  "epaint",
  "flate2",
- "futures",
  "gif",
- "i_overlay",
- "kurbo 0.13.1",
- "libdbus-sys",
- "miniz_oxide 0.8.9",
  "muda",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
@@ -6333,26 +6325,100 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "png",
- "pollster 1.0.3",
  "portable-pty",
  "resvg",
  "rfd",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tiny_http",
+ "ttf-parser",
+ "usvg",
+ "vectorcraft-trace",
+ "winresource",
+ "zigzag-cli",
+ "zigzag-core",
+ "zigzag-editor",
+ "zigzag-matte",
+ "zigzag-mcp",
+ "zigzag-studio-ui",
+]
+
+[[package]]
+name = "zigzag-cli"
+version = "0.1.24"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "tokio",
+ "zigzag-core",
+]
+
+[[package]]
+name = "zigzag-core"
+version = "0.1.24"
+dependencies = [
+ "anyhow",
+ "base64",
+ "btleplug",
+ "bzip2",
+ "futures",
+ "i_overlay",
+ "kurbo 0.13.1",
+ "libdbus-sys",
+ "miniz_oxide 0.8.9",
+ "resvg",
  "roxmltree 0.21.2",
  "serde",
  "serde_json",
- "sha2",
  "simplecss",
  "svgtypes 0.15.3",
- "sys-locale",
- "tiny_http",
  "tokio",
- "tract-linalg",
- "tract-onnx",
  "ttf-parser",
  "usvg",
  "uuid",
  "vectorcraft-trace",
- "winresource",
+]
+
+[[package]]
+name = "zigzag-editor"
+version = "0.1.24"
+dependencies = [
+ "anyhow",
+ "egui-wgpu",
+ "epaint",
+ "pollster 1.0.3",
+ "serde_json",
+ "zigzag-core",
+]
+
+[[package]]
+name = "zigzag-matte"
+version = "0.1.24"
+dependencies = [
+ "anyhow",
+ "sha2",
+ "tract-linalg",
+ "tract-onnx",
+ "vectorcraft-trace",
+ "zigzag-core",
+]
+
+[[package]]
+name = "zigzag-mcp"
+version = "0.1.24"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "zigzag-studio-ui"
+version = "0.1.24"
+dependencies = [
+ "egui",
+ "usvg",
+ "zigzag-editor",
 ]
 
 [[package]]

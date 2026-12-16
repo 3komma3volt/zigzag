@@ -1,24 +1,52 @@
-[package]
-name = "zigzag"
-version = "0.1.23"
+[workspace]
+members = ["crates/*"]
+# Run each member's tests with the usual cargo test [--features gui].
+default-members = [".", "crates/*"]
+exclude = ["vendor/vectorcraft-geom", "vendor/vectorcraft-trace", "wasm"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.24"
 edition = "2024"
 rust-version = "1.95"
-description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
 license = "Apache-2.0"
-build = "build.rs"
 
-[lib]
+[workspace.dependencies]
+zigzag-core = { path = "crates/core" }
+zigzag-editor = { path = "crates/editor" }
+anyhow = "1"
+base64 = "0.23.1"
+clap = { version = "4", features = ["derive"] }
+epaint = { version = "0.37", default-features = false }
+resvg = { version = "0.50", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0.154"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+ttf-parser = "0.25"
+usvg = "0.50"
+vectorcraft-trace = { path = "vendor/vectorcraft-trace" }
+winresource = "0.1"
+
+[package]
 name = "zigzag"
-path = "src/lib.rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
+autobins = false
 
+# Cargo installs the selected package's binaries. Keep the entry points
+# here and the implementations and their dependencies in separate crates.
 [[bin]]
 name = "zigzag"
-path = "src/main.rs"
+path = "crates/cli/main.rs"
+required-features = ["commands"]
 
-# stdio ↔ HTTP bridge to the studio's MCP server (for clients that launch a command).
 [[bin]]
 name = "zigzag-mcp"
-path = "src/mcp_bridge.rs"
+path = "crates/mcp/main.rs"
+required-features = ["commands"]
 
 # Visual editor (egui on wgpu or OpenGL). `cargo run --profile trial --features gui --bin zigzag-studio`
 [[bin]]
@@ -27,27 +55,23 @@ path = "src/studio/main.rs"
 required-features = ["gui-gl"]
 
 [dependencies]
-anyhow = "1"
-# Shapes and text the editor's tools draw over the canvas (egui's drawing
-# layer alone: no windows or widgets).
-epaint = { version = "0.37", optional = true, default-features = false }
-# Drawing those onto any wgpu surface (egui's own wgpu renderer, without
-# egui: see `editor::render`).
-egui-wgpu = { version = "0.37", optional = true }
-clap = { version = "4", features = ["derive"] }
-usvg = "0.50"
-svgtypes = "0.15"
-# Stylesheets, read as usvg reads them (the version it uses).
-simplecss = "0.2"
-# Glyph advances for the text caret (the version usvg itself uses).
-ttf-parser = "0.25"
+zigzag-core.workspace = true
+zigzag-cli = { path = "crates/cli", optional = true, default-features = false }
+zigzag-mcp = { path = "crates/mcp", optional = true }
+zigzag-editor = { workspace = true, optional = true }
+zigzag-studio-ui = { path = "crates/studio-ui", optional = true }
 
-# Bluetooth upload to the Brother Skitch (PP1). Optional so the core
-# pipeline builds anywhere without Bluetooth system libraries.
-btleplug = { version = "0.13", optional = true }
-futures = { version = "0.3", optional = true }
-tokio = { version = "1", optional = true, features = ["rt-multi-thread", "macros", "time"] }
-uuid = { version = "1", optional = true, features = ["v4"] }
+anyhow.workspace = true
+base64 = { workspace = true, optional = true }
+flate2 = { version = "1", optional = true }
+resvg = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+ttf-parser = { workspace = true, optional = true }
+usvg = { workspace = true, optional = true }
+vectorcraft-trace = { workspace = true, optional = true }
+# Saved foreground masks use one grayscale byte per pixel.
+png = { version = "0.18", optional = true }
 
 # Editor UI. The glow (OpenGL) renderer is always compiled in; the `wgpu`
 # feature (part of `gui`) adds eframe's wgpu renderer next to it.
@@ -60,39 +84,20 @@ eframe = { version = "0.37", optional = true, default-features = false, features
 # The system's preferred languages, for the language the studio starts in.
 sys-locale = { version = "0.3", optional = true }
 rfd = { version = "0.17", optional = true }
-i_overlay = { version = "9", default-features = false }
-roxmltree = { version = "0.21", default-features = false }
-# Unpacking a Coloreel CSE (a zip). Already here by way of the PNG reader.
-miniz_oxide = "0.8"
-flate2 = "1"
-resvg = { version = "0.50", default-features = false }
-# Saved foreground masks use one grayscale byte per pixel.
-png = { version = "0.18", optional = true }
-serde = { version = "1", optional = true, features = ["derive"] }
-serde_json = "1.0.154"
-base64 = "0.23.1"
-
-# Image Trace (PNG/JPEG/WebP/GIF logos → vector shapes), vendored from
-# VectorCraft. See vendor/README.md.
-vectorcraft-trace = { path = "vendor/vectorcraft-trace" }
-kurbo = "0.13"
-
 tiny_http = { version = "0.12", optional = true }
 # A pseudo console for signing Antigravity in on Windows (where there is
 # no `script` to give it a terminal).
 portable-pty = { version = "0.9", optional = true }
 # A lesson saved as a GIF (studio). Already here by way of the image reader.
 gif = { version = "0.14", optional = true }
-# Background removal (zigzag::matte): ONNX models run in Rust.
-tract-onnx = { version = "0.23", optional = true }
-sha2 = { version = "0.10", optional = true }
-# tract's matrix products on all the cores (it's one thread without):
-# a model runs several times as fast.
-tract-linalg = { version = "0.23", optional = true, features = ["multithread-mm"] }
-bzip2 = "0.6"
 
-# The macOS menu bar (studio). Elsewhere the menus are drawn in the window.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+zigzag-matte = { path = "crates/matte", optional = true, features = ["matte"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+# Studio uses Vision here. Only the explicit library feature needs tract.
+zigzag-matte = { path = "crates/matte", optional = true, features = ["catalog"] }
+# The macOS menu bar (studio). Elsewhere the menus are drawn in the window.
 muda = { version = "0.21", default-features = false }
 objc2 = { version = "0.6", optional = true }
 objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSApplication", "NSImage", "NSPasteboard"] }
@@ -103,29 +108,40 @@ objc2-core-media = { version = "0.3", optional = true, default-features = false,
 objc2-core-video = { version = "0.3", optional = true, default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn"] }
 objc2-core-foundation = { version = "0.3", optional = true, default-features = false, features = ["std"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Lets the native menu code be compile-checked on Linux (needs GTK 3 dev files).
+muda = { version = "0.21", optional = true }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource.workspace = true
+
+[dev-dependencies]
+clap.workspace = true
+epaint.workspace = true
+egui_kittest = "0.37"
+egui_system_font_provider = "0.37"
+
 [features]
-default = ["cse"]
-# Reading Coloreel's CSE files. On by default; the web build (wasm/)
-# leaves it out, as the XML and unzip code it needs is a fifth of that
-# module's size.
-cse = []
-# The editor (zigzag::editor): a document being edited, its selection,
-# undo and planning, with no window. (Not for the web build: it plans on
-# a thread of its own.)
-editor = ["dep:epaint"]
-# The editor's overlay drawn on wgpu, for a native app (see `editor::render`).
-render = ["editor", "dep:egui-wgpu"]
-# The studio, with both renderers: wgpu (Metal, Direct3D, Vulkan) and
-# OpenGL, chosen in Settings › General › Performance (see `gpu`).
+default = ["cse", "commands"]
+commands = ["dep:zigzag-cli", "dep:zigzag-mcp"]
+cse = ["zigzag-core/cse"]
+ble = ["zigzag-core/ble", "zigzag-cli?/ble"]
+editor = ["dep:zigzag-editor", "zigzag-editor/editor"]
+render = ["editor", "zigzag-editor/render"]
+matte = ["dep:zigzag-matte", "zigzag-matte/matte"]
+# The studio on OpenGL alone, or with both OpenGL and wgpu (gui).
 gui = ["gui-gl", "wgpu"]
-# The studio on OpenGL alone (smaller; no Renderer choice).
-gui-gl = ["editor", "matte", "dep:png", "dep:serde", "dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:portable-pty", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
-# A picture's subject found by a model run on this computer
-# (zigzag::matte): Trace Image's Remove Background.
-matte = ["dep:tract-onnx", "dep:tract-linalg", "dep:sha2"]
+gui-gl = [
+    "editor", "dep:zigzag-matte", "zigzag-core/gui-gl", "dep:zigzag-studio-ui", "zigzag-studio-ui/gui-gl",
+    "dep:base64", "dep:flate2", "dep:resvg", "dep:serde", "dep:serde_json",
+    "dep:ttf-parser", "dep:usvg", "dep:vectorcraft-trace", "dep:png", "dep:gif",
+    "dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:portable-pty",
+    "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation",
+    "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video",
+    "dep:objc2-core-foundation",
+]
 menu-check = ["gui", "dep:muda"]
 wgpu = ["gui-gl", "eframe/wgpu", "render"]
-ble = ["dep:btleplug", "dep:futures", "dep:tokio", "dep:uuid", "dep:libdbus-sys"]
 
 # Tracing is slow unoptimized; keep it fast in debug builds and tests.
 [profile.dev.package.vectorcraft-trace]
@@ -149,28 +165,17 @@ lto = false
 codegen-units = 16
 incremental = true
 
-# On Linux, btleplug talks to BlueZ over D-Bus; vendoring libdbus avoids
-# needing libdbus-1-dev installed to build.
-[target.'cfg(target_os = "linux")'.dependencies]
-libdbus-sys = { version = "0.2", optional = true, features = ["vendored"] }
-# Lets the native menu code be compile-checked on Linux (needs GTK 3 dev files).
-muda = { version = "0.21", optional = true }
+# Skip optimization for the Studio app so a small UI edit can reuse
+# most units. The engine, editor and shared controls stay optimized.
+[profile.trial.package.zigzag]
+opt-level = 0
+codegen-units = 256
+# Use the development link handler and leave the installed app registered.
+debug-assertions = true
 
-# Embeds the app icon and version metadata in every ZigZag .exe on Windows.
-# Reading src/machine/profiles.json into a table (build.rs).
-[build-dependencies]
-serde_json = "1.0.154"
-
-[target.'cfg(target_os = "windows")'.build-dependencies]
-winresource = "0.1"
-
-[dev-dependencies]
-egui_kittest = "0.37"
-# Waiting on wgpu's device in the overlay renderer's test.
-pollster = "1"
-# (The system's fonts in tests, as eframe's `system_fonts` gives the app:
-# Japanese, Chinese and Korean text is measured as it's drawn.)
-egui_system_font_provider = "0.37"
+# Find the bundled fonts in the checkout during development.
+[profile.trial.package.zigzag-core]
+debug-assertions = true
 
 # Dependencies optimized in debug builds and tests: they're built once, and
 # text layout, font loading and rendering run many times faster.

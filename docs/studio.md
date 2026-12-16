@@ -77,6 +77,10 @@ Laid out like Illustrator, styled like a Mac app.
 
 ## Images
 
+In **Trace Image → Shapes**, drag **Detail** left to smooth fine texture in posterized fills. Drag it right to follow the original edges more closely. At 100%, the tracer skips this extra smoothing. **Ignore specks** controls the size of isolated spots. Flat logos and thin-line tracing keep their original edge fitting.
+
+Expand **Adjust image** below **Ignore specks** in the right panel to change Hue, Saturation, and Brightness. In Photo mode, look above **Remove background**. A blue chevron on the collapsed section means adjustments are active. **Reset to Defaults** clears the adjustments, crop, and trace settings.
+
 - **Logos from images (Image Trace):** open, drop or place a PNG, JPEG, WebP, GIF, BMP or TIFF and the Trace Image window traces it into flat-color shapes, previewed on your hat's color. Choose how many colors (or Auto), the width, detail and the smallest speck to keep; remove the white background; snap every color to your Brother, Janome or own palette's threads; and sew thin lines as single lines. Flat logos trace exactly (edges placed to a fraction of a pixel, corners restored, circles and straight lines exact); photos are posterized. The command line traces too: `zigzag convert logo.png -o logo.pes`.
 - **Reference images:** File › Import Reference Image… puts a picture under the stitches to trace over, in the middle of the hoop and locked. It isn't sewn. Its row in Layers has its opacity (35% to start with: click it) and, with a right-click or a Compact row's ⋮, a menu to set that, hide it or unlock it, whether it's locked or not. Unlocked, it moves and scales like anything else. It's saved in your SVG file, and left out of shares and cloud uploads.
 

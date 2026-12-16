@@ -11,8 +11,8 @@ root=$repo/target/census
 # first time: delete it after installing fonts).
 build() {
   local log
-  log=$(cd "$repo" && cargo test --profile trial --lib --no-run 2>&1) || { echo "$log" >&2; exit 1; }
-  bin=$(echo "$log" | sed -n 's/.*Executable unittests src\/lib.rs (\(.*\))$/\1/p')
+  log=$(cd "$repo" && cargo test -p zigzag-core --features cse --profile trial --lib --no-run 2>&1) || { echo "$log" >&2; exit 1; }
+  bin=$(echo "$log" | sed -n 's/.*Executable unittests .*src\/core\.rs (\(.*\))$/\1/p')
   case "$bin" in /*) ;; *) bin=$repo/$bin ;; esac
   "$bin" --list >/dev/null 2>&1 || { echo "no runnable test binary: $bin" >&2; exit 1; }
   mkdir -p "$root"

@@ -203,7 +203,7 @@ mod tests {
         // A font of the repository's own (epaint's built-in ones may not
         // be compiled in).
         let mut fonts = FontDefinitions::empty();
-        let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/fredoka.ttf")).ok()?;
+        let data = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/fredoka.ttf")).ok()?;
         fonts.font_data.insert("f".into(), std::sync::Arc::new(epaint::text::FontData::from_owned(data)));
         fonts.families.insert(epaint::FontFamily::Proportional, vec!["f".into()]);
         let mut r = OverlayRenderer::new(&device, format, fonts);
@@ -310,7 +310,7 @@ mod tests {
             });
         }
         let mut fonts = FontDefinitions::empty();
-        let Ok(data) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/fonts/fredoka.ttf")) else {
+        let Ok(data) = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/fredoka.ttf")) else {
             return;
         };
         fonts.font_data.insert("f".into(), std::sync::Arc::new(epaint::text::FontData::from_owned(data)));

@@ -1,0 +1,24 @@
+[package]
+name = "zigzag-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../../src/editor_lib.rs"
+
+[dependencies]
+zigzag-core.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+epaint = { workspace = true, optional = true }
+egui-wgpu = { version = "0.37", optional = true }
+
+[features]
+editor = ["zigzag-core/editor", "dep:epaint"]
+render = ["editor", "dep:egui-wgpu"]
+
+[dev-dependencies]
+pollster = "1"

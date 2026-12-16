@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.1.24 — 2026-12-15
+
+A small update to 0.1.23. See [0.1.23](#0123--2026-12-15) for ZigZag
+Connect, Pattern Fill, rulers and guides, and the rest of that release.
+
+- **Trace Image** keeps the trace on screen after you crop. Zoom and
+  pan the preview, or expand **Adjust image** in the right panel to change
+  hue, saturation and brightness. Background settings open on their own.
+- **Trace Image › Detail** now also smooths traced colour areas: below
+  100, specks a pixel or two across join the colour around them.
+  Reopening a 0.1.23 trace with **Edit Trace** can give slightly
+  different shapes. One **Reset** at the bottom replaces the reset on
+  each row.
+- The Mac download is back to 83 MB, from 116 MB in 0.1.23. On a
+  Mac, **Trace Image › Remove Background** uses Apple's Vision (macOS 14
+  or later) and no longer offers the four downloadable models; Windows
+  and Linux keep them. The `zigzag` command line no longer carries the
+  model runner on any system. On macOS 11 to 13, Remove Background no
+  longer finds a photo's subject.
+- ZigZag speaks Ukrainian: choose **Українська** in **Settings › General
+  › Language**, or in the Windows installer. Thanks to Bohdan
+  ([@BogdanYaremak](https://github.com/simpsoka/zigzag/pull/120)), who
+  translated and checked it by hand.
+- Smart guide labels (anchor, center, path, align…) are shown in the
+  window's language.
+- **Issues**: ignore a single warning with **Ignore** under it. **Show
+  Ignored** in the panel's menu lists ignored warnings again, each with
+  **Restore**. **Hide All** is now **Ignore All**.
+- **Fix All** makes each fix once per object and only makes the fix
+  each issue names. It no longer grows, scales, shrinks or removes
+  objects, takes out stitches or turns on Connect by itself: those stay
+  choices under each issue. Satin is offered as a fix only where it
+  sews well.
+- **Issues › Gap under 1 mm** has a fix: **Fill Holes** fills in the
+  holes and slivers too narrow to stay open, which thread would close
+  up anyway, and Fix All makes it. Traced artwork, where neighbouring
+  outlines overlap, often has these.
+- An ignored warning stays ignored when its count goes from one to more
+  ("1 stitch too short" to "3 stitches too short").
+- **Ignore** and **Restore** wait while Fix All works, so they no longer
+  undo its fixes.
+- Moving a satin join now works on traced artwork with separate spots.
+- Scattered spots, such as a traced highlight, are no longer mistaken
+  for small lettering.
+- Hoop suggestions, and the hoop a machine file opens in, measure the
+  design as it's written to the machine file, so the app and the file
+  checker pick the same hoop.
+
 ## 0.1.23 — 2026-12-15
 
 ### ZigZag Connect

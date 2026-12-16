@@ -11,13 +11,7 @@ pub use zigzag::editor::stitches::{
 
 pub use zigzag::editor::view::View;
 
-/// Draw what a tool recorded over the canvas (see `zigzag::editor::overlay`).
-pub fn paint_overlay(painter: &egui::Painter, overlay: zigzag::editor::overlay::Overlay) {
-    let shapes = overlay.into_shapes(|text, size, color| {
-        painter.layout_no_wrap(text, egui::FontId::proportional(size), color)
-    });
-    painter.extend(shapes);
-}
+pub use zigzag_studio_ui::paint_overlay;
 
 /// The few colors of the window's look the tools draw in.
 pub fn look(ctx: &egui::Context) -> zigzag::editor::overlay::Look {

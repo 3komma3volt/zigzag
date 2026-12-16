@@ -57,7 +57,7 @@ From the repository root, choose the commands that fit your change.
 ```sh
 cargo test                                       # Core tests, skips the editor
 cargo test --features gui                        # Includes editor tests
-cargo run --release --features gui --bin zigzag-studio
+cargo run --profile trial --features gui --bin zigzag-studio
 ```
 
 To try Bluetooth upload to a Brother Skitch, use `--features gui,ble` in

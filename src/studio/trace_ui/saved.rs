@@ -136,7 +136,7 @@ impl TraceUi {
             edits: self.edits,
             chart,
             palette,
-            model: self.models.choice.map(|m| m.id.to_owned()),
+            model: self.models.explicit_model().map(str::to_owned),
             mask_method: raw.map(|_| self.models.mask_method().to_owned()),
             no_subject: matches!(raw, Some(None)),
             cleanup: self.cleanup,
@@ -303,6 +303,9 @@ impl Studio {
         t.edits = recipe.edits;
         t.set_crop(recipe.edits.crop);
         t.models = models::Models::new(recipe.model.as_deref());
+        if saved.mask.is_some() || recipe.no_subject {
+            t.models.restored_model = recipe.model;
+        }
         t.models.restored_method = recipe.mask_method.clone();
         t.cleanup = recipe.cleanup;
         if let Some(uri) = saved.mask {

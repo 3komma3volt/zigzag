@@ -545,7 +545,7 @@ impl Document {
 
     /// Like preview_transform_from, with the complete list of moving
     /// parts (including outlines) already resolved when the drag began.
-    pub(crate) fn preview_parts_from(
+    pub fn preview_parts_from(
         &mut self,
         base: &Document,
         parts: impl IntoIterator<Item = usize>,

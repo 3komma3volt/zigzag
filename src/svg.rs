@@ -244,7 +244,7 @@ pub fn bundled_font_dir() -> Option<std::path::PathBuf> {
     let mut places = vec![by_exe.join("../Resources/fonts"), by_exe.join("fonts")];
     // (Not in a release build: that would name the folder it was built in.)
     #[cfg(debug_assertions)]
-    places.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts"));
+    places.push(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts"));
     places.into_iter().find(|p| p.join("fonts.json").is_file())
 }
 

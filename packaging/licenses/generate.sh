@@ -5,7 +5,7 @@ set -eo pipefail
 cd "$(dirname "$0")/../.."
 # --offline: the licenses as the crates themselves state them; --fail: stop
 # rather than leave out a library whose license can't be read.
-cargo about generate --features gui,ble --offline --fail --format json \
+cargo about generate --workspace --features gui,ble --offline --fail --format json \
     --config packaging/licenses/about.toml \
     | python3 packaging/licenses/render.py > THIRD-PARTY-NOTICES.md
 # The fonts that come with the app (fonts/fonts.json and their licenses).

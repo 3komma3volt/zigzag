@@ -122,3 +122,22 @@ shops say; Western digits throughout. Person: "bạn", आप, আপনি.
 
 System Settings' names are macOS's own in Vietnamese and Hindi; macOS has
 no Bengali, so they stay English there.
+
+## Ukrainian
+
+Translated and checked by hand by Bohdan Yaremak (PR 120); strings added
+since were drafted by Claude in his words, for him or another speaker to
+check. Polite "ви", Ukrainian apostrophe (П’яльця), «лапки».
+
+| English | Українська |
+|---|---|
+| stitch / stitches | стібок / стібки |
+| fill / satin / run (stitch) | Заповнення / Сатин / Строчка |
+| satin (fabric) | атлас |
+| underlay | настил |
+| density | щільність |
+| jump stitch | протяжка |
+| hoop | п’яльця |
+| thread | нитка |
+| fabric | тканина |
+| sewing order | послідовність вишивання |

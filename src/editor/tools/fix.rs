@@ -40,6 +40,10 @@ const PIECES: &str = "remove short pieces";
 /// `Document::grow`), which `fix_with` makes itself.
 const GROW: &str = "grow outline";
 
+/// A step that isn't a tool call: a fill's holes too narrow to stay open,
+/// filled in (see `Document::fill_small_holes`), which `fix_with` makes.
+const FILL_HOLES: &str = "fill small holes";
+
 /// How bad the issues are: errors, then warnings.
 fn score(ed: &Editor) -> (usize, usize) {
     let n = |l: Level| ed.issues.iter().filter(|i| i.level == l).count();
@@ -156,8 +160,11 @@ impl Workspace {
                     // fill; never turned into Run, letters' outlines. A
                     // satin only made a line (a stroke) by its width: a
                     // filled shape's would be sewn round as Run.
+                    // (Any other shape only where satin would sew well: a
+                    // traced highlight's thin specks, told they look like
+                    // small lettering, would be ragged satin.)
                     let ok = match k {
-                        Kind::Satin => true,
+                        Kind::Satin => lettering || crate::checks::sews_as_satin(s, &ed.plan_options()),
                         Kind::Run => {
                             !lettering
                                 && (matches!(s.geometry, crate::svg::Geometry::Stroke { .. })
@@ -200,6 +207,15 @@ impl Workspace {
                             json!({ "tool": GROW, "arguments": { "object": i, "by_mm": add / 2.0 } }),
                         )),
                     }
+                }
+                (Fix::FillHoles, Some((i, s)))
+                    if matches!(s.geometry, crate::svg::Geometry::Fill { .. }) && doc.lettering(i).is_none() =>
+                {
+                    let mm = ed.limits.narrowest_gap;
+                    Some((
+                        format!("{}: its holes under {} mm filled in, which thread would close up", name(i), crate::params::fmt_num(mm)),
+                        json!({ "tool": FILL_HOLES, "arguments": { "object": i, "across_mm": mm } }),
+                    ))
                 }
                 (Fix::Remove, Some((i, _))) => Some((
                     format!("{}: removed from the design", name(i)),
@@ -373,6 +389,12 @@ impl Workspace {
                     let a = &one["arguments"];
                     let (i, d) = (a["object"].as_u64().unwrap_or(0) as usize, a["by_mm"].as_f64().unwrap_or(0.0) * 10.0);
                     Some(self.structural(ed, |doc| doc.grow(i, d)).is_err())
+                }
+                [one] if one["tool"] == FILL_HOLES => {
+                    let a = &one["arguments"];
+                    let i = a["object"].as_u64().unwrap_or(0) as usize;
+                    let across = a["across_mm"].as_f64().unwrap_or(0.0) * 10.0;
+                    Some(self.structural(ed, |doc| doc.fill_small_holes(i, across).map(drop)).is_err())
                 }
                 _ => None,
             };

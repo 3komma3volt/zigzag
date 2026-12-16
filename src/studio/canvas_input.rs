@@ -4,8 +4,8 @@
 pub use zigzag::editor::input::{Button, CanvasInput, Mods, PerButton};
 
 /// The canvas's pointer this frame, from its egui response.
-pub fn read(resp: &eframe::egui::Response, ctx: &eframe::egui::Context) -> CanvasInput {
-    use eframe::egui::PointerButton as Pb;
+pub fn read(resp: &egui::Response, ctx: &egui::Context) -> CanvasInput {
+    use egui::PointerButton as Pb;
     let egui_button = |b: Button| match b {
         Button::Primary => Pb::Primary,
         Button::Secondary => Pb::Secondary,
@@ -49,13 +49,13 @@ pub fn read(resp: &eframe::egui::Response, ctx: &eframe::egui::Context) -> Canva
             command: i.modifiers.command,
             ctrl: i.modifiers.ctrl,
         };
-        read.space_held = i.key_down(eframe::egui::Key::Space);
-        read.escape = i.key_pressed(eframe::egui::Key::Escape);
+        read.space_held = i.key_down(egui::Key::Space);
+        read.escape = i.key_pressed(egui::Key::Escape);
         read.scroll = i.smooth_scroll_delta;
         read.zoom = i.zoom_delta();
         for e in &i.events {
-            if let eframe::egui::Event::MouseWheel { unit, .. } = e {
-                read.wheel = Some(!matches!(unit, eframe::egui::MouseWheelUnit::Point));
+            if let egui::Event::MouseWheel { unit, .. } = e {
+                read.wheel = Some(!matches!(unit, egui::MouseWheelUnit::Point));
             }
         }
         read.time = i.time;

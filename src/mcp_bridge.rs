@@ -134,7 +134,7 @@ fn error_reply(line: &str, message: &str) -> Option<String> {
     }
 }
 
-fn main() {
+pub fn run() {
     let mut port: u16 = std::env::var("ZIGZAG_MCP_PORT")
         .or_else(|_| std::env::var("THREADLINE_MCP_PORT"))
         .ok()

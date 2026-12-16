@@ -10,8 +10,14 @@ import json
 import os
 import sys
 
-ME = "zigzag"
 LICENSE_FILES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT")
+
+
+# The ZigZag workspace crates share the repository license.
+def third_party(crate):
+    return crate["name"] != "zigzag" and not (
+        crate["name"].startswith("zigzag-") and not crate.get("source")
+    )
 
 
 def generic(text):
@@ -37,7 +43,7 @@ data = json.load(sys.stdin)
 sections = []  # (title, [crates], [(heading or None, text)])
 for lic in data["licenses"]:
     users = sorted(
-        (u["crate"] for u in lic["used_by"] if u["crate"]["name"] != ME),
+        (u["crate"] for u in lic["used_by"] if third_party(u["crate"])),
         key=lambda c: (c["name"], c["version"]),
     )
     if not users:
@@ -57,7 +63,7 @@ for lic in data["licenses"]:
 
 names = []
 for lic in data["licenses"]:
-    if lic["name"] not in names and any(u["crate"]["name"] != ME for u in lic["used_by"]):
+    if lic["name"] not in names and any(third_party(u["crate"]) for u in lic["used_by"]):
         names.append(lic["name"])
 out = [
     "# Third-party notices",

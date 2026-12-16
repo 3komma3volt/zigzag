@@ -363,7 +363,7 @@ pub struct DockUi {
     /// issues: the steps of going through them.
     pub issue_steps: Option<(u64, usize, Vec<usize>)>,
     /// The issues hidden in this design listed too, under the rest (the
-    /// Issues menu's Show Hidden).
+    /// Issues menu's Show Ignored).
     pub show_hidden: bool,
     /// Fixes tried on an issue that changed nothing: not offered again.
     /// Those being counted off the window's thread, for a plan and that
@@ -5855,16 +5855,24 @@ impl Studio {
         let p = pal_ui(ui);
         let hidden = if self.dock_ui.show_hidden { self.ed.ignored.clone() } else { Vec::new() };
         if self.ed.issues.is_empty() && hidden.is_empty() {
+            let mut show = false;
             egui::Frame::new().inner_margin(ISSUE_PAD).show(ui, |ui| {
-                caption(
-                    ui,
-                    if self.ed.ignored.is_empty() {
-                        tr("No problems found.").to_string()
-                    } else {
-                        trn!("No problems found ({n} hidden).", "No problems found ({n} hidden).", n = self.ed.ignored.len())
-                    },
-                );
+                if self.ed.ignored.is_empty() {
+                    caption(ui, tr("No problems found."));
+                } else {
+                    // (Where the ignored ones went, and the way back to them.)
+                    ui.horizontal_wrapped(|ui| {
+                        caption(ui, trn!("No problems found ({n} ignored).", "No problems found ({n} ignored).", n = self.ed.ignored.len()));
+                        show = ui
+                            .link(egui::RichText::new(tr("Show")).size(11.5))
+                            .on_hover_text(tr("List the issues ignored in this design too, greyed, each with Restore"))
+                            .clicked();
+                    });
+                }
             });
+            if show {
+                self.dock_ui.show_hidden = true;
+            }
             return;
         }
         let mut pick = None;
@@ -5872,9 +5880,10 @@ impl Studio {
         let mut guide: Option<&'static str> = None;
         let mut act: Option<(usize, crate::issue_spot::IssueAct)> = None;
         // (Those hidden, when they're shown: after the rest, greyed, each
-        // with Unhide in place of its fixes.)
+        // with Restore in place of its fixes.)
         let listed = self.ed.issues.len();
         let mut unhide = None;
+        let mut hide = None;
         let mut rows = self.ed.issues.clone();
         rows.extend(hidden);
         let can_ask = self.can_ask_agent(ui.ctx());
@@ -5987,21 +5996,29 @@ impl Studio {
                                         if is_hidden {
                                             ui.add_space(6.0);
                                             ui.spacing_mut().button_padding = Vec2::new(9.0, 2.0);
-                                            if crate::issue_spot::pill(ui, tr("Unhide"), 11.5, p.text, p.hover, true).on_hover_text(tr("List this issue again")).clicked() {
+                                            if crate::issue_spot::pill(ui, tr("Restore"), 11.5, p.text, p.hover, !busy).on_hover_text(tr("List this issue again")).clicked() {
                                                 unhide = Some(k);
                                             }
                                         }
-                                        if !fixes.is_empty() {
+                                        // Each way of fixing it, then Ignore,
+                                        // for one it's fine as it is.
+                                        if !is_hidden {
                                             ui.add_space(6.0);
                                             ui.horizontal_wrapped(|ui| {
                                                 ui.spacing_mut().item_spacing = Vec2::new(theme::space::S, theme::space::XS);
                                                 ui.spacing_mut().button_padding = Vec2::new(9.0, 2.0);
                                                 for (n, (fix, what)) in fixes.iter().enumerate() {
-                                                    let main = n == 0;
+                                                    let main = n == 0 && crate::issue_spot::automatic_fix(issue, &fixes).is_some();
                                                     let (fg, fill) = if main { (Color32::WHITE, p.accent) } else { (p.text, p.hover) };
                                                     if crate::issue_spot::pill(ui, &crate::issue_spot::fix_label(*fix), 11.5, fg, fill, !busy).on_hover_text(what).clicked() {
                                                         act = Some((k, IssueAct::Fix(*fix)));
                                                     }
+                                                }
+                                                if crate::issue_spot::pill(ui, tr("Ignore"), 11.5, p.secondary, p.hover, !busy)
+                                                    .on_hover_text(tr("Ignore this issue, in this design: Fix Issues and agents leave it alone"))
+                                                    .clicked()
+                                                {
+                                                    hide = Some(k);
                                                 }
                                             });
                                         }
@@ -6031,7 +6048,11 @@ impl Studio {
             self.open_settings(crate::settings::Section::Checks);
         }
         if let Some(k) = unhide {
-            self.ed.ignore_issues(std::slice::from_ref(&rows[k]), false);
+            self.restore_issues(std::slice::from_ref(&rows[k]));
+            return;
+        }
+        if let Some(k) = hide {
+            self.ignore_issues(std::slice::from_ref(&rows[k]));
             return;
         }
         if let Some(page) = guide {

@@ -428,17 +428,9 @@ pub const HOOPS: [(&str, &str, f64, f64); 10] = [
 
 /// The hoop for a design `size` mm (width, height) as it sits: the
 /// smallest of `hoops` it fits, else the largest. `None` if there are none.
-pub fn hoop_to_fit(hoops: &[(f64, f64)], (w, h): (f64, f64)) -> Option<(f64, f64)> {
-    // (A stitch file's coordinates are whole 0.1 mm: a design as wide
-    // as the hoop fits it.)
-    let fits = |&&(hw, hh): &&(f64, f64)| w <= hw + 0.05 && h <= hh + 0.05;
+pub fn hoop_to_fit(hoops: &[(f64, f64)], size: (f64, f64)) -> Option<(f64, f64)> {
     let area = |a: &&(f64, f64), b: &&(f64, f64)| (a.0 * a.1).total_cmp(&(b.0 * b.1));
-    hoops
-        .iter()
-        .filter(fits)
-        .min_by(area)
-        .or_else(|| hoops.iter().max_by(area))
-        .copied()
+    profile::smallest_hoop_fitting(hoops, size, false).or_else(|| hoops.iter().max_by(area).copied())
 }
 
 #[cfg(test)]

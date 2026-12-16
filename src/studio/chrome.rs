@@ -847,22 +847,28 @@ impl Studio {
                                                     auto_fix = true;
                                                 }
                                                 ui.separator();
-                                                if ui.add_enabled(n > 0, egui::Button::new(tr("Hide All"))).on_hover_text(tr("Hide every issue listed, in this design: Fix Issues and agents leave them alone")).clicked() {
+                                                if ui.add_enabled(n > 0 && self.dock_ui.auto_fixing.is_none(), egui::Button::new(tr("Ignore All"))).on_hover_text(tr("Ignore every issue listed, in this design: Fix Issues and agents leave them alone")).clicked() {
                                                     ignore_all = true;
                                                 }
-                                                if ignored_n > 0 {
-                                                    let mut on = self.dock_ui.show_hidden;
+                                                // (Always here, so it's clear where
+                                                // ignored issues go; off with none.
+                                                // Its box at the right, the words
+                                                // in line with the other items'.)
+                                                {
+                                                    let mut on = self.dock_ui.show_hidden && ignored_n > 0;
+                                                    let label = tr!("Show Ignored ({n})", n = ignored_n);
                                                     if ui
-                                                        .checkbox(&mut on, tr!("Show Hidden ({n})", n = ignored_n))
-                                                        .on_hover_text(tr("List the issues hidden in this design too, greyed, each with Unhide"))
-                                                        .changed()
+                                                        .add_enabled_ui(ignored_n > 0, |ui| crate::dock::menu_toggle(ui, &mut on, &label))
+                                                        .inner
+                                                        .on_hover_text(tr("List the issues ignored in this design too, greyed, each with Restore"))
+                                                        .clicked()
                                                     {
                                                         self.dock_ui.show_hidden = on;
                                                     }
                                                 }
                                                 if ignored_n > 0
                                                     && ui
-                                                        .button(trn!("Unhide {n} Issue", "Unhide {n} Issues", n = ignored_n))
+                                                        .add_enabled(self.dock_ui.auto_fixing.is_none(), egui::Button::new(trn!("Restore {n} Issue", "Restore {n} Issues", n = ignored_n)))
                                                         .clicked()
                                                 {
                                                     list_all = true;
@@ -959,11 +965,11 @@ impl Studio {
         }
         if ignore_all {
             let all = self.ed.issues.clone();
-            self.ed.ignore_issues(&all, true);
+            self.ignore_issues(&all);
         }
         if list_all {
             let all = self.ed.ignored.clone();
-            self.ed.ignore_issues(&all, false);
+            self.restore_issues(&all);
         }
         if to_checks {
             egui::Popup::close_id(ui.ctx(), popup_id);

@@ -13,7 +13,7 @@
 use super::read::{StitchFile, read_stitch_file};
 use super::{ExportOptions, Lock, LockStyle, plan, write_format_with};
 use crate::design::{Block, Design, Run};
-use crate::geom::{P, Polyline};
+use crate::geom::{Bounds, P, Polyline};
 use anyhow::Result;
 
 /// Stitches shorter than this (units, tenths of a mm) are taken out: the
@@ -67,6 +67,7 @@ pub struct Checked {
     pub lock: Lock,
     pub fixes: Vec<Fix>,
     pub before: Stats,
+    /// Dimensions on the machine's 0.1 mm export grid.
     pub after: Stats,
     /// What's still worth fixing, which needs the design rather than its
     /// stitches.
@@ -98,7 +99,7 @@ pub fn check_design(original: Design, mut notes: Vec<String>, ext: &str) -> Chec
         notes.push("It has no stitches in it.".into());
     }
     let (fixed, fixes) = fix_design(&original, writes_trims(ext));
-    let after = stats(&fixed);
+    let after = export_stats(&fixed);
     let remaining = remaining(&fixed);
     let (hoop, machines) = fits(&after);
     Checked {
@@ -260,7 +261,7 @@ impl Checked {
         let mut c = self.clone();
         if writes_trims(ext) != writes_trims(&self.format) {
             let (fixed, fixes) = fix_design(&self.original, writes_trims(ext));
-            c.after = stats(&fixed);
+            c.after = export_stats(&fixed);
             c.remaining = remaining(&fixed);
             (c.hoop, c.machines) = fits(&c.after);
             c.fixed = fixed;
@@ -313,6 +314,21 @@ pub fn design_of(f: &StitchFile) -> Design {
 }
 
 pub fn stats(d: &Design) -> Stats {
+    stats_in(d, d.bounds())
+}
+
+// The writer rounds each position independently. Two designs of the
+// same width can therefore need different hoops after export.
+fn export_stats(d: &Design) -> Stats {
+    let mut b = d.bounds();
+    if !b.is_empty() {
+        b.min = super::machine_point(b.min);
+        b.max = super::machine_point(b.max);
+    }
+    stats_in(d, b)
+}
+
+fn stats_in(d: &Design, b: Bounds) -> Stats {
     let runs = || d.blocks.iter().flat_map(|b| b.runs.iter().skip(1));
     let mut colors: Vec<[u8; 3]> = Vec::new();
     for b in &d.blocks {
@@ -320,16 +336,14 @@ pub fn stats(d: &Design) -> Stats {
             colors.push(b.color);
         }
     }
-    let b = d.bounds();
-    let (w, h) = if b.is_empty() { (0.0, 0.0) } else { (b.width() / 10.0, b.height() / 10.0) };
     Stats {
         stitches: d.blocks.iter().flat_map(|b| &b.runs).map(|r| r.pts.len()).sum(),
         colors: colors.len(),
         color_changes: d.blocks.len().saturating_sub(1),
         trims: runs().filter(|r| r.trim_before).count(),
         jumps: runs().filter(|r| !r.trim_before).count(),
-        width_mm: w,
-        height_mm: h,
+        width_mm: b.width() / 10.0,
+        height_mm: b.height() / 10.0,
     }
 }
 
@@ -559,21 +573,22 @@ fn remaining(d: &Design) -> Vec<String> {
 }
 
 /// The smallest common hoop the design fits (either way round), and the
-/// machines ZigZag knows with a hoop it fits.
-fn fits(s: &Stats) -> (Option<(f64, f64)>, Vec<String>) {
+/// machines ZigZag knows with a hoop it fits: by the rule the app picks a
+/// file's hoop by ([`smallest_hoop_fitting`]).
+///
+/// [`smallest_hoop_fitting`]: crate::machine::profile::smallest_hoop_fitting
+pub fn fits(s: &Stats) -> (Option<(f64, f64)>, Vec<String>) {
+    use crate::machine::profile::{builtin_hoops, smallest_hoop_fitting};
     if s.stitches == 0 {
         return (None, Vec::new());
     }
-    let fit = |h: (f64, f64)| {
-        (s.width_mm <= h.0 && s.height_mm <= h.1) || (s.width_mm <= h.1 && s.height_mm <= h.0)
-    };
-    let profiles = crate::machine::profile::builtin_hoops();
-    let mut hoops: Vec<(f64, f64)> = profiles.iter().flat_map(|&(_, hs)| hs.iter().copied()).collect();
-    hoops.sort_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)));
-    let hoop = hoops.into_iter().find(|&h| fit(h));
+    let size = (s.width_mm, s.height_mm);
+    let profiles = builtin_hoops();
+    let hoops: Vec<(f64, f64)> = profiles.iter().flat_map(|&(_, hs)| hs.iter().copied()).collect();
+    let hoop = smallest_hoop_fitting(&hoops, size, true);
     let machines = profiles
         .iter()
-        .filter(|&&(_, hs)| hs.iter().any(|&h| fit(h)))
+        .filter(|&&(_, hs)| smallest_hoop_fitting(hs, size, true).is_some())
         .map(|&(name, _)| name.to_string())
         .collect();
     (hoop, machines)
@@ -587,6 +602,21 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 mod tests {
     use super::*;
     use crate::formats::write_format;
+
+    /// A file just opened is measured as the checker measures it, so a
+    /// VP3 100.04 mm wide goes in the 100 mm hoop both ways.
+    #[test]
+    fn a_file_opened_is_measured_on_the_export_grid() {
+        use crate::geom::{Bounds, P};
+        use crate::machine::profile::smallest_hoop_fitting;
+        let mut b = Bounds::empty();
+        b.add(P::new(-500.2, -300.0));
+        b.add(P::new(500.2, 300.0));
+        let size = crate::formats::size_on_grid_mm(b);
+        assert_eq!(size, (100.0, 60.0));
+        assert_eq!(smallest_hoop_fitting(&[(100.0, 100.0), (130.0, 180.0)], size, false), Some((100.0, 100.0)));
+        assert_eq!(crate::formats::size_on_grid_mm(Bounds::empty()), (0.0, 0.0));
+    }
 
     fn run(pts: &[(f64, f64)], trim: bool) -> Run {
         Run {
@@ -811,6 +841,73 @@ mod tests {
         let (dw, dh) = (c.after.width_mm, c.after.height_mm);
         assert!((dw <= w && dh <= h) || (dw <= h && dh <= w), "{dw}×{dh} in {w}×{h}");
         assert!(!c.machines.is_empty());
+    }
+
+    #[test]
+    fn hoop_fits_exported_block_positions() {
+        // VP3 stores each color's starting position to 0.001 mm. These
+        // columns span 100.04 mm, then 100.1 mm on the export grid.
+        let column = |x, color| Block {
+            color,
+            runs: vec![Run {
+                // Existing ties keep the checker from adding any new points.
+                pts: [-400, -396]
+                    .into_iter()
+                    .chain((0..=40).map(|i| i * 20 - 400))
+                    .chain([396, 400])
+                    .map(|y| P::new(x, y as f64))
+                    .collect(),
+                trim_before: false,
+            }],
+        };
+        for (left, right, width) in [(-499.6, 500.8, 100.1), (-500.2, 500.2, 100.0)] {
+            let original = Design {
+                blocks: vec![column(left, [0; 3]), column(right, [234, 23, 23])],
+                ..Default::default()
+            };
+            let c = check_design(original, Vec::new(), "vp3");
+            let written = check(&c.write("vp3").unwrap(), "vp3").unwrap();
+            assert!((c.before.width_mm - 100.04).abs() < 1e-6);
+            assert_eq!(c.after.width_mm, width);
+            assert_eq!(c.hoop == Some((100.0, 100.0)), width == 100.0);
+            assert_eq!(c.hoop, written.hoop);
+            assert_eq!(c.machines, written.machines);
+            assert_eq!(c.for_format("jef").after.width_mm, width);
+        }
+    }
+
+    #[test]
+    fn a_design_of_about_130_by_200_gets_no_bigger_hoop_than_it_needs() {
+        // Issue 119's Pavot.dst: 127.4 × 183.6 mm, too long for 5×7 in
+        // (130 × 180). The checker said 140 × 200.
+        let frame = |w: f64, h: f64| {
+            // A frame of 2 mm stitches, in the file's 0.1 mm units.
+            let (w, h) = (w * 10.0, h * 10.0);
+            let pts: Polyline = (0..=400)
+                .map(|i| {
+                    let t = (i % 100) as f64 / 100.0;
+                    match i / 100 {
+                        0 => P::new(w * t, 0.0),
+                        1 => P::new(w, h * t),
+                        2 => P::new(w * (1.0 - t), h),
+                        3 => P::new(0.0, h * (1.0 - t)),
+                        _ => P::new(0.0, 0.0),
+                    }
+                })
+                .collect();
+            let block = super::super::read::StitchBlock { color: [0; 3], runs: vec![pts], trims: vec![false], ..Default::default() };
+            StitchFile { name: "frame".into(), blocks: vec![block], notes: Vec::new(), incomplete: false, opened: false }
+        };
+        for (w, h) in [(127.4, 183.6), (183.6, 127.4), (130.0, 200.0), (200.0, 130.0)] {
+            let c = check(&check_file(frame(w, h), "dst").write("dst").unwrap(), "dst").unwrap();
+            let (hw, hh) = c.hoop.expect("fits a hoop");
+            assert_eq!(hw * hh, 130.0 * 200.0, "{w}×{h} mm ({}×{}) got {hw}×{hh}", c.after.width_mm, c.after.height_mm);
+            assert!(c.machines.iter().any(|m| m.contains("EU7")), "{:?}", c.machines);
+        }
+        // A hair too long for 130 × 200: the next one up.
+        let c = check(&check_file(frame(130.0, 200.3), "dst").write("dst").unwrap(), "dst").unwrap();
+        let (hw, hh) = c.hoop.unwrap();
+        assert!(hw * hh > 130.0 * 200.0 && hw.min(hh) >= 130.0 && hw.max(hh) >= 200.3, "{hw}×{hh}");
     }
 
     #[test]

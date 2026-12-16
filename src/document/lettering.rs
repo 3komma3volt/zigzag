@@ -2351,7 +2351,7 @@ mod tests {
     fn bench_typing() {
         let mut d = Document::open(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/examples/badge.svg"
+            "/../../examples/badge.svg"
         )))
         .unwrap();
         let i = d

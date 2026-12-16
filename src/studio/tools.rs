@@ -866,7 +866,7 @@ pub fn tool_specs() -> Value {
                     "palette_reach": { "type": "number", "description": "How different a color may look from a palette thread and still become it (CIEDE2000: 2 barely visible, 10 a shade off, 20 clearly different). Default 10." },
                     "lines": { "type": "boolean", "description": "Trace thin lines as single lines (run/satin) instead of thin fills. Default false." },
                     "line_width_mm": { "type": "number", "description": "With lines: the widest line traced as a line. Default 1.5." },
-                    "detail": { "type": "number", "description": "0–100, how closely outlines follow the pixels. Default 60." },
+                    "detail": { "type": "number", "description": "0–100, how closely outlines follow the pixels. Lower values also smooth fine texture in posterized fills when lines is off. Default 60." },
                     "speckle_mm": { "type": "number", "description": "Drop areas smaller than this across. Default 0.5." },
                     "replace": { "type": "boolean", "description": "Start a new document with only the trace, keeping the document settings (fabric, hoop, machine, preview color). Default false." }
                 },

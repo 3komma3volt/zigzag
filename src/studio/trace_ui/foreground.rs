@@ -40,7 +40,13 @@ fn rembg(image: &Image) -> Result<Vec<u8>> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context("Install rembg with CPU and CLI support and add it to PATH")?;
+        // (On a Mac, Vision finds the subject from macOS 14; rembg is
+        // only there for someone who set it up before then.)
+        .context(if cfg!(target_os = "macos") {
+            "Finding a picture's subject needs macOS 14 or later"
+        } else {
+            "Install rembg with CPU and CLI support and add it to PATH"
+        })?;
     let written = child.stdin.take().unwrap().write_all(&image.png());
     let output = child.wait_with_output()?;
     ensure!(

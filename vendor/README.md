@@ -13,6 +13,10 @@ dual-licensed MIT OR Apache-2.0 (license files in each folder).
 What differs from upstream:
 
 - The manifests: concrete versions instead of workspace inheritance.
+- In `vectorcraft-trace/src`, ZigZag adds `TraceParams::region_width`
+  in `params.rs` and calls `smooth::regions` from `pipeline.rs` before
+  speck removal. This lets Detail smooth shared colour boundaries at
+  sewing scale. The filter defaults to off.
 - `vectorcraft-trace/src/raster.rs` decodes and encodes with the `image`
   crate, as ZigZag does everywhere else. Upstream moved to its own
   `craft-image-codecs` (a git dependency on `storytold/craft-libs`, which
@@ -27,7 +31,7 @@ What differs from upstream:
   tests (`tests/prop_geom.rs`) are left out.
 
 To update: copy `crates/trace/src`, `crates/trace/tests/*.rs` and
-`crates/geom/src` from a newer commit, put the three things above back,
+`crates/geom/src` from a newer commit, put the changes above back,
 and update the hash. Upstream's own tests can be run on the result from a
 copy of the two folders outside this workspace (`cargo test --release` in
 `vectorcraft-trace`): 376 unit and 11 boundary tests at this commit.

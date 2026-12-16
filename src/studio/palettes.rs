@@ -146,14 +146,7 @@ fn hex(c: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2])
 }
 
-pub fn parse_hex(s: &str) -> Option<[u8; 3]> {
-    let h = s.trim().trim_start_matches('#');
-    if h.len() != 6 || !h.chars().all(|c| c.is_ascii_hexdigit()) {
-        return None;
-    }
-    let v = |k: usize| u8::from_str_radix(&h[k..k + 2], 16).ok();
-    Some([v(0)?, v(2)?, v(4)?])
-}
+pub use crate::widgets::parse_hex;
 
 impl Palettes {
     /// Your palettes from last time; saved from now on.

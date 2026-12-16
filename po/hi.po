@@ -583,15 +583,15 @@ msgstr "टेक्स्ट में बदलें"
 msgid "View"
 msgstr "व्यू"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "ज़ूम इन"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "ज़ूम आउट"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "पूरा दिखाएँ"
 
@@ -2832,6 +2832,38 @@ msgstr[1] "{n} लेयर"
 msgid "Moved {what} in the sewing order."
 msgstr "{what} का सिलाई क्रम बदला गया।"
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "एंकर"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "सेंटर"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "इंटरसेक्शन"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "पाथ"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "अलाइन"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "हॉरिज़ॉन्टल"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "वर्टिकल"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "गाइड"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "एक छोटी ड्रॉइंग (लाइन) और वे शेप चुनें जिन्हें उससे भरना है।"
@@ -2934,7 +2966,7 @@ msgstr "रनिंग स्टिच की लाइन बनाई गई�
 msgid "Brush style"
 msgstr "ब्रश शैली"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "चौड़ाई"
 
@@ -5151,27 +5183,27 @@ msgstr "सभी अपने आप ठीक करें"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "हर समस्या का पहला उपाय (नीला वाला) लागू करें। एक ही अनडू में वापस; जिस उपाय से फ़ायदा न हो वह वापस ले लिया जाता है"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "सब अनदेखा करें"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "इस डिज़ाइन में सूची की सभी समस्याएँ अनदेखी करें: “समस्याएँ ठीक करें” और एजेंट उन्हें नहीं छेड़ते"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "अनदेखी दिखाएँ ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "सभी छिपाएँ"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "इस डिज़ाइन में अनदेखी समस्याएँ भी धूसर रंग में दिखाएँ, हर एक के साथ ‘वापस लाएँ’"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "इस डिज़ाइन में सूची की सभी समस्याएँ छिपाएँ: “समस्याएँ ठीक करें” और एजेंट उन्हें नहीं छेड़ते"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "छिपी हुई दिखाएँ ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "इस डिज़ाइन में छिपाई गई समस्याएँ भी सूची में दिखाएँ: धूसर रंग में, हर एक के साथ “वापस दिखाएँ” बटन"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "{n} समस्या वापस दिखाएँ"
-msgstr[1] "{n} समस्याएँ वापस दिखाएँ"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "{n} समस्या वापस लाएँ"
+msgstr[1] "{n} समस्याएँ वापस लाएँ"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5325,7 +5357,7 @@ msgstr "दूसरा रैंडम रूप"
 msgid "Drag the corners."
 msgstr "कोनों को ड्रैग करें।"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "रीसेट करें"
 
@@ -5608,11 +5640,11 @@ msgstr "सभी को {palette} से मिलाएँ"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "डिज़ाइन का हर रंग इस पैलेट के सबसे करीबी रंग में बदलें"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "फैलाएँ"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "समेटें"
 
@@ -5687,6 +5719,10 @@ msgstr "{thread} · स्टॉप"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "पहले से चुने गए क्रम में सिलता है।"
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "सभी छिपाएँ"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5947,10 +5983,10 @@ msgid "No problems found."
 msgstr "कोई समस्या नहीं मिली।"
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "कोई समस्या नहीं मिली ({n} छिपी है)।"
-msgstr[1] "कोई समस्या नहीं मिली ({n} छिपी हैं)।"
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "कोई समस्या नहीं मिली ({n} अनदेखी)।"
+msgstr[1] "कोई समस्या नहीं मिली ({n} अनदेखी)।"
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5985,12 +6021,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "कैनवस पर दिखाएँ: गड़बड़ वाली जगह चमकती है, बाकी हल्का हो जाता है"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "वापस दिखाएँ"
+msgid "Restore"
+msgstr "वापस लाएँ"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "यह समस्या फिर से सूची में दिखाएँ"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "अनदेखा करें"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "इस डिज़ाइन में यह समस्या अनदेखी करें: “समस्याएँ ठीक करें” और एजेंट इसे नहीं छेड़ते"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6993,6 +7037,10 @@ msgstr "घुमाएँ"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "बड़ा हूप"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "छेद भरें"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -9067,7 +9115,7 @@ msgstr "मशीन का नाम"
 msgid "Rename {name}"
 msgstr "{name} का नाम बदलें"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "हो गया"
 
@@ -11427,12 +11475,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "पहले भरे हिस्से, फिर आउटलाइन, फिर बॉर्डर; हर धागा एक बार में और उसके टुकड़े एक ऑब्जेक्ट: धागा कम बदलता है और ट्रिम कम होते हैं। बंद होने पर: ट्रेस किया हर टुकड़ा अलग ऑब्जेक्ट, ट्रेस के क्रम में: सबसे ज़्यादा डिटेल, पर धागा बदलना और ट्रिम ज़्यादा।"
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "पूरी फ़ोटो पर लाइनों में चलता एक ही धागा: गहरी जगह चौड़ा, हल्की जगह एक पतली लाइन। इसका साइज़ या स्टिच पैनल में ये सेटिंग बदलें तो यह फिर से बनता है।"
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "कोई अलग बैकग्राउंड नहीं मिला। पूरी तस्वीर रखी गई है।"
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "पूरी फ़ोटो पर लाइनों में चलता एक ही धागा: गहरी जगह चौड़ा, हल्की जगह एक पतली लाइन। इसका साइज़ या स्टिच पैनल में ये सेटिंग बदलें तो यह फिर से बनता है।"
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11458,10 +11506,6 @@ msgstr "अलग हिस्से रखें"
 msgid "Smallest"
 msgstr "सबसे छोटा"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "सबसे छोटा हिस्सा"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "सीमा"
@@ -11471,12 +11515,16 @@ msgid "Colors"
 msgstr "रंग"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "अधिकतम"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "छोटे धब्बे छोड़ें"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "अधिकतम"
+msgid "Adjust image"
+msgstr "चित्र समायोजित करें"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11491,8 +11539,12 @@ msgid "Brightness"
 msgstr "चमक"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "चित्र संपादित करें"
+msgid "Cancel crop"
+msgstr "क्रॉप रद्द करें"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "क्रॉप लागू करें"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11570,10 +11622,6 @@ msgstr "स्याही के चित्र की तरह मोटी 
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "हर किनारे पर एक साफ़ रेखा और कम धब्बे। रनिंग स्टिच के लिए उपयुक्त।"
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "डिटेल के अनुसार रीसेट करें"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "बैकग्राउंड नहीं हटाया जा सका: {error}"
@@ -11643,8 +11691,8 @@ msgid "Tracing…"
 msgstr "ट्रेस हो रहा है…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "बॉक्स या उसके हैंडल खींचें, फिर “हो गया” चुनें।"
+msgid "Drag the box or its handles."
+msgstr "बॉक्स या उसके हैंडल खींचें।"
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11657,6 +11705,10 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} बार धागा बदलना"
 msgstr[1] "{n} बार धागा बदलना"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "व्यू खिसकाने के लिए ड्रैग करें"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

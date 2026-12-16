@@ -302,7 +302,7 @@ impl Editor {
         let left = !self.in_scope(i) && self.exit_isolation();
         let pick = if !direct
             && let Some(g) = self.click_group(i)
-            && !self.doc.traces.contains(&g)
+            && !self.doc.is_trace_group(&g)
         {
             let mut run = self.group_run(&g, i);
             run.retain(|&j| self.free(j));
@@ -338,7 +338,7 @@ impl Editor {
             self.exit_isolation();
         }
         let g = self.click_group(i)?;
-        if self.doc.traces.contains(&g) { return None; }
+        if self.doc.is_trace_group(&g) { return None; }
         self.isolated.push(g.clone());
         Some(g)
     }

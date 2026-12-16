@@ -1255,6 +1255,42 @@ impl Document {
         self.set_path(i, &path)
     }
 
+    /// Fill in shape `index`'s holes narrower than `across` units (see
+    /// [`crate::checks::narrow_holes`]: what the Issues "Gap under"
+    /// warning finds), which thread closes up when sewn anyway: a hole cut
+    /// in it, or a sliver where two of its outlines overlap. Its outline
+    /// is otherwise kept as it is. How many were filled; an error when
+    /// there were none.
+    pub fn fill_small_holes(&mut self, index: usize, across: f64) -> Result<usize> {
+        let Some(uid) = self.shapes.get(index).map(|s| s.uid) else {
+            bail!("no such object");
+        };
+        if self.lettering(index).is_some() {
+            bail!("text's letters are its font's");
+        }
+        self.sync()?;
+        let Some(i) = self.shapes.iter().position(|s| s.uid == uid) else {
+            bail!("no such object");
+        };
+        let Geometry::Fill { rings, rule } = &self.shapes[i].geometry else {
+            bail!("only a filled shape has holes");
+        };
+        let holes = crate::checks::narrow_holes(rings, *rule, across);
+        if holes.is_empty() {
+            bail!("no holes that small");
+        }
+        // (The shape, and each hole as a solid over it.)
+        let mut parts: Vec<(Vec<Polyline>, FillRule)> = vec![(rings.clone(), *rule)];
+        parts.extend(holes.iter().map(|h| (vec![h.clone()], FillRule::NonZero)));
+        let rings = boolean::normalize(&boolean::union(&parts), FillRule::EvenOdd);
+        let path = bezier::from_rings(&rings, RESULT_TOL);
+        if path.is_empty() {
+            bail!("nothing left after filling holes");
+        }
+        self.set_path(i, &path)?;
+        Ok(holes.len())
+    }
+
     /// Illustrator's Offset Path: a new filled shape `d` units outside each
     /// object (inside, if negative), behind it. Returns the new indices.
     pub fn offset_path(&mut self, indices: &[usize], d: f64) -> Result<Vec<usize>> {
@@ -2288,6 +2324,33 @@ mod tests {
             }
         }
         b
+    }
+
+    /// A hole too narrow to stay open is filled in; a wider one stays, and
+    /// so does the outline round them. Nothing that small: nothing done.
+    #[test]
+    fn small_holes_are_filled_and_wide_ones_kept() {
+        // (A 20 mm square, a 0.5 mm hole and a 4 mm one, both cut out by
+        // even-odd; and a speck inside the narrow hole.)
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20">
+          <path id="card" fill="#c00" fill-rule="evenodd"
+            d="M0 0H20V20H0Z M3 3H3.5V3.5H3Z M10 10H14V14H10Z M3.2 3.2H3.3V3.3H3.2Z"/>
+        </svg>"##;
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        let holes = |d: &Document| match &d.shapes[0].geometry {
+            Geometry::Fill { rings, rule } => boolean::parts(rings, *rule).iter().map(|p| p.len() - 1).sum::<usize>(),
+            _ => unreachable!(),
+        };
+        assert_eq!(holes(&d), 2);
+        let before = bounds(&d, 0);
+        assert!(d.fill_small_holes(0, 10.0).unwrap() >= 1);
+        assert_eq!(holes(&d), 1, "the 4 mm hole stays");
+        let after = bounds(&d, 0);
+        assert!((before.width() - after.width()).abs() < 0.5 && (before.height() - after.height()).abs() < 0.5);
+        assert!(d.fill_small_holes(0, 10.0).is_err(), "none left that small");
+        // (Kept on saving and reopening.)
+        let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        assert_eq!(holes(&again), 1);
     }
 
     #[test]
@@ -3649,7 +3712,7 @@ mod tests {
     #[test]
     fn the_example_designs_come_back_the_same_with_outlines_on_everything() {
         for name in ["badge", "groups", "lettering", "bench-grid"] {
-            let path = format!("{}/examples/{name}.svg", env!("CARGO_MANIFEST_DIR"));
+            let path = format!("{}/../../examples/{name}.svg", env!("CARGO_MANIFEST_DIR"));
             outlines_hold_on(name, &std::fs::read_to_string(&path).unwrap());
         }
     }

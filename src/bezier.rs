@@ -52,7 +52,7 @@ pub struct SubPath {
 }
 
 impl SubPath {
-    pub(crate) fn min_anchors(&self) -> usize {
+    pub fn min_anchors(&self) -> usize {
         if self.closed { 3 } else { 2 }
     }
 

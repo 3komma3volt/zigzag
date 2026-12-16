@@ -292,6 +292,20 @@ pub fn parse_list(v: &Value) -> Vec<Profile> {
     out
 }
 
+/// The smallest of `hoops` (mm, width × height) a design `size` mm fits:
+/// as it sits, or with `turn`, either way round (a file can be turned on
+/// the machine). `None` if it fits none. The rule both the app's hoop for
+/// a file opened and the file checker's suggestion go by.
+pub fn smallest_hoop_fitting(hoops: &[(f64, f64)], (w, h): (f64, f64), turn: bool) -> Option<(f64, f64)> {
+    // Allow for floating-point conversion to mm, even for fractional hoops.
+    let sits = |(hw, hh): (f64, f64), (w, h): (f64, f64)| w <= hw + 1e-6 && h <= hh + 1e-6;
+    hoops
+        .iter()
+        .copied()
+        .filter(|&hoop| sits(hoop, (w, h)) || (turn && sits(hoop, (h, w))))
+        .min_by(|a, b| (a.0 * a.1).total_cmp(&(b.0 * b.1)))
+}
+
 /// The built-in machines' names and hoops (mm): a table `build.rs` makes
 /// of `profiles.json`, for what only asks which hoop a design fits (the
 /// file checker, which in the WebAssembly engine then carries neither
@@ -372,6 +386,16 @@ mod tests {
             tested,
             ["brother-skitch", "brother-innov-is-f580", "brother-bp1530l"]
         );
+    }
+
+    #[test]
+    fn a_hoop_allows_only_floating_point_roundoff() {
+        let hoops = [(100.0, 100.0)];
+        assert_eq!(
+            smallest_hoop_fitting(&hoops, (100.0 + 1e-12, 80.0), false),
+            Some(hoops[0])
+        );
+        assert_eq!(smallest_hoop_fitting(&hoops, (100.04, 80.0), true), None);
     }
 
     #[test]

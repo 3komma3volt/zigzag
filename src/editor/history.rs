@@ -248,7 +248,7 @@ impl Editor {
         // Reuse the existing snapshot check. Idle frames never walk the
         // shapes a second time to enforce live-trace restrictions.
         let mut changed_this_frame = !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m));
-        if changed_this_frame && !self.doc.traces.is_empty() && self.doc.rev() == self.stable.rev() {
+        if changed_this_frame && self.doc.has_traces() && self.doc.rev() == self.stable.rev() {
             for (i, old) in self.stable.shapes.iter().enumerate() {
                 if old.photo.is_none()
                     && self.stable.trace_id(i).is_some()

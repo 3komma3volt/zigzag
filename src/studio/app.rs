@@ -1059,7 +1059,9 @@ impl Studio {
         if b.is_empty() {
             return;
         }
-        if let Some(hoop) = self.ws.hoop_for_size((b.width() / 10.0, b.height() / 10.0)) {
+        // (Measured as the file checker does: a VP3's 0.001 mm positions
+        // 100.04 mm apart sew 100.0 mm apart, and fit the 100 mm hoop.)
+        if let Some(hoop) = self.ws.hoop_for_size(zigzag::formats::size_on_grid_mm(b)) {
             self.ed.doc.settings.hoop = hoop;
             self.ed.stable.settings.hoop = hoop;
         }
@@ -2830,6 +2832,9 @@ impl Studio {
             || self.dock_ui.flyout.is_some())
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
+            if self.trace.as_mut().is_some_and(crate::trace_ui::TraceUi::cancel_crop) {
+                return;
+            }
             self.close_picker();
             self.layout.offset_dialog = None;
             // Cancel any preview.

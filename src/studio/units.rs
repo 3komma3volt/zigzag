@@ -10,7 +10,6 @@
 //! decimal comma reads as a point does (`2,5` is 2.5), as it's typed
 //! where that's how numbers are written.
 
-use eframe::egui;
 use std::ops::RangeInclusive;
 
 pub use zigzag::editor::units::*;

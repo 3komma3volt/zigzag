@@ -583,15 +583,15 @@ msgstr "Chuyển thành chữ"
 msgid "View"
 msgstr "Xem"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom In"
 msgstr "Phóng to"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Zoom Out"
 msgstr "Thu nhỏ"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Vừa cửa sổ"
 
@@ -2815,6 +2815,38 @@ msgstr[0] "{n} lớp"
 msgid "Moved {what} in the sewing order."
 msgstr "Đã chuyển {what} trong thứ tự thêu."
 
+#: src/editor/snap.rs
+msgid "anchor"
+msgstr "điểm neo"
+
+#: src/editor/snap.rs
+msgid "center"
+msgstr "tâm"
+
+#: src/editor/snap.rs
+msgid "intersect"
+msgstr "giao điểm"
+
+#: src/editor/snap.rs
+msgid "path"
+msgstr "đường nét"
+
+#: src/editor/snap.rs
+msgid "align"
+msgstr "căn"
+
+#: src/editor/snap.rs
+msgid "horizontal"
+msgstr "ngang"
+
+#: src/editor/snap.rs
+msgid "vertical"
+msgstr "dọc"
+
+#: src/editor/snap.rs
+msgid "guide"
+msgstr "đường gióng"
+
 #: src/editor/tools/agent.rs
 msgid "Select a small drawing (a line) and the shapes to fill with it."
 msgstr "Chọn một hình vẽ nhỏ (một đường nét) và các hình cần phủ bằng nó."
@@ -2916,7 +2948,7 @@ msgstr "Đã vẽ một nét mũi chạy."
 msgid "Brush style"
 msgstr "Kiểu cọ"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "Rộng"
 
@@ -5084,26 +5116,26 @@ msgstr "Tự sửa tất cả"
 msgid "Make every issue's first fix, the one in blue. One undo step; a fix that doesn't help is taken back"
 msgstr "Áp cách sửa đầu tiên của mỗi lỗi, cách có màu xanh. Hoàn tác bằng một bước; cách sửa không có tác dụng sẽ được hoàn lại"
 
+#: src/studio/chrome.rs
+msgid "Ignore All"
+msgstr "Bỏ qua tất cả"
+
+#: src/studio/chrome.rs
+msgid "Ignore every issue listed, in this design: Fix Issues and agents leave them alone"
+msgstr "Bỏ qua mọi lỗi đang liệt kê, trong mẫu này: Sửa lỗi và trợ lý sẽ không đụng đến chúng"
+
+#: src/studio/chrome.rs
+msgid "Show Ignored ({n})"
+msgstr "Hiện lỗi đã bỏ qua ({n})"
+
 #: src/studio/chrome.rs src/studio/dock.rs
-msgid "Hide All"
-msgstr "Ẩn tất cả"
+msgid "List the issues ignored in this design too, greyed, each with Restore"
+msgstr "Liệt kê cả các lỗi đã bỏ qua trong mẫu này, màu xám, mỗi lỗi có Khôi phục"
 
 #: src/studio/chrome.rs
-msgid "Hide every issue listed, in this design: Fix Issues and agents leave them alone"
-msgstr "Ẩn mọi lỗi đang liệt kê, trong mẫu này: Sửa lỗi và trợ lý sẽ bỏ qua chúng"
-
-#: src/studio/chrome.rs
-msgid "Show Hidden ({n})"
-msgstr "Hiện lỗi đã ẩn ({n})"
-
-#: src/studio/chrome.rs
-msgid "List the issues hidden in this design too, greyed, each with Unhide"
-msgstr "Liệt kê cả các lỗi đã ẩn trong mẫu này, màu xám, mỗi lỗi có nút Bỏ ẩn"
-
-#: src/studio/chrome.rs
-msgid "Unhide {n} Issue"
-msgid_plural "Unhide {n} Issues"
-msgstr[0] "Bỏ ẩn {n} lỗi"
+msgid "Restore {n} Issue"
+msgid_plural "Restore {n} Issues"
+msgstr[0] "Khôi phục {n} lỗi"
 
 #: src/studio/chrome.rs
 msgid "Checks Settings…"
@@ -5257,7 +5289,7 @@ msgstr "Một cách xếp ngẫu nhiên khác"
 msgid "Drag the corners."
 msgstr "Kéo các góc."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
 msgid "Reset"
 msgstr "Đặt lại"
 
@@ -5537,11 +5569,11 @@ msgstr "Khớp tất cả với {palette}"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "Đổi mọi màu trong mẫu sang màu gần nhất trong bảng màu này"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Expand"
 msgstr "Mở rộng"
 
-#: src/studio/dock.rs src/studio/theme.rs
+#: src/studio/dock.rs src/studio/theme.rs src/studio/trace_ui/controls.rs
 msgid "Collapse"
 msgstr "Thu gọn"
 
@@ -5616,6 +5648,10 @@ msgstr "{thread} · dừng"
 #: src/studio/dock.rs
 msgid "Already sewn in the order selected."
 msgstr "Đã thêu đúng thứ tự chọn rồi."
+
+#: src/studio/dock.rs
+msgid "Hide All"
+msgstr "Ẩn tất cả"
 
 #: src/studio/dock.rs
 msgid "Back 1 Color"
@@ -5871,9 +5907,9 @@ msgid "No problems found."
 msgstr "Không có lỗi."
 
 #: src/studio/dock.rs
-msgid "No problems found ({n} hidden)."
-msgid_plural "No problems found ({n} hidden)."
-msgstr[0] "Không có lỗi ({n} đã ẩn)."
+msgid "No problems found ({n} ignored)."
+msgid_plural "No problems found ({n} ignored)."
+msgstr[0] "Không thấy lỗi nào ({n} đã bỏ qua)."
 
 #: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
@@ -5908,12 +5944,20 @@ msgid "Show it on the canvas: what's wrong lit up, the rest faded back"
 msgstr "Hiện trên vùng vẽ: chỗ lỗi sáng lên, phần còn lại mờ đi"
 
 #: src/studio/dock.rs
-msgid "Unhide"
-msgstr "Bỏ ẩn"
+msgid "Restore"
+msgstr "Khôi phục"
 
 #: src/studio/dock.rs
 msgid "List this issue again"
 msgstr "Liệt kê lại lỗi này"
+
+#: src/studio/dock.rs
+msgid "Ignore"
+msgstr "Bỏ qua"
+
+#: src/studio/dock.rs
+msgid "Ignore this issue, in this design: Fix Issues and agents leave it alone"
+msgstr "Bỏ qua lỗi này, trong mẫu này: Sửa lỗi và trợ lý sẽ không đụng đến nó"
 
 #: src/studio/dock.rs
 msgid "Issue: {name}"
@@ -6909,6 +6953,10 @@ msgstr "Xoay"
 #: src/studio/issue_spot.rs
 msgid "Bigger Hoop"
 msgstr "Khung lớn hơn"
+
+#: src/studio/issue_spot.rs
+msgid "Fill Holes"
+msgstr "Lấp lỗ"
 
 #: src/studio/issue_spot.rs
 msgid "{n}% Bigger"
@@ -8947,7 +8995,7 @@ msgstr "Tên máy"
 msgid "Rename {name}"
 msgstr "Đổi tên {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "Xong"
 
@@ -11292,12 +11340,12 @@ msgid "Areas first, then outlines, then the border, each thread in one go and it
 msgstr "Mảng trước, rồi đường nét, rồi viền ngoài, mỗi màu chỉ một lượt và các mảnh của nó là một đối tượng: bớt thay chỉ và cắt chỉ. Tắt: mỗi mảnh dò được là một đối tượng riêng, theo thứ tự dò: chi tiết nhất, nhưng thay chỉ và cắt chỉ nhiều hơn."
 
 #: src/studio/trace_ui/controls.rs
-msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
-msgstr "Một màu chỉ chạy thành hàng qua ảnh: rộng ở chỗ tối, một đường đơn ở chỗ sáng. Đổi kích thước hoặc chỉnh trong bảng Mũi thì ảnh được tạo mũi lại."
-
-#: src/studio/trace_ui/controls.rs
 msgid "No separate background found. The whole picture is kept."
 msgstr "Không tìm thấy nền riêng. Toàn bộ ảnh được giữ lại."
+
+#: src/studio/trace_ui/controls.rs
+msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
+msgstr "Một màu chỉ chạy thành hàng qua ảnh: rộng ở chỗ tối, một đường đơn ở chỗ sáng. Đổi kích thước hoặc chỉnh trong bảng Mũi thì ảnh được tạo mũi lại."
 
 #: src/studio/trace_ui/controls.rs
 msgid "Mask"
@@ -11323,10 +11371,6 @@ msgstr "Giữ các phần rời"
 msgid "Smallest"
 msgstr "Nhỏ nhất"
 
-#: src/studio/trace_ui/controls.rs
-msgid "Smallest part"
-msgstr "Phần nhỏ nhất"
-
 #: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Threshold"
 msgstr "Ngưỡng"
@@ -11336,12 +11380,16 @@ msgid "Colors"
 msgstr "Màu"
 
 #: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "Tối đa"
+
+#: src/studio/trace_ui/controls.rs
 msgid "Ignore specks"
 msgstr "Bỏ đốm"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Up to"
-msgstr "Tối đa"
+msgid "Adjust image"
+msgstr "Điều chỉnh ảnh"
 
 #: src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Hue"
@@ -11356,8 +11404,12 @@ msgid "Brightness"
 msgstr "Độ sáng"
 
 #: src/studio/trace_ui/controls.rs
-msgid "Edit image"
-msgstr "Chỉnh sửa ảnh"
+msgid "Cancel crop"
+msgstr "Hủy cắt"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Apply crop"
+msgstr "Áp dụng vùng cắt"
 
 #: src/studio/trace_ui/lines.rs
 msgid "Method"
@@ -11435,10 +11487,6 @@ msgstr "Nét đậm và các vùng tối nhất được tô như tranh mực."
 msgid "One clean line along each edge, with few specks. Suits a running stitch."
 msgstr "Mỗi cạnh có một nét rõ, ít đốm. Phù hợp với mũi chạy."
 
-#: src/studio/trace_ui/lines.rs
-msgid "Back to what Detail sets"
-msgstr "Đặt lại theo mức Chi tiết"
-
 #: src/studio/trace_ui/models.rs
 msgid "Couldn't remove the background: {error}"
 msgstr "Không thể bỏ nền: {error}"
@@ -11508,8 +11556,8 @@ msgid "Tracing…"
 msgstr "Đang dò nét…"
 
 #: src/studio/trace_ui.rs
-msgid "Drag the box or its handles, then choose Done."
-msgstr "Kéo khung hoặc các tay nắm, rồi chọn Xong."
+msgid "Drag the box or its handles."
+msgstr "Kéo khung hoặc các tay nắm."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -11520,6 +11568,10 @@ msgstr[0] "{n} hình"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} lần thay chỉ"
+
+#: src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "Kéo để di chuyển vùng xem"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

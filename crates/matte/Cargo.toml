@@ -1,0 +1,28 @@
+[package]
+name = "zigzag-matte"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+path = "../../src/studio/matte.rs"
+
+[dependencies]
+anyhow.workspace = true
+sha2 = { version = "0.10", optional = true }
+
+# ONNX inference is optional so Studio on macOS can use Vision alone.
+tract-onnx = { version = "0.23", optional = true }
+# tract's matrix products on all the cores (it's one thread without):
+# a model runs several times as fast.
+tract-linalg = { version = "0.23", optional = true, features = ["multithread-mm"] }
+zigzag = { package = "zigzag-core", path = "../core", optional = true }
+
+[features]
+catalog = ["dep:sha2"]
+matte = ["catalog", "dep:tract-onnx", "dep:tract-linalg", "dep:zigzag"]
+
+[dev-dependencies]
+vectorcraft-trace.workspace = true

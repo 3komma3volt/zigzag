@@ -270,6 +270,7 @@ fn trace_paths(img: &Raster, params: &TraceParams, max_anchors: usize, steps: &(
         gradients.extend(found.into_iter().map(Some));
     }
     drop(grays);
+    smooth::regions(&mut q, w, params.region_width);
     // Noise clears specks, not the regions of a rare colour Automatic kept on purpose.
     let keep: Vec<bool> = q.palette.iter().map(|c| rare.contains(c)).collect();
     // A speck far from the color around it joins the color beside it nearest its own pixels.
