@@ -200,6 +200,10 @@ mod tests {
         for m in ["flat logo", "posterized"] {
             add(None, m, None, "src/trace.rs");
         }
+        for p in zigzag::document::patterns::STARTERS.iter() {
+            add(None, &p.name, None, "src/document/patterns.rs");
+            add(None, &p.folder, None, "src/document/patterns.rs");
+        }
         for k in crate::widgets::ALL_KINDS {
             add(None, crate::widgets::kind_name(k), None, "src/studio/widgets.rs");
         }
@@ -212,6 +216,9 @@ mod tests {
                 add(None, f.label, None, "src/limits.rs");
                 add(None, f.help, None, "src/limits.rs");
             }
+        }
+        for s in zigzag::issue_text::ALL {
+            add(None, s.one, s.other, "src/issue_text.rs");
         }
         for k in zigzag::distort::Kind::ALL {
             add(None, crate::distort::label(k), None, "src/studio/distort.rs");
@@ -630,6 +637,9 @@ mod tests {
                 files: BTreeSet::new(),
             };
             write_entry(&mut out, &[], &m, &e.strs, "#~ ");
+        }
+        if out.ends_with("\n\n") {
+            out.pop();
         }
         out
     }

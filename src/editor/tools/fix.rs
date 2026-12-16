@@ -146,6 +146,9 @@ impl Workspace {
                 // (An object whose needle points were moved by hand would
                 // lose them: those are the person's to change.)
                 (_, Some((_, s))) if s.stitches.is_some() || s.params.locked() => None,
+                // (A live trace's paths are its trace's: they change when
+                // it's traced again, or once it's converted.)
+                (_, Some((i, s))) if !whole && s.photo.is_none() && doc.trace_id(i).is_some() => None,
                 (Fix::Kind(k), Some((i, s))) => {
                     let lettering = doc.lettering(i).is_some()
                         || crate::document::has_type_tokens(&s.id);

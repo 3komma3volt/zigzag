@@ -21,7 +21,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Convert an SVG (or a PNG, JPEG, WebP, GIF, BMP or TIFF logo, traced first). Output format comes from each file extension:
+    /// Convert an SVG, a machine file or a PNG, JPEG, WebP, GIF, BMP or TIFF logo (traced first). Output format comes from each file extension:
     /// .pes .dst .exp .jef .vp3 .pec .pen (Skitch stream), .svg or .png (stitch preview), .html (worksheet).
     Convert {
         input: PathBuf,
@@ -48,7 +48,7 @@ enum Cmd {
         #[arg(long)]
         objects: bool,
         /// Place another file in the design, as File › Place does: a
-        /// machine file (PES, PEC, DST, EXP, JEF, VP3 or CSE) at the size it was
+        /// machine file (PES, PEC, DST, EXP, JEF, VP3, ZHS or CSE) at the size it was
         /// digitized, or an SVG or image. Centered in the hoop, or FILE@X,Y
         /// for a center X mm right of and Y mm below the hoop's. Repeat for
         /// more; each is sewn after the ones before.

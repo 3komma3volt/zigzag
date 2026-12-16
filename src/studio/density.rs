@@ -41,7 +41,7 @@ impl DensityMap {
         self.thread.peak()
     }
 
-    /// The squares millimetre with thread, those thick (yellow and red)
+    /// Samples with thread, those thick (yellow and red)
     /// and those piled up (red).
     pub fn counts(&self) -> (usize, usize, usize) {
         let (all, thick) = self.thread.over(self.thick);
@@ -52,6 +52,10 @@ impl DensityMap {
         let lo = view.to_design(rect, rect.min);
         let hi = view.to_design(rect, rect.max);
         let side = self.thread.square();
+        // A dense area can cover hundreds of thousands of pixels.
+        // Merge equal neighbors and submit the overlay as one mesh.
+        let mut mesh = egui::epaint::Mesh::default();
+        let mut last: Option<(Rect, Color32)> = None;
         for (corner, mm) in self.thread.within(lo, hi) {
             if mm <= self.thick {
                 continue;
@@ -66,8 +70,35 @@ impl DensityMap {
             let a = view.to_screen(rect, corner);
             let b = view.to_screen(rect, corner + P::new(side, side));
             let r = Rect::from_two_pos(a, b);
-            if r.intersects(rect) {
-                painter.rect_filled(r, 0.0, c);
+            if !r.intersects(rect) {
+                continue;
+            }
+            if let Some((prev, color)) = &mut last
+                && *color == c && prev.top() == r.top() && prev.right() == r.left()
+            {
+                prev.max.x = r.right();
+            } else if let Some((rect, color)) = last.replace((r, c)) {
+                mesh.add_colored_rect(rect, color);
+            }
+        }
+        if let Some((rect, color)) = last {
+            mesh.add_colored_rect(rect, color);
+            painter.add(egui::Shape::mesh(mesh));
+        }
+        if let Some((p, value)) = self.thread.peak_at() {
+            let at = view.to_screen(rect, p);
+            if rect.contains(at) {
+                let r = (view.scale * 0.5).max(6.);
+                painter.circle_stroke(at, r, egui::Stroke::new(4., Color32::BLACK));
+                painter.circle_stroke(at, r, egui::Stroke::new(2., Color32::WHITE));
+                let label = format!("{value:.1} mm/mm²");
+                let text = painter.layout_no_wrap(label, egui::FontId::proportional(12.), Color32::WHITE);
+                let pos = at + egui::vec2(r + 6., -text.size().y * 0.5);
+                let size = text.size() + egui::vec2(6., 6.);
+                let pos = (pos - egui::vec2(3.,3.)).min(rect.max - size).max(rect.min);
+                let label = Rect::from_min_size(pos, size);
+                painter.rect_filled(label, 3., Color32::from_black_alpha(205));
+                painter.galley(label.min + egui::vec2(3.,3.), text, Color32::WHITE);
             }
         }
     }

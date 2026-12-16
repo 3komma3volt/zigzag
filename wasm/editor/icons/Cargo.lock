@@ -1603,13 +1603,14 @@ dependencies = [
 
 [[package]]
 name = "zigzag"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "anyhow",
  "base64",
  "bzip2",
  "clap",
  "epaint",
+ "flate2",
  "i_overlay",
  "kurbo 0.13.1",
  "miniz_oxide 0.8.9",
@@ -1617,6 +1618,7 @@ dependencies = [
  "resvg",
  "roxmltree",
  "serde_json",
+ "simplecss",
  "svgtypes 0.15.3",
  "ttf-parser",
  "usvg",

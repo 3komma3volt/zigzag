@@ -12,6 +12,7 @@ use std::sync::Arc;
 /// Why an object's stitches can't be edited one by one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoStitchEdit {
+    Trace,
     /// It's text: edited as text (Create Outlines makes shapes of it).
     Text,
     /// It isn't sewn (Don't Stitch).
@@ -35,6 +36,9 @@ impl Document {
         let Some(s) = self.shapes.get(i) else {
             return Err(NoStitchEdit::NotSewn);
         };
+        if self.trace_id(i).is_some() {
+            return Err(NoStitchEdit::Trace);
+        }
         if self.is_lettering(i) {
             return Err(NoStitchEdit::Text);
         }
@@ -60,6 +64,9 @@ impl Document {
     /// Give object `i` these stitches, edited by hand (or none: its
     /// stitches are made from its outline and settings again).
     pub fn set_stitches(&mut self, i: usize, stitches: Option<Arc<Stitches>>) {
+        if self.trace_id(i).is_some() {
+            return;
+        }
         let Some(s) = self.shapes.get_mut(i) else {
             return;
         };

@@ -1,4 +1,4 @@
-/** A machine format: "pes", "pec", "dst", "exp", "jef" or "vp3". */
+/** A machine format: "pes", "pec", "dst", "exp", "jef", "vp3" or "zhs" (read only). */
 export type Format = string;
 
 /** Load the engine: by default zigzag.wasm beside index.js. */
@@ -39,7 +39,7 @@ export interface Thread {
   stitches: number;
   trims: number;
   jumps: number;
-  /** The thread as the file names it, where it does (PES 5+, VP3). */
+  /** The thread as the file names it, where it does (PES 5+, VP3, ZHS). */
   file?: { brand: string; number: string; name: string };
   /** The nearest thread in Brother's and Janome's charts. */
   nearest?: {

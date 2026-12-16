@@ -73,7 +73,7 @@ impl Studio {
     /// (editing its points, rounding its corners, an outline, uniting,
     /// duplicating), and under that, the outline's row while it's open.
     pub fn task_bar_content(&self) -> Option<TaskBar> {
-        use crate::tool_options::{Emphasis, Item, MenuOption, Number, Unit};
+        use crate::tool_options::{Emphasis, Item, MenuIcon, MenuOption, Number, Unit};
         use zigzag::params::Kind;
         if !self.task_bar_shown() {
             return None;
@@ -92,7 +92,10 @@ impl Studio {
             label: kind.map_or(tr("Mixed"), crate::widgets::kind_label).into(),
             options: allowed
                 .iter()
-                .map(|&k| MenuOption { name: crate::widgets::kind_label(k).into(), kind: Some(k) })
+                .map(|&k| MenuOption {
+                    name: crate::widgets::kind_label(k).into(),
+                    icon: MenuIcon::Kind(k),
+                })
                 .collect(),
             chosen: kind.and_then(|k| allowed.iter().position(|&a| a == k)),
         });
@@ -165,6 +168,18 @@ impl Studio {
             });
         }
         top.push(Item::Separator);
+        if let Some(shape) = single.and_then(|i| self.ed.doc.radial_shape(i)) {
+            let (id, label) = if shape.inner.is_some() { ("points", trc("star", "Points")) } else { ("sides", tr("Sides")) };
+            top.push(Item::Number(Number {
+                late: true, ..Number::new(id, label, shape.count as f64, (3., 24.), 1., Unit::Count)
+            }));
+            if let Some(k) = shape.inner {
+                top.push(Item::Number(Number {
+                    late: true, ..Number::new("inner", tr("Inner"), k * 100., (10., 95.), 1., Unit::Percent)
+                }));
+            }
+            top.push(Item::Separator);
+        }
         let action = |id, icon, name: &str, tip: Option<&str>| Item::Action {
             id,
             icon,
@@ -250,7 +265,7 @@ impl Studio {
                         let passes = s.params.run_repeats();
                         row.push(Item::Words {
                             id: "passes",
-                            options: vec![tr("Single").into(), tr("Triple").into()],
+                            options: vec![tr("Single").into(), tr("Double").into(), tr("Triple").into()],
                             chosen: PASSES.iter().position(|&n| n == passes).unwrap_or(PASSES.len()),
                         });
                     }
@@ -267,12 +282,14 @@ impl Studio {
 
     /// The stitch type the objects `idx` share, if they share one.
     fn task_bar_kind(&self, idx: &[usize]) -> Option<zigzag::params::Kind> {
-        let kinds: Vec<_> = idx.iter().map(|&i| self.ed.doc.shapes[i].params.kind).collect();
+        let kinds: Vec<_> = idx
+            .iter()
+            .map(|&i| zigzag::editor::objects::offered_as(self.ed.doc.shapes[i].params.stitch_style()))
+            .collect();
         kinds
             .first()
             .copied()
-            .flatten()
-            .filter(|k| kinds.iter().all(|x| *x == Some(*k)))
+            .filter(|k| kinds.iter().all(|x| x == k))
     }
 
     /// The stitch types every one of the objects `idx` can take.
@@ -297,6 +314,11 @@ impl Studio {
         let single = (idx.len() == 1).then(|| idx[0]);
         let mut act = None;
         match change {
+            Change::Set("points" | "sides" | "inner", _) => {
+                if let Some(i) = single {
+                    self.edit_radial(i, change);
+                }
+            }
             Change::Choose("kind", k) => {
                 act = self.task_bar_kinds(&idx).get(*k).map(|&k| Action::Kind(k));
             }
@@ -631,8 +653,8 @@ const OUTLINE_KINDS: [zigzag::params::Kind; 3] = [
     zigzag::params::Kind::Blanket,
 ];
 
-/// A running outline's passes: single or triple.
-const PASSES: [u32; 2] = [1, 3];
+/// A running outline's passes: an even count returns to the first point.
+const PASSES: [u32; 3] = [1, 2, 3];
 
 /// One of the outline's stitch types, as its icon (lit when it's the one).
 pub(crate) fn kind_button(

@@ -16,13 +16,67 @@ use crate::bezier;
 use crate::geom::P;
 use crate::i18n::tr;
 use crate::params::Kind;
+use crate::stitch::satin::SatinBrush;
 use crate::tr;
 use epaint::emath::{Pos2, Rect};
 use epaint::{Color32, Shape, Stroke};
 
+pub fn brush_name(brush: SatinBrush) -> &'static str {
+    match brush {
+        SatinBrush::Round => tr("Round"),
+        SatinBrush::Flat => tr("Flat"),
+        SatinBrush::Oval => tr("Oval"),
+        SatinBrush::Tapered => tr("Tapered"),
+    }
+}
+
+/// Preview the same width changes as the sewn column. Work in screen
+/// points so a long stroke never needs resampling on every pointer move.
+pub fn brush_preview(brush: SatinBrush, points: &[Pos2], width: f32, ink: Color32) -> Shape {
+    if points.len() < 2 {
+        return Shape::Noop;
+    }
+    if brush == SatinBrush::Round {
+        return Shape::line(points.to_vec(), Stroke::new(width, ink));
+    }
+    // Include the middle of a straight, two-point taper.
+    let straight;
+    let points = if brush == SatinBrush::Tapered && points.len() == 2 {
+        straight = (0..=24)
+            .map(|i| points[0].lerp(points[1], i as f32 / 24.))
+            .collect::<Vec<_>>();
+        &straight[..]
+    } else {
+        points
+    };
+    let len: f32 = points.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let mut d = 0.0;
+    let mut mesh = epaint::Mesh::default();
+    for (i, &p) in points.iter().enumerate() {
+        let prev = points[i.saturating_sub(1)];
+        let next = points[(i + 1).min(points.len() - 1)];
+        let t = (next - prev).normalized();
+        d += p.distance(prev);
+        let ratio = brush.width_factor(P::new(t.x as f64, t.y as f64), (d / len.max(0.01)) as f64);
+        let side = t.rot90() * (width * ratio as f32 * 0.5);
+        mesh.colored_vertex(p + side, ink);
+        mesh.colored_vertex(p - side, ink);
+        if i > 0 {
+            let j = (i as u32 - 1) * 2;
+            mesh.add_triangle(j, j + 1, j + 2);
+            mesh.add_triangle(j + 1, j + 3, j + 2);
+        }
+    }
+    Shape::mesh(mesh)
+}
+
 pub struct BrushState {
     /// Satin or Run.
     pub kind: Kind,
+    /// Passes over a running stitch.
+    pub repeats: u32,
+    /// Cross section of new satin strokes.
+    pub nib: SatinBrush,
     /// Satin column width (mm).
     pub width_mm: f64,
     /// 0–100: how much of the hand's wobble is smoothed away.
@@ -52,6 +106,8 @@ impl Default for BrushState {
     fn default() -> Self {
         BrushState {
             kind: Kind::Satin,
+            repeats: 1,
+            nib: SatinBrush::Round,
             width_mm: 2.0,
             smoothness: 50.0,
             smooth_tool: 50.0,
@@ -123,9 +179,16 @@ impl Workspace {
                 .iter()
                 .map(|&p| self.view.to_screen(rect, p))
                 .collect();
-            overlay.add(Shape::line(
-                pts.clone(),
-                Stroke::new((radius * 2.0).max(1.5), ink.gamma_multiply(0.55)),
+            let nib = if !pencil && self.brush.kind == Kind::Satin {
+                self.brush.nib
+            } else {
+                SatinBrush::Round
+            };
+            overlay.add(brush_preview(
+                nib,
+                &pts,
+                (radius * 2.0).max(1.5),
+                ink.gamma_multiply(0.55),
             ));
             overlay.add(Shape::line(
                 pts,
@@ -175,11 +238,24 @@ impl Workspace {
         };
         let n = sp.anchors.len();
         let path = vec![sp];
+        let repeats = self.brush.repeats;
+        let nib = self.brush.nib;
         let (kind, width) = (self.brush.kind, self.brush.sewn_width());
         let color = ed.new_shape_color();
         let mut idx = 0;
         match self.edit(ed, |d| {
             idx = d.add_drawing_stroke(&path, color, kind, width)?;
+            if kind == Kind::Run {
+                d.shapes[idx].params.repeats = Some(repeats);
+            } else {
+                let p = &mut d.shapes[idx].params;
+                p.satin_brush = (nib != SatinBrush::Round).then_some(nib);
+                // A closed drawing is a fill in the SVG. Sew its edge.
+                if closed {
+                    p.border = Some(true);
+                    p.width = Some(width);
+                }
+            }
             Ok(())
         }) {
             Ok(()) => {
@@ -267,6 +343,20 @@ impl Workspace {
             chosen: usize::from(b.kind != Kind::Satin),
         }];
         if b.kind == Kind::Satin {
+            use crate::editor::bars::{MenuIcon, MenuOption};
+            items.push(Item::Menu {
+                id: "nib",
+                name: tr("Brush style").into(),
+                label: brush_name(b.nib).into(),
+                options: SatinBrush::ALL
+                    .into_iter()
+                    .map(|nib| MenuOption {
+                        name: brush_name(nib).into(),
+                        icon: MenuIcon::Brush(nib),
+                    })
+                    .collect(),
+                chosen: SatinBrush::ALL.iter().position(|&nib| nib == b.nib),
+            });
             items.push(Item::Number(Number {
                 id: "width",
                 label: tr("Width").into(),
@@ -274,10 +364,16 @@ impl Workspace {
                 range: (0.5, 8.0),
                 speed: 0.05,
                 unit: Unit::Mm,
-                tip: Some(tr("Satin column width. Keep it under 7 mm.").into()),
+                tip: Some(tr!("Satin column width. Keep it under {limit}.", limit = crate::editor::units::fmt_mm(7.0))),
                 name: None,
                 late: false,
             }));
+        } else {
+            items.push(Item::Words {
+                id: "passes",
+                options: vec![tr("Single").into(), tr("Double").into(), tr("Triple").into()],
+                chosen: b.repeats.saturating_sub(1) as usize,
+            });
         }
         items.push(Item::Slider {
             id: "smoothness",
@@ -294,6 +390,8 @@ impl Workspace {
             Change::Choose("kind", k) => {
                 self.brush.kind = if k == 0 { Kind::Satin } else { Kind::Run }
             }
+            Change::Choose("nib", k) if k < SatinBrush::ALL.len() => self.brush.nib = SatinBrush::ALL[k],
+            Change::Choose("passes", k) if k < 3 => self.brush.repeats = k as u32 + 1,
             Change::Set("width", v) if v.is_finite() => self.brush.width_mm = v.clamp(0.5, 8.0),
             Change::Set("smoothness", v) if v.is_finite() => self.brush.smoothness = v.clamp(0.0, 100.0),
             _ => {}

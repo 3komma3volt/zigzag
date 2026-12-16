@@ -8,14 +8,13 @@ pub(super) fn workflows() -> Vec<Value> {
         json!({
             "workflow":"Guided satin path, stitch direction and virtual divisions",
             "requires":"One visible filled outline set to Satin, in Column mode. Borders, strokes and live text do not accept these guides. Use the Fill Angle tool. Its top bar changes for a satin selection.",
-            "how":"Use Virtual Divisions to split sewing regions without cutting the artwork. Drag across the outline. Switch to Stitch Direction and draw a direction across EACH region. Drag an endpoint to adjust. Selecting a guide exposes Reverse Direction, Duplicate and Delete. A warning about automatic satin means a guide is invalid or a region still needs a direction.",
+            "how":"In Virtual Divisions, drag an automatic purple join by its end or middle to adjust it. Double-click inside the satin or drag edge to edge to add a division. ZigZag uses existing stitches to suggest a direction on each side. Switch to Stitch Direction and adjust the yellow lines or add any missing ones. Select a magenta division to delete it. Clear All restores automatic satin.",
             "example_for":"An empty design, with a narrow 4 × 10 mm band centered in the hoop. Adapt the points using get_path. The current guide counts follow the two button labels.",
             "steps":[
                 {"say":"Draw a narrow band.", "do":[{"tool":"Rectangle"},{"drag":{"from":{"mm":[-2,-5]},"to":{"mm":[2,5]}}}]},
                 {"say":"Choose satin and zoom in to place guides.", "do":[{"click":{"panel":"Stitch","label":"Satin"}},{"zoom":{"mm":[0,0],"across_mm":18}},{"tool":"Fill Angle"}]},
                 {"say":"Divide the band without cutting its outline.", "do":[{"click":tr("Virtual Divisions")},{"drag":{"from":{"mm":[-2,0]},"to":{"mm":[2,0]}}}]},
-                {"say":"Set the direction in the upper region.", "do":[{"click":tr("Stitch Direction")},{"drag":{"from":{"mm":[-2,-2.5]},"to":{"mm":[2,-2.5]}}}]},
-                {"say":"Give the lower region its own direction.", "do":[{"drag":{"from":{"mm":[-2,2.5]},"to":{"mm":[2,2.5]}}}]}
+                {"say":"Drag the right end of the division down. Check that each side has a yellow stitch direction.", "do":[{"drag":{"from":{"mm":[2,0]},"to":{"mm":[2,1]}}},{"click":tr("Stitch Direction")}]}
             ],
             "verify":"The screen selection shows one outline with one division and two directions. Check for invalid satin guides before finishing."
         }),
@@ -62,7 +61,7 @@ pub(super) fn workflows() -> Vec<Value> {
         }),
         json!({
             "workflow":"Layered appliqué, placement, tack-down and satin cover",
-            "how":"Set closed shapes to Appliqué and check Cover and Position. Break Apart Appliqué makes separately editable steps. For several pieces use Object › Sew Appliqué Steps Together. All Fabric at Once groups like steps. One Piece at a Time adds a stop after each tack-down.",
+            "how":"Set closed shapes to Appliqué and check Cover and Position. Break Apart Appliqué makes separately editable steps. For several pieces use Object › Sew Appliqué Steps Together. All Fabric at Once groups like steps. One Piece at a Time adds a stop after each tack-down. Text works too, each letter a piece; Type › Convert to Text makes it one text again.",
             "verify":"Inspect Sequence for placement, tack-down, cover and stops in the intended order. Explain where fabric is placed or trimmed. Leave machine operation to the learner."
         }),
         json!({

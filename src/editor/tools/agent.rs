@@ -459,6 +459,25 @@ pub fn along(x: f64) -> f64 {
 /// fill beside it).
 pub const ROUTE_RGB: [u8; 3] = crate::editor::draw::ROUTE_RGB;
 
+pub fn simplify_pattern(lines: &mut crate::document::patterns::Lines) {
+    // A curve comes flattened into many points: no more than
+    // say its shape, and no more than a name holds.
+    let mut tol = 0.03;
+    while lines.iter().map(Vec::len).sum::<usize>() > 400 && tol < 0.1 {
+        tol *= 1.6;
+        *lines = lines
+            .iter()
+            .map(|l| {
+                let pts: Vec<P> = l.iter().map(|&(x, y)| P::new(x, y)).collect();
+                simplified(&pts, tol)
+                    .iter()
+                    .map(|q| (q.x, q.y))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    }
+}
+
 /// A line with the points that don't change where it goes left out.
 pub fn simplified(pts: &[P], tol: f64) -> Vec<P> {
     crate::design::simplify_line(pts, tol)
@@ -634,9 +653,17 @@ pub fn rails_count(s: &crate::svg::Shape) -> usize {
 /// recursion).
 pub fn with_more_props(mut tool: Value) -> Value {
     let extra = json!({
+        "texture": { "type": ["string", "null"], "enum": ["standard", "natural", "fur", "thread_painting", null], "description": "Fill preset. Sets stagger, randomness, feather_mm, feather_side and feather_position before individual overrides. Fur feathers both ends, thread_painting just the end. Both feather inside by default." },
+        "stagger": { "type": ["integer", "null"], "minimum": 1, "maximum": 8, "description": "Fill rows before the needle pattern repeats, usually 4. Use 1 to align." },
+        "randomness": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Fill stitch length and position variation in percent. Repeatable." },
+        "feather_mm": { "type": ["number", "null"], "minimum": 0, "maximum": 5, "description": "Maximum variation of fill row ends in mm. Zero for crisp edges." },
+        "feather_position": { "type": ["string", "null"], "enum": ["inside", "outside", null], "description": "Inside (default) shortens rows within the shape. Outside extends the tips beyond the outline." },
+        "feather_side": { "type": ["string", "null"], "enum": ["start", "end", "both", null], "description": "Which end to feather along the fill direction, independent of sewing order." },
         "fill_underlay": { "description": "Fill underlay passes: \"walk\", a run just inside the edge, and \"rows\", sparse rows across the fill's. Or \"auto\": what the fabric needs, rows on standard and both on the others. An empty list is none.", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["walk", "rows"] } }, { "type": "string", "enum": ["auto"] }] },
         "motif": { "description": "A motif, drawn by you: a few open lines, repeated over the shape on a tile grid. On a fill it's a patterned fill (Program Split): the rows stay a solid fill and the needle also goes down wherever a row crosses a motif line, so the motif shows as a texture; lines running along the rows (the fill's angle) don't show. On kind motif, copies are sewn as rows of open running stitch, each copy's last point joined straight to the next copy's first, one tile to the right: draw it from its left edge to its right at the same height to chain cleanly (a wave, a zigzag, a loop). Give the lines in mm, [[[x, y], …], …], y down, laid out from their top-left corner; or SVG path data in mm (\"M0 2 C1 0 2 0 3 2\"); or the name of an object whose path becomes the motif (draw it first with add_svg, then delete it); null removes it. The result's motif_problems says what won't sew as drawn. Look at it with render_preview.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2 }, "maxItems": 40 }, { "type": "string" }, { "type": "integer" }, { "type": "null" }] },
+        "underlay_spacing_mm": { "type": ["number", "null"], "description": "Distance in mm between fill underlay rows or satin zigzag peaks (0.5 to 5). Smaller means denser. Null restores the automatic spacing." },
         "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
+        "satin_brush": { "type": ["string", "null"], "enum": ["round", "flat", "oval", "tapered", null], "description": "The brush a satin stroke or border is drawn with; width_mm is its widest. Round (the default; null puts it back): one width all along. Flat: a nib held at 45 degrees, as in calligraphy, wide one way and half as wide the other. Oval: the same, softer, widest on upright lines. Tapered: thin at both ends. The nib turns with the object. A satin between two rails, and the columns of a filled shape, aren't changed by it." },
         "satin_position_pct": { "type": ["number", "null"], "description": "Where a satin stroke or border sits on its line, 0 to 100: 0 all outside the edge, 50 centered on it (the default; null puts it back), 100 all inside. On a closed shape or a border, 100 is always inside. On an open line, 100 is left of the way it runs from its start to its end (a line drawn left to right goes up), and 100 − x puts it on the other side. An appliqué's cover takes it too, held to 25 to 75 (less on a cover under 3 mm wide) so it always covers the fabric's raw edge and the tack-down, which stay on the edge; get_design gives the position it's sewn at. A satin between two rails, and the columns of a filled shape, aren't moved by it." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
@@ -839,12 +866,21 @@ impl Workspace {
                     settings.insert("direction_mm".into(), Value::Array(pts));
                 }
                 settings.insert("spacing_mm".into(), json!(p.fill_spacing(&f)));
+                let texture = p.fill_texture();
+                if texture != crate::stitch::fill::Texture::STANDARD {
+                    settings.insert("stagger".into(), json!(texture.stagger));
+                    settings.insert("randomness".into(), json!(texture.randomness));
+                    settings.insert("feather_mm".into(), json!(texture.feather_mm));
+                    settings.insert("feather_side".into(), json!(texture.side.name()));
+                    settings.insert("feather_position".into(), json!(texture.position.name()));
+                }
                 if p.fill_fade() != 0.0 {
                     settings.insert("fade".into(), json!(p.fill_fade() * 100.0));
                 }
                 settings.insert("length_mm".into(), json!(p.fill_len(&f)));
                 settings.insert("pull_mm".into(), json!(p.fill_pull(&f)));
                 settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
+                settings.insert("underlay_spacing_mm".into(), json!(p.underlay_spacing_mm(f.fill_underlay_spacing)));
                 // (What's sewn: none under a fill that fades.)
                 let passes = p.fill_underlay_for(&f);
                 settings.insert("underlay".into(), json!(passes != 0));
@@ -877,7 +913,11 @@ impl Workspace {
                 settings.insert("spacing_mm".into(), json!(p.satin_spacing(&f)));
                 settings.insert("pull_mm".into(), json!(p.satin_pull(&f)));
                 settings.insert("underlay_inset_mm".into(), json!(p.underlay_inset_mm()));
+                settings.insert("underlay_spacing_mm".into(), json!(p.underlay_spacing_mm(crate::params::defaults::ZIGZAG_SPACING_MM)));
                 settings.insert("satin_position_pct".into(), json!(p.satin_position_pct()));
+                if let Some(brush) = p.satin_brush {
+                    settings.insert("satin_brush".into(), json!(brush.name()));
+                }
                 settings.insert("satin_underlay".into(), json!(names));
                 settings.insert(
                     "satin_underlay_auto".into(),
@@ -914,17 +954,13 @@ impl Workspace {
                 );
             }
             Kind::Couching => {
-                settings.insert(
-                    "spacing_mm".into(),
-                    json!(
-                        p.spacing
-                            .unwrap_or(crate::params::defaults::COUCHING_SPACING)
-                    ),
-                );
-                settings.insert(
-                    "width_mm".into(),
-                    json!(p.width.unwrap_or(crate::params::defaults::COUCHING_WIDTH)),
-                );
+                settings.insert("spacing_mm".into(), json!(p.couching_spacing()));
+                settings.insert("width_mm".into(), json!(p.couching_width()));
+                if matches!(s.geometry, Geometry::Fill { .. }) {
+                    // (As set_object takes it: false fills the shape with
+                    // rows of yarn, true couches its outline.)
+                    settings.insert("border".into(), json!(!p.couching_fills()));
+                }
             }
             Kind::Applique => {
                 settings.insert(
@@ -1067,6 +1103,9 @@ impl Workspace {
         });
         // (Its stitches edited one by one in the studio: said, so a change
         // that would make them again isn't made without knowing.)
+        if ed.doc.trace_id(i).is_some() {
+            out["live_trace"] = json!(true);
+        }
         if ed.doc.edited_by_hand(i) && kind != Kind::Skip {
             out["stitches_edited_by_hand"] = json!(true);
         }
@@ -2077,6 +2116,33 @@ impl Workspace {
         ))
     }
 
+    /// `convert_trace`: live traces made ordinary objects.
+    pub fn tool_convert_trace(&mut self, ed: &mut Editor, args: &Value) -> Result<ToolResult, String> {
+        let idx = self.resolve_many(ed, args.get("objects").or_else(|| args.get("object")))?;
+        let mut ids: Vec<String> = Vec::new();
+        for &i in &idx {
+            let id = ed.doc.trace_id(i).ok_or_else(|| format!("{} isn't part of a live trace", ed.names[i]))?;
+            if !ids.iter().any(|x| x == id) {
+                ids.push(id.to_string());
+            }
+        }
+        let mut uids = Vec::new();
+        self.structural(ed, |d| {
+            for id in &ids {
+                let made = d.convert_trace(id)?;
+                uids.extend(made.iter().map(|&i| d.shapes[i].uid));
+            }
+            Ok(())
+        })
+        .map_err(|e| format!("{e:#}"))?;
+        self.replan_soon(ed);
+        let made: Vec<usize> = (0..ed.doc.shapes.len()).filter(|&i| uids.contains(&ed.doc.shapes[i].uid)).collect();
+        ed.set_selection(&made);
+        Ok(ToolResult::json(
+            &json!({ "made": made.iter().map(|&i| self.object_json(ed, i)).collect::<Vec<_>>() }),
+        ))
+    }
+
     pub fn tool_break_apart_applique(&mut self, ed: &mut Editor, args: &Value) -> Result<ToolResult, String> {
         let idx = self.resolve_many(ed, args.get("objects"))?;
         let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
@@ -2665,6 +2731,7 @@ impl Workspace {
         let s = &ed.doc.shapes[i];
         let name = &ed.names[i];
         ed.doc.stitches_editable(i).map_err(|why| match why {
+            NoStitchEdit::Trace => format!("{name} is part of a live trace: call convert_trace before editing its stitches"),
             NoStitchEdit::Text => format!(
                 "{name} is text: its stitches are its letters'. Make it outlines first (create_outlines)"
             ),
@@ -3046,7 +3113,12 @@ impl Workspace {
             }
         }
         // (A shape's outline goes with it.)
-        let gone = ed.doc.with_outlines(&idx);
+        let mut gone = ed.doc.with_outlines(&idx);
+        let requested = gone.len();
+        ed.doc.expand_traces(&mut gone);
+        if gone.len() != requested {
+            return Err("Name every member to delete a trace, or call convert_trace first".into());
+        }
         let names: Vec<String> = gone.iter().map(|&i| ed.names[i].clone()).collect();
         if !gone.is_empty() {
             self.structural(ed, |d| d.delete_many(&gone))
@@ -3078,6 +3150,14 @@ impl Workspace {
 
     pub fn tool_set_object(&mut self, ed: &mut Editor, args: &Value) -> Result<ToolResult, String> {
         let mut i = self.resolve(ed, args.get("object"))?;
+        // (A traced photo is one object, set as any photo is. A traced
+        // path takes a thread alone.)
+        let only_color = args
+            .as_object()
+            .is_some_and(|o| o.keys().all(|k| matches!(k.as_str(), "object" | "objects" | "color" | "terse")));
+        if ed.doc.trace_id(i).is_some() && ed.doc.shapes[i].photo.is_none() && !only_color {
+            return Err("This object is part of a live trace, where only `color` can be set. Call convert_trace first to change its stitches or shape".into());
+        }
         // A line made a fill-type stitch is filled first: closed into a
         // shape (a drawn path can always be filled, closed or not).
         if let Some(k) = args.get("kind").and_then(Value::as_str).and_then(Kind::parse)
@@ -3169,7 +3249,10 @@ impl Workspace {
             let (least, most) = match p.kind {
                 Some(Kind::Meander) => (0.1, 8.0),
                 Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
-                Some(Kind::Couching) => (1.5, 6.0),
+                Some(Kind::Couching) => (
+                    *crate::params::defaults::COUCHING_SPACING_MM.start(),
+                    *crate::params::defaults::COUCHING_SPACING_MM.end(),
+                ),
                 Some(Kind::Photo) => (
                     *crate::photo::SPACING_MM.start(),
                     *crate::photo::SPACING_MM.end(),
@@ -3182,7 +3265,10 @@ impl Workspace {
             let (least, most) = match p.kind {
                 Some(Kind::Meander) => (0.1, 8.0),
                 Some(Kind::Blanket | Kind::Ripple) => (0.1, 6.0),
-                Some(Kind::Couching) => (1.5, 6.0),
+                Some(Kind::Couching) => (
+                    *crate::params::defaults::COUCHING_SPACING_MM.start(),
+                    *crate::params::defaults::COUCHING_SPACING_MM.end(),
+                ),
                 Some(Kind::Photo) => (
                     *crate::photo::SPACING_MM.start(),
                     *crate::photo::SPACING_MM.end(),
@@ -3197,14 +3283,32 @@ impl Workspace {
         if let Some(v) = num("pull_mm")? {
             p.pull = v.map(|x| x.clamp(0.0, 1.0));
         }
+        if let Some(v) = num("underlay_spacing_mm")? {
+            use crate::params::{MIN_UNDERLAY_SPACING_MM, MAX_UNDERLAY_SPACING_MM};
+            p.underlay_spacing = v.map(|x| x.clamp(MIN_UNDERLAY_SPACING_MM, MAX_UNDERLAY_SPACING_MM));
+        }
         if let Some(v) = num("underlay_inset_mm")? {
             p.underlay_inset = v.map(|x| x.clamp(0.0, crate::params::MAX_UNDERLAY_INSET_MM));
         }
         if let Some(v) = num("width_mm")? {
-            p.width = v.map(|x| x.clamp(0.3, 15.0));
+            let (least, most) = match p.kind {
+                Some(Kind::Couching) => {
+                    let r = crate::params::defaults::COUCHING_WIDTH_MM;
+                    (*r.start(), *r.end())
+                }
+                _ => (0.3, 15.0),
+            };
+            p.width = v.map(|x| x.clamp(least, most));
         }
         if let Some(v) = num("satin_position_pct")? {
             p.satin_position = v.map(|x| x.clamp(0.0, 100.0));
+        }
+        if let Some(v) = args.get("satin_brush") {
+            p.satin_brush = match v {
+                Value::Null => None,
+                _ => Some(v.as_str().and_then(crate::stitch::satin::SatinBrush::parse)
+                    .ok_or("`satin_brush` must be round, flat, oval or tapered")?),
+            };
         }
         if let Some(v) = flag("border")? {
             p.border = v;
@@ -3217,6 +3321,48 @@ impl Workspace {
         }
         if let Some(v) = num("cell_mm")? {
             p.cell = v.map(|x| x.clamp(1.0, 10.0));
+        }
+        use crate::stitch::fill::{FeatherPosition, FeatherSide, Texture};
+        if let Some(value) = args.get("texture") {
+            match value {
+                Value::Null => {
+                    p.stagger = None;
+                    p.randomness = None;
+                    p.feather = None;
+                    p.feather_side = None;
+                    p.feather_position = None;
+                }
+                _ => p.set_fill_texture(match value.as_str() {
+                    Some("standard") => Texture::STANDARD,
+                    Some("natural") => Texture::NATURAL,
+                    Some("fur") => Texture::FUR,
+                    Some("thread_painting") => Texture::THREAD_PAINTING,
+                    _ => return Err("Unknown fill texture".into()),
+                }),
+            }
+        }
+        if let Some(v) = num("stagger")? {
+            p.stagger = v.map(|x| (x.round() as u32).clamp(1, Texture::MAX_STAGGER));
+        }
+        if let Some(v) = num("randomness")? {
+            p.randomness = v.map(|x| x.clamp(0.0, 100.0));
+        }
+        if let Some(v) = num("feather_mm")? {
+            p.feather = v.map(|x| x.clamp(0.0, Texture::MAX_DEPTH));
+        }
+        if let Some(v) = args.get("feather_side") {
+            p.feather_side = match v {
+                Value::Null => None,
+                _ => Some(v.as_str().and_then(FeatherSide::parse)
+                    .ok_or("`feather_side` must be start, end or both")?),
+            };
+        }
+        if let Some(v) = args.get("feather_position") {
+            p.feather_position = match v {
+                Value::Null => None,
+                _ => Some(v.as_str().and_then(FeatherPosition::parse)
+                    .ok_or("`feather_position` must be inside or outside")?),
+            };
         }
         if let Some(v) = num("fade")? {
             // (0 is kept, and saved as `fade=0`: in a group that fades,
@@ -3409,6 +3555,9 @@ impl Workspace {
         if matches!(line, Line::None) {
             p.guide = None;
         }
+        if args.get("motif").is_some() {
+            p.pattern_id = None;
+        }
         match args.get("motif") {
             None => {}
             Some(Value::Null) => p.motif = None,
@@ -3479,22 +3628,7 @@ impl Workspace {
                         )
                     }
                 };
-                // A curve comes flattened into many points: no more than
-                // say its shape, and no more than a name holds.
-                let mut tol = 0.03;
-                while lines.iter().map(Vec::len).sum::<usize>() > 160 && tol < 5.0 {
-                    tol *= 1.6;
-                    lines = lines
-                        .iter()
-                        .map(|l| {
-                            let pts: Vec<P> = l.iter().map(|&(x, y)| P::new(x, y)).collect();
-                            simplified(&pts, tol)
-                                .iter()
-                                .map(|q| (q.x, q.y))
-                                .collect::<Vec<_>>()
-                        })
-                        .collect();
-                }
+                simplify_pattern(&mut lines);
                 if lines.is_empty() {
                     return Err(format!("{what} has no lines to make a motif of"));
                 }
@@ -3741,13 +3875,14 @@ impl Workspace {
 
     /// `align_objects`: line objects up, or space them evenly.
     pub fn tool_align(&mut self, ed: &mut Editor, args: &Value) -> Result<ToolResult, String> {
-        let idx = self.resolve_many(ed, args.get("objects"))?;
+        let mut idx = self.resolve_many(ed, args.get("objects"))?;
+        ed.doc.expand_traces(&mut idx);
         let word = |k: &str| args.get(k).and_then(Value::as_str);
         let (align, distribute) = (word("align"), word("distribute"));
         if align.is_none() && distribute.is_none() {
             return Err("give `align` or `distribute`".into());
         }
-        // What moves as one: an element's fill and its outline.
+        // One shift per element or live trace, even for a multi-path trace.
         let mut units: Vec<(Vec<usize>, crate::geom::Bounds)> = Vec::new();
         for &i in &idx {
             let s = &ed.doc.shapes[i];
@@ -3757,7 +3892,10 @@ impl Workspace {
             }
             match units
                 .iter_mut()
-                .find(|(u, _)| !s.id.is_empty() && ed.doc.shapes[u[0]].id == s.id)
+                .find(|(u, _)| match ed.doc.trace_id(i) {
+                    Some(id) => ed.doc.trace_id(u[0]) == Some(id),
+                    None => !s.id.is_empty() && ed.doc.shapes[u[0]].id == s.id,
+                })
             {
                 Some((u, ub)) => {
                     u.push(i);
@@ -6117,6 +6255,7 @@ impl Workspace {
             "break_into_columns" => self.tool_break_into_columns(ed, args),
             "break_apart_applique" => self.tool_break_apart_applique(ed, args),
             "create_outlines" => self.tool_create_outlines(ed, args),
+            "convert_trace" => self.tool_convert_trace(ed, args),
             "measure_stitching" => self.tool_measure_stitching(ed, args),
             "get_path" => self.tool_get_path(ed, args),
             "edit_path" => self.tool_edit_path(ed, args),
@@ -6280,6 +6419,58 @@ mod tests {
     use super::*;
     use crate::document::Document;
     use crate::editor::History;
+
+    #[test]
+    fn a_satin_brush_is_set_told_and_pasted_with_the_style() {
+        use crate::stitch::satin::SatinBrush;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+            <path id="a_satin" d="M5 5L30 20" fill="none" stroke="#000" stroke-width="3"/>
+            <path id="b_satin" d="M5 25L30 35" fill="none" stroke="#000" stroke-width="3"/></svg>"##;
+        let mut ed = Editor::new(Document::from_svg(svg, "t", None).unwrap());
+        ed.planner.timed = false;
+        let mut ws = Workspace::default();
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":"flat"})).unwrap();
+        assert_eq!(ed.doc.shapes[0].params.satin_brush, Some(SatinBrush::Flat));
+        assert!(ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":"round nib"})).is_err());
+        let style = ed.style_of(0).unwrap();
+        ed.paste_style(&[1], &style).unwrap();
+        assert_eq!(ed.doc.shapes[1].params.satin_brush, Some(SatinBrush::Flat));
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":null})).unwrap();
+        assert_eq!(ed.doc.shapes[0].params.satin_brush, None);
+    }
+
+    #[test]
+    fn fill_texture_preset_and_overrides_survive_save_and_undo() {
+        use crate::stitch::fill::{FeatherPosition, FeatherSide, Texture};
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30">
+            <rect id="patch" x="2" y="2" width="22" height="22"/></svg>"#;
+        let mut ed = Editor::new(Document::from_svg(svg, "t", None).unwrap());
+        ed.planner.timed = false;
+        let mut ws = Workspace::default();
+        ws.replan(&mut ed);
+        let args = json!({"object":0,"texture":"fur","feather_side":"start","stagger":6,"feather_position":"outside"});
+        assert!(ws.tool_set_object(&mut ed, &args).is_ok());
+        ws.plan_now(&mut ed);
+        let expected = Texture {
+            side: FeatherSide::Start, stagger: 6, position: FeatherPosition::Outside, ..Texture::FUR
+        };
+        assert_eq!(ed.doc.shapes[0].params.fill_texture(), expected);
+        let saved = ed.doc.to_svg().unwrap();
+        let back = Document::from_svg(&saved, "t", None).unwrap();
+        assert_eq!(back.shapes[0].params.fill_texture(), expected);
+        let mut reopened = Editor::new(back);
+        reopened.planner.timed = false;
+        Workspace::default().replan(&mut reopened);
+        let points = |d: &crate::design::Design| {
+            d.blocks.iter().flat_map(|b| &b.runs).map(|r| r.pts.clone()).collect::<Vec<_>>()
+        };
+        assert!(!ed.design.blocks.is_empty());
+        assert_eq!(points(&ed.design), points(&reopened.design));
+        assert!(ws.apply_history(&mut ed, History::Undo));
+        assert_eq!(ed.doc.shapes[0].params.fill_texture(), Texture::STANDARD);
+        assert!(ws.tool_set_object(&mut ed, &json!({"object":0,"feather_side":"wrong"})).is_err());
+        assert!(ws.tool_set_object(&mut ed, &json!({"object":0,"feather_position":"wrong"})).is_err());
+    }
 
     /// A drawn line, open or not, can be made a fill: it's closed into a
     /// filled shape in its thread and place, and sewn.

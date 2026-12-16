@@ -1,6 +1,6 @@
 [package]
 name = "zigzag"
-version = "0.1.22"
+version = "0.1.23"
 edition = "2024"
 rust-version = "1.95"
 description = "Fast SVG-to-embroidery pipeline (PES, DST, Brother PEN) with direct Brother Skitch (PP1) upload"
@@ -20,7 +20,7 @@ path = "src/main.rs"
 name = "zigzag-mcp"
 path = "src/mcp_bridge.rs"
 
-# Visual editor (egui on wgpu or OpenGL). `cargo run --release --features gui --bin zigzag-studio`
+# Visual editor (egui on wgpu or OpenGL). `cargo run --profile trial --features gui --bin zigzag-studio`
 [[bin]]
 name = "zigzag-studio"
 path = "src/studio/main.rs"
@@ -37,6 +37,8 @@ egui-wgpu = { version = "0.37", optional = true }
 clap = { version = "4", features = ["derive"] }
 usvg = "0.50"
 svgtypes = "0.15"
+# Stylesheets, read as usvg reads them (the version it uses).
+simplecss = "0.2"
 # Glyph advances for the text caret (the version usvg itself uses).
 ttf-parser = "0.25"
 
@@ -62,7 +64,11 @@ i_overlay = { version = "9", default-features = false }
 roxmltree = { version = "0.21", default-features = false }
 # Unpacking a Coloreel CSE (a zip). Already here by way of the PNG reader.
 miniz_oxide = "0.8"
+flate2 = "1"
 resvg = { version = "0.50", default-features = false }
+# Saved foreground masks use one grayscale byte per pixel.
+png = { version = "0.18", optional = true }
+serde = { version = "1", optional = true, features = ["derive"] }
 serde_json = "1.0.154"
 base64 = "0.23.1"
 
@@ -77,13 +83,19 @@ tiny_http = { version = "0.12", optional = true }
 portable-pty = { version = "0.9", optional = true }
 # A lesson saved as a GIF (studio). Already here by way of the image reader.
 gif = { version = "0.14", optional = true }
+# Background removal (zigzag::matte): ONNX models run in Rust.
+tract-onnx = { version = "0.23", optional = true }
+sha2 = { version = "0.10", optional = true }
+# tract's matrix products on all the cores (it's one thread without):
+# a model runs several times as fast.
+tract-linalg = { version = "0.23", optional = true, features = ["multithread-mm"] }
 bzip2 = "0.6"
 
 # The macOS menu bar (studio). Elsewhere the menus are drawn in the window.
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.21", default-features = false }
 objc2 = { version = "0.6", optional = true }
-objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSApplication", "NSImage"] }
+objc2-app-kit = { version = "0.3", optional = true, default-features = false, features = ["std", "NSApplication", "NSImage", "NSPasteboard"] }
 objc2-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "NSData", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSString", "NSURL", "NSDictionary", "NSValue", "NSError", "NSObject", "NSArray"] }
 # A lesson saved as a video (studio): the system's own H.264 encoder.
 objc2-av-foundation = { version = "0.3", optional = true, default-features = false, features = ["std", "objc2-core-media", "objc2-core-video", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack"] }
@@ -107,7 +119,10 @@ render = ["editor", "dep:egui-wgpu"]
 # OpenGL, chosen in Settings › General › Performance (see `gpu`).
 gui = ["gui-gl", "wgpu"]
 # The studio on OpenGL alone (smaller; no Renderer choice).
-gui-gl = ["editor", "dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:portable-pty", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
+gui-gl = ["editor", "matte", "dep:png", "dep:serde", "dep:eframe", "dep:sys-locale", "dep:rfd", "dep:tiny_http", "dep:portable-pty", "dep:objc2", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:objc2-av-foundation", "dep:objc2-core-media", "dep:objc2-core-video", "dep:objc2-core-foundation", "dep:gif"]
+# A picture's subject found by a model run on this computer
+# (zigzag::matte): Trace Image's Remove Background.
+matte = ["dep:tract-onnx", "dep:tract-linalg", "dep:sha2"]
 menu-check = ["gui", "dep:muda"]
 wgpu = ["gui-gl", "eframe/wgpu", "render"]
 ble = ["dep:btleplug", "dep:futures", "dep:tokio", "dep:uuid", "dep:libdbus-sys"]
@@ -126,9 +141,8 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 
-# For trying changes (the letter census, tools/census): as fast as release,
-# but built in pieces and incrementally, so an edit rebuilds in seconds
-# rather than a minute. `cargo build --profile trial`.
+# Studio development and the letter census (tools/census). Use the release
+# optimization level with incremental codegen and no cross-crate LTO.
 [profile.trial]
 inherits = "release"
 lto = false

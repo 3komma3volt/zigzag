@@ -52,6 +52,10 @@ pub struct SubPath {
 }
 
 impl SubPath {
+    pub(crate) fn min_anchors(&self) -> usize {
+        if self.closed { 3 } else { 2 }
+    }
+
     /// Segments as (from, to) anchor indices; a closed path has one more,
     /// back to the start.
     pub fn segments(&self) -> Vec<(usize, usize)> {
@@ -264,12 +268,78 @@ pub fn hit_anchor(path: &[SubPath], q: P, tol: f64) -> Option<AnchorRef> {
     best.map(|(_, r)| r)
 }
 
+const CHORDS: usize = 48;
+
+// Keep the same chords and tie order as a full scan. For a monotone
+// coordinate only chords straddling the pick interval can qualify.
+// Search the actual sample endpoints, increasing or decreasing.
+fn candidate_chords(c: &[P; 4], q: P, radius: f64) -> (usize, usize) {
+    let (mut first, mut end) = (0, CHORDS);
+    let mut trim = |v: [f64; 4], target: f64| {
+        let [a, b, c, d] = v;
+        let sign = if a <= b && b <= c && c <= d {
+            1.
+        } else if a >= b && b >= c && c >= d {
+            -1.
+        } else {
+            return false;
+        };
+        if (a - d).abs() <= 2. * radius {
+            return false;
+        }
+        // Leave a rounding margin when the query is on an endpoint.
+        let pad = radius + 1e-12 * (1. + a.abs() + d.abs());
+        let (low, high) = (sign * target - pad, sign * target + pad);
+        let sample = |k: usize| {
+            let t = k as f64 / CHORDS as f64;
+            let u = 1. - t;
+            sign * (a * (u * u * u) + b * (3. * u * u * t) + c * (3. * u * t * t) + d * (t * t * t))
+        };
+        // Both searches usually share all but their last step.
+        while first + 1 < end {
+            let mid = (first + end) / 2;
+            let value = sample(mid);
+            if value < low {
+                first = mid;
+            } else if value > high {
+                end = mid;
+            } else {
+                let mut right = mid;
+                while first + 1 < right {
+                    let k = (first + right) / 2;
+                    if sample(k) < low {
+                        first = k
+                    } else {
+                        right = k
+                    }
+                }
+                let mut left = mid;
+                while left + 1 < end {
+                    let k = (left + end) / 2;
+                    if sample(k) > high { end = k } else { left = k }
+                }
+                break;
+            }
+        }
+        true
+    };
+    if !trim(c.map(|p| p.x), q.x) {
+        trim(c.map(|p| p.y), q.y);
+    }
+    (first, end)
+}
+
 /// The nearest point on the outline within `tol`: (subpath, segment start
 /// anchor, t along the segment).
 pub fn hit_segment(path: &[SubPath], q: P, tol: f64) -> Option<(usize, usize, f64)> {
     let mut best: Option<(f64, (usize, usize, f64))> = None;
     for (s, sp) in path.iter().enumerate() {
-        for (a, b) in sp.segments() {
+        let n = sp.anchors.len();
+        if n < 2 {
+            continue;
+        }
+        for a in 0..if sp.closed { n } else { n - 1 } {
+            let b = if a + 1 == n { 0 } else { a + 1 };
             let c = sp.cubic(a, b);
             // (A curve lies within the box round its four control points:
             // one further off than `tol` has nothing to find, and with an
@@ -300,10 +370,14 @@ pub fn hit_segment(path: &[SubPath], q: P, tol: f64) -> Option<(usize, usize, f6
                 }
                 continue;
             }
-            const N: usize = 48;
-            for k in 0..N {
-                let (t0, t1) = (k as f64 / N as f64, (k + 1) as f64 / N as f64);
-                let (p0, p1) = (cubic_at(&c, t0), cubic_at(&c, t1));
+            let radius = best.map_or(tol, |(d, _)| d);
+            let (first, end) = candidate_chords(&c, q, radius);
+            let mut next = cubic_at(&c, first as f64 / CHORDS as f64);
+            for k in first..end {
+                let (t0, t1) = (k as f64 / CHORDS as f64, (k + 1) as f64 / CHORDS as f64);
+                let p0 = next;
+                let p1 = cubic_at(&c, t1);
+                next = p1;
                 let d = p1 - p0;
                 let u = if d.dot(d) > 1e-12 {
                     ((q - p0).dot(d) / d.dot(d)).clamp(0.0, 1.0)
@@ -390,15 +464,20 @@ pub fn split(path: &mut BezPath, s: usize, a: usize, t: f64) -> AnchorRef {
 /// needs 2, a closed one 3).
 pub fn delete(path: &mut BezPath, which: &[AnchorRef]) {
     let drop: std::collections::HashSet<AnchorRef> = which.iter().copied().collect();
-    for (s, sp) in path.iter_mut().enumerate() {
+    // An untouched contour may be a valid closed lens made of two cubics.
+    // Only apply the point minimum where an anchor was actually removed.
+    let mut index = 0;
+    path.retain_mut(|sp| {
+        let s = index;
+        index += 1;
         let mut k = 0;
         sp.anchors.retain(|_| {
             let keep = !drop.contains(&(s, k));
             k += 1;
             keep
         });
-    }
-    path.retain(|sp| sp.anchors.len() >= if sp.closed { 3 } else { 2 });
+        k == sp.anchors.len() || sp.anchors.len() >= sp.min_anchors()
+    });
 }
 
 /// Smooth handles for anchor `k`, pointing along its neighbours (for
@@ -2991,6 +3070,60 @@ mod tests {
         let rev = reversed(&rr[0]);
         assert_eq!(rev.anchors[0].p, rr[0].anchors[7].p);
         assert_eq!(rev.anchors[0].h_out, rr[0].anchors[7].h_in);
+    }
+
+    #[test]
+    fn trimmed_curve_search_matches_a_full_scan() {
+        // Increasing, decreasing, vertical, looping and near-flat cubics.
+        for svg in [
+            "M0 0 C 2 150 90 -170 100 0",
+            "M100 0 C 90 -170 2 150 0 0",
+            "M5 100 C 50 100 -70 20 5 0",
+            "M0 0 C 100 200 -120 -90 20 40",
+            "M0 1 C 0 1 0 1 100 1",
+        ] {
+            let path = parse(svg);
+            let c = path[0].cubic(0, 1);
+            let pts = sample(&c, 48);
+            for &p in &pts {
+                for (q, tol) in [
+                    (p, 0.),
+                    (p, 1e-12),
+                    (p + P::new(0.25, -0.25), 0.5),
+                    (p + P::new(3., 2.), 1.),
+                ] {
+                    // The old search also rejects points outside the control box.
+                    // At zero tolerance a sampled flat coordinate can round just outside it.
+                    if c.iter().all(|p| q.x < p.x - tol)
+                        || c.iter().all(|p| q.x > p.x + tol)
+                        || c.iter().all(|p| q.y < p.y - tol)
+                        || c.iter().all(|p| q.y > p.y + tol)
+                    {
+                        assert_eq!(hit_segment(&path, q, tol), None);
+                        continue;
+                    }
+                    let mut best = None;
+                    for (k, w) in pts.windows(2).enumerate() {
+                        let d = w[1] - w[0];
+                        let u = if d.dot(d) > 1e-12 {
+                            ((q - w[0]).dot(d) / d.dot(d)).clamp(0., 1.)
+                        } else {
+                            0.
+                        };
+                        let dist = (w[0] + d * u - q).len();
+                        if dist <= tol && best.is_none_or(|(b, _)| dist < b) {
+                            let (a, b) = (k as f64 / 48., (k + 1) as f64 / 48.);
+                            best = Some((dist, a + (b - a) * u));
+                        }
+                    }
+                    assert_eq!(
+                        hit_segment(&path, q, tol),
+                        best.map(|(_, t)| (0, 0, t)),
+                        "{svg} {q:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

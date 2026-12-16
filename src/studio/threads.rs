@@ -177,7 +177,7 @@ impl Studio {
 
         let close = |s: &mut Self, ui: &mut egui::Ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                if crate::theme::icon_button(ui, crate::icons::Icon::Close, tr("Close"), false, 20.0)
+                if crate::theme::icon_control(ui, crate::icons::Icon::Close, tr("Close"), false, 20.0)
                     .on_hover_text(tr("Close (Esc)"))
                     .clicked()
                 {

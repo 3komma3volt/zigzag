@@ -24,6 +24,42 @@ pub fn load() -> Machines {
     m
 }
 
+/// The same small Z beside a paired machine in Settings and the pickers.
+pub(crate) fn connect_mark(ui: &egui::Ui, rect: egui::Rect) {
+    let c = rect.center();
+    let p = ui.painter();
+    p.rect_filled(egui::Rect::from_center_size(c, egui::Vec2::splat(14.)), 3.5, crate::theme::pal_ui(ui).accent);
+    let points = [(-3., -3.5), (3., -3.5), (-3., 3.5), (3., 3.5)];
+    p.add(egui::Shape::line(
+        points.map(|(x, y)| c + egui::vec2(x, y)).to_vec(),
+        egui::Stroke::new(1.6, egui::Color32::WHITE),
+    ));
+}
+
+/// Put the Z first in narrow fields so a truncated name cannot hide it.
+pub(crate) fn machine_value(
+    text: egui::RichText,
+    paired: bool,
+) -> egui::Atoms<'static> {
+    if paired {
+        egui::Atoms::new((egui::Atom::paint([14., 14.], |ui, args| connect_mark(ui, args.rect)), text))
+    } else {
+        egui::Atoms::new(text)
+    }
+}
+
+pub(crate) fn machine_choice(
+    ui: &mut egui::Ui, name: &str, selected: bool, paired: bool,
+) -> egui::Response {
+    if paired {
+        let z = egui::Atom::paint([14., 14.], |ui, args| connect_mark(ui, args.rect));
+        ui.add(egui::Button::selectable(selected, (name, z)).truncate())
+            .on_hover_text(crate::settings::Section::Connect.label())
+    } else {
+        ui.selectable_label(selected, name)
+    }
+}
+
 /// The Machine menu's width, and how far a brand's models sit in from it.
 const MENU_W: f32 = 280.0;
 const BRAND_INDENT: f32 = 18.0;
@@ -84,14 +120,24 @@ pub fn brand_shown(brand: &str) -> &str {
 /// A hoop's name in menus: a standard hoop's, or its size.
 pub(crate) fn hoop_name((w, h): (f64, f64)) -> String {
     match standard_hoop((w, h)) {
-        Some(x) => x.1.to_string(),
+        Some(x) => zigzag::editor::machines::display_hoop(x.1, w, h),
         None => crate::units::fmt_size(w * 10.0, h * 10.0),
     }
 }
 
 /// A link the Send to Machine window sends by (Wi-Fi, a USB cable).
 pub(crate) fn window_link(link: Option<&str>) -> bool {
-    matches!(link, Some("brother-wlan" | "brother-usb"))
+    matches!(link, Some("brother-wlan" | "brother-wifi" | "brother-usb"))
+}
+
+/// What the toolbar and File menu offer. An export never advertises a
+/// live connection to agents or to the USB cable and Wi-Fi window.
+pub(crate) enum SendTarget<'a> {
+    Skitch,
+    Transfer,
+    MyPatterns(&'a Profile),
+    PesToUsb,
+    PesToApp,
 }
 
 impl Studio {
@@ -101,9 +147,34 @@ impl Studio {
         self.ws.machine(&self.ed)
     }
 
-    /// Whether to offer sending the design straight to the machine (Send,
-    /// in the toolbar and the File menu): when the document's machine is
-    /// one ZigZag sends to (see [`Studio::direct_link`]).
+    pub(crate) fn send_profile(&self) -> Option<&Profile> {
+        let id = self.browse_send_override()
+            .or(self.ed.doc.settings.machine.as_deref())
+            .or(self.ws.machines.current.as_deref())?;
+        self.ws.machines.find(id)
+    }
+
+    pub(crate) fn send_target(&self) -> Option<SendTarget<'_>> {
+        // Keep a Skitch job accessible even if the document changes.
+        match self.direct_link() {
+            Some("skitch") => return Some(SendTarget::Skitch),
+            link if window_link(link) => return Some(SendTarget::Transfer),
+            Some(_) => return None,
+            None => {}
+        }
+        let p = self.send_profile()?;
+        match p.based_on.as_deref().unwrap_or(&p.id) {
+            "necchi-nch05ax" => Some(SendTarget::MyPatterns(p)),
+            "necchi-c2000" | "veritas-isabelle" if p.format == Some("pes") => {
+                Some(SendTarget::PesToUsb)
+            }
+            "veritas-florence" if p.format == Some("pes") => Some(SendTarget::PesToApp),
+            _ if self.paired_machine(&p.id) && p.format.is_some_and(|f| f != "pen") => Some(SendTarget::Transfer),
+            _ => None,
+        }
+    }
+
+    /// Whether ZigZag has a direct machine link (see [`Studio::direct_link`]).
     pub(crate) fn sends_direct(&self) -> bool {
         self.direct_link().is_some()
     }
@@ -116,16 +187,7 @@ impl Studio {
         if !matches!(self.direct_link(), Some("brother-usb" | "brother-wlan")) {
             return None;
         }
-        let id = self
-            .ed.doc
-            .settings
-            .machine
-            .as_deref()
-            .or(self.ws.machines.current.as_deref())?;
-        self.ws.machines
-            .find(id)?
-            .format
-            .filter(|f| *f != "pen")
+        self.send_profile()?.format.filter(|f| *f != "pen")
     }
 
     /// Send opens the Send to Machine window (Wi-Fi, a USB cable) rather
@@ -146,16 +208,7 @@ impl Studio {
         if self.machine.open || self.machine.sent.is_some() {
             return Some("skitch");
         }
-        match self
-            .ed.doc
-            .settings
-            .machine
-            .as_deref()
-            .or(self.ws.machines.current.as_deref())
-        {
-            None => None,
-            Some(id) => self.ws.machines.find(id).and_then(|p| p.link),
-        }
+        self.send_profile()?.link
     }
 
     /// The document's machine by name (see `Workspace::machine_label`).
@@ -247,17 +300,17 @@ impl Studio {
         let mut parts: Vec<String> = Vec::new();
         if s.min_stitch_mm != DEFAULT_MIN_STITCH_MM {
             parts.push(tr!(
-                "no stitch under {length} mm",
-                length = zigzag::params::fmt_num(s.min_stitch_mm)
+                "no stitch under {length}",
+                length = crate::units::fmt_mm(s.min_stitch_mm)
             ));
         }
         if s.lock != Lock::default() {
             parts.push(match s.lock.style {
                 LockStyle::None => tr("no locks").into(),
                 LockStyle::Back => tr!(
-                    "{count} × {length} mm locks",
+                    "{count} × {length} locks",
                     count = s.lock.count,
-                    length = zigzag::params::fmt_num(s.lock.len_mm)
+                    length = crate::units::fmt_mm(s.lock.len_mm)
                 ),
                 LockStyle::Triangle => tr("triangle locks").into(),
             });
@@ -289,11 +342,11 @@ impl Studio {
             // (In a narrow panel the menu takes the row, shortening the
             // machine's name to fit.)
             let narrow = crate::theme::narrow(ui);
+            self.update_connect(ui.ctx(), true);
+            let paired = here.as_deref().is_some_and(|id| self.paired_machine(id));
+            let name = self.machine_label().unwrap_or(tr("Any machine").into());
             egui::ComboBox::from_id_salt("machine")
-                .selected_text(crate::theme::value_text(
-                    ui,
-                    self.machine_label().unwrap_or(tr("Any machine").into()),
-                ))
+                .selected_text(machine_value(crate::theme::value_text(ui, name), paired))
                 .wrap_mode(egui::TextWrapMode::Truncate)
                 .width(if narrow { ui.available_width().min(170.0) } else { 142.0 })
                 // (Tall enough that, the brands folded, Machine Settings at
@@ -341,6 +394,14 @@ impl Studio {
         }
     }
 
+    fn listed_send_machine(&self, p: &Profile) -> bool {
+        if self.browse_send_open() {
+            window_link(p.link) || self.paired_machine(&p.id)
+        } else {
+            p.link.is_some() || self.paired_machine(&p.id)
+        }
+    }
+
     /// The machines to choose from, as the Machine menu lists them: yours,
     /// under My Machines (none: no heading), then ZigZag's by brand, each
     /// opening its models under it, in the one list. (Choosing one makes
@@ -360,13 +421,14 @@ impl Studio {
             .ws.machines
             .yours()
             .iter()
-            .filter(|p| !sends || p.link.is_some())
+            .filter(|p| !sends || self.listed_send_machine(p))
             .map(|p| (p.id.clone(), p.name.clone()))
             .collect();
         if !yours.is_empty() {
             crate::theme::caption(ui, tr("My Machines"));
             for (id, name) in &yours {
-                if ui.selectable_label(on == Some(id.as_str()), name).clicked() {
+                let selected = on == Some(id.as_str());
+                if machine_choice(ui, name, selected, self.paired_machine(id)).clicked() {
                     picked = Some(id.clone());
                     ui.close();
                 }
@@ -388,7 +450,7 @@ impl Studio {
         on: Option<&str>,
         sends: bool,
     ) -> Option<String> {
-        let listed = |p: &&Profile| !sends || p.link.is_some();
+        let listed = |p: &&Profile| !sends || self.listed_send_machine(p);
         let mut picked = None;
         let on_brand = on
             .and_then(|id| self.ws.machines.find(id))
@@ -426,7 +488,7 @@ impl Studio {
                 let clicked = ui
                     .horizontal(|ui| {
                         ui.add_space(BRAND_INDENT);
-                        ui.selectable_label(here, p.model()).clicked()
+                        machine_choice(ui, p.model(), here, self.paired_machine(&p.id)).clicked()
                     })
                     .inner;
                 if clicked {
@@ -453,7 +515,7 @@ impl Studio {
         HOOPS
             .iter()
             .find(|h| zigzag::machine::profile::same_hoop((h.2, h.3), here))
-            .map(|h| h.1.to_string())
+            .map(|h| hoop_name((h.2,h.3)))
     }
 
     /// The Document panel's Hoop menu entries: the machine's hoops (if the
@@ -469,7 +531,7 @@ impl Studio {
         let own = out.len();
         for h in &HOOPS {
             if machine.is_none_or(|p| !p.has_hoop((h.2, h.3))) {
-                out.push(((h.2, h.3), h.1.to_string(), own > 0 && out.len() == own));
+                out.push(((h.2, h.3), hoop_name((h.2, h.3)), own > 0 && out.len() == own));
             }
         }
         out
@@ -744,6 +806,35 @@ mod tests {
     }
 
     #[test]
+    fn a_machine_file_opens_in_the_smallest_hoop_it_fits() {
+        // 127.4 × 183.6 mm: too long for 130 × 180.
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="140mm" height="200mm" viewBox="0 0 140 200">
+          <path id="frame_run" d="M 5 5 H 132.4 V 188.6 H 5 Z" fill="none" stroke="#000"/>
+        </svg>"##;
+        let plan = zigzag::document::Document::from_svg(svg, "frame", None).unwrap().plan();
+        let dir = std::env::temp_dir().join(format!("tl-hoop-fit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("frame.dst");
+        std::fs::write(&path, zigzag::formats::write_format(&plan, "dst").unwrap()).unwrap();
+        let open = |machine: Option<&str>| {
+            let mut s = Studio::with_file(None, None);
+            s.choose_machine(machine);
+            s.load(&path);
+            s.follow_app_machine();
+            assert!(!s.ed.modified, "set up for it, not changed");
+            assert!(!s.ed.doc.hoop_to_fit);
+            s.ed.doc.settings.hoop
+        };
+        // W6's EU7 has 100 × 100, 130 × 200 and 150 × 250 among its hoops.
+        assert_eq!(open(Some("w6-eu7-exklusive")), (130.0, 200.0));
+        // No machine: the standard hoops (130 × 200 isn't one).
+        assert_eq!(open(None), (140.0, 200.0));
+        // Too big for any of the machine's: its biggest.
+        assert_eq!(open(Some("brother-5x7")), (130.0, 180.0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_new_document_starts_on_the_machine_chosen() {
         let mut s = Studio::with_file(None, None);
         s.choose_machine(Some("brother-5x7"));
@@ -806,10 +897,10 @@ mod tests {
             names[..5],
             [
                 "200 × 360 mm",
-                "8×8 in (200 × 200 mm)",
+                "200 × 200 mm",
                 "140 × 200 mm · Janome B",
                 "140 × 140 mm",
-                "1×2.5 in (20 × 60 mm)"
+                "20 × 60 mm"
             ]
         );
         assert_eq!(menu.len(), 4 + HOOPS.len() - 2);
@@ -825,7 +916,7 @@ mod tests {
         // The panel chooses machines; making and changing them is in
         // Settings, from the end of the machine menu. Nothing of that is in
         // the panel itself.
-        for gone in ["Min stitch", "Locks", "Reads", "Stitch Rules"] {
+        for gone in ["Min stitch", "Tie-ins & tie-offs", "Reads", "Stitch Rules"] {
             assert!(
                 h.query_by_label(gone).is_none(),
                 "{gone} is in Settings now"

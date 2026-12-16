@@ -74,8 +74,9 @@ UsePreviousLanguage=no
 [Languages]
 ; Inno Setup's own text for each, then ZigZag's (messages\*.isl: UTF-8 with
 ; a byte order mark, which Inno Setup needs to read anything but ASCII).
-; Simplified Chinese has no Inno Setup translation of its own: its setup
-; wizard's own words are English, ZigZag's are Chinese.
+; Simplified Chinese, Vietnamese, Hindi and Bengali have no Inno Setup
+; translation of their own: the setup wizard's own words are English there,
+; ZigZag's are in the language.
 Name: "en"; MessagesFile: "compiler:Default.isl,messages\en.isl"
 Name: "de"; MessagesFile: "compiler:Languages\German.isl,messages\de.isl"
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl,messages\fr.isl"
@@ -88,6 +89,9 @@ Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl,messages\tr.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl,messages\ja.isl"
 Name: "zh_Hans"; MessagesFile: "compiler:Default.isl,messages\zh_Hans.isl"
 Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl,messages\ko.isl"
+Name: "vi"; MessagesFile: "compiler:Default.isl,messages\vi.isl"
+Name: "hi"; MessagesFile: "compiler:Default.isl,messages\hi.isl"
+Name: "bn"; MessagesFile: "compiler:Default.isl,messages\bn.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
@@ -132,6 +136,7 @@ Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; Va
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".exp"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".jef"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".vp3"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".zhs"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".cse"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; ValueType: string; ValueName: ".bx"; ValueData: ""
 

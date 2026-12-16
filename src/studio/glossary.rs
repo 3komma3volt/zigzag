@@ -555,7 +555,7 @@ pub struct StitchEntry {
 }
 
 /// Object › Stitch Type, in its order.
-pub const STITCHES: [Kind; 14] = [
+pub const STITCHES: [Kind; 13] = [
     Kind::Fill,
     Kind::Satin,
     Kind::Run,
@@ -563,7 +563,6 @@ pub const STITCHES: [Kind; 14] = [
     Kind::Blanket,
     Kind::Applique,
     Kind::Meander,
-    Kind::Ripple,
     Kind::Cross,
     Kind::Tartan,
     Kind::Motif,
@@ -592,11 +591,11 @@ pub fn stitch(k: Kind) -> StitchEntry {
             "A single line of stitches along the outline.",
             "Outlines, fine details and lines. Choose Triple for a bolder line.",
         ),
-        Kind::Contour => (
+        Kind::Contour | Kind::Ripple => (
             "Contour Fill",
             "C",
-            "Rows that follow the outline in, ring by ring.",
-            "Round shapes, and fills that should follow their shape.",
+            "Rows that follow the outline in, as rings or one spiral.",
+            "Round shapes, and fills that should follow their shape. Set Coverage to Open for light, spaced-out rows.",
         ),
         Kind::Blanket => (
             "Blanket",
@@ -622,12 +621,6 @@ pub fn stitch(k: Kind) -> StitchEntry {
             "One wandering line through the shape, like quilting.",
             "A light, textured fill that lets the fabric show.",
         ),
-        Kind::Ripple => (
-            "Ripple Fill",
-            "",
-            "Open rows of running stitch following the outline, or one spiral.",
-            "Light fills with a hand-drawn feel.",
-        ),
         Kind::Cross => (
             "Cross-Stitch",
             "",
@@ -641,10 +634,10 @@ pub fn stitch(k: Kind) -> StitchEntry {
             "Plaid and tartan patterns.",
         ),
         Kind::Motif => (
-            "Motif Fill",
+            "Pattern Fill",
             "",
-            "A small motif repeated over the shape, in rows of running stitch.",
-            "Decorative fills, from a little drawing of your own: draw it, then **Object › Use as Motif**.",
+            "Texture marks a solid fill. Motif repeats the drawing in running stitches.",
+            "Choose a swatch or use **Object › Create Pattern…** to save your own drawing.",
         ),
         Kind::Photo => (
             "Photo",
@@ -719,7 +712,7 @@ pub fn sample_plan(k: Kind) -> Option<Vec<u8>> {
     for s in &mut d.shapes {
         s.params.kind = Some(k);
         // A motif fill needs a motif: a small wave, as someone might draw
-        // and use with Object › Use as Motif.
+        // and save with Object › Create Pattern.
         if k == Kind::Motif {
             s.params.motif = Some(vec![vec![(0.0, 1.5), (1.5, 0.0), (3.0, 1.5), (4.5, 3.0), (6.0, 1.5)]]);
             s.params.tile = Some((6.0, 4.0));

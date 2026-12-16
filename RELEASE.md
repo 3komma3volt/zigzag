@@ -15,7 +15,7 @@ Build products stay in the ignored `dist/` directory, outside Git history.
 Install Rust, Xcode command line tools, and the [GitHub CLI](https://cli.github.com/).
 Run `gh auth login` for an account with write access to `simpsoka/zigzag`.
 Set up your Developer ID certificate and the `zigzag-notary` keychain profile
-as described in the README's **Mac app** section. Signing credentials stay in
+as described in [Development](docs/development.md#mac-app). Signing credentials stay in
 your Mac's keychain.
 
 ### Publish

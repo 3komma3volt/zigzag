@@ -8,24 +8,29 @@ pub use zigzag::editor::objects::kind_name;
 
 /// A stitch type's name as it's shown, in the language in use.
 pub fn kind_label(k: Kind) -> &'static str {
-    tr(kind_name(k))
+    tr(kind_name(zigzag::editor::objects::offered_as(k)))
 }
 
-pub fn kind_help(k: Kind, on_filled_shape: bool) -> &'static str {
+fn satin_widths() -> String {
+    let u = crate::units::current();
+    format!("{}–{}", u.number(1.0 / u.mm()), u.fmt_mm(7.0))
+}
+
+pub fn kind_help(k: Kind, on_filled_shape: bool) -> String {
     match (k, on_filled_shape) {
         (Kind::Fill, _) => {
-            tr("Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)")
+            return tr!("Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~{width}. (F)", width = crate::units::fmt_mm(7.0))
         }
         (Kind::Satin, true) => {
             tr("Satin column across the shape (narrow shapes, letters, rings), or a satin border along its outline. (S)")
         }
         (Kind::Satin, false) => {
-            tr("Satin column: smooth, shiny zigzag 1–7 mm wide. Great for lettering and borders. (S)")
+            return tr!("Satin column: smooth, shiny zigzag {width} wide. Great for lettering and borders. (S)", width = satin_widths())
         }
         (Kind::Run, true) => tr("Running stitch along the outline: a thin line. (R)"),
         (Kind::Run, false) => tr("Running stitch: a thin line for details and fine outlines. (R)"),
         (Kind::Skip, _) => tr("Don't stitch this object. (X)"),
-        (Kind::Contour, _) => {
+        (Kind::Contour | Kind::Ripple, _) => {
             tr("Contour fill: rows that follow the outline inward, like ripples, or a spiral out from the center. Good for organic shapes. (C)")
         }
         (Kind::Blanket, true) => {
@@ -44,20 +49,17 @@ pub fn kind_help(k: Kind, on_filled_shape: bool) -> &'static str {
         (Kind::Meander, _) => {
             tr("Meander: one wandering line through the shape, quilting style. Light and soft; good on thin fabric and for large areas.")
         }
-        (Kind::Ripple, _) => {
-            tr("Ripple: open running-stitch rows following the outline, like ripples on water, or one spiral from the center.")
-        }
         (Kind::Cross, _) => tr("Cross-stitch: a grid of X's, like hand cross-stitch. Flat and blocky."),
         (Kind::Tartan, _) => {
             tr("Tartan: woven stripes in several threads. Set the stripes below; each thread sews as its own color.")
         }
         (Kind::Motif, _) => {
-            tr("Motif fill: your own small drawing repeated over the shape in rows of running stitch. Draw a line, select it with the shape, and choose Use as Motif.")
+            tr("Texture marks a solid fill. Motif repeats the drawing in running stitches.")
         }
         (Kind::Photo, _) => {
             tr("Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again.")
         }
-    }
+    }.to_owned()
 }
 
 pub use zigzag::editor::objects::ALL_KINDS;
@@ -147,7 +149,7 @@ pub fn kind_button(ui: &mut egui::Ui, k: Kind, selected: bool, enabled: bool) ->
 }
 
 /// A stitch type as one choice of a few in a panel's row: its icon, as a
-/// panel's other icon buttons look. Its tooltip names it.
+/// panel's other icon buttons look. Its caller supplies one tooltip.
 pub fn kind_choice(ui: &mut egui::Ui, k: Kind, selected: bool) -> egui::Response {
     let size = crate::theme::PANEL_ICON;
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
@@ -168,7 +170,7 @@ pub fn kind_choice(ui: &mut egui::Ui, k: Kind, selected: bool) -> egui::Response
     }
     let ink = if selected { p.accent } else { p.secondary };
     draw_kind_icon(ui.painter(), rect.shrink(size * 0.22), k, ink);
-    resp.on_hover_text(kind_label(k))
+    resp
 }
 
 /// The larger stitch-type tile for a selected object: the same icon, with
@@ -332,24 +334,23 @@ pub fn draw_kind_icon(p: &egui::Painter, r: Rect, k: Kind, c: Color32) {
 }
 
 /// What each stitch type is for, in a sentence.
-pub fn kind_blurb(k: Kind) -> &'static str {
+pub fn kind_blurb(k: Kind) -> String {
     match k {
-        Kind::Fill => tr("Rows of stitches covering an area wider than ~7 mm."),
-        Kind::Satin => tr("Glossy columns 1–7 mm wide: borders, letters, rings."),
+        Kind::Fill => return tr!("Rows of stitches covering an area wider than ~{width}.", width = crate::units::fmt_mm(7.0)),
+        Kind::Satin => return tr!("Glossy columns {width} wide: borders, letters, rings.", width = satin_widths()),
         Kind::Run => tr("A line of stitches for details; triple run is bolder."),
-        Kind::Contour => tr("Rows following the outline inward."),
+        Kind::Contour | Kind::Ripple => tr("Rows following the outline inward."),
         Kind::Blanket => tr("A line with prongs, for appliqué and patch edges."),
         Kind::Couching => tr("Yarn held down along a line, with the couching foot."),
         Kind::Applique => tr("Fabric instead of stitches, with stops to place and trim it."),
         Kind::Manual => tr("Every point is a needle point, exactly as drawn."),
         Kind::Meander => tr("One wandering line, quilting style: light and soft."),
-        Kind::Ripple => tr("Open rows following the outline, or one spiral."),
         Kind::Cross => tr("A grid of X's, like hand cross-stitch."),
         Kind::Tartan => tr("Woven stripes in several threads."),
-        Kind::Motif => tr("Your own motif repeated in rows of running stitch."),
+        Kind::Motif => tr("Texture marks a solid fill. Motif repeats the drawing in running stitches."),
         Kind::Photo => tr("A picture sewn by its light and dark."),
         Kind::Skip => tr("Not stitched."),
-    }
+    }.to_owned()
 }
 
 /// The stitch types at a glance, with nothing selected: icons with
@@ -365,7 +366,6 @@ pub fn stitch_type_guide(ui: &mut egui::Ui, collapse: bool, order: &mut Vec<Kind
         Kind::Blanket,
         Kind::Applique,
         Kind::Meander,
-        Kind::Ripple,
         Kind::Cross,
         Kind::Tartan,
         Kind::Motif,

@@ -39,7 +39,7 @@ pub struct ReferenceSource {
 }
 
 impl ReferenceSource {
-    fn new(source: Arc<str>) -> Self {
+    pub(super) fn new(source: Arc<str>) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT: AtomicU64 = AtomicU64::new(0);
         static RUN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -177,55 +177,73 @@ pub(super) fn photo_pictures(
         .collect()
 }
 
-/// The ids of the pictures the photos in `xml` (one element, or a group
-/// of them) are of.
+const PICTURE_LINKS: [&str; 3] = [PHOTO, super::traces::SOURCE, super::traces::MASK];
+
+/// Picture ids used by photos and traces in an element or group.
 pub(super) fn pictures_in(xml: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mark = format!("{PHOTO}=");
-    let mut rest = xml;
-    while let Some(at) = rest.find(&mark) {
-        rest = &rest[at + mark.len()..];
-        let Some(quote) = rest.bytes().next().filter(|&b| b == b'"' || b == b'\'') else {
-            continue;
-        };
-        rest = &rest[1..];
-        let Some(end) = rest.find(quote as char) else { break };
-        let id = &rest[..end];
-        if !out.iter().any(|o| o == id) {
-            out.push(id.to_string());
+    for attr in PICTURE_LINKS {
+        let mark = format!("{attr}=");
+        let mut rest = xml;
+        while let Some(at) = rest.find(&mark) {
+            rest = &rest[at + mark.len()..];
+            let Some(quote) = rest.bytes().next().filter(|&b| b == b'"' || b == b'\'') else {
+                continue;
+            };
+            rest = &rest[1..];
+            let Some(end) = rest.find(quote as char) else {
+                break;
+            };
+            let id = &rest[..end];
+            if !out.iter().any(|o| o == id) {
+                out.push(id.to_string());
+            }
+            rest = &rest[end + 1..];
         }
-        rest = &rest[end + 1..];
     }
     out
 }
 
 /// `xml` with its photos' frames naming the pictures `renamed` says
 /// (old id → new id) in place of the ones they named.
-pub(super) fn rename_pictures(xml: &str, renamed: &std::collections::HashMap<String, String>) -> String {
-    // (In one pass: a new id may be another's old one.)
-    let mark = format!("{PHOTO}=");
-    let mut out = String::with_capacity(xml.len());
-    let mut rest = xml;
-    while let Some(at) = rest.find(&mark) {
-        out.push_str(&rest[..at + mark.len()]);
-        rest = &rest[at + mark.len()..];
-        let Some(quote) = rest.bytes().next().filter(|&b| b == b'"' || b == b'\'') else {
-            continue;
-        };
-        out.push(quote as char);
-        rest = &rest[1..];
-        let end = rest.find(quote as char).unwrap_or(rest.len());
-        let id = &rest[..end];
-        out.push_str(renamed.get(id).map_or(id, String::as_str));
-        rest = &rest[end..];
+pub(super) fn rename_pictures(
+    xml: &str,
+    renamed: &std::collections::HashMap<String, String>,
+) -> String {
+    // One pass per attribute, as a new picture id may be another’s old id.
+    let mut xml = xml.to_string();
+    for attr in PICTURE_LINKS {
+        let mark = format!("{attr}=");
+        let mut out = String::with_capacity(xml.len());
+        let mut rest = xml.as_str();
+        while let Some(at) = rest.find(&mark) {
+            out.push_str(&rest[..at + mark.len()]);
+            rest = &rest[at + mark.len()..];
+            let Some(quote) = rest.bytes().next().filter(|&b| b == b'"' || b == b'\'') else {
+                continue;
+            };
+            out.push(quote as char);
+            rest = &rest[1..];
+            let end = rest.find(quote as char).unwrap_or(rest.len());
+            let id = &rest[..end];
+            out.push_str(renamed.get(id).map_or(id, String::as_str));
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        xml = out;
     }
-    out.push_str(rest);
-    out
+    xml
 }
 
-/// The ids of the pictures the document's photos are of.
+/// Pictures used by any photo or trace in the document.
 fn pictures_named<'a>(doc: &'a roxmltree::Document<'_>) -> std::collections::HashSet<&'a str> {
-    doc.descendants().filter_map(|n| n.attribute(PHOTO)).collect()
+    doc.descendants()
+        .flat_map(|n| {
+            PICTURE_LINKS
+                .into_iter()
+                .filter_map(move |a| n.attribute(a))
+        })
+        .collect()
 }
 
 /// Each photo's picture, by its frame's id: every frame that names one.
@@ -253,19 +271,28 @@ pub(super) fn photo_links(
         .collect())
 }
 
+// Undo snapshots still have the original sources. Neither a saved SVG nor
+// a recovery needs an unused photo, trace source or mask on disk.
+fn unused_picture(
+    n: roxmltree::Node<'_, '_>,
+    named: &std::collections::HashSet<&str>,
+) -> Option<std::ops::Range<usize>> {
+    if !photo_picture(n) || n.attribute("id").is_some_and(|id| named.contains(id)) {
+        return None;
+    }
+    let alone = n.parent_element().filter(|p| {
+        p.has_tag_name("defs") && p.children().filter(|c| c.is_element()).count() == 1
+    });
+    Some(alone.unwrap_or(n).range())
+}
+
 pub(super) fn restore(xml: &str, sources: &[ReferenceSource]) -> Result<String> {
     let doc = crate::svg::parse_xml(xml).context("saving SVG image sources")?;
     let named = pictures_named(&doc);
     let mut edits = Vec::new();
     for n in doc.descendants().filter(|n| image(*n)) {
-        // A picture whose photo is gone isn't kept in the file (it stays
-        // in the document, for an undo or a paste to find).
-        if photo_picture(n) && !n.attribute("id").is_some_and(|id| named.contains(id)) {
-            // (With the `<defs>` it came in, when it's all that's in it.)
-            let alone = n.parent_element().filter(|p| {
-                p.has_tag_name("defs") && p.children().filter(|c| c.is_element()).count() == 1
-            });
-            edits.push((alone.unwrap_or(n).range(), String::new()));
+        if let Some(range) = unused_picture(n, &named) {
+            edits.push((range, String::new()));
             continue;
         }
         let Some(slot) = n.attribute_node(SLOT) else {
@@ -341,6 +368,12 @@ fn length(value: &str, viewport: f64) -> Option<f64> {
 impl super::Document {
     /// Small local recovery SVG. Opaque sources are persisted separately by Studio.
     pub fn to_recovery_svg(&self) -> Result<String> {
+        self.recovery_with_sources(|_| {})
+    }
+
+    /// Report only the sources actually named in this recovery, in the
+    /// same pass that replaces their slots with private session keys.
+    pub fn recovery_with_sources(&self, mut keep: impl FnMut(&ReferenceSource)) -> Result<String> {
         let xml = self.render_xml()?.0;
         let doc = crate::svg::parse_xml(&xml)?;
         let root = doc.root_element();
@@ -375,12 +408,18 @@ impl super::Document {
             edits.push((at..at, format!(" {attr}")));
         }
         if !self.references.is_empty() {
+            let named = pictures_named(&doc);
             for n in doc.descendants().filter(|n| image(*n)) {
+                if let Some(range) = unused_picture(n, &named) {
+                    edits.push((range, String::new()));
+                    continue;
+                }
                 if let Some(slot) = n.attribute_node(SLOT) {
                     let source = self
                         .references
                         .get(slot.value().parse::<usize>()?)
                         .context("missing SVG image source")?;
+                    keep(source);
                     edits.push((
                         slot.range(),
                         format!("href=\"{RECOVERY_SOURCE}{}\"", source.key()),
@@ -421,6 +460,9 @@ impl super::Document {
                 source.key = key;
             }
         }
+        // Session keys were opaque during import. Only resolved embedded
+        // pictures can make their groups editable as traces.
+        self.traces = super::traces::live_groups(&self.xml, &self.references)?;
         // Each photo holds its picture too: the one read, not the key it
         // was written as.
         if self.xml.contains(PHOTO) {
@@ -912,6 +954,9 @@ impl super::Document {
             }
         };
         let (uid, color, own) = (shape.uid, shape.color, shape.params.clone());
+        if let Some(id) = self.trace_id(index).map(str::to_owned) {
+            self.detach_trace(&id)?;
+        }
         self.sync()?;
         let at = |d: &Self| d.shapes.iter().position(|s| s.uid == uid).context("the photo went away");
         let index = at(self)?;

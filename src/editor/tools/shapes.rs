@@ -326,9 +326,14 @@ impl Workspace {
         let color = ed.new_shape_color();
         let what = describe(self.shapes.kind, path, &self.shapes);
         let shape = self.shapes.kind;
+        let inner = self.shapes.inner;
         let mut idx = 0;
         match self.edit(ed, |d| {
-            idx = d.add_drawing_path(path, color, kind)?;
+            idx = match shape {
+                ShapeKind::Star => d.add_radial_shape(path, color, Some(inner))?,
+                ShapeKind::Polygon => d.add_radial_shape(path, color, None)?,
+                _ => d.add_drawing_path(path, color, kind)?,
+            };
             Ok(())
         }) {
             Ok(()) => {

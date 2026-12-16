@@ -247,6 +247,7 @@ impl Workspace {
         };
         if let Err(why) = ed.doc.stitches_editable(i) {
             self.status = match why {
+                NoStitchEdit::Trace => tr("Convert to Stitches"),
                 NoStitchEdit::Text => tr("Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."),
                 NoStitchEdit::NotSewn => tr("This object isn't sewn: it has no stitches to edit."),
                 NoStitchEdit::ManyThreads => tr("This object is sewn in several threads or steps: its stitches can't be edited one by one."),

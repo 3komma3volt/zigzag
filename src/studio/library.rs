@@ -125,6 +125,9 @@ pub struct LibraryUi {
     pub tab: crate::browse::Tab,
     /// Your designs, once listed; how much room they take, of how much.
     pub items: Option<Vec<Item>>,
+    pub(crate) selection: crate::browse::Selection<String>,
+    // Resolve one download (and any conflict) before opening the next.
+    pending_opens: std::collections::VecDeque<Item>,
     pub used: u64,
     pub quota: u64,
     /// Each design's picture.
@@ -190,6 +193,8 @@ impl Default for LibraryUi {
             cache: None,
             open: false,
             items: None,
+            selection: Default::default(),
+            pending_opens: Default::default(),
             used: 0,
             quota: 0,
             thumbs: HashMap::new(),
@@ -228,6 +233,8 @@ impl LibraryUi {
         self.busy = 0;
         self.uploading.clear();
         self.items = None;
+        self.selection = Default::default();
+        self.pending_opens.clear();
         self.thumbs.clear();
         self.listed = false;
         self.used = 0;
@@ -539,6 +546,7 @@ impl Studio {
     pub(crate) fn open_library(&mut self) {
         self.library.open = true;
         self.library.tab = crate::browse::Tab::Cloud;
+        self.library.selection = Default::default();
         self.library.error = None;
         self.library.notice = None;
         // What's kept from last time, at once: the list (its pictures
@@ -805,6 +813,7 @@ impl Studio {
                 }
                 Msg::Listed { items, used, quota } => {
                     let items = self.cloud_designs(items);
+                    self.library.selection.retain_keys(items.iter().map(|item| &item.id));
                     self.library.items = Some(items);
                     self.library.used = used;
                     self.library.quota = quota;
@@ -875,6 +884,7 @@ impl Studio {
                     self.library.links().forget_asset(&id);
                     if let Some(items) = &mut self.library.items {
                         items.retain(|i| i.id != id);
+                        self.library.selection.retain_keys(items.iter().map(|item| &item.id));
                     }
                     self.library.changes += 1;
                     self.library.thumbs.remove(&id);
@@ -886,6 +896,12 @@ impl Studio {
         // that, its list asks for them.)
         if missing {
             self.fetch_missing_thumbs();
+        }
+        if self.library.busy == 0 && self.library.conflict.is_none()
+            && let Some(item) = self.library.pending_opens.pop_front()
+        {
+            self.open_from_cloud(item);
+            ctx.request_repaint();
         }
     }
 
@@ -1137,13 +1153,14 @@ impl Studio {
         if !self.library.open {
             return;
         }
+        // Browse can also reach a paired stick when the document uses a Skitch.
+        self.update_connect(ctx, true);
         let computer = self.library.tab == crate::browse::Tab::Computer;
         let mut tab: Option<crate::browse::Tab> = None;
         let mut browse: Option<crate::browse::Do> = None;
         let signed_in = self.account.signed_in();
         let p = crate::theme::pal(ctx);
         let mut close = false;
-        let mut open: Option<Item> = None;
         let mut delete: Option<Item> = None;
         let mut save_this = false;
         let mut refresh = false;
@@ -1262,6 +1279,8 @@ impl Studio {
                 ui.colored_label(p.warning, e);
                 ui.add_space(crate::theme::space::S);
             }
+            self.browse_shortcuts(ui);
+            let mut selection = std::mem::take(&mut self.library.selection);
             match &self.library.items {
                 None => {
                     crate::theme::caption(ui, tr("Getting your designs…"));
@@ -1274,102 +1293,101 @@ impl Studio {
                 }
                 // (Only the rows in view are laid out and drawn, however
                 // many designs there are.)
-                Some(items) if self.library.list => {
-                    let (by, reversed) = (self.library.sort, self.library.reversed);
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let name_w = width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W;
-                        // (Name's heading over the names, past the pictures.)
-                        for (s, label, w, inset) in [
-                            (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
-                            (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
-                            (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
-                        ] {
-                            if column_heading(ui, label, w, inset, (by == s).then_some(reversed)).clicked() {
-                                sort_by = Some(s);
-                            }
-                        }
-                    });
-                    ui.add_space(2.0);
-                    ui.scope(|ui| {
-                        ui.spacing_mut().item_spacing.y = 0.0;
-                        egui::ScrollArea::vertical()
-                            .max_height((foot_at - ui.cursor().top()).max(60.0))
-                            .auto_shrink([false, false])
-                            .show_rows(
-                            ui,
-                            LIST_ROW_H,
-                            order.len(),
-                            |ui, rows| {
-                                for k in rows {
-                                    let Some(item) = order.get(k).and_then(|&i| items.get(i)) else {
-                                        continue;
-                                    };
-                                    in_view.push(order[k]);
-                                    let (r, off) = self.library_row(ui, item, width, now);
-                                    if off {
-                                        delete = Some(item.clone());
-                                    } else if r.clicked() {
-                                        open = Some(item.clone());
-                                    }
-                                    r.context_menu(|ui| {
-                                        if ui.button(tr("Open")).clicked() {
-                                            open = Some(item.clone());
-                                        }
-                                        if ui.button(tr("Delete from Cloud…")).clicked() {
-                                            delete = Some(item.clone());
-                                        }
-                                    });
-                                }
-                            },
-                        );
-                    });
-                }
                 Some(items) => {
-                    let gap = crate::theme::space::S;
-                    let (cols, card) = grid_cards(width);
+                    let as_list = self.library.list;
+                    if as_list {
+                        let (by, reversed) = (self.library.sort, self.library.reversed);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let name_w = width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W;
+                            // (Name's heading over the names, past the pictures.)
+                            for (s, label, w, inset) in [
+                                (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
+                                (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
+                                (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
+                            ] {
+                                if column_heading(ui, label, w, inset, (by == s).then_some(reversed)).clicked() {
+                                    sort_by = Some(s);
+                                }
+                            }
+                        });
+                        ui.add_space(2.0);
+                    }
+                    let (columns, cell, gap) = if as_list {
+                        (1, Vec2::new(width, LIST_ROW_H), 0.)
+                    } else {
+                        let (cols, card) = grid_cards(width);
+                        (cols, card, crate::theme::space::S)
+                    };
+                    let height = (foot_at - ui.cursor().top()).max(60.);
+                    let rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(width, height));
+                    let area = ui.interact(rect, ui.scope_id().with("cloud-select"), Sense::click_and_drag());
+                    if area.clicked() {
+                        selection = Default::default();
+                    }
                     ui.scope(|ui| {
                         ui.spacing_mut().item_spacing.y = gap;
                         egui::ScrollArea::vertical()
-                            .max_height((foot_at - ui.cursor().top()).max(60.0))
+                            .id_salt(("cloud-files", as_list))
+                            .max_height(height)
                             .auto_shrink([false, false])
-                            .show_rows(
-                            ui,
-                            card.y,
-                            order.len().div_ceil(cols),
-                            |ui, rows| {
+                            .show_rows(ui, cell.y, order.len().div_ceil(columns), |ui, rows| {
+                                let origin = ui.cursor().min - Vec2::new(0., rows.start as f32 * (cell.y + gap));
+                                let key = |i: usize| Some(&items[i].id);
+                                let highlight = selection.drag_files(ui, &area, origin, columns, cell, gap, &order, key);
                                 for row in rows {
                                     ui.horizontal(|ui| {
                                         ui.spacing_mut().item_spacing.x = gap;
-                                        for k in row * cols..((row + 1) * cols).min(order.len()) {
-                                            let Some(item) = items.get(order[k]) else { continue };
-                                            in_view.push(order[k]);
-                                            let (r, off) = self.library_card(ui, item, card);
+                                        for &i in &order[row * columns..((row + 1) * columns).min(order.len())] {
+                                            let item = &items[i];
+                                            in_view.push(i);
+                                            let selected = selection.files.contains(&item.id);
+                                            let (r, off) = if as_list {
+                                                self.library_row(ui, item, width, now, selected)
+                                            } else {
+                                                self.library_card(ui, item, cell, selected)
+                                            };
                                             if off {
                                                 delete = Some(item.clone());
-                                            } else if r.clicked() {
-                                                open = Some(item.clone());
+                                                continue;
+                                            }
+                                            if selection.clicked(&r, &item.id, &order, key) {
+                                                browse = Some(crate::browse::Do::Open);
                                             }
                                             r.context_menu(|ui| {
                                                 if ui.button(tr("Open")).clicked() {
-                                                    open = Some(item.clone());
+                                                    browse = Some(crate::browse::Do::Open);
                                                 }
-                                                if ui.button(tr("Delete from Cloud…")).clicked() {
+                                                if self.browse_send_menu(ui) {
+                                                    browse = Some(crate::browse::Do::PickDevice);
+                                                }
+                                                if selection.files.len() == 1 && ui.button(tr("Delete from Cloud…")).clicked() {
                                                     delete = Some(item.clone());
                                                 }
                                             });
                                         }
                                     });
                                 }
-                            },
-                        );
+                                if let Some(rect) = highlight {
+                                    ui.painter().rect_filled(rect, 2., p.accent.linear_multiply(0.12));
+                                    ui.painter().rect_stroke(rect, 2., egui::Stroke::new(1., p.accent), egui::StrokeKind::Inside);
+                                }
+                            });
                     });
                 }
             }
+            self.library.selection = selection;
             ui.add_space((foot_at - ui.cursor().top()).max(0.0));
             ui.add_space(crate::theme::space::S);
             ui.separator();
             ui.add_space(crate::theme::space::S);
+            let count = self.library.selection.files.len();
+            if count > 0 {
+                if let Some(action) = self.browse_actions(ui, count, tr!("{n} selected", n = count)) {
+                    browse = Some(action);
+                }
+                return;
+            }
             footer_row(ui, |ui| {
                 crate::theme::caption(
                     ui,
@@ -1397,6 +1415,13 @@ impl Studio {
                 });
             });
         });
+        #[cfg(test)]
+        {
+            self.library.drawn = Some(shown.response.rect);
+        }
+        if self.browse_send_open() {
+            return;
+        }
         // Delete: asked first.
         let was_confirming = self.library.confirm_delete.is_some();
         if let Some(item) = self.library.confirm_delete.clone() {
@@ -1425,26 +1450,38 @@ impl Studio {
                 }
             }
         }
-        #[cfg(test)]
-        {
-            self.library.drawn = Some(shown.response.rect);
-        }
         if shown.should_close() && !was_confirming {
             close = true;
         }
         if let Some(item) = delete {
             self.library.confirm_delete = Some(item);
         }
-        if let Some(item) = open {
-            self.open_from_cloud(item);
-        }
-        if let Some(d) = browse {
-            self.browse_do(d);
+        if let Some(action) = browse {
+            if computer {
+                self.browse_do(action);
+            } else {
+                let items = self.library.items.as_deref().unwrap_or_default();
+                let selected: Vec<_> = order.iter().map(|&i| &items[i])
+                    .filter(|item| self.library.selection.files.contains(&item.id)).cloned().collect();
+                match action {
+                    crate::browse::Do::PickDevice => self.open_cloud_send(selected),
+                    crate::browse::Do::Open => {
+                        self.library.open = false;
+                        self.clear_browse_queue();
+                        self.library.pending_opens.extend(selected);
+                        ctx.request_repaint();
+                    }
+                    _ => unreachable!(),
+                }
+            }
         }
         if let Some(t) = tab {
             self.library.tab = t;
             match t {
-                crate::browse::Tab::Computer => self.open_browse(),
+                crate::browse::Tab::Computer => {
+                    self.library.selection = Default::default();
+                    self.open_browse();
+                }
                 crate::browse::Tab::Cloud => {
                     self.clear_browse_queue();
                     self.open_library();
@@ -1481,14 +1518,19 @@ impl Studio {
     /// One design: its picture and name, and with the pointer over it a
     /// trash can at its corner (over the picture: nothing moves). The
     /// card's response, and whether the trash can was clicked.
-    fn library_card(&self, ui: &mut egui::Ui, item: &Item, size: Vec2) -> (egui::Response, bool) {
+    fn library_card(&self, ui: &mut egui::Ui, item: &Item, size: Vec2, selected: bool) -> (egui::Response, bool) {
         let p = crate::theme::pal_ui(ui);
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &item.name));
         let painter = ui.painter();
         let pic = egui::Rect::from_min_size(rect.min, Vec2::splat(size.x));
         painter.rect_filled(pic, 8.0, if r.hovered() { p.hover } else { p.dock });
-        painter.rect_stroke(pic, 8.0, egui::Stroke::new(1.0, p.separator), egui::StrokeKind::Inside);
+        let edge = if selected {
+            egui::Stroke::new(2.5, p.accent)
+        } else {
+            egui::Stroke::new(1., p.separator)
+        };
+        painter.rect_stroke(pic, 8.0, edge, egui::StrokeKind::Inside);
         self.paint_thumb(painter, item, pic.shrink(crate::theme::space::M));
         let mut job = egui::text::LayoutJob::simple_singleline(
             item.name.clone(),
@@ -1505,7 +1547,7 @@ impl Studio {
     }
 
     /// A design's picture, as large as fits in `within`.
-    fn paint_thumb(&self, painter: &egui::Painter, item: &Item, within: egui::Rect) {
+    pub(crate) fn paint_thumb(&self, painter: &egui::Painter, item: &Item, within: egui::Rect) {
         let Some((_, tex)) = self.library.thumbs.get(&item.id).and_then(|t| t.tex.as_ref()) else {
             return;
         };
@@ -1563,15 +1605,17 @@ impl Studio {
     /// it last changed and how big it is, and with the pointer over it a
     /// trash can at its end. The row's response, and whether the trash can
     /// was clicked.
-    fn library_row(&self, ui: &mut egui::Ui, item: &Item, width: f32, now: u64) -> (egui::Response, bool) {
+    fn library_row(&self, ui: &mut egui::Ui, item: &Item, width: f32, now: u64, selected: bool) -> (egui::Response, bool) {
         let p = crate::theme::pal_ui(ui);
         let (rect, r) = ui.allocate_exact_size(Vec2::new(width, LIST_ROW_H), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &item.name));
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, &item.name));
         if !ui.is_rect_visible(rect) {
             return (r, false);
         }
         let painter = ui.painter();
-        if r.hovered() {
+        if selected {
+            painter.rect_filled(rect, 6.0, ui.visuals().selection.bg_fill);
+        } else if r.hovered() {
             painter.rect_filled(rect, 6.0, p.hover);
         }
         let pic = egui::Rect::from_center_size(
@@ -1583,6 +1627,7 @@ impl Studio {
         self.paint_thumb(painter, item, pic.shrink(2.0));
         let when_x = rect.right() - LIST_END_W - LIST_SIZE_W - LIST_WHEN_W;
         let text = |x: f32, room: f32, s: String, color: Color32| {
+            let color = if selected { ui.visuals().selection.stroke.color } else { color };
             let mut job = egui::text::LayoutJob::simple_singleline(s, egui::FontId::proportional(12.0), color);
             job.wrap = egui::text::TextWrapping::truncate_at_width(room);
             let g = painter.layout_job(job);
@@ -1775,7 +1820,13 @@ mod tests {
                     }
                     _ => js(404, json!({ "error": { "code": "not_found", "message": "no" } })),
                 };
-                let _ = r.respond(tiny_http::Response::from_data(reply).with_status_code(status));
+                let mut response = tiny_http::Response::from_data(reply).with_status_code(status);
+                if let ("GET", ["v1", "assets", id]) = (method.as_str(), parts.as_slice())
+                    && let Some(tag) = s["assets"][*id]["etag"].as_str()
+                {
+                    response.add_header(tiny_http::Header::from_bytes("ETag", format!("\"{tag}\"")).unwrap());
+                }
+                let _ = r.respond(response);
             }
         });
         Fake { base, log, state }
@@ -2286,6 +2337,140 @@ mod tests {
             size,
             has_preview: false,
             shared: false,
+        }
+    }
+
+    fn cloud_gallery(tag: &str, list: bool) -> (egui_kittest::Harness<'static, Studio>, Fake, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("zz-cloud-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = fake();
+        let mut s = signed_in(&f, &dir, None);
+        s.choose_machine(Some("brother-4x4"));
+        let drives = zigzag::machine::usb::SimDrives::new();
+        drives.plug(&dir.join("Drive"), "Test", "Brother SE600");
+        s.wlan.sim_drives = Some(drives);
+        s.wlan.list_drives_now();
+        s.library.open = true;
+        s.library.tab = crate::browse::Tab::Cloud;
+        s.library.list = list;
+        s.library.sort = Sort::Name;
+        s.library.reversed = false;
+        let svg = include_str!("../../examples/badge.svg");
+        s.library.items = Some(["Star", "Badge", "Leaf"].into_iter().map(|name| {
+            f.state.lock().unwrap()["assets"][name] = json!({"name": name, "etag":"e1", "svg":svg});
+            item(name, name, 1, svg.len() as u64)
+        }).collect());
+        let mut h = egui_kittest::Harness::builder()
+            .with_step_dt(1. / 60.)
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(4);
+        (h, f, dir)
+    }
+
+    #[test]
+    fn cloud_selection_sends_saved_versions_in_display_order_without_opening() {
+        use egui_kittest::kittest::Queryable;
+        let (mut h, f, dir) = cloud_gallery("send", false);
+        let original = h.state().ed.doc.name.clone();
+        h.get_by_label("Star").click();
+        h.run_steps(3);
+        h.get_by_label("Badge").click_modifiers(egui::Modifiers::SHIFT);
+        h.run_steps(3);
+        h.get_by_label("3 selected");
+        h.get_by_label("As List").click();
+        h.run_steps(3);
+        h.get_by_label("Leaf").click_modifiers(egui::Modifiers::COMMAND);
+        h.run_steps(3);
+        h.get_by_label("2 selected");
+        h.get_by_label("Star").click_secondary();
+        h.run_steps(3);
+        let actions = h.get_all_by_label("Send to Device…");
+        assert_eq!(actions.count(), 2);
+        h.get_all_by_label("Send to Device…").min_by_key(|n| n.rect().top() as i32).unwrap().click();
+        h.run_steps(5);
+        assert!(h.state().browse_send_open());
+        h.get_by_label("2 designs");
+        assert!(!f.log.lock().unwrap().iter().any(|line| line.starts_with("GET /v1/assets/")));
+        h.get_by_label("Send Design").click();
+        for _ in 0..200 {
+            h.run_steps(1);
+            if h.query_by_label("Eject").is_some() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let log = f.log.lock().unwrap().clone();
+        let requests: Vec<_> = log.iter().filter(|line| line.starts_with("GET /v1/assets/")).collect();
+        assert_eq!(requests, ["GET /v1/assets/Badge if \"e1\"", "GET /v1/assets/Star if \"e1\""]);
+        for name in ["Badge", "Star"] {
+            assert!(std::fs::read(dir.join(format!("Drive/{name}.pes"))).unwrap().starts_with(b"#PES"));
+        }
+        assert!(!dir.join("Drive/Leaf.pes").exists());
+        assert!(!dir.join("copies").exists());
+        assert_eq!(h.state().ed.doc.name, original);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        h.get_by_label("2 selected");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cloud_drag_select_all_and_open_use_the_same_selection() {
+        use egui_kittest::kittest::Queryable;
+        let (mut h, _, dir) = cloud_gallery("drag", true);
+        let from = h.get_by_label("Badge").rect().center();
+        let to = h.get_by_label("Leaf").rect().center();
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        h.hover_at(to);
+        h.run_steps(1);
+        h.drop_at(to);
+        h.run_steps(3);
+        h.get_by_label("2 selected");
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(3);
+        h.get_by_label("3 selected");
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::A);
+        h.run_steps(3);
+        assert!(h.query_by_label("Send to Device…").is_none());
+        h.get_by_label("Star").click();
+        h.run_steps(3);
+        h.get_by_label("Open").click();
+        h.run_steps(3);
+        assert!(!h.state().library.open);
+        settle(h.state_mut(), &egui::Context::default());
+        assert_eq!(h.state().ed.doc.name, "Star");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cloud_double_click_opens_one_in_both_views_and_return_opens_the_selection() {
+        use egui_kittest::kittest::Queryable;
+        for (tag, list, many) in [("grid", false, false), ("list", true, false), ("return", true, true)] {
+            let (mut h, f, dir) = cloud_gallery(tag, list);
+            h.get_by_label("Badge").click();
+            h.run_steps(2);
+            assert!(h.state().library.open);
+            assert!(f.log.lock().unwrap().is_empty());
+            if many {
+                h.get_by_label("Leaf").click_modifiers(egui::Modifiers::SHIFT);
+                h.run_steps(3);
+                h.key_press(egui::Key::Enter);
+            } else {
+                h.get_by_label("Badge").click();
+            }
+            for _ in 0..160 {
+                h.run_steps(1);
+                if !h.state().library.open && h.state().library.busy == 0
+                    && h.state().library.pending_opens.is_empty() { break; }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!h.state().library.open);
+            assert_eq!(h.state().ed.doc.name, if many { "Leaf" } else { "Badge" });
+            assert!(dir.join("copies/Badge/Badge.svg").exists());
+            assert_eq!(dir.join("copies/Leaf/Leaf.svg").exists(), many);
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 

@@ -14,6 +14,7 @@
 //! The tile layout (grid, brick, hex) is VectorCraft's pattern tiling
 //! (`crates/doc/src/pattern.rs`, `tile_offset`; MIT OR Apache-2.0).
 
+use crate::issue_text::say;
 use crate::geom::{FillRule, P, Polyline};
 use crate::stitch::patterns::clip_inside;
 use crate::stitch::stroke::running;
@@ -106,9 +107,10 @@ pub struct Motif {
     pub layout: Layout,
 }
 
-/// The most tiles a motif is repeated over one shape (a motif far smaller
-/// than its shape would otherwise take forever to plan).
-const MAX_TILES: i64 = 200_000;
+// A simple diagonal can repeat much more often than a detailed drawing.
+// Limit the expanded work, including the points joining adjacent tiles.
+const MAX_POINTS: i64 = 2_000_000;
+const MAX_CROSSINGS: i64 = 4_000_000;
 
 impl Motif {
     /// Whether there's anything to sew: a line, and a tile with some size.
@@ -145,28 +147,50 @@ impl Motif {
         let i1 = index(((hi.x - alo.x) / sx).ceil())? + 1;
         let j0 = index(((lo.y - ahi.y) / sy).floor())? - 1;
         let j1 = index(((hi.y - alo.y) / sy).ceil())? + 1;
-        ((i1 - i0 + 1).saturating_mul(j1 - j0 + 1) <= MAX_TILES).then_some((i0, i1, j0, j1))
+        let tiles = (i1 - i0 + 1).saturating_mul(j1 - j0 + 1);
+        let points = self.lines.iter().map(Vec::len).sum::<usize>() as i64;
+        (tiles.saturating_mul(points) <= MAX_POINTS).then_some((i0, i1, j0, j1))
     }
 
-    /// Every segment of every tile over the shape, in design units, the
-    /// tiles laid out from `origin`.
-    pub fn segments(&self, rings: &[Polyline], origin: P) -> Vec<(P, P)> {
-        let Some((lo, hi)) = bounds(rings) else {
-            return Vec::new();
-        };
-        let Some((i0, i1, j0, j1)) = self.covering(lo - origin, hi - origin) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                let o = origin + self.layout.offset(self.w, self.h, i, j);
-                for l in &self.lines {
-                    out.extend(l.windows(2).map(|w| (w[0] + o, w[1] + o)));
-                }
-            }
+    fn grid(&self, rings: &[Polyline], origin: P) -> Option<(i64, i64, i64, i64)> {
+        let (lo, hi) = bounds(rings)?;
+        self.covering(lo - origin, hi - origin)
+    }
+
+    /// A texture may cross many fill rows even with very few vertices.
+    /// Bound the number of stored crossings before expanding any tiles.
+    pub(crate) fn fits(&self, rings: &[Polyline], origin: P, texture: Option<(f64, f64)>) -> bool {
+        let Some((i0, i1, j0, j1)) = self.grid(rings, origin) else { return false };
+        let Some((angle, spacing)) = texture else { return true };
+        if spacing <= 0.0 || !spacing.is_finite() {
+            return false;
         }
-        out
+        let (s, c) = (-angle).sin_cos();
+        let mut per_tile = 0i64;
+        for w in self.lines.iter().flat_map(|l| l.windows(2)) {
+            let dy = (w[1] - w[0]).rotate(c, s).y.abs();
+            per_tile = per_tile.saturating_add((dy / spacing).ceil() as i64);
+        }
+        let tiles = (i1 - i0 + 1) * (j1 - j0 + 1);
+        tiles.saturating_mul(per_tile) <= MAX_CROSSINGS
+    }
+
+    fn tile_segments(&self, rings: &[Polyline], origin: P) -> impl Iterator<Item = (P, P)> + '_ {
+        self.grid(rings, origin).into_iter().flat_map(move |(i0, i1, j0, j1)| {
+            (j0..=j1).flat_map(move |j| {
+                (i0..=i1).flat_map(move |i| {
+                    let o = origin + self.layout.offset(self.w, self.h, i, j);
+                    self.lines.iter().flat_map(move |line| {
+                        line.windows(2).map(move |w| (w[0] + o, w[1] + o))
+                    })
+                })
+            })
+        })
+    }
+
+    /// Every segment of every tile over the shape, in design units.
+    pub fn segments(&self, rings: &[Polyline], origin: P) -> Vec<(P, P)> {
+        self.tile_segments(rings, origin).collect()
     }
 
     /// Patterned fill: where rows `spacing` apart, at `angle` (radians)
@@ -183,10 +207,10 @@ impl Motif {
     ) -> std::collections::HashMap<i64, Vec<f64>> {
         let (c, s) = ((-angle).cos(), (-angle).sin());
         let mut out: std::collections::HashMap<i64, Vec<f64>> = Default::default();
-        if spacing <= 0.0 {
+        if !self.fits(rings, origin, Some((angle, spacing))) {
             return out;
         }
-        for (a, b) in self.segments(rings, origin) {
+        for (a, b) in self.tile_segments(rings, origin) {
             let a = (a - origin).rotate(c, s);
             let b = (b - origin).rotate(c, s);
             let (top, bot) = if a.y <= b.y { (a, b) } else { (b, a) };
@@ -282,23 +306,33 @@ pub fn motif_fill(
     out
 }
 
+/// Control to adjust in the Stitch panel. Size also scales the tile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum WarningAt {
+    Motif,
+    Size,
+    Angle,
+    Tile,
+}
+
 /// What's wrong with a motif for how it's used: things that won't sew as
 /// drawn. Plain sentences, for the Stitch panel and for agents.
 /// `pattern`: a patterned fill (else a motif fill) with rows at `angle`
 /// (radians, as the shape's fill angle).
 pub fn problems(m: &Motif, pattern: bool, angle: f64) -> Vec<String> {
+    warnings(m, pattern, angle).into_iter().map(|(_, text)| text).collect()
+}
+
+/// The same checks with their controls, independent of the display language.
+pub fn warnings(m: &Motif, pattern: bool, angle: f64) -> Vec<(WarningAt, String)> {
     let mut out = Vec::new();
     if !m.usable() {
-        out.push("The motif has no lines, or no size.".to_string());
+        out.push((WarningAt::Motif, say!(MOTIF_EMPTY)));
         return out;
     }
     let small = 15.0; // 1.5 mm
     if m.w < small || m.h < small {
-        out.push(format!(
-            "The tile is too small: at {:.1} × {:.1} mm, the motif is lost in the stitches (it needs 1.5 mm).",
-            m.w / 10.0,
-            m.h / 10.0
-        ));
+        out.push((WarningAt::Size, say!(MOTIF_SMALL, w = format!("{:.1}", m.w / 10.0), h = format!("{:.1}", m.h / 10.0))));
     }
     if pattern {
         // Lines along the rows put no needle down (Brother's manual: "some
@@ -316,11 +350,7 @@ pub fn problems(m: &Motif, pattern: bool, angle: f64) -> Vec<String> {
             }
         }
         if all > 0.0 && along / all > 0.25 {
-            out.push(format!(
-                "{:.0}% of the motif runs along the fill's rows, and won't show: \
-                 turn the fill's angle, or the motif.",
-                100.0 * along / all
-            ));
+            out.push((WarningAt::Angle, say!(MOTIF_ALONG, share = format!("{:.0}", 100.0 * along / all))));
         }
     } else {
         let chain = m.chain();
@@ -329,11 +359,7 @@ pub fn problems(m: &Motif, pattern: bool, angle: f64) -> Vec<String> {
         // a tile across, or there's a straight stitch between.
         let gap = (b - (a + P::new(m.w, 0.0))).dist(P::new(0.0, 0.0));
         if gap > m.w.max(m.h) * 0.25 {
-            out.push(format!(
-                "The motif ends {:.1} mm from where the next copy starts \
-                 (its start, one tile to the right): a straight stitch joins them.",
-                gap / 10.0
-            ));
+            out.push((WarningAt::Tile, say!(MOTIF_APART, gap = format!("{:.1}", gap / 10.0))));
         }
     }
     out
@@ -447,6 +473,17 @@ mod tests {
             layout: Layout::Grid,
         };
         assert!(!problems(&m, false, 0.0).is_empty());
+    }
+
+    #[test]
+    fn large_simple_motifs_fit_but_costly_grids_are_bounded() {
+        let mut m = zig(10., 10.);
+        let area = square(5000.);
+        assert!(m.fits(&area, P::default(), None));
+        assert!(!m.fits(&area, P::default(), Some((0., 0.01))));
+        m.lines = vec![m.lines[0].clone(); 100];
+        assert!(!m.fits(&area, P::default(), None));
+        assert!(m.crossings(&area, P::default(), 0., 4.).is_empty());
     }
 
     #[test]

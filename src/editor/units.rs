@@ -1,7 +1,7 @@
 //! Units (View › Units): the unit positions, sizes, distances and the grid
 //! are shown and typed in. The document is always in design units (0.1 mm);
-//! this is display only. Stitch settings (spacing, density, pull
-//! compensation) stay in millimetres, as embroidery software keeps them.
+//! this is display only. Stitch lengths, spacing and pull compensation
+//! are stored in millimetres and converted in the controls.
 //!
 //! Typed values can carry their own unit and simple arithmetic, as
 //! VectorCraft's fields do (https://github.com/storytold/vectorcraft,
@@ -217,9 +217,9 @@ fn parse(s: &str, unit: Unit) -> Option<f64> {
 }
 
 /// The language in use writes a decimal point (English, Chinese, Japanese,
-/// Korean), not a decimal comma.
+/// Korean, Hindi, Bengali), not a decimal comma.
 fn point_is_decimal() -> bool {
-    matches!(crate::i18n::language(), "en" | "ja" | "ko" | "zh_Hans")
+    matches!(crate::i18n::language(), "en" | "ja" | "ko" | "zh_Hans" | "hi" | "bn")
 }
 
 /// `12`, `12mm`, `1.5 in`, `2,5 cm`, `3"`: the number and its unit, if it

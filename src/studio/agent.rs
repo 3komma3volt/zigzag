@@ -3406,6 +3406,7 @@ pub fn activity(tool: &str) -> &'static str {
         "delete_object" => tr("Removing"),
         "round_corners" => tr("Rounding corners"),
         "break_into_columns" | "create_outlines" => tr("Breaking into parts"),
+        "convert_trace" => tr("Convert to Stitches"),
         "get_path" | "get_stitches" => tr("Reading"),
         "edit_path" | "narrow_to_satin" | "distort" => tr("Reshaping"),
         "edit_stitches" => tr("Edit Stitches"),

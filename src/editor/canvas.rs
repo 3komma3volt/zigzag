@@ -75,7 +75,7 @@ fn on_step(v: f64, step: f64) -> bool {
 
 /// The grid lines `step` apart across `rect`: (design value, screen
 /// coordinate, horizontal). Counted from zero, so they fall on whole steps.
-fn grid_lines(rect: Rect, view: &View, step: f64) -> Vec<(f64, f32, bool)> {
+pub fn grid_lines(rect: Rect, view: &View, step: f64) -> Vec<(f64, f32, bool)> {
     if !step.is_finite() || step <= 0.0 || !view.scale.is_finite() || view.scale <= 0.0 {
         return Vec::new();
     }

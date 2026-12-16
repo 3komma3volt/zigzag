@@ -748,8 +748,8 @@ impl Studio {
             None => zigzag::i18n::tr("Design").to_string(),
         };
         let what = match place {
-            Some(pl) if !pl.label.is_empty() => pl.label.clone(),
-            _ => zigzag::checks::brief(&issue.message),
+            Some(pl) if !pl.label.is_empty() => zigzag::checks::display_message(&pl.label).into_owned(),
+            _ => zigzag::checks::brief(&zigzag::checks::display_message(&issue.message)),
         };
         // (In its stitches: what to do with the points picked.)
         let what = if shown.editing {
@@ -1252,5 +1252,49 @@ mod tests {
         assert_eq!(h.state().tab_count(), tabs + 1);
         assert_eq!(h.state().ed.doc.path.as_deref(), Some(file.as_path()));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The Issues list is in the language the window's in, every kind of
+    /// issue, all of what it says; agents are told the same in English.
+    #[test]
+    fn issues_are_shown_in_the_windows_language_and_told_to_agents_in_english() {
+        use zigzag::checks::{display_message, guide_for};
+        let mut s = Studio::with_file(None, None);
+        s.ed.issues = zigzag::issue_text::ALL
+            .iter()
+            .map(|say| {
+                let names = zigzag::i18n::placeholders(say.one);
+                let why = "add a stitch direction before generating satin.";
+                let values: Vec<(&str, &dyn std::fmt::Display)> =
+                    names.iter().map(|&k| (k, if k == "why" { &why as _ } else { &"7" as _ })).collect();
+                Issue { shape: None, level: Level::Warning, message: say.english(&values), at: None }
+            })
+            .filter(|i| guide_for(i).is_some())
+            .collect();
+        let english: Vec<String> = s.ed.issues.iter().map(|i| i.message.clone()).collect();
+        assert!(english.len() >= zigzag::checks::GUIDE_SECTIONS.len());
+        for code in ["de", "ja", "hi"] {
+            // (Its first frame is drawn as it's made: in English, before a
+            // character the test's font hasn't got may be a box.)
+            zigzag::i18n::set_thread_language(None);
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(420.0, 9000.0))
+                .build_ui_state(|ui, s: &mut Studio| s.issues_body(ui, 9000.0), s);
+            h.ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
+            zigzag::i18n::set_thread_language(Some(code));
+            h.run_steps(2);
+            for m in &english {
+                let said = display_message(m).into_owned();
+                assert_ne!(&said, m, "{code}");
+                assert!(h.query_by_label(&said).is_some(), "{code}: {said}");
+                assert!(h.query_by_label(m).is_none(), "{code}: {m}");
+            }
+            let told = format!("{:?}", h.state_mut().run_tool("check_design", &serde_json::json!({})));
+            for m in &english {
+                assert!(told.contains(m.as_str()), "{code}: {m}");
+            }
+            s = std::mem::replace(h.state_mut(), Studio::with_file(None, None));
+        }
+        zigzag::i18n::set_thread_language(None);
     }
 }

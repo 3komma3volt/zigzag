@@ -145,6 +145,7 @@ impl Editor {
                 }
             }
         }
+        self.doc.expand_traces(&mut out);
         let pairs: Vec<(usize, usize)> =
             out.iter().map(|&i| (i, self.doc.shapes[i].uid)).collect();
         *self.sel_memo.borrow_mut() = Some(SelMemo {
@@ -299,10 +300,15 @@ impl Editor {
             return false;
         }
         let left = !self.in_scope(i) && self.exit_isolation();
-        let pick = if !direct && let Some(g) = self.click_group(i) {
+        let pick = if !direct
+            && let Some(g) = self.click_group(i)
+            && !self.doc.traces.contains(&g)
+        {
             let mut run = self.group_run(&g, i);
             run.retain(|&j| self.free(j));
             run
+        } else if let Some(id) = self.doc.trace_id(i) {
+            self.doc.trace_members(id)
         } else {
             vec![i]
         };
@@ -332,6 +338,7 @@ impl Editor {
             self.exit_isolation();
         }
         let g = self.click_group(i)?;
+        if self.doc.traces.contains(&g) { return None; }
         self.isolated.push(g.clone());
         Some(g)
     }

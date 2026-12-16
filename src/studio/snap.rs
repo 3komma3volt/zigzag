@@ -62,6 +62,9 @@ impl Studio {
             );
             self.layout.group_status = Some(self.ws.status.clone());
         }
+        if let Some(i) = self.ws.trace_request.take() {
+            self.edit_trace(i);
+        }
         if let Some((i, p)) = self.ws.text_request.take() {
             self.edit_text_at(i, p);
         }

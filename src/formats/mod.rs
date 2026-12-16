@@ -34,7 +34,7 @@ pub const MACHINE_FORMATS: [(&str, &str); 7] = [
 ];
 
 /// Machine files ZigZag can open.
-pub const READABLE_FORMATS: [&str; 7] = ["pes", "pec", "dst", "exp", "jef", "vp3", "cse"];
+pub const READABLE_FORMATS: [&str; 8] = ["pes", "pec", "dst", "exp", "jef", "vp3", "zhs", "cse"];
 
 /// The furthest a stitch coordinate may be from the origin, in units
 /// (0.1 mm: ±1 m — far past any hoop). Clamped here so the widest a
@@ -142,19 +142,36 @@ pub fn write_format(d: &Design, ext: &str) -> anyhow::Result<Vec<u8>> {
 /// [`write_format`] with a document's export settings. (The Skitch's PEN
 /// stream has locks of its own, matched to Brother's app: `opt` isn't for it.)
 pub fn write_format_with(d: &Design, ext: &str, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
+    if ext.eq_ignore_ascii_case("pen") {
+        return Ok(pen::encode(d).bytes);
+    }
+    write_format_checked(d, ext, opt, |_| Ok(()))
+}
+
+/// Encode a command-stream format after checking the exact commands
+/// that will be written, including rounding and locks. PEN has its own
+/// encoder and does not use this stream.
+pub fn write_format_checked(
+    d: &Design,
+    ext: &str,
+    opt: &ExportOptions,
+    check: impl FnOnce(&[Cmd]) -> anyhow::Result<()>,
+) -> anyhow::Result<Vec<u8>> {
     let ext = ext.to_ascii_lowercase();
     check_colors(&ext, d.blocks.len())?;
+    let Some(step) = max_step(&ext) else {
+        anyhow::bail!("unknown machine format '.{ext}' (use pes, dst, exp, jef, vp3 or pec)");
+    };
+    let cmds = commands(d, &StreamOptions::new(opt, step));
+    check(&cmds)?;
     Ok(match ext.as_str() {
-        "pes" => pes::write_pes_with(d, opt)?,
-        "pec" => pes::write_pec_file_with(d, opt),
-        "dst" => dst::write_dst_with(d, opt),
-        "exp" => more::write_exp_with(d, opt),
-        "jef" => more::write_jef_with(d, opt),
-        "vp3" => more::write_vp3_with(d, opt)?,
-        "pen" => pen::encode(d).bytes,
-        other => anyhow::bail!(
-            "unknown machine format '.{other}' (use pes, dst, exp, jef, vp3, pec or pen)"
-        ),
+        "pes" => pes::pes_file_from_stream(d, &cmds)?,
+        "pec" => pes::pec_file_from_stream(d, &cmds),
+        "dst" => dst::dst_from_stream(&d.name, &cmds),
+        "exp" => more::exp_from_stream(&cmds),
+        "jef" => more::jef_from_stream(d, &cmds),
+        "vp3" => more::vp3_from_stream(d, &cmds)?,
+        _ => unreachable!("format with a max_step but no writer"),
     })
 }
 
@@ -799,6 +816,45 @@ pub fn pec_palette() -> Vec<Option<[u8; 3]>> {
 mod lock_tests {
     use super::*;
     use crate::design::{Block, Run};
+
+    #[test]
+    fn checked_bounds_match_encoded_stitches_across_color_changes() {
+        // Odd extents put the VP3 center halfway between needle positions.
+        let block = |color, pts| Block {
+            color,
+            runs: vec![Run { pts, trim_before: true }],
+        };
+        let d = Design {
+            blocks: vec![
+                block([255, 0, 0], vec![P::new(-51., -51.), P::new(-11., -11.)]),
+                block([0, 0, 255], vec![P::new(10., 10.), P::new(50., 50.)]),
+            ],
+            ..Default::default()
+        };
+        for ext in ["pes", "pec", "dst", "exp", "jef", "vp3"] {
+            for style in [LockStyle::None, LockStyle::Back, LockStyle::Triangle] {
+                let opt = ExportOptions { lock: Lock::new(style, 0.4, 3), min_stitch: 3.0 };
+                let mut checked = Bounds::empty();
+                let bytes = write_format_checked(&d, ext, &opt, |cmds| {
+                    for c in cmds.iter().filter(|c| c.op == Op::Stitch) {
+                        checked.add(P::new(c.x, c.y));
+                    }
+                    Ok(())
+                }).unwrap();
+                let file = read::read_stitch_file(&bytes, ext).unwrap();
+                assert!(!file.incomplete, "{ext} {style:?}");
+                let mut actual = Bounds::empty();
+                for &p in file.blocks.iter().flat_map(|b| &b.runs).flatten() {
+                    actual.add(p);
+                }
+                assert_eq!(
+                    (actual.width(), actual.height()),
+                    (checked.width(), checked.height()),
+                    "{ext} {style:?}"
+                );
+            }
+        }
+    }
 
     /// A stitch planned as long as the shortest, or longer, is never made
     /// shorter by rounding to whole units: not in a machine file, and not

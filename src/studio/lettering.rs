@@ -444,7 +444,7 @@ fn add_font_asked(ctx: &egui::Context) -> bool {
     ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(ADD_FONT))).unwrap_or(false)
 }
 
-/// Where the Lettering panel says By Letter was clicked (as [`ADD_FONT`]).
+/// Where the Lettering panel says Separate Letters was clicked (as [`ADD_FONT`]).
 const BY_LETTER: &str = "lettering-direction-by-letter";
 
 /// How far a BX font's letters may be scaled from the size they were
@@ -748,7 +748,7 @@ impl Studio {
                     // Add Fonts: a BX font (Embrilliance's), or an outline
                     // font's file. (The studio asks which: see
                     // `add_font_asked`.)
-                    if icon_button(ui, crate::icons::Icon::Plus, tr("Add Fonts"), false, 22.0)
+                    if crate::theme::icon_control(ui, crate::icons::Icon::Plus, tr("Add Fonts"), false, 22.0)
                         .on_hover_text(tr("Add a font file: BX, TTF or OTF"))
                         .clicked()
                     {
@@ -846,9 +846,9 @@ impl Studio {
             // The letters' own stitch directions: the way to them is as
             // shapes (text is drawn afresh as it's typed).
             if directs && !is_bx && fm.basic() {
-                fm.row(tr("Direction"), |ui, _| {
-                    let r = ui.button(tr("By Letter")).on_hover_text(tr(
-                        "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back.",
+                fm.row(tr("Convert"), |ui, _| {
+                    let r = ui.button(tr("Separate Letters")).on_hover_text(tr(
+                        "Convert text to separate shapes to adjust stitch directions. Use Undo or Type › Convert to Text to edit the words again. Changes to individual outlines won't carry over.",
                     ));
                     if r.clicked() {
                         ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique(BY_LETTER), true));
@@ -866,8 +866,8 @@ impl Studio {
                         ui.add_enabled_ui(false, |ui| {
                             crate::theme::number(ui, crate::units::field_mm(ui, &mut v, -3.0..=3.0, 0.05))
                         })
-                        .response
-                        .on_hover_text(tr(
+                        .inner
+                        .on_disabled_hover_text(tr(
                             "With the Type tool, click between two letters, or select some, to set the space between them",
                         ));
                         return;
@@ -1064,7 +1064,7 @@ impl Studio {
                     // it's its box that lines up with the rows above.)
                     for k in [Kind::Satin, Kind::Fill, Kind::Run] {
                         let on = spec.kind == k;
-                        if crate::widgets::kind_choice(ui, k, on).clicked() && !on {
+                        if crate::widgets::kind_choice(ui, k, on).on_hover_text(crate::widgets::kind_label(k)).clicked() && !on {
                             spec.kind = k;
                             committed = true;
                         }
@@ -1148,7 +1148,7 @@ impl Studio {
         self.ed.dirty = true;
     }
 
-    /// The Lettering panel's Direction › By Letter: text `index` made into
+    /// The Lettering panel's Convert › Separate Letters: text `index` made into
     /// a shape for each letter, the first selected with the Angle tool in
     /// hand. One undo step.
     pub fn direct_by_letter(&mut self, index: usize) {
@@ -1156,7 +1156,7 @@ impl Studio {
         let mut new = Vec::new();
         let mut groups = Vec::new();
         let made = self.structural(|d| {
-            (new, groups) = d.expand_by_letter(index)?;
+            (new, groups) = d.separate_letters(index)?;
             Ok(())
         });
         match made {
@@ -3058,7 +3058,7 @@ mod editing_tests {
         assert_eq!(texts(&h), ["Patch"]);
     }
 
-    /// The Lettering panel's Direction › By Letter: a shape for each letter,
+    /// The Lettering panel's Convert › Separate Letters: a shape for each letter,
     /// the first with its direction to drag, and one step back to text.
     #[test]
     fn text_is_turned_by_letter_from_its_panel() {
@@ -3069,7 +3069,7 @@ mod editing_tests {
         click(&mut h, c);
         h.run_steps(3);
         let steps = h.state().ed.undo.len();
-        h.get_by_label("By Letter").click();
+        h.get_by_label("Separate Letters").click();
         h.run_steps(5);
         let s = h.state();
         assert_eq!(s.ed.doc.shapes.len(), 5);

@@ -20,8 +20,11 @@ pub mod geom;
 #[cfg(any(target_arch = "wasm32", test))]
 mod hypot;
 pub mod i18n;
+pub mod issue_text;
 pub mod limits;
 pub mod machine;
+#[cfg(feature = "matte")]
+pub mod matte;
 pub mod params;
 pub mod pathtools;
 pub mod photo;

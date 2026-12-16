@@ -186,8 +186,14 @@ fn lesson_guided_satin_workflow() {
     let screen = s.teach_screen(&ctx, &json!({}));
     assert_eq!(screen["satin_guides"]["directions"], 2);
     assert!(screen["tool_options"].to_string().contains("Virtual Divisions"));
+    let slope = |s: &Studio| {
+        let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        let [a, b] = g.line(&g.slice_lines[0]).unwrap();
+        (a.y - b.y).abs()
+    };
+    assert!((slope(s) - 10.0).abs() < 0.5);
     s.teach_back();
-    assert_eq!(s.ed.doc.shapes[0].satin_guides.as_ref().unwrap().angle_lines.len(), 1);
+    assert!(slope(s) < 0.5);
 }
 
 #[test]

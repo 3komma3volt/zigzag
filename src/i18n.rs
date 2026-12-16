@@ -21,7 +21,8 @@
 //! new strings to each language's file (see `studio/language.rs`).
 //!
 //! What agents see (MCP tools, their descriptions and results), the command
-//! line and the files ZigZag writes stay in English.
+//! line and the files ZigZag writes stay in English. So do the messages of
+//! the design checks, which the window shows through `issue_text`.
 
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -52,6 +53,9 @@ pub const LANGUAGES: &[Language] = &[
     Language { code: "ja", name: "日本語" },
     Language { code: "zh_Hans", name: "简体中文" },
     Language { code: "ko", name: "한국어" },
+    Language { code: "vi", name: "Tiếng Việt" },
+    Language { code: "hi", name: "हिन्दी" },
+    Language { code: "bn", name: "বাংলা" },
 ];
 
 /// Each language's translations, as the `.po` file has them.
@@ -67,6 +71,9 @@ const CATALOGS: &[(&str, &str)] = &[
     ("ja", include_str!("../po/ja.po")),
     ("zh_Hans", include_str!("../po/zh_Hans.po")),
     ("ko", include_str!("../po/ko.po")),
+    ("vi", include_str!("../po/vi.po")),
+    ("hi", include_str!("../po/hi.po")),
+    ("bn", include_str!("../po/bn.po")),
 ];
 
 /// A made-up language for finding what isn't translated and what doesn't
@@ -359,7 +366,7 @@ fn plural_rule(code: &str) -> fn(u64) -> usize {
         // One form.
         "ja" | "zh" | "ko" | "vi" | "th" | "id" => |_| 0,
         // One for 0 and 1.
-        "fr" => |n| usize::from(n > 1),
+        "fr" | "hi" | "bn" => |n| usize::from(n > 1),
         "pt" if code == "pt_BR" => |n| usize::from(n > 1),
         "pl" => |n| {
             if n == 1 {
@@ -394,7 +401,7 @@ pub fn plural_form(code: &str, n: u64) -> usize {
 pub fn plural_expr(code: &str) -> &'static str {
     match code.split('_').next().unwrap_or(code) {
         "ja" | "zh" | "ko" | "vi" | "th" | "id" => "0",
-        "fr" => "(n > 1)",
+        "fr" | "hi" | "bn" => "(n > 1)",
         "pt" if code == "pt_BR" => "(n > 1)",
         "pl" => "(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2)",
         "ru" | "uk" => {
@@ -766,6 +773,11 @@ msgstr ""
         assert_eq!(best_language(["xx-YY", "de"]), Some("de"));
         assert_eq!(best_language(["xx"]), None);
         assert_eq!(best_language(Vec::<String>::new()), None);
+        assert_eq!(best_language(["vi-VN"]), Some("vi"));
+        assert_eq!(best_language(["hi-IN", "en-IN"]), Some("hi"));
+        assert_eq!(best_language(["en-IN", "hi-IN"]), None);
+        assert_eq!(best_language(["bn-BD"]), Some("bn"));
+        assert_eq!(best_language(["bn_IN"]), Some("bn"));
         // Chinese, as each system names it.
         for t in ["zh-Hans-CN", "zh-CN", "zh_CN", "zh-SG", "zh", "zh-Hans-HK"] {
             assert_eq!(best_language([t]), Some("zh_Hans"), "{t}");
@@ -781,6 +793,10 @@ msgstr ""
         assert_eq!([1, 2, 5, 12, 22, 25].map(pl), [0, 1, 2, 2, 1, 2]);
         let fr = plural_rule("fr");
         assert_eq!([0, 1, 2].map(fr), [0, 0, 1]);
+        for code in ["hi", "bn"] {
+            assert_eq!([0, 1, 2].map(plural_rule(code)), [0, 0, 1], "{code}");
+        }
+        assert_eq!(plural_rule("vi")(5), 0);
         let de = plural_rule("de");
         assert_eq!([0, 1, 2].map(de), [1, 0, 1]);
         assert_eq!(plural_rule("ja")(5), 0);

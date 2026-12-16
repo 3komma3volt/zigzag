@@ -18,7 +18,7 @@ use crate::icons::{self, Icon};
 use crate::theme::pal_ui;
 use eframe::egui::{self, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use zigzag::checks::Issue;
 use zigzag::design::{Design, PlanCache};
 use zigzag::document::Document;
@@ -48,6 +48,7 @@ pub struct Tab {
     pub(crate) dirty: bool,
     plan_failed: bool,
     plan_ms: f64,
+    plan_generation: u64,
     pub(crate) modified: bool,
     pub(crate) selected: Option<usize>,
     pub(crate) multi: Vec<usize>,
@@ -86,6 +87,7 @@ impl Tab {
             dirty: true,
             plan_failed: false,
             plan_ms: 0.0,
+            plan_generation: 0,
             modified: false,
             selected: None,
             multi: Vec::new(),
@@ -262,12 +264,31 @@ impl Studio {
 
     /// The tab with `path` open, if one has it.
     pub fn tab_with_path(&self, path: &Path) -> Option<usize> {
+        self.lookup_tab(path, &mut Default::default())
+    }
+
+    // Reuse filesystem lookups within a Browse selection. Inspect the
+    // current tabs every time since they may be closed or reordered.
+    pub(crate) fn lookup_tab(
+        &self,
+        path: &Path,
+        paths: &mut std::collections::HashMap<PathBuf, PathBuf>,
+    ) -> Option<usize> {
         let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         let want = canon(path);
-        self.tab_infos().iter().position(|t| {
-            t.path
-                .as_deref()
-                .is_some_and(|p| p == path || canon(p) == want)
+        (0..self.tab_count()).find(|&i| {
+            let doc = if i == self.tabs.active { &self.ed.doc } else { &self.tabs.list[i].doc };
+            let Some(p) = doc.path.as_deref() else { return false };
+            if p == path || p == want {
+                return true;
+            }
+            if let Some(here) = paths.get(p) {
+                return *here == want;
+            }
+            let here = canon(p);
+            let same = here == want;
+            paths.insert(p.to_owned(), here);
+            same
         })
     }
 
@@ -296,6 +317,7 @@ impl Studio {
     /// objects, no history.
     pub fn tab_is_blank(&self) -> bool {
         self.ed.doc.path.is_none()
+            && !self.is_pattern_tab()
             && !self.ed.modified
             && self.ed.doc.shapes.is_empty()
             && self.ed.doc.references.is_empty()
@@ -349,6 +371,7 @@ impl Studio {
         swap(&mut self.ed.dirty, &mut t.dirty);
         swap(&mut self.ed.planner.failed, &mut t.plan_failed);
         swap(&mut self.ed.plan_ms, &mut t.plan_ms);
+        swap(&mut self.ed.plan_generation, &mut t.plan_generation);
         swap(&mut self.ed.modified, &mut t.modified);
         swap(&mut self.ed.selected, &mut t.selected);
         swap(&mut self.ed.multi, &mut t.multi);
@@ -380,6 +403,7 @@ impl Studio {
             names: self.ed.names.clone(),
             dirty: !self.plan_is_current(),
             plan_ms: self.ed.plan_ms,
+            plan_generation: self.ed.plan_generation,
             selected: self.ed.selected,
             multi: self.ed.multi.clone(),
             view: self.ws.view,
@@ -458,6 +482,8 @@ impl Studio {
     /// Before the document in front goes away: finish what's under way on
     /// it (typing, a preview, a drag) so nothing carries over to the next.
     fn leave_tab(&mut self) {
+        self.rulers = Default::default();
+        self.pattern_editor = None;
         // (Its chat written down while its document is still in front.)
         self.keep_chat();
         self.finish_document_input();
@@ -579,7 +605,12 @@ impl Studio {
     /// one in front is read again from disk only if it has none. False if
     /// `doc` wasn't used.
     pub fn open_document(&mut self, doc: Document) -> bool {
-        if let Some(i) = doc.path.as_deref().and_then(|p| self.tab_with_path(p)) {
+        let existing = doc.path.as_deref().and_then(|p| self.tab_with_path(p));
+        self.open_document_at(doc, existing)
+    }
+
+    pub(crate) fn open_document_at(&mut self, doc: Document, existing: Option<usize>) -> bool {
+        if let Some(i) = existing {
             if i != self.tabs.active {
                 self.switch_tab(i);
                 return false;
@@ -630,6 +661,7 @@ impl Studio {
         };
         // (A lesson given in it goes with it.)
         self.teach_closing(rec);
+        self.detach_pattern_tabs(rec);
         self.images.cancel_import_for(rec);
         if self.tab_count() == 1 {
             self.leave_tab();
@@ -1094,6 +1126,18 @@ impl Studio {
     fn save_all_and_quit(&mut self) {
         self.tabs.quit = Quit::No;
         self.cancel_previews();
+        // Saving a pattern can dirty its owner, even if the design was
+        // clean when Quit was requested. Save those canvases first.
+        let mut links: Vec<_> = self.pattern_tabs.keys().copied().collect();
+        links.sort_unstable();
+        for rec in links.into_iter().rev() {
+            if let Some(i) = self.tab_of(rec) && self.unsaved_tabs().contains(&i) {
+                self.switch_tab(i);
+                if !self.save(None) {
+                    return;
+                }
+            }
+        }
         for i in self.unsaved_tabs() {
             self.switch_tab(i);
             if self.ed.doc.path.is_none() {
@@ -1237,7 +1281,7 @@ impl Studio {
             }
             Some(Close::Save) => {
                 self.tabs.asking = false;
-                if self.ed.doc.path.is_none() {
+                if self.ed.doc.path.is_none() && !self.is_pattern_tab() {
                     self.save_as_then(AfterSave::Close);
                 } else if self.save(None) {
                     self.discard_tab(self.tabs.active);

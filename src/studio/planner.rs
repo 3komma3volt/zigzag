@@ -137,7 +137,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("zigzag-failed-plan-{}.dst", std::process::id()));
         assert!(s.export_to("dst", &path).is_err());
         assert!(!path.exists());
-        assert!(s.wlan_file(false).is_err());
+        assert!(s.wlan_file(None, false).is_err());
         assert!(s.run_tool("check_design", &serde_json::json!({})).is_error);
         // (Still answered, to find what can't be planned.)
         let r = s.run_tool("get_design", &serde_json::json!({}));
@@ -150,7 +150,7 @@ mod tests {
         assert!(!s.plan_is_current());
         s.replan();
         assert!(s.plan_is_current());
-        assert!(s.wlan_file(false).is_ok());
+        assert!(s.wlan_file(None, false).is_ok());
     }
 
     #[test]

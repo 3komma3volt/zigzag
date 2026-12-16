@@ -176,7 +176,7 @@ impl GlobalAdjust {
     }
 }
 
-fn to_hsb([r, g, b]: [f64; 3]) -> [f64; 3] {
+pub(crate) fn to_hsb([r, g, b]: [f64; 3]) -> [f64; 3] {
     let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
     let d = hi - lo;
     let h = if d <= 0.0 {
@@ -191,7 +191,7 @@ fn to_hsb([r, g, b]: [f64; 3]) -> [f64; 3] {
     [h, if hi > 0.0 { d / hi } else { 0.0 }, hi]
 }
 
-fn from_hsb([h, s, v]: [f64; 3]) -> [f64; 3] {
+pub(crate) fn from_hsb([h, s, v]: [f64; 3]) -> [f64; 3] {
     let c = v * s;
     let hp = h.rem_euclid(360.0) / 60.0;
     let x = c * (1.0 - (hp % 2.0 - 1.0).abs());

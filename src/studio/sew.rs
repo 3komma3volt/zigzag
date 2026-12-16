@@ -1,4 +1,4 @@
-//! The Skitch window: sewing a design, the way a slicer's device page
+//! Shared machine session window and Skitch controls: sewing a design, the way a slicer's device page
 //! follows a print. Before sending it's the send sheet: the machine (with
 //! pairing help), the design, the threads to have ready, options and a
 //! checklist. Once the design is on the machine it's the monitor: the
@@ -20,6 +20,80 @@ use zigzag::{
     i18n::{tr, trc},
     tr, trn,
 };
+
+/// Shared presentation. Each adapter owns its own connection and commands.
+#[derive(Clone, Copy)]
+pub(crate) enum Session<'a> {
+    Skitch(&'a Snapshot),
+    Simulation(&'a str),
+    Wifi(&'a str),
+}
+
+impl Session<'_> {
+    /// Only show steps that this connection can actually perform.
+    fn steps(self) -> &'static [Step] {
+        use Step::*;
+        match self {
+            Self::Skitch(_) => &[Connect, Home, Send, Trace, Sew, Done],
+            Self::Simulation(_) => &[Connect, Send, Trace, Sew, Done],
+            Self::Wifi(_) => &[Connect, Send, Done],
+        }
+    }
+}
+
+pub(crate) struct Preview<'a> {
+    pub design: &'a Design,
+    pub bounds: zigzag::geom::Bounds,
+    pub hoop: (f64, f64),
+    pub centered: bool,
+    pub cloth: [u8; 3],
+    pub generation: u64,
+    pub sewn: Option<usize>,
+    pub show_needle: bool,
+    pub zoom: bool,
+    pub trial: Option<f32>,
+    pub upload: Option<f32>,
+}
+
+#[derive(Default)]
+pub(crate) struct ThreadProgress {
+    pub current: Option<usize>,
+    pub started: bool,
+    pub complete: bool,
+}
+
+/// What this session can do now. The view returns an intent, not a device command.
+pub(crate) struct Controls {
+    pub start_label: &'static str,
+    pub can_start: bool,
+    pub can_pause: bool,
+    pub can_stop: bool,
+    pub can_trace: bool,
+    pub first_trial: bool,
+    pub local: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Playback {
+    Start,
+    Pause,
+    Stop,
+    Trace,
+}
+
+/// State needed by the status bar, independent of the machine transport.
+pub(crate) struct SessionChip {
+    pub label: &'static str,
+    pub text: Option<String>,
+    pub ink: Color32,
+    pub frac: Option<f32>,
+    pub connected: bool,
+    pub attention: bool,
+    pub working: bool,
+    pub rate: Option<f32>,
+    pub window_open: bool,
+    pub open: f32,
+}
 
 /// Where in the job things are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,7 +341,7 @@ pub(crate) fn n(v: usize) -> String {
 }
 
 /// Minutes and seconds.
-fn clock(secs: usize) -> String {
+pub(crate) fn clock(secs: usize) -> String {
     if secs >= 3600 {
         format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
     } else {
@@ -355,7 +429,7 @@ impl Studio {
     }
 
     /// The thread to put on: a big swatch, its name and a caption.
-    fn thread_row(&self, ui: &mut egui::Ui, t: &Thread, note: &str) {
+    pub(crate) fn thread_row(&self, ui: &mut egui::Ui, t: &Thread, note: &str) {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::hover());
             ui.painter().rect_filled(
@@ -394,14 +468,15 @@ impl Studio {
                     (c, b.end - b.start)
                 })
                 .collect(),
-            None => self
-                .ed.design
-                .blocks
-                .iter()
-                .map(|b| (b.color, b.runs.iter().map(|r| r.pts.len()).sum()))
-                .filter(|b| b.1 > 0)
-                .collect(),
+            None => Self::session_threads(&self.ed.design),
         }
+    }
+
+    fn session_threads(design: &Design) -> Vec<([u8; 3], usize)> {
+        design.blocks.iter()
+            .map(|b| (b.color, b.runs.iter().map(|r| r.pts.len()).sum()))
+            .filter(|b| b.1 > 0)
+            .collect()
     }
 
     /// Which thread (color block) the machine is on: while it waits for a
@@ -448,21 +523,30 @@ impl Studio {
             return;
         }
         let s = self.machine.snapshot();
+        self.session_window(ctx, Session::Skitch(&s));
+    }
+
+    pub(crate) fn session_window(&mut self, ctx: &egui::Context, session: Session<'_>) {
         let mut open = true;
         let screen = ctx.content_rect();
-        egui::Window::new("Skitch")
-            .id(egui::Id::unique("skitch-window"))
-            .title_frame(crate::theme::title_frame(ctx))
+        let (name, id) = match session {
+            Session::Skitch(_) => ("Skitch", "skitch-window"),
+            Session::Simulation(name) | Session::Wifi(name) => (name, "file-machine"),
+        };
+        let title_frame = crate::theme::title_frame(ctx);
+        let shown = egui::Window::new(name)
+            .id(egui::Id::unique(id))
+            .title_frame(title_frame)
             .open(&mut open)
             .collapsible(false)
             .resizable(true)
-            .default_size([780.0, 560.0])
+            .default_size([780.0, 590.0])
             .min_width(620.0)
             .max_width(1100.0)
             .default_pos(Pos2::new(screen.right() - 800.0, 70.0))
             .show(ctx, |ui| {
                 ui.spacing_mut().item_spacing.y = space::S;
-                self.machine_header(ui, &s);
+                self.machine_header(ui, session);
                 crate::theme::hline(ui);
                 ui.add_space(space::XS);
                 ui.horizontal_top(|ui| {
@@ -472,7 +556,7 @@ impl Studio {
                         egui::Layout::top_down(egui::Align::Min),
                         |ui| {
                             ui.set_width(w);
-                            self.preview_column(ui, &s);
+                            self.preview_column(ui, session);
                         },
                     );
                     ui.add_space(space::M);
@@ -495,7 +579,7 @@ impl Studio {
                                         })
                                         .show(ui, |ui| {
                                             ui.spacing_mut().item_spacing.y = space::M;
-                                            self.side_column(ui, &s);
+                                            self.side_column(ui, session);
                                         });
                                 });
                         },
@@ -503,139 +587,237 @@ impl Studio {
                 });
             });
         if !open {
-            self.machine.open = false;
+            self.minimize_session(session);
+        } else if let Some(window) = shown {
+            // The close cell sits one heading height inside the title frame.
+            // Keep all three buttons on the window's own layer so another
+            // popup can cover them and dragging still works between buttons.
+            let bar = window.response.rect.shrink(title_frame.stroke.width) - title_frame.inner_margin;
+            let heading = egui::TextStyle::Heading.resolve(&ctx.global_style());
+            let cell = ctx.fonts_mut(|f| f.row_height(&heading));
+            let close = bar.right_top() + Vec2::new(-cell, cell) * 0.5;
+            let size = cell.max(22.);
+            let gap = space::XS;
+            let bounds = Rect::from_center_size(
+                close - Vec2::X * (1.5 * (size + gap)),
+                Vec2::new(2. * size + gap, size),
+            );
+            let mut bar_ui = egui::Ui::new(
+                ctx.clone(),
+                egui::Id::unique((id, "title-actions")),
+                egui::UiBuilder::new()
+                    .layer_id(window.response.layer_id)
+                    .max_rect(bounds)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            bar_ui.spacing_mut().item_spacing.x = gap;
+            self.session_actions(&mut bar_ui, session, size);
         }
     }
 
-    /// The window's top line: what the machine's doing, the steps, its menu.
-    fn machine_header(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
+    fn minimize_session(&mut self, session: Session<'_>) {
+        match session {
+            Session::Skitch(_) => self.machine.open = false,
+            _ => self.rehearsal.open = false,
+        }
+    }
+
+    /// Keep the steps against the right edge regardless of status length.
+    fn machine_header(&mut self, ui: &mut egui::Ui, session: Session<'_>) {
         let p = pal_ui(ui);
-        let ours = self.machine.ours(s).is_some();
-        ui.horizontal(|ui| {
-            let dot = match (&s.link, s.status) {
-                (Link::Connected, Some(Status::Stopped)) => p.error,
+        let (label, dot, busy, at) = match session {
+            Session::Skitch(s) => {
+                let dot = match (&s.link, s.status) {
+                    (Link::Connected, Some(Status::Stopped)) => p.error,
+                    (
+                        Link::Connected,
+                        Some(Status::WaitingForColorChange | Status::Paused | Status::Interrupted),
+                    ) => p.warning,
+                    (Link::Connected, _) => GOOD,
+                    (Link::Searching, _) => p.warning,
+                    (Link::Lost(_), _) => p.error,
+                    _ => p.tertiary,
+                };
                 (
-                    Link::Connected,
-                    Some(Status::WaitingForColorChange | Status::Paused | Status::Interrupted),
-                ) => p.warning,
-                (Link::Connected, _) => GOOD,
-                (Link::Searching, _) => p.warning,
-                (Link::Lost(_), _) => p.error,
-                _ => p.tertiary,
-            };
-            let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-            ui.painter().circle_filled(r.center(), 4.0, dot);
-            ui.label(RichText::new(headline(s)).size(12.5));
-            if s.link == Link::Searching || s.doing.is_some() {
-                ui.add(egui::Spinner::new().size(12.0));
+                    headline(s),
+                    dot,
+                    s.link == Link::Searching || s.doing.is_some(),
+                    step(s, self.machine.ours(s).is_some()),
+                )
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Minus, tr("Minimize"), false, 24.0)
-                    .on_hover_text(tr("Minimize: it carries on, and the status bar shows how it's doing"))
-                    .clicked()
-                {
-                    self.machine.open = false;
+            Session::Simulation(_) | Session::Wifi(_) => {
+                let (status, step, busy) = self.rehearsal.session_status();
+                let dot = if self.rehearsal.needs_attention() {
+                    p.warning
+                } else if step == Step::Connect {
+                    p.tertiary
+                } else {
+                    GOOD
+                };
+                (status.to_owned(), dot, busy, step)
+            }
+        };
+        let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 24.), Sense::hover());
+        let mut status = row;
+        status.max.x = stepper(ui, row, at, session.steps()).left() - space::S;
+        let mut ui = ui.new_child(egui::UiBuilder::new()
+            .max_rect(status)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)));
+        ui.set_clip_rect(ui.clip_rect().intersect(status));
+        let (r, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+        ui.painter().circle_filled(r.center(), 4.0, dot);
+        if busy {
+            ui.add(egui::Spinner::new().size(12.0));
+        }
+        ui.add(egui::Label::new(RichText::new(label).size(12.5)).truncate());
+    }
+
+    fn session_actions(&mut self, ui: &mut egui::Ui, session: Session<'_>, size: f32) {
+        let menu = if matches!(session, Session::Skitch(_)) {
+            tr("Skitch Menu")
+        } else {
+            tr("More")
+        };
+        let more = icon_button(ui, Icon::More, menu, false, size);
+        if crate::theme::icon_control(ui, Icon::Minus, tr("Minimize"), false, size)
+            .on_hover_text(tr("Minimize: it carries on, and the status bar shows how it's doing"))
+            .clicked()
+        {
+            self.minimize_session(session);
+        }
+        egui::Popup::menu(&more).show(|ui| {
+            ui.set_min_width(220.0);
+            let Session::Skitch(s) = session else {
+                self.file_session_menu(ui, session);
+                return;
+            };
+            let ours = self.machine.ours(s).is_some();
+            if s.link == Link::Connected {
+                if ui.button(tr("Disconnect")).clicked() {
+                    self.machine.ask(Cmd::Disconnect, ui.ctx());
                 }
-                let more = icon_button(ui, Icon::More, tr("Skitch Menu"), false, 24.0);
-                ui.add_space(space::S);
-                stepper(ui, step(s, ours));
-                egui::Popup::menu(&more).show(|ui| {
-                    ui.set_min_width(220.0);
-                    if s.link == Link::Connected {
-                        if ui.button(tr("Disconnect")).clicked() {
-                            self.machine.ask(Cmd::Disconnect, ui.ctx());
-                        }
-                    } else if s.link != Link::Searching && ui.button(tr("Connect")).clicked() {
-                        self.machine.connect(false, ui.ctx());
-                    }
-                    if ui
-                        .button(tr("Connect to a Simulated Machine"))
-                        .on_hover_text(tr(
-                            "Try it without a Skitch: the simulated one does each step on the machine by itself",
-                        ))
-                        .clicked()
-                    {
-                        self.machine.connect(true, ui.ctx());
-                    }
-                    ui.separator();
-                    ui.add(egui::Checkbox::new(
-                        &mut self.machine.follow,
-                        tr("Show progress on the canvas"),
-                    ));
-                    ui.add(egui::Checkbox::new(
-                        &mut self.machine.trace_first,
-                        tr("Trial run after sending"),
-                    ));
-                    ui.add(egui::Checkbox::new(
-                        &mut self.machine.auto_show,
-                        tr("Show this when the machine needs you"),
-                    ));
-                    if ours && s.link == Link::Connected {
-                        ui.separator();
-                        if ui.button(tr("Send Again")).clicked() {
-                            let ctx = ui.ctx().clone();
-                            self.send_design(&ctx);
-                        }
-                    }
-                    ui.separator();
-                    if ui
-                        .button(tr("Skitch How-To Videos"))
-                        .on_hover_text(tr("Brother's videos: threading, the bobbin, the frame, a thread break, tension, cleaning"))
-                        .clicked()
-                    {
-                        open_url(HOW_TO);
-                    }
-                });
-            });
+            } else if s.link != Link::Searching && ui.button(tr("Connect")).clicked() {
+                self.machine.connect(false, ui.ctx());
+            }
+            if ui
+                .button(tr("Connect to a Simulated Machine"))
+                .on_hover_text(tr(
+                    "Try it without a Skitch: the simulated one does each step on the machine by itself",
+                ))
+                .clicked()
+            {
+                self.machine.connect(true, ui.ctx());
+            }
+            ui.separator();
+            ui.add(egui::Checkbox::new(
+                &mut self.machine.follow,
+                tr("Show progress on the canvas"),
+            ));
+            ui.add(egui::Checkbox::new(
+                &mut self.machine.trace_first,
+                tr("Trial run after sending"),
+            ));
+            ui.add(egui::Checkbox::new(
+                &mut self.machine.auto_show,
+                tr("Show this when the machine needs you"),
+            ));
+            if ours && s.link == Link::Connected {
+                ui.separator();
+                if ui.button(tr("Send Again")).clicked() {
+                    let ctx = ui.ctx().clone();
+                    self.send_design(&ctx);
+                }
+            }
+            ui.separator();
+            if ui
+                .button(tr("Skitch How-To Videos"))
+                .on_hover_text(tr("Brother's videos: threading, the bobbin, the frame, a thread break, tension, cleaning"))
+                .clicked()
+            {
+                open_url(HOW_TO);
+            }
         });
     }
 
     /// Left: the design, what's sewn, where the needle is; the threads'
     /// timeline under it.
-    fn preview_column(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
+    fn preview_column(&mut self, ui: &mut egui::Ui, session: Session<'_>) {
+        let (preview, sent) = match session {
+            Session::Simulation(_) | Session::Wifi(_) => (self.rehearsal_preview(), None),
+            Session::Skitch(s) => {
+                let sent = self.machine.ours(s).cloned();
+                let hoop = s
+                    .info
+                    .as_ref()
+                    .map(|i| i.max_width.min(i.max_height) as f64 / 10.0)
+                    .unwrap_or(100.0);
+                let at = self.machine.picking.unwrap_or(self.at_stitch(s));
+                let playing = self
+                    .machine
+                    .ours(s)
+                    .filter(|_| s.status.is_some_and(has_progress));
+                let preview = Preview {
+                    design: self.machine.ours(s).map_or(&self.ed.design, |j| &j.design),
+                    bounds: sent.as_ref().map_or_else(|| self.design_bounds(), |j| j.bounds),
+                    hoop: (hoop, hoop),
+                    centered: sent.as_ref().map_or(self.machine.centered, |j| j.centered),
+                    cloth: self.ed.doc.settings.cloth,
+                    generation: sent
+                        .as_ref()
+                        .map(|j| u64::from_le_bytes(j.uuid[..8].try_into().unwrap_or([0; 8])))
+                        .unwrap_or(self.ed.replans ^ 0x5eed),
+                    sewn: playing.map(|j| sewn_of(j, at)),
+                    show_needle: playing.is_some_and(|j| at < j.pen.stitches),
+                    zoom: playing.is_some(),
+                    trial: None,
+                    upload: s.upload,
+                };
+                (preview, sent)
+            }
+        };
+        let Preview {
+            design,
+            bounds: b,
+            hoop,
+            centered,
+            cloth,
+            generation,
+            sewn,
+            show_needle,
+            zoom,
+            trial,
+            upload,
+        } = preview;
         let p = pal_ui(ui);
         let w = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, w * 0.86), Sense::hover());
-        ui.painter()
-            .rect_filled(rect, 8.0, canvas::color32(self.ed.doc.settings.cloth));
-        let sent = self.machine.ours(s).cloned();
-        let (design, b): (&Design, _) = match &sent {
-            Some(x) => (&x.design, x.bounds),
-            None => (&self.ed.design, self.design_bounds()),
-        };
+        let height = (w * 0.86).min((ui.available_height() - 78.).max(160.));
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
+        ui.painter().rect_filled(rect, 8.0, canvas::color32(cloth));
         let inner = rect.shrink(16.0);
         let mut view = View::default();
-        let sewing = sent.is_some() && s.status.is_some_and(has_progress);
-        let mid = zigzag::geom::P::new((b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0);
+        let mid = b.center();
         let painter = ui.painter_at(rect);
-        if sewing {
+        if zoom {
             // Sewing: close in on the design.
             if !b.is_empty() {
                 view.fit(inner, mid, b.width() / 10.0, b.height() / 10.0);
             }
         } else {
             // Before: the hoop, and where in it the design will sew.
-            let centered = sent
-                .as_ref()
-                .map(|x| x.centered)
-                .unwrap_or(self.machine.centered);
-            let hoop = s
-                .info
-                .as_ref()
-                .map(|i| i.max_width.min(i.max_height) as f64 / 10.0)
-                .unwrap_or(100.0);
             let c = if centered && !b.is_empty() {
                 mid
             } else {
                 zigzag::geom::P::default()
             };
-            view.fit(inner, c, hoop, hoop);
-            let half = hoop * 5.0;
-            let frame = Rect::from_two_pos(
-                view.to_screen(rect, c - zigzag::geom::P::new(half, half)),
-                view.to_screen(rect, c + zigzag::geom::P::new(half, half)),
-            );
-            let ink = Color32::from_black_alpha(70);
+            view.fit(inner, c, hoop.0, hoop.1);
+            let half = zigzag::geom::P::new(hoop.0 * 5.0, hoop.1 * 5.0);
+            let frame =
+                Rect::from_two_pos(view.to_screen(rect, c - half), view.to_screen(rect, c + half));
+            let ink = if cloth.into_iter().map(u16::from).sum::<u16>() > 380 {
+                Color32::from_black_alpha(90)
+            } else {
+                Color32::from_white_alpha(145)
+            };
             painter.rect_stroke(frame, 6.0, Stroke::new(1.0, ink), egui::StrokeKind::Middle);
             // The frame's center marks.
             for (a, d) in [
@@ -652,15 +834,11 @@ impl Studio {
             limit: usize::MAX,
             thread_mm: 0.4,
             view: self.ws.view_tools.stitch_view.of_stitches(),
-            background: self.ed.doc.settings.cloth,
+            background: cloth,
             moving: None,
             copy: false,
             hidden: None,
         };
-        let generation = sent
-            .as_ref()
-            .map(|x| u64::from_le_bytes(x.uuid[..8].try_into().unwrap_or([0; 8])))
-            .unwrap_or(self.ed.replans ^ 0x5eed);
         canvas::draw_design_cached(
             &painter,
             rect,
@@ -670,16 +848,26 @@ impl Studio {
             generation,
             &mut self.preview_mesh.borrow_mut(),
         );
-        if let (true, Some(sent)) = (sewing, &sent) {
+        let marker = Color32::from_rgb(255, 60, 60);
+        if let Some(t) = trial {
+            let r = Rect::from_two_pos(view.to_screen(rect, b.min), view.to_screen(rect, b.max));
+            painter.rect_stroke(r, 0., Stroke::new(1., marker), egui::StrokeKind::Middle);
+            let corners = [
+                r.left_top(),
+                r.right_top(),
+                r.right_bottom(),
+                r.left_bottom(),
+                r.left_top(),
+            ];
+            let k = ((t * 4.) as usize).min(3);
+            let at = corners[k].lerp(corners[k + 1], (t * 4.).fract());
+            painter.circle_stroke(at, 7., Stroke::new(2., marker));
+            painter.circle_filled(at, 2.5, marker);
+        }
+        if let Some(sewn) = sewn {
             // What's still to sew, faded; what's sewn over it.
-            let c = self.ed.doc.settings.cloth;
-            painter.rect_filled(
-                rect,
-                8.0,
-                Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 190),
-            );
-            let at = self.machine.picking.unwrap_or(self.at_stitch(s));
-            let sewn = sewn_of(sent, at);
+            let c = cloth;
+            painter.rect_filled(rect, 8.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 190));
             let needle = canvas::draw_design_cached(
                 &painter,
                 rect,
@@ -694,10 +882,10 @@ impl Studio {
             );
             if let Some(n) = needle
                 && sewn > 0
-                && at < sent.pen.stitches
+                && show_needle
             {
-                painter.circle_stroke(n, 7.0, Stroke::new(2.0, Color32::from_rgb(255, 60, 60)));
-                painter.circle_filled(n, 2.5, Color32::from_rgb(255, 60, 60));
+                painter.circle_stroke(n, 7.0, Stroke::new(2.0, marker));
+                painter.circle_filled(n, 2.5, marker);
             }
         }
         if design.blocks.is_empty() {
@@ -709,23 +897,23 @@ impl Studio {
                 p.secondary,
             );
         }
-        match (sent, s.upload) {
-            (_, Some(f)) => {
+        match (session, upload, sent.as_ref()) {
+            (_, Some(f), _) => {
                 // Sending: the one bar fills as it goes.
                 let (r, _) = ui.allocate_exact_size(Vec2::new(w, 14.0), Sense::hover());
                 let bar = Rect::from_center_size(r.center(), Vec2::new(w, 6.0));
                 ui.painter().rect_filled(bar, 3.0, p.hover);
-                let done = Rect::from_min_max(
-                    bar.min,
-                    Pos2::new(bar.left() + bar.width() * f, bar.bottom()),
-                );
+                let done =
+                    Rect::from_min_max(bar.min, Pos2::new(bar.left() + bar.width() * f, bar.bottom()));
                 ui.painter().rect_filled(done, 3.0, p.accent);
                 stats(ui, &sending_percent(f), "", "");
             }
-            (Some(sent), None) => self.timeline(ui, s, &sent),
-            (None, None) => {
-                let b = self.design_bounds();
-                let total = self.ed.design.stitch_count();
+            (Session::Skitch(s), None, Some(sent)) => self.timeline(ui, s, sent),
+            (Session::Simulation(_), None, _) if self.rehearsal.has_job() => {
+                self.rehearsal_timeline(ui)
+            }
+            (_, None, _) => {
+                let total = design.stitch_count();
                 let count = n(total);
                 stats(
                     ui,
@@ -743,10 +931,40 @@ impl Studio {
     /// The design's threads end to end, the needle's place on them; while
     /// paused, drag along it to move the needle.
     fn timeline(&mut self, ui: &mut egui::Ui, s: &Snapshot, sent: &crate::machine::Sent) {
-        let p = pal_ui(ui);
-        let total = sent.pen.stitches.max(1);
         let at = self.at_stitch(s);
-        let movable = s.status.is_some_and(needle_movable);
+        let speed = s.pattern.map(|p| p.speed).filter(|v| *v > 0).unwrap_or(400) as f64;
+        let blocks = sent.pen.blocks.iter().map(|b| {
+            let color = sent.design.blocks.get(b.block).map(|k| k.color).unwrap_or([0; 3]);
+            (b.start, b.end, color)
+        });
+        if let Some(k) = Self::stitch_timeline(
+            ui,
+            blocks,
+            sent.pen.stitches,
+            at,
+            s.status.is_some_and(needle_movable),
+            &mut self.machine.picking,
+            speed,
+        ) {
+            self.machine
+                .ask(Cmd::SetStitch(k.min(u16::MAX as usize) as u16), ui.ctx());
+        }
+    }
+
+    /// Both players draw in their native stitch counts. A drag previews locally
+    /// until release, then the caller applies the requested position.
+    pub(crate) fn stitch_timeline(
+        ui: &mut egui::Ui,
+        blocks: impl Iterator<Item = (usize, usize, [u8; 3])>,
+        total: usize,
+        at: usize,
+        movable: bool,
+        picking: &mut Option<usize>,
+        speed: f64,
+    ) -> Option<usize> {
+        let total = total.max(1);
+        let p = pal_ui(ui);
+        let mut seek = None;
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(
             Vec2::new(w, 14.0),
@@ -763,19 +981,13 @@ impl Studio {
         let x_of = |k: usize| bar.left() + bar.width() * k as f32 / total as f32;
         let painter = ui.painter_at(bar);
         // Each thread its own color, faint where it's still to sew.
-        let shown = self.machine.picking.unwrap_or(at);
+        let shown = picking.unwrap_or(at);
         ui.painter().rect_filled(bar, 3.0, p.hover);
-        for b in &sent.pen.blocks {
-            let c = sent
-                .design
-                .blocks
-                .get(b.block)
-                .map(|k| k.color)
-                .unwrap_or([0; 3]);
+        for (start, end, c) in blocks {
             let c = canvas::color32(c);
-            let split = shown.clamp(b.start, b.end);
-            let sewn = Rect::from_x_y_ranges(x_of(b.start)..=x_of(split), bar.y_range());
-            let rest = Rect::from_x_y_ranges(x_of(split)..=x_of(b.end), bar.y_range());
+            let split = shown.clamp(start, end);
+            let sewn = Rect::from_x_y_ranges(x_of(start)..=x_of(split), bar.y_range());
+            let rest = Rect::from_x_y_ranges(x_of(split)..=x_of(end), bar.y_range());
             painter.rect_filled(sewn, 0.0, c);
             painter.rect_filled(rest, 0.0, c.gamma_multiply(0.3));
         }
@@ -798,21 +1010,19 @@ impl Studio {
             if let Some(pos) = resp.interact_pointer_pos()
                 && (resp.dragged() || resp.clicked())
             {
-                self.machine.picking = Some(pick(pos));
+                *picking = Some(pick(pos));
             }
             if (resp.drag_stopped() || resp.clicked())
-                && let Some(k) = self.machine.picking.take()
+                && let Some(k) = picking.take()
             {
-                self.machine
-                    .ask(Cmd::SetStitch(k.min(u16::MAX as usize) as u16), ui.ctx());
+                seek = Some(k);
             }
             if let Some(pos) = resp.hover_pos() {
                 resp.clone()
                     .on_hover_text(tr!("Move the needle to stitch {stitch}", stitch = n(pick(pos))));
             }
         }
-        let speed = s.pattern.map(|p| p.speed).filter(|v| *v > 0).unwrap_or(400) as f64;
-        let left = ((total - shown.min(total)) as f64 * 60.0 / speed) as usize;
+        let left = ((total - shown.min(total)) as f64 * 60.0 / speed).ceil() as usize;
         stats(
             ui,
             &format!("{:.0}%", shown as f32 / total as f32 * 100.0),
@@ -823,10 +1033,64 @@ impl Studio {
                 String::new()
             },
         );
+        seek
     }
 
     /// Right: what to do now, progress, controls, the threads.
-    fn side_column(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
+    fn side_column(&mut self, ui: &mut egui::Ui, session: Session<'_>) {
+        // The device owns the current action. The thread list, checklist
+        // and folded details always follow it in the same order.
+        match session {
+            Session::Skitch(s) => self.skitch_action(ui, s),
+            Session::Simulation(_) => self.simulation_action(ui),
+            Session::Wifi(_) => self.wifi_action(ui),
+        }
+        let (threads, progress, check) = match session {
+            Session::Skitch(s) => {
+                let ours = self.machine.ours(s).is_some();
+                let at = step(s, ours);
+                let started = self.at_stitch(s) > 0 || s.status == Some(Status::Sewing);
+                let progress = (ours && matches!(at, Step::Sew | Step::Done)).then(|| ThreadProgress {
+                    current: self.thread_index(s),
+                    started,
+                    complete: s.status == Some(Status::Complete),
+                });
+                let check = matches!(at, Step::Send | Step::Trace) || (at == Step::Sew && !started);
+                (self.job_threads(s), progress, check)
+            }
+            _ => (
+                Self::session_threads(self.rehearsal_preview().design),
+                self.rehearsal.thread_progress(),
+                self.rehearsal.show_checklist(),
+            ),
+        };
+        self.thread_order(ui, &threads, progress);
+        if check {
+            let first = threads.first()
+                .map(|t| tr!("Threaded with {thread}", thread = self.thread(t.0).name))
+                .unwrap_or_else(|| tr("Threaded with the first color").into());
+            let checked = if matches!(session, Session::Skitch(_)) {
+                &mut self.machine.checked
+            } else {
+                &mut self.rehearsal.checked
+            };
+            Self::before_sewing(ui, &mut self.prefs, checked, first);
+        }
+        match session {
+            Session::Skitch(s) if s.link == Link::Connected => self.details(ui, s),
+            Session::Wifi(_) => {
+                self.wifi_details(ui);
+                if ui.link(tr("Use ZigZag Connect")).clicked() {
+                    self.rehearsal.open = false;
+                    self.wlan.open = true;
+                    self.wlan.page = crate::wlan::Page::Connect;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn skitch_action(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let ours = self.machine.ours(s).is_some();
         let at = step(s, ours);
         // What went wrong comes first: it's what to sort out on the machine.
@@ -847,15 +1111,6 @@ impl Studio {
         }
         if let Some(problem) = &s.problem {
             crate::theme::callout(ui, pal_ui(ui).error, Icon::Warning, problem);
-        }
-        self.threads_list(ui, s, at);
-        if matches!(at, Step::Send | Step::Trace)
-            || (at == Step::Sew && self.at_stitch(s) == 0 && s.status != Some(Status::Sewing))
-        {
-            self.checklist(ui, s);
-        }
-        if s.link == Link::Connected {
-            self.details(ui, s);
         }
     }
 
@@ -997,26 +1252,43 @@ impl Studio {
 
     /// Before sending: the design, the size check, options, Send.
     fn send_card(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        let ctx = ui.ctx().clone();
-        let p = pal_ui(ui);
         let problem = self.send_problem(s);
+        if Self::send_form(
+            ui,
+            s.upload.is_some(),
+            problem.as_deref(),
+            &mut self.machine.centered,
+            Some(&mut self.machine.trace_first),
+        ) {
+            self.send_design(ui.ctx());
+        }
+    }
+
+    pub(crate) fn send_form(
+        ui: &mut egui::Ui,
+        uploading: bool,
+        problem: Option<&str>,
+        centered: &mut bool,
+        trace_first: Option<&mut bool>,
+    ) -> bool {
+        let p = pal_ui(ui);
         let mut send = false;
         card(ui, None, |ui| {
             title(
                 ui,
-                if s.upload.is_some() {
+                if uploading {
                     tr("Sending…")
                 } else {
                     tr("Send the design")
                 },
             );
-            if s.upload.is_some() {
+            if uploading {
                 return;
             }
-            if let Some(reason) = &problem {
+            if let Some(reason) = problem {
                 crate::theme::callout(ui, p.error, Icon::Warning, reason);
             }
-            // The two choices as rows of a form (their names in one
+            // The available choices as rows of a form (their names in one
             // column, as in the panels), then the one thing to do, the
             // card's width.
             ui.add_space(space::XS);
@@ -1042,16 +1314,18 @@ impl Studio {
                 crate::theme::segmented(
                     ui,
                     "skitch-placement",
-                    &mut self.machine.centered,
+                    centered,
                     &[(false, tr("As Placed")), (true, tr("Centered"))],
                 );
             });
-            row(ui, tr("Trial run"), &mut |ui| {
-                ui.checkbox(&mut self.machine.trace_first, tr("Trace the outline first"))
-                    .on_hover_text(tr(
-                        "After sending, the needle goes around the design's outline without sewing, so you can check where it lands",
-                    ));
-            });
+            if let Some(trace_first) = trace_first {
+                row(ui, tr("Trial run"), &mut |ui| {
+                    ui.checkbox(trace_first, tr("Trace the outline first"))
+                        .on_hover_text(tr(
+                            "After sending, the needle goes around the design's outline without sewing, so you can check where it lands",
+                        ));
+                });
+            }
             ui.add_space(space::XS);
             ui.add_enabled_ui(problem.is_none(), |ui| {
                 send = ui
@@ -1063,9 +1337,7 @@ impl Studio {
                     .clicked();
             });
         });
-        if send {
-            self.send_design(&ctx);
-        }
+        send
     }
 
     /// Encode the design and send it.
@@ -1158,14 +1430,7 @@ impl Studio {
                 );
                 caption(ui, hold_the_thread());
             }),
-            Status::Sewing => card(ui, None, |ui| {
-                if let Some(t) = thread(k) {
-                    self.thread_row(ui, &t, &note(k));
-                }
-                if let Some(t) = thread(k + 1) {
-                    caption(ui, tr!("Next: {thread}", thread = t.name));
-                }
-            }),
+            Status::Sewing => self.running_card(ui, thread(k).as_ref(), thread(k + 1).as_ref(), &note(k)),
             Status::Stopped => card(ui, Some(p.error), |ui| {
                 title(ui, tr("Stopped"));
                 caption(ui, tr("Clear the problem on the machine."));
@@ -1212,6 +1477,23 @@ impl Studio {
         }
     }
 
+    pub(crate) fn running_card(
+        &self,
+        ui: &mut egui::Ui,
+        current: Option<&Thread>,
+        next: Option<&Thread>,
+        note: &str,
+    ) {
+        card(ui, None, |ui| {
+            if let Some(t) = current {
+                self.thread_row(ui, t, note);
+            }
+            if let Some(t) = next {
+                caption(ui, tr!("Next: {thread}", thread = t.name));
+            }
+        });
+    }
+
     /// Start / Resume, Pause, Stop, Trace: what the machine allows now.
     fn controls(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let ctx = ui.ctx().clone();
@@ -1229,41 +1511,92 @@ impl Studio {
         };
         let can_trace = matches!(st, Status::Idle | Status::MaskTraceComplete)
             || (st == Status::ReadyToSew && !started);
-        let can_stop = !matches!(
-            st,
-            Status::Sewing | Status::MaskTracing | Status::ReceivingData
-        ) && !busy;
-        let mut ask = None;
-        let mut stop = false;
+        let can_stop =
+            !matches!(st, Status::Sewing | Status::MaskTracing | Status::ReceivingData) && !busy;
+        let action = Self::playback_bar(
+            ui,
+            Controls {
+                start_label,
+                can_start,
+                can_stop,
+                can_pause: false,
+                can_trace,
+                first_trial: st == Status::Idle,
+                local: false,
+            },
+        );
+        let mut ask = match action {
+            Some(Playback::Start) => Some(Cmd::Sew),
+            Some(Playback::Trace) => Some(Cmd::Trace),
+            _ => None,
+        };
+        if needle_movable(st)
+            && let Some(sent) = self.machine.ours(s)
+        {
+            let at = self.at_stitch(s);
+            let start = sent.pen.block_at(at).map(|b| sent.pen.blocks[b].start);
+            if let Some(k) = Self::needle_controls(ui, at, sent.pen.stitches, start) {
+                ask = Some(Cmd::SetStitch(k.min(u16::MAX as usize) as u16));
+            }
+        }
+        if let Some(c) = ask {
+            self.machine.ask(c, &ctx);
+        }
+        if action == Some(Playback::Stop) {
+            self.machine.ask(Cmd::Delete, &ctx);
+            self.machine.sent = None;
+            self.forget_sent();
+        }
+    }
+
+    pub(crate) fn playback_bar(ui: &mut egui::Ui, controls: Controls) -> Option<Playback> {
+        let Controls {
+            start_label,
+            can_start,
+            can_pause,
+            can_trace,
+            can_stop,
+            first_trial,
+            local,
+        } = controls;
+        let mut action = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = space::XS + 2.0;
-            if transport(ui, Icon::Play, start_label, can_start, can_start)
-                .on_hover_text(tr("Readies the machine: then press Start on it"))
-                .clicked()
-            {
-                ask = Some(Cmd::Sew);
+            let play = transport(ui, Icon::Play, start_label, can_start, can_start);
+            if play.clicked() {
+                action = Some(Playback::Start);
             }
-            transport(ui, Icon::Pause, tr("Pause"), false, false).on_hover_text(tr(
-                "Pause with the Start/Stop button on the Skitch: it can't be paused over Bluetooth.",
-            ));
-            let stop_btn = transport(ui, Icon::Stop, tr("Stop"), can_stop, false).on_hover_text(
-                if can_stop {
-                    tr("End the job: the design comes off the machine")
-                } else {
-                    tr("Pause it with the Start/Stop button on the Skitch first.")
-                },
-            );
+            let pause = transport(ui, Icon::Pause, tr("Pause"), can_pause, can_pause);
+            if can_pause && pause.clicked() {
+                action = Some(Playback::Pause);
+            }
+            let stop_btn = transport(ui, Icon::Stop, tr("Stop"), can_stop, false);
+            if !local {
+                play.on_hover_text(tr("Readies the machine: then press Start on it"));
+                pause.on_hover_text(tr(
+                    "Pause with the Start/Stop button on the Skitch: it can't be paused over Bluetooth.",
+                ));
+            }
+            let stop_btn = if local {
+                stop_btn.on_hover_text(tr("End Job"))
+            } else if can_stop {
+                stop_btn.on_hover_text(tr("End the job: the design comes off the machine"))
+            } else {
+                stop_btn.on_hover_text(tr("Pause it with the Start/Stop button on the Skitch first."))
+            };
             egui::Popup::from_toggle_button_response(&stop_btn)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show(|ui| {
                     ui.set_min_width(220.0);
                     ui.label(RichText::new(tr("End this job?")).strong());
-                    caption(
-                        ui,
-                        tr("The design comes off the machine. Send it again to start over."),
-                    );
+                    if !local {
+                        caption(
+                            ui,
+                            tr("The design comes off the machine. Send it again to start over."),
+                        );
+                    }
                     if ui.button(tr("End Job")).clicked() {
-                        stop = true;
+                        action = Some(Playback::Stop);
                         ui.close();
                     }
                 });
@@ -1271,73 +1604,74 @@ impl Studio {
                 && transport(
                     ui,
                     Icon::Target,
-                    if st == Status::Idle {
+                    if first_trial {
                         tr("Trial Run")
                     } else {
                         tr("Trial Again")
                     },
                     true,
-                    st == Status::Idle,
+                    first_trial,
                 )
                 .clicked()
             {
-                ask = Some(Cmd::Trace);
+                action = Some(Playback::Trace);
             }
         });
-        // Fine needle moves while it's stopped.
-        if needle_movable(st)
-            && let Some(sent) = self.machine.ours(s).cloned()
-        {
-            let at = self.at_stitch(s) as i64;
-            let max = sent.pen.stitches as i64;
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                caption(ui, tr("Needle"));
-                for (icon, label, d) in [
-                    (Icon::ChevronsLeft, tr("Back 100 stitches"), -100),
-                    (Icon::ChevronLeft, tr("Back 10 stitches"), -10),
-                    (Icon::Minus, tr("Back 1 stitch"), -1),
-                    (Icon::Plus, tr("On 1 stitch"), 1),
-                    (Icon::ChevronRight, tr("On 10 stitches"), 10),
-                    (Icon::ChevronsRight, tr("On 100 stitches"), 100),
-                ] {
-                    if icon_button(ui, icon, label, false, 24.0)
-                        .on_hover_text(label)
-                        .clicked()
-                    {
-                        ask = Some(Cmd::SetStitch((at + d).clamp(0, max) as u16));
-                    }
-                }
-                if let Some(b) = sent.pen.block_at(at as usize)
-                    && ui
-                        .small_button(tr("Thread Start"))
-                        .on_hover_text(tr("Back to where this thread began"))
-                        .clicked()
+        action
+    }
+
+    pub(crate) fn needle_controls(
+        ui: &mut egui::Ui,
+        at: usize,
+        max: usize,
+        start: Option<usize>,
+    ) -> Option<usize> {
+        let mut seek = None;
+        let at = at as i64;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            caption(ui, tr("Needle"));
+            for (icon, label, d) in [
+                (Icon::ChevronsLeft, tr("Back 100 stitches"), -100),
+                (Icon::ChevronLeft, tr("Back 10 stitches"), -10),
+                (Icon::Minus, tr("Back 1 stitch"), -1),
+                (Icon::Plus, tr("On 1 stitch"), 1),
+                (Icon::ChevronRight, tr("On 10 stitches"), 10),
+                (Icon::ChevronsRight, tr("On 100 stitches"), 100),
+            ] {
+                if crate::theme::icon_control(ui, icon, label, false, 24.0)
+                    .on_hover_text(label)
+                    .clicked()
                 {
-                    ask = Some(Cmd::SetStitch(sent.pen.blocks[b].start as u16));
+                    seek = Some((at + d).clamp(0, max as i64) as usize);
                 }
-            });
-        }
-        if let Some(c) = ask {
-            self.machine.ask(c, &ctx);
-        }
-        if stop {
-            self.machine.ask(Cmd::Delete, &ctx);
-            self.machine.sent = None;
-            self.forget_sent();
-        }
+            }
+            if let Some(k) = start
+                && ui
+                    .small_button(tr("Thread Start"))
+                    .on_hover_text(tr("Back to where this thread began"))
+                    .clicked()
+            {
+                seek = Some(k);
+            }
+        });
+        seek
     }
 
     /// The threads in sewing order, like a printer's filament slots: done,
     /// on now, to come; before sending, the ones to have ready.
-    pub(crate) fn threads_list(&mut self, ui: &mut egui::Ui, s: &Snapshot, at: Step) {
-        let p = pal_ui(ui);
-        let threads = self.job_threads(s);
+    fn thread_order(
+        &self,
+        ui: &mut egui::Ui,
+        threads: &[([u8; 3], usize)],
+        progress: Option<ThreadProgress>,
+    ) {
         if threads.is_empty() {
             return;
         }
-        let ours = self.machine.ours(s).is_some();
-        let sewing = ours && matches!(at, Step::Sew | Step::Done);
+        let sewing = progress.is_some();
+        let ThreadProgress { current: cur, started, complete } = progress.unwrap_or_default();
+        let p = pal_ui(ui);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = space::XS + 2.0;
             section_label(
@@ -1349,9 +1683,6 @@ impl Studio {
                 },
                 "",
             );
-            let complete = s.status == Some(Status::Complete);
-            let cur = if sewing { self.thread_index(s) } else { None };
-            let started = self.at_stitch(s) > 0 || s.status == Some(Status::Sewing);
             for (k, &(c, count)) in threads.iter().enumerate() {
                 let done = complete || (started && cur.is_some_and(|cur| k < cur));
                 let now = sewing && cur == Some(k) && !complete;
@@ -1390,12 +1721,12 @@ impl Studio {
     }
 
     /// The "before you sew" checklist.
-    fn checklist(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
-        let first = self
-            .job_threads(s)
-            .first()
-            .map(|t| tr!("Threaded with {thread}", thread = self.thread(t.0).name))
-            .unwrap_or_else(|| tr("Threaded with the first color").into());
+    fn before_sewing(
+        ui: &mut egui::Ui,
+        prefs: &mut crate::settings::Prefs,
+        checked: &mut [bool; 5],
+        first: String,
+    ) {
         let items = [
             tr("Bobbin wound and in").to_string(),
             first,
@@ -1405,15 +1736,15 @@ impl Studio {
         ];
         // Open for a first stitch-out; folded by someone who knows the
         // drill, it stays folded (as every section that folds does).
-        let open = self.prefs.fold_open("before-you-sew", true);
+        let open = prefs.fold_open("before-you-sew", true);
         if crate::theme::fold_header(ui, tr("Before you sew"), open).clicked() {
-            self.prefs.set_fold("before-you-sew", !open);
+            prefs.set_fold("before-you-sew", !open);
         }
         if open {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = space::XS + 2.0;
                 for (k, t) in items.iter().enumerate() {
-                    ui.checkbox(&mut self.machine.checked[k], RichText::new(t).size(12.0));
+                    ui.checkbox(&mut checked[k], RichText::new(t).size(12.0));
                 }
             });
         }
@@ -1421,28 +1752,37 @@ impl Studio {
 
     fn details(&mut self, ui: &mut egui::Ui, s: &Snapshot) {
         let Some(i) = &s.info else { return };
-        let open = self.prefs.fold_open("machine-details", false);
+        Self::machine_details(ui, &mut self.prefs, |row| {
+            row(tr("Model"), i.model.trim().to_string());
+            row(tr("Serial"), i.serial.clone());
+            row(tr("Firmware"), i.software_version.clone());
+            row(
+                tr("Sewing area"),
+                crate::units::fmt_size(i.max_width as f64, i.max_height as f64),
+            );
+            if let Some((since, ever)) = s.counts {
+                row(tr("Stitches sewn"), n(ever as usize));
+                row(tr("Since service"), n(since as usize));
+            }
+        });
+    }
+
+    pub(crate) fn machine_details(
+        ui: &mut egui::Ui,
+        prefs: &mut crate::settings::Prefs,
+        fields: impl FnOnce(&mut dyn FnMut(&str, String)),
+    ) {
+        let open = prefs.fold_open("machine-details", false);
         if crate::theme::fold_header(ui, tr("Machine details"), open).clicked() {
-            self.prefs.set_fold("machine-details", !open);
+            prefs.set_fold("machine-details", !open);
         }
         if open {
             crate::theme::form(ui, "machine-details-form", |f| {
-                let mut row = |label: &str, value: String| {
+                fields(&mut |label, value| {
                     f.row(label, |ui, _| {
                         ui.label(RichText::new(value).size(12.0));
                     });
-                };
-                row(tr("Model"), i.model.trim().to_string());
-                row(tr("Serial"), i.serial.clone());
-                row(tr("Firmware"), i.software_version.clone());
-                row(
-                    tr("Sewing area"),
-                    crate::units::fmt_size(i.max_width as f64, i.max_height as f64),
-                );
-                if let Some((since, ever)) = s.counts {
-                    row(tr("Stitches sewn"), n(ever as usize));
-                    row(tr("Since service"), n(since as usize));
-                }
+                });
             });
         }
     }
@@ -1454,13 +1794,16 @@ impl Studio {
     /// follow it; a thread change, an error or the end bring the window
     /// back.
     pub fn machine_chip(&mut self, ui: &mut egui::Ui) {
-        // The document's machine's: over Wi-Fi, its own; the Skitch's
-        // here; none for one on its USB cable only (there's nothing to
-        // follow: Send finds it) or one ZigZag doesn't send to.
-        match self.direct_link() {
-            Some("brother-wlan") => return self.wlan_chip(ui),
-            Some("skitch") => {}
-            _ => return,
+        if self.rehearsal_profile().is_some() {
+            return self.rehearsal_chip(ui);
+        }
+        // A USB stick takes a machine file even when the machine has no
+        // direct cable protocol. Skitch keeps its own live controls.
+        if self.direct_link() != Some("skitch") {
+            if self.sends_by_window() || self.offers_connect() {
+                self.wlan_chip(ui);
+            }
+            return;
         }
         let s = self.machine.snapshot();
         self.machine_attention(&s);
@@ -1529,24 +1872,59 @@ impl Studio {
         };
         // (Closed, it's in the tooltip.)
         let closed = text.clone().filter(|_| open == 0.0);
+        let working = s.link == Link::Connected
+            && (s.upload.is_some()
+                || matches!(s.status, Some(Status::Sewing | Status::MaskTracing)));
+        let rate =
+            (working && s.upload.is_none()).then_some(if s.status == Some(Status::MaskTracing) {
+                1.2
+            } else {
+                2.6
+            });
+        let resp = Self::session_chip(ui, SessionChip {
+            label: tr("Skitch status"),
+            text, ink, frac, attention, working, rate, open,
+            window_open: self.machine.open,
+            connected: s.link == Link::Connected,
+        });
+        let tip = match &s.link {
+            Link::Off => tr("Skitch: not connected. Click to connect."),
+            _ if self.machine.open => tr("Minimize the Skitch window"),
+            Link::Lost(_) | Link::NotPaired if !lost_shown => {
+                tr("Skitch: not connected. Click to connect.")
+            }
+            _ => tr("Show the Skitch window"),
+        };
+        let tip = match closed {
+            Some(said) => format!("{said}\n{tip}"),
+            None => tip.to_string(),
+        };
+        if resp.on_hover_text(tip).clicked() {
+            self.toggle_machine_window();
+        }
+    }
+
+    pub(crate) fn session_chip(ui: &mut egui::Ui, chip: SessionChip) -> egui::Response {
+        let SessionChip { label, text, ink, frac, attention, working, rate, open, window_open, connected } = chip;
+        let p = pal_ui(ui);
         let galley = text.filter(|_| open > 0.0).map(|t| {
             ui.painter()
                 .layout_no_wrap(t, egui::FontId::proportional(11.5), ink)
         });
         let bar_w = if frac.is_some() { 40.0 } else { 0.0 };
         // Connected: a green dot after the icon, like the MCP chip.
-        let dot_w = if s.link == Link::Connected { 8.0 } else { 0.0 };
+        let dot_w = if connected { 8.0 } else { 0.0 };
         let w = 26.0
             + dot_w
             + galley.as_ref().map_or(0.0, |g| (g.size().x + 6.0) * open)
             + if bar_w > 0.0 { bar_w + 8.0 } else { 0.0 };
         let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
-        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Skitch status")));
-        if resp.hovered() || self.machine.open {
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+        if resp.hovered() || window_open {
             ui.painter().rect_filled(r, 5.0, p.hover);
         }
         // Waiting on you: a slow pulse behind it.
-        if attention && !self.machine.open {
+        if attention && !window_open {
             let t = ui.input(|i| i.time) as f32;
             let a = 0.10 + 0.10 * (t * 3.0).sin().abs();
             ui.painter()
@@ -1556,20 +1934,11 @@ impl Studio {
         }
         // Working: the needle goes up and down (and the bar shimmers), so
         // it reads as running at a glance.
-        let working = s.link == Link::Connected
-            && (s.upload.is_some()
-                || matches!(s.status, Some(Status::Sewing | Status::MaskTracing)));
         let t = ui.input(|i| i.time) as f32;
         let icon_r = Rect::from_center_size(
             Pos2::new(r.left() + 13.0, r.center().y),
             Vec2::splat(crate::theme::STATUS_ICON),
         );
-        let rate =
-            (working && s.upload.is_none()).then_some(if s.status == Some(Status::MaskTracing) {
-                1.2
-            } else {
-                2.6
-            });
         paint_machine(ui.painter(), icon_r, ink, rate, t);
         if working {
             ui.ctx()
@@ -1611,21 +1980,7 @@ impl Studio {
                     .rect_filled(glow, 2.0, Color32::from_white_alpha(110));
             }
         }
-        let tip = match &s.link {
-            Link::Off => tr("Skitch: not connected. Click to connect."),
-            _ if self.machine.open => tr("Minimize the Skitch window"),
-            Link::Lost(_) | Link::NotPaired if !lost_shown => {
-                tr("Skitch: not connected. Click to connect.")
-            }
-            _ => tr("Show the Skitch window"),
-        };
-        let tip = match closed {
-            Some(said) => format!("{said}\n{tip}"),
-            None => tip.to_string(),
-        };
-        if resp.on_hover_text(tip).clicked() {
-            self.toggle_machine_window();
-        }
+        resp
     }
 
     /// How far open what the status bar says of the machine is, 1 to 0.
@@ -1732,14 +2087,14 @@ fn sewn_of(sent: &crate::machine::Sent, k: usize) -> usize {
 }
 
 /// The steps, small: done ones quiet, this one marked, the rest faint.
-fn stepper(ui: &mut egui::Ui, at: Step) {
+fn stepper(ui: &mut egui::Ui, row: Rect, at: Step, steps: &[Step]) -> Rect {
     let p = pal_ui(ui);
-    let here = STEPS.iter().position(|(s, _)| *s == at).unwrap_or(0);
+    let here = steps.iter().position(|s| *s == at).unwrap_or(0);
     let font = egui::FontId::proportional(11.0);
-    let galleys: Vec<_> = STEPS
+    let galleys: Vec<_> = steps
         .iter()
         .enumerate()
-        .map(|(k, (step, _))| {
+        .map(|(k, step)| {
             let c = match k.cmp(&here) {
                 std::cmp::Ordering::Less => p.secondary,
                 std::cmp::Ordering::Equal => p.text,
@@ -1752,8 +2107,13 @@ fn stepper(ui: &mut egui::Ui, at: Step) {
     const GAP: f32 = 18.0;
     const DOT: f32 = 10.0;
     let w: f32 =
-        galleys.iter().map(|g| g.size().x).sum::<f32>() + GAP * (STEPS.len() - 1) as f32 + DOT;
-    let (r, _) = ui.allocate_exact_size(Vec2::new(w, 16.0), Sense::hover());
+        galleys.iter().map(|g| g.size().x).sum::<f32>() + GAP * (steps.len() - 1) as f32 + DOT;
+    let r = Rect::from_center_size(row.right_center() - Vec2::X * (w / 2.), Vec2::new(w, 16.));
+    let resp = ui.interact(r, ui.scope_id().with("session-steps"), Sense::hover());
+    resp.widget_info(|| {
+        let labels = steps.iter().map(|s| step_label(*s)).collect::<Vec<_>>();
+        egui::WidgetInfo::labeled(egui::Role::Label, true, labels.join(" · "))
+    });
     let mut x = r.left();
     for (k, g) in galleys.into_iter().enumerate() {
         let y = r.center().y;
@@ -1766,7 +2126,7 @@ fn stepper(ui: &mut egui::Ui, at: Step) {
         ui.painter()
             .galley(Pos2::new(x, y - g.size().y / 2.0), g, p.text);
         x += gw;
-        if k + 1 < STEPS.len() {
+        if k + 1 < steps.len() {
             ui.painter().hline(
                 (x + 5.0)..=(x + GAP - 5.0),
                 y,
@@ -1775,6 +2135,7 @@ fn stepper(ui: &mut egui::Ui, at: Step) {
             x += GAP;
         }
     }
+    r
 }
 
 fn home_card(ui: &mut egui::Ui) {
@@ -2051,6 +2412,28 @@ mod tests {
         assert!(width(&h) > icon + 20.0, "a fault stays");
     }
 
+    #[test]
+    fn session_steps_and_send_options_follow_the_connection() {
+        use Step::*;
+        let snapshot = Snapshot::default();
+        assert_eq!(Session::Skitch(&snapshot).steps(), [Connect, Home, Send, Trace, Sew, Done]);
+        assert_eq!(Session::Simulation("test").steps(), [Connect, Send, Trace, Sew, Done]);
+        assert_eq!(Session::Wifi("test").steps(), [Connect, Send, Done]);
+
+        let mut centered = false;
+        let mut h = Harness::builder().with_size(Vec2::new(380., 360.)).build_ui(|ui| {
+            Studio::send_form(ui, false, None, &mut centered, None);
+        });
+        h.run_steps(2);
+        assert!(h.query_by_label("Trace the outline first").is_none());
+        assert!(h.query_by_label("As Placed").is_some());
+        assert!(h.query_by_label("Send Design").is_some());
+        h.get_by_label("Centered").click();
+        h.run_steps(2);
+        drop(h);
+        assert!(centered);
+    }
+
     fn studio(sim: SimConfig) -> (Harness<'static, Studio>, Sim) {
         let path =
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
@@ -2066,6 +2449,40 @@ mod tests {
         h.state_mut().choose_machine(Some("brother-skitch"));
         h.run_steps(3);
         (h, sim)
+    }
+
+    #[test]
+    fn title_buttons_line_up_and_steps_end_on_the_right_for_each_connection() {
+        let (mut h, _) = studio(fast());
+        h.state_mut().machine.open = true;
+        for (machine, menu, steps) in [
+            ("brother-skitch", "Skitch Menu", "Connect · Home · Send · Trial · Sew · Done"),
+            ("necchi-nch05ax", "More", "Connect · Send · Done"),
+        ] {
+            if machine != "brother-skitch" {
+                h.state_mut().choose_machine(Some(machine));
+                h.run_steps(3);
+                h.state_mut().send_action();
+            }
+            h.run_steps(6);
+            let a = h.get_by_label(menu).rect().center();
+            let b = h.get_by_label("Minimize").rect().center();
+            let c = h.get_by_label("Close window").rect().center();
+            assert!((a.y - c.y).abs() <= 0.6 && (b.y - c.y).abs() <= 0.6,
+                "{machine} {a:?} {b:?} {c:?}");
+            assert!(((b.x - a.x) - (c.x - b.x)).abs() <= 1.);
+            let track = h.get_by_label(steps).rect();
+            let title = h.get_by_label(if machine == "brother-skitch" {
+                "Skitch"
+            } else {
+                "Necchi Logica NCH05AX"
+            }).rect();
+            assert!((0.0..=18.).contains(&(title.right() - track.right())),
+                "{machine} {track:?} {title:?}");
+            h.get_by_label("Minimize").click();
+            h.run_steps(4);
+            assert!(!h.state().machine.open && !h.state().rehearsal.open);
+        }
     }
 
     fn fast() -> SimConfig {

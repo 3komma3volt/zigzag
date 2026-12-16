@@ -426,6 +426,42 @@ pub const HOOPS: [(&str, &str, f64, f64); 10] = [
     ("240x360", "9.5×14 in (240 × 360 mm)", 240.0, 360.0),
 ];
 
+/// The hoop for a design `size` mm (width, height) as it sits: the
+/// smallest of `hoops` it fits, else the largest. `None` if there are none.
+pub fn hoop_to_fit(hoops: &[(f64, f64)], (w, h): (f64, f64)) -> Option<(f64, f64)> {
+    // (A stitch file's coordinates are whole 0.1 mm: a design as wide
+    // as the hoop fits it.)
+    let fits = |&&(hw, hh): &&(f64, f64)| w <= hw + 0.05 && h <= hh + 0.05;
+    let area = |a: &&(f64, f64), b: &&(f64, f64)| (a.0 * a.1).total_cmp(&(b.0 * b.1));
+    hoops
+        .iter()
+        .filter(fits)
+        .min_by(area)
+        .or_else(|| hoops.iter().max_by(area))
+        .copied()
+}
+
+#[cfg(test)]
+#[test]
+fn a_design_gets_the_smallest_hoop_it_fits_as_it_sits() {
+    let hoops = [(100.0, 100.0), (150.0, 250.0), (130.0, 200.0), (200.0, 130.0)];
+    assert_eq!(hoop_to_fit(&hoops, (127.4, 183.6)), Some((130.0, 200.0)));
+    assert_eq!(hoop_to_fit(&hoops, (183.6, 127.4)), Some((200.0, 130.0)));
+    assert_eq!(hoop_to_fit(&hoops, (100.0, 100.0)), Some((100.0, 100.0)));
+    assert_eq!(hoop_to_fit(&hoops, (300.0, 300.0)), Some((150.0, 250.0)));
+    assert_eq!(hoop_to_fit(&[], (10.0, 10.0)), None);
+}
+
+/// Show the actual sewing field in the chosen unit. Keep any model name
+/// after the size. The catalog's nominal sizes remain stable for file and API use.
+pub fn display_hoop(label: &str, w: f64, h: f64) -> String {
+    let size = super::units::fmt_size(w * 10.0, h * 10.0);
+    match tr(label).split_once('·') {
+        Some((_, model)) => format!("{} · {}", size, model.trim()),
+        None => size,
+    }
+}
+
 /// The standard hoop of this size, if it is one.
 pub fn standard_hoop(
     (w, h): (f64, f64),
@@ -439,6 +475,18 @@ pub fn standard_hoop(
 pub const SPM: f64 = 400.0;
 
 impl Workspace {
+    /// The hoop a design `size` mm opens in ([`hoop_to_fit`]): one of the
+    /// app's machine's, or with none chosen, a standard one.
+    pub fn hoop_for_size(&self, size: (f64, f64)) -> Option<(f64, f64)> {
+        match self.machines.current.as_deref().and_then(|id| self.machines.find(id)) {
+            Some(p) => hoop_to_fit(&p.hoops, size),
+            None => {
+                let standard: Vec<(f64, f64)> = HOOPS.iter().map(|h| (h.2, h.3)).collect();
+                hoop_to_fit(&standard, size)
+            }
+        }
+    }
+
     /// The document's machine, if this computer knows it.
     pub fn machine(&self, ed: &Editor) -> Option<&Profile> {
         self.machines.find(ed.doc.settings.machine.as_deref()?)
@@ -460,11 +508,11 @@ impl Workspace {
     /// written into the worksheet), or `shown`: in the interface's
     /// language, for the canvas.
     pub fn hoop_label(&self, ed: &Editor, shown: bool) -> String {
-        let t = |s: &'static str| if shown { tr(s) } else { s };
         let (w, h) = ed.doc.settings.hoop;
         let size = || super::units::fmt_size(w * 10.0, h * 10.0);
         match (standard_hoop((w, h)), self.machine(ed)) {
-            (Some(x), _) => t(x.1).to_string(),
+            (Some(x), _) if shown => display_hoop(x.1, w, h),
+            (Some(x), _) => x.1.to_string(),
             (None, Some(p)) if p.has_hoop((w, h)) => format!("{} · {}", size(), p.name),
             _ => format!("{} · {}", if shown { tr("Custom") } else { "Custom" }, size()),
         }

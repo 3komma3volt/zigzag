@@ -33,7 +33,7 @@
 mod overlap;
 pub(super) use overlap::overlapping;
 
-use super::columns::{area, ray_on_line, sewable, valid};
+use super::columns::{area, sewable, valid};
 use super::satin::{AUTO_MAX_WIDTH, Rails, auto_rails, lean, pairs};
 use crate::geom::{FillRule, P, Polyline, cross, point_inside, polyline_length};
 
@@ -2164,6 +2164,8 @@ impl Face {
         let total = polyline_length(line);
         let (la, lb) = (polyline_length(&rails.a), polyline_length(&rails.b));
         let mut found: Vec<(f64, f64)> = Vec::new();
+        let a = super::satin::Arc::new(&rails.a);
+        let b = super::satin::Arc::new(&rails.b);
         let count = (total / RUNG).floor() as usize;
         for k in 1..count {
             let s = k as f64 * total / count as f64;
@@ -2187,7 +2189,7 @@ impl Face {
             let reach = 1.8 * half + 1.5;
             for n in [across, -across] {
                 if let (Some((da, ta)), Some((db, tb))) =
-                    (ray_on_line(p, n, &rails.a), ray_on_line(p, -n, &rails.b))
+                    (a.ray(p, n), b.ray(p, -n))
                     && da <= reach
                     && db <= reach
                 {

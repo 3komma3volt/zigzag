@@ -123,6 +123,7 @@ pub struct Snapped {
 #[derive(Default)]
 pub struct SnapState {
     pub targets: Option<Targets>,
+    ruler_guides: Vec<crate::document::Guide>,
     /// The snap made this frame, drawn after the tool.
     shown: RefCell<Option<Snapped>>,
 }
@@ -496,6 +497,40 @@ pub struct Guides {
     pub exact: bool,
 }
 
+/// Project onto nearby ruler guides. Prefer a crossing within reach;
+/// when Shift constrains motion, only slide along that line.
+pub(crate) fn ruler_snap(
+    guides: &[crate::document::Guide], p: P, tol: f64, ray: Option<crate::document::Guide>,
+) -> Option<(P, bool)> {
+    let mut nearest = None;
+    let mut crossing = None;
+    let mut close = Vec::new();
+    for &g in guides {
+        let offset = g.offset(p);
+        if offset.abs() > tol { continue; }
+        let q = if let Some(ray) = ray {
+            let Some(q) = g.cross(ray) else { continue };
+            q
+        } else {
+            for &other in &close {
+                if let Some(at) = g.cross(other)
+                    && at.dist(p) <= tol
+                    && crossing.is_none_or(|b: P| at.dist(p) < b.dist(p))
+                {
+                    crossing = Some(at);
+                }
+            }
+            // Bound work even in files full of coincident guides.
+            if close.len() < 32 { close.push(g); }
+            p - g.direction().perp() * offset
+        };
+        if q.dist(p) <= tol && nearest.is_none_or(|b: P| q.dist(p) < b.dist(p)) {
+            nearest = Some(q);
+        }
+    }
+    crossing.map(|q| (q, true)).or_else(|| nearest.map(|q| (q, false)))
+}
+
 impl Workspace {
     /// Snap distance in design units (6 screen points).
     pub fn snap_tol(&self) -> f64 {
@@ -506,6 +541,8 @@ impl Workspace {
     /// object being edited; `keep`: a drag is under way, so keep the targets
     /// it started with (the document changes as it goes).
     pub fn snap_targets(&mut self, ed: &Editor, exclude: Option<usize>, keep: bool) {
+        // Guide-only edits do not change the artwork revision.
+        self.snap.ruler_guides.clone_from(&ed.doc.settings.guides);
         if keep && self.snap.targets.as_ref().is_some_and(|t| t.key.1 == exclude) {
             return;
         }
@@ -533,6 +570,18 @@ impl Workspace {
                 (true, Some(a)) => bezier::constrain_45(a, p),
                 _ => p,
             };
+        }
+        if guides.smart && !self.view_tools.hide_guides && !self.snap.ruler_guides.is_empty() {
+            let ray = from.filter(|_| constrain).map(|a| {
+                let v = bezier::constrain_45(a, p) - a;
+                crate::document::Guide { origin: a, angle: v.y.atan2(v.x).to_degrees() }
+            });
+            if let Some((q, crossing)) = ruler_snap(&self.snap.ruler_guides, p, self.snap_tol(), ray) {
+                *self.snap.shown.borrow_mut() = Some(Snapped {
+                    p: q, label: Some(if crossing { "intersect" } else { "guide" }), lines: Vec::new()
+                });
+                return q;
+            }
         }
         if guides.grid.is_some() {
             let q = self.snap_to_grid(p);

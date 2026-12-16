@@ -20,6 +20,7 @@
 //! file's worth, as [`crate::formats::read`] reads one): a design of
 //! manual stitches.
 
+use crate::issue_text::say;
 use crate::document::references::ReferenceSource;
 use crate::formats::read::{StitchBlock, StitchFile};
 use crate::geom::{Banded, FillRule, P, Polyline};
@@ -183,12 +184,13 @@ impl Grid {
         let (iw, ih) = (iw.max(1) as usize, ih.max(1) as usize);
         let fit = (PICTURE_CELLS as f64 / (iw * ih) as f64).sqrt().min(1.0);
         let (w, h) = (((iw as f64 * fit) as usize).max(1), ((ih as f64 * fit) as usize).max(1));
-        let rgba = img.rgba();
-        Grid::averaged((iw, ih), (w, h), |i| {
-            let p = &rgba[i * 4..][..4];
-            let a = f64::from(p[3]) / 255.0;
-            ([0, 1, 2].map(|c| f64::from(p[c]) / 255.0 * a + (1.0 - a)), a)
-        })
+        Grid::averaged((iw, ih), (w, h), |i| Self::pixel(img, i))
+    }
+
+    fn pixel(img: &Image, i: usize) -> ([f64; 3], f64) {
+        let p = &img.rgba()[i * 4..][..4];
+        let a = f64::from(p[3]) / 255.0;
+        ([0, 1, 2].map(|c| f64::from(p[c]) / 255.0 * a + (1.0 - a)), a)
     }
 
     /// Its cells averaged into `w` by `h` of them.
@@ -272,7 +274,8 @@ impl Grid {
     /// reached from the picture's edges through cells like its top edge
     /// and upper sides (a portrait's shoulders go off the bottom), each
     /// like the one before it, to within `tolerance` (0 to 1).
-    fn subject(&self, tolerance: f64) -> Vec<bool> {
+    /// Also return the size of the largest connected piece.
+    fn subject(&self, tolerance: f64) -> (Vec<bool>, usize) {
         let (w, h) = (self.w, self.h);
         let clear = self.alpha.iter().filter(|&&a| a < 0.5).count();
         let mut keep: Vec<bool> = if clear * 200 > w * h {
@@ -376,14 +379,42 @@ impl Grid {
             }
             sizes.push(size);
         }
-        let least = sizes.iter().copied().max().unwrap_or(0) / 10;
+        let largest = sizes.iter().copied().max().unwrap_or(0);
+        let least = largest / 10;
         for i in 0..w * h {
             if keep[i] && sizes[piece[i]] < least {
                 keep[i] = false;
             }
         }
-        keep
+        (keep, largest)
     }
+}
+
+/// A starting choice for the Photo checkbox. Sample at most 64 × 64 pixels
+/// on open, using the same edge fill and island cleanup as the sewn preview.
+pub fn suggest_remove_background(img: &Image) -> bool {
+    let (iw, ih) = img.size();
+    let (iw, ih) = (iw as usize, ih as usize);
+    let (w, h) = (iw.min(64), ih.min(64));
+    if w < 8 || h < 8 {
+        return false;
+    }
+    let grid = Grid::averaged((w, h), (w, h), |i| {
+        let x = (i % w) * (iw - 1) / (w - 1);
+        let y = (i / w) * (ih - 1) / (h - 1);
+        Grid::pixel(img, y * iw + x)
+    });
+    let (keep, largest) = grid.subject(FlashOptions::default().background_tolerance);
+    let area = keep.iter().filter(|&&on| on).count();
+    // Require a substantial subject with one dominant piece. Repeated
+    // patterns and a scattering of islands aren't enough on their own.
+    if largest * 50 < w * h || largest * 2 <= area || area * 5 > w * h * 4 {
+        return false;
+    }
+    // At least four fifths of the perimeter should be background.
+    let edge = (0..w).flat_map(|x| [x, (h - 1) * w + x])
+        .chain((1..h - 1).flat_map(|y| [y * w, y * w + w - 1]));
+    edge.filter(|&i| keep[i]).count() * 5 <= 2 * (w + h - 2)
 }
 
 /// How dark the picture is, 0 (white: bare cloth) to 1 (black: solid
@@ -451,7 +482,7 @@ impl Picture {
     fn decode(source: &str) -> Result<Picture> {
         use base64::Engine;
         let data = crate::document::references::embedded_raster_data(source)
-            .ok_or_else(|| anyhow!("its picture isn't one kept in the design"))?;
+            .ok_or_else(|| anyhow!(say!(PHOTO_KEPT)))?;
         // (Broken into lines, as Inkscape writes it.)
         let bytes = if data.bytes().any(|b| b.is_ascii_whitespace()) {
             let packed: Vec<u8> = data.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
@@ -459,10 +490,10 @@ impl Picture {
         } else {
             base64::engine::general_purpose::STANDARD.decode(data)
         }
-        .map_err(|e| anyhow!("its picture can't be read ({e})"))?;
+        .map_err(|e| anyhow!(say!(PHOTO_UNREAD, error = e)))?;
         #[cfg(test)]
         DECODED.with(|d| d.set(d.get() + 1));
-        Ok(Picture::of(&Image::decode(&bytes).map_err(|e| anyhow!("its picture can't be read ({e})"))?))
+        Ok(Picture::of(&Image::decode(&bytes).map_err(|e| anyhow!(say!(PHOTO_UNREAD, error = e)))?))
     }
 
     /// How tall it is for its width.
@@ -482,7 +513,7 @@ impl Picture {
         let Some(tolerance) = tolerance else {
             return Toned { tone: g.tone(None, size_mm), mask: None };
         };
-        let keep = g.subject(tolerance);
+        let (keep, _) = g.subject(tolerance);
         let mut tone = g.tone(Some(&keep), size_mm);
         // The subject's tones go on a little way into the background, so
         // a row's end is the subject's tone and not half the background's.
@@ -556,7 +587,7 @@ impl Picture {
             && size_mm.0.min(size_mm.1) >= 5.0
             && size_mm.0.max(size_mm.1) <= 1000.0)
         {
-            bail!("a photo is sewn 5 to 1000 mm across");
+            bail!(say!(PHOTO_SIZE));
         }
         let spacing = o.spacing_mm.clamp(*SPACING_MM.start(), *SPACING_MM.end());
         let toned = self.toned(size_mm, spacing / 2.0, o.remove_background.then_some(o.background_tolerance));
@@ -570,16 +601,16 @@ impl Picture {
                 let (lines, rows) = flash_where_capped(&toned.tone, &keep, o, MAX_STITCHES)?;
                 if lines.is_empty() {
                     if toned.mask.is_some() {
-                        bail!("with its background gone there's nothing of the photo left to sew");
+                        bail!(say!(PHOTO_BACKGROUND));
                     }
-                    bail!("there's too little inside its frame to sew");
+                    bail!(say!(PHOTO_LITTLE));
                 }
                 (lines, rows)
             }
         };
         let count: usize = lines.iter().map(Vec::len).sum();
         if count > MAX_STITCHES {
-            bail!("that's {count} stitches: sew it smaller, or with its rows further apart");
+            bail!(say!(PHOTO_STITCHES, count = count));
         }
         Ok((lines, rows))
     }
@@ -682,7 +713,7 @@ impl Placed {
 /// own proportions, and sews what's inside it.
 pub fn sew_frame(picture: &Picture, rings: &[Polyline], rule: FillRule, o: &FlashOptions) -> Result<Vec<Polyline>> {
     let Some(Placed { corner, top, left, whole }) = Placed::over(rings, picture.aspect()) else {
-        bail!("it has no frame");
+        bail!(say!(PHOTO_FRAME));
     };
     let size_mm = (top.len() / 10.0, left.len() / 10.0);
     let area = (top.x * left.y - top.y * left.x).abs();
@@ -693,7 +724,7 @@ pub fn sew_frame(picture: &Picture, rings: &[Polyline], rule: FillRule, o: &Flas
         && size_mm.0.max(size_mm.1) <= 1000.0
         && min_altitude_mm >= 5.0)
     {
-        bail!("a photo is sewn 5 to 1000 mm across");
+        bail!(say!(PHOTO_SIZE));
     }
     let place = |x: f64, y: f64| corner + top * (x / size_mm.0) + left * (y / size_mm.1);
     let outline = (!whole).then(|| Banded::new(rings, rule));
@@ -933,7 +964,7 @@ fn flash_points_capped(tone: &Tone, o: &FlashOptions, max_stitches: usize) -> Re
             out.extend(row);
         }
         if out.len() > max_stitches {
-            bail!("that's over {max_stitches} stitches: sew it smaller, or with its rows further apart");
+            bail!(say!(PHOTO_STITCHES_OVER, most = max_stitches));
         }
         rows += 1;
     }
@@ -1044,7 +1075,7 @@ fn flash_where_capped(
                 pts.extend(row);
             }
             if total + pts.len() > max_stitches {
-                bail!("that's over {max_stitches} stitches: sew it smaller, or with its rows further apart");
+                bail!(say!(PHOTO_STITCHES_OVER, most = max_stitches));
             }
         }
         total += pts.len();
@@ -1145,6 +1176,29 @@ pub fn flash(img: &Image, o: &FlashOptions) -> Result<Photo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_suggestion_needs_a_distinct_subject() {
+        let suggest = |pixel: fn(u32, u32) -> [u8; 4]| {
+            let bytes = vectorcraft_trace::Raster::from_fn(64, 64, pixel).encode_png();
+            suggest_remove_background(&Image::decode(&bytes).unwrap())
+        };
+        const INK: [u8; 4] = [20, 45, 60, 255];
+        const PAPER: [u8; 4] = [210, 195, 175, 255];
+        fn subject(x: u32, y: u32) -> bool {
+            (16..48).contains(&x) && (14..50).contains(&y)
+        }
+        fn islands(x: u32, y: u32) -> bool {
+            (3..7).contains(&(x % 10)) && (3..7).contains(&(y % 10))
+        }
+        assert!(suggest(|x, y| if subject(x, y) || islands(x, y) { INK } else { PAPER }));
+        assert!(suggest(|x, y| if subject(x, y) { INK } else { [0; 4] }));
+        assert!(!suggest(|x, y| if islands(x, y) { INK } else { PAPER }));
+        assert!(!suggest(|_, _| PAPER));
+        assert!(!suggest(|_, _| [0; 4]));
+        assert!(!suggest(|x, _| if x < 32 { INK } else { PAPER }));
+        assert!(!suggest(|x, _| [x as u8 * 4, 0, 0, 255]));
+    }
 
     /// Dark on the left, light on the right, 40 by 20 mm.
     fn ramp() -> Tone {

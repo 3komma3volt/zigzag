@@ -17,6 +17,7 @@ use std::ops::Range;
 struct GroupTree {
     id: String,
     items: Vec<TreeItem>,
+    group_positions: HashMap<String, usize>,
 }
 
 enum TreeItem {
@@ -30,16 +31,14 @@ impl GroupTree {
             self.items.push(TreeItem::Fragment(k));
             return;
         };
-        let pos = self
-            .items
-            .iter()
-            .position(|it| matches!(it, TreeItem::Group(g) if &g.id == first));
-        let pos = pos.unwrap_or_else(|| {
+        let pos = self.group_positions.get(first).copied().unwrap_or_else(|| {
+            let pos = self.items.len();
+            self.group_positions.insert(first.clone(), pos);
             self.items.push(TreeItem::Group(GroupTree {
                 id: first.clone(),
-                items: Vec::new(),
+                ..Default::default()
             }));
-            self.items.len() - 1
+            pos
         });
         if let TreeItem::Group(g) = &mut self.items[pos] {
             g.insert(rest, k);
@@ -51,7 +50,7 @@ impl GroupTree {
     fn emit(
         &self,
         pieces: &[String],
-        used: &mut HashSet<String>,
+        ids: &mut super::CopyIds,
         names: &HashMap<String, String>,
         out: &mut String,
     ) {
@@ -66,13 +65,7 @@ impl GroupTree {
                     } else {
                         words.join("_")
                     };
-                    let mut k = 2;
-                    let mut id = format!("{base}_#{k}");
-                    while used.contains(&id) {
-                        k += 1;
-                        id = format!("{base}_#{k}");
-                    }
-                    used.insert(id.clone());
+                    let id = ids.fresh(&base);
                     match names.get(&g.id) {
                         Some(name) => out.push_str(&format!(
                             "<g id=\"{}\" {}=\"{}\">\n",
@@ -82,7 +75,7 @@ impl GroupTree {
                         )),
                         None => out.push_str(&format!("<g id=\"{}\">\n", xml_escape(&id))),
                     }
-                    g.emit(pieces, used, names, out);
+                    g.emit(pieces, ids, names, out);
                     out.push_str("</g>\n");
                 }
             }
@@ -101,6 +94,12 @@ pub struct Fragment {
     parent_px: Affine,
     /// The source document's hoop offset (px are relative to it).
     offset: P,
+    /// A complete imported stitch file needs the same shortest stitch in
+    /// a new document as when opened, or short needle movements disappear.
+    machine_min_stitch_mm: Option<f64>,
+    // Inline stitches travel in the XML. Only retain their live swatch
+    // link when the destination actually has the same definition.
+    pattern: Option<std::sync::Arc<super::patterns::Pattern>>,
     /// The object's name (it may come from a parent group that isn't copied).
     label: String,
     /// Groups it sits in that were copied whole, outermost first; pasting
@@ -116,6 +115,20 @@ pub struct Fragment {
     /// document it was copied from: pasted into another, they go with it
     /// (or are the same pictures, if that one has them already).
     pictures: Vec<(String, super::references::ReferenceSource)>,
+    /// What it took from the groups it was in (a fill, a font).
+    inherits: std::sync::Arc<std::collections::BTreeMap<&'static str, String>>,
+    /// The namespaces its attributes are in (Inkscape's, say), by prefix.
+    namespaces: Vec<(String, String)>,
+    /// The gradients and such it refers to.
+    defs: Vec<std::sync::Arc<super::carry::Def>>,
+}
+
+/// ` xmlns:prefix="uri"` for each of `names`.
+fn xmlns<'a>(names: impl IntoIterator<Item = &'a (String, String)>) -> String {
+    names
+        .into_iter()
+        .map(|(p, u)| format!(" xmlns:{p}=\"{}\"", xml_escape(u)))
+        .collect()
 }
 
 impl Fragment {
@@ -174,7 +187,7 @@ fn transform_geometry(g: &mut Geometry, m: Affine) {
     }
 }
 
-fn turned_angle(deg: f64, m: Affine) -> f64 {
+pub(super) fn turned_angle(deg: f64, m: Affine) -> f64 {
     let (s, c) = deg.to_radians().sin_cos();
     let d = affine_apply([m[0], m[1], m[2], m[3], 0.0, 0.0], P::new(c, s));
     let mut a = d.y.atan2(d.x).to_degrees();
@@ -216,17 +229,31 @@ impl Document {
             let at = n.range().start;
             inserts.push((
                 at..at,
-                format!(r#"<path id="tl-probe-{k}" d="M0 0 L1 0 L0 1 Z" fill="black"/>"#),
+                super::transform_probe(&format!("tl-probe-{k}")),
             ));
         }
         let probe = super::apply_edits(&self.xml, inserts);
         let tree = svg::parse_tree(probe.as_bytes())?;
+        // node_by_id walks the whole tree per lookup. A machine file
+        // can have thousands of runs, each with its own probe.
+        fn collect(group: &usvg::Group, probes: &mut [Option<usvg::Transform>]) {
+            for node in group.children() {
+                if let Some(slot) = node.id().strip_prefix("tl-probe-")
+                    .and_then(|k| k.parse::<usize>().ok())
+                    .and_then(|k| probes.get_mut(k))
+                {
+                    *slot = Some(node.abs_transform());
+                }
+                if let usvg::Node::Group(g) = node {
+                    collect(g, probes);
+                }
+            }
+        }
+        let mut probes = vec![None; ids.len()];
+        collect(tree.root(), &mut probes);
         let mut out = HashMap::with_capacity(ids.len());
-        for (k, id) in ids.iter().enumerate() {
-            let node = tree
-                .node_by_id(&format!("tl-probe-{k}"))
-                .ok_or_else(|| anyhow!("{id} isn't drawn (hidden?)"))?;
-            let t = node.abs_transform();
+        for (id, probe) in ids.iter().zip(probes) {
+            let t = probe.ok_or_else(|| anyhow!("{id} isn't drawn (hidden?)"))?;
             out.insert(
                 id.clone(),
                 [
@@ -242,13 +269,15 @@ impl Document {
         Ok(out)
     }
 
+    /// The elements the shapes at `indices` are drawn by. (An arrowhead,
+    /// an SVG marker, has none: it goes where its line goes.)
     pub(super) fn element_ids(&self, indices: &[usize]) -> Vec<String> {
         let mut seen = HashSet::new();
         indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
             .map(|s| s.id.clone())
-            .filter(|id| seen.insert(id.clone()))
+            .filter(|id| !id.is_empty() && seen.insert(id.clone()))
             .collect()
     }
 
@@ -258,6 +287,9 @@ impl Document {
         if m == IDENTITY || indices.is_empty() {
             return Ok(());
         }
+        let mut expanded = indices.to_vec();
+        self.expand_traces(&mut expanded);
+        let indices = &expanded;
         affine_inv(m).ok_or_else(|| anyhow!("that would flatten the object to nothing"))?;
         let uids: HashSet<usize> = indices
             .iter()
@@ -287,6 +319,16 @@ impl Document {
                     && s.params.kind.unwrap_or(Kind::Fill) == Kind::Fill
             })
             .map(|s| (s.uid, s.params.fill_angle()))
+            .collect();
+        // A flat or an oval brush turns with its line, which keeps its widths.
+        let nibs: HashMap<usize, (f64, f64)> = self
+            .shapes
+            .iter()
+            .filter(|s| affected.contains(s.id.as_str()))
+            .filter_map(|s| {
+                let held = s.params.satin_brush?.axis()?;
+                Some((s.uid, (held, held + s.params.satin_brush_turn.unwrap_or(0.0))))
+            })
             .collect();
         // A satin moved off an open line is on its left or right (see
         // `Params::satin_position`): mirrored, the line runs the other way,
@@ -320,6 +362,7 @@ impl Document {
         let u = self.px_to_units();
         let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
         let by_id = super::elements_by_id(&doc);
+        let ids = self.layout_ids(&idx);
         let parents = self.parent_transforms(&by_id, &ids)?;
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         for id in &ids {
@@ -368,8 +411,32 @@ impl Document {
             if flipped.contains(&s.uid) {
                 s.params.satin_position = s.params.satin_position.map(|v| 100.0 - v);
             }
+            if let Some(&(held, at)) = nibs.get(&s.uid) {
+                let turn = (turned_angle(at, m) - held).rem_euclid(180.0);
+                let turn = if turn > 90.0 { turn - 180.0 } else { turn };
+                let was = s.params.satin_brush_turn.unwrap_or(0.0);
+                // (0 is kept where there was one: a group's may differ.)
+                if (turn - was).abs() > 0.05 {
+                    s.params.satin_brush_turn = Some(turn);
+                }
+            }
             if let Some(&a) = angles.get(&s.uid) {
                 let b = turned_angle(a, m);
+                // Angles wrap at a half turn. Keep a one-sided feather
+                // on the same physical end when that reverses the axis.
+                // A drawn guide already carries its own direction.
+                if s.params.guide.is_none() && s.params.feather_side.is_some() {
+                    use crate::stitch::fill::FeatherSide;
+                    let (y, x) = a.to_radians().sin_cos();
+                    let axis = P::new(m[0] * x + m[2] * y, m[1] * x + m[3] * y);
+                    if axis.dot(P::new(b.to_radians().cos(), b.to_radians().sin())) < 0.0 {
+                        s.params.feather_side = s.params.feather_side.map(|side| match side {
+                            FeatherSide::Start => FeatherSide::End,
+                            FeatherSide::End => FeatherSide::Start,
+                            FeatherSide::Both => FeatherSide::Both,
+                        });
+                    }
+                }
                 if (b - a).abs() > 0.05 {
                     s.params.angle = Some(b);
                 }
@@ -498,6 +565,9 @@ impl Document {
 
     /// Copy elements (with everything needed to paste them elsewhere).
     pub fn copy(&mut self, indices: &[usize]) -> Result<Vec<Fragment>> {
+        let mut expanded = indices.to_vec();
+        self.expand_traces(&mut expanded);
+        let indices = &expanded;
         let uids: HashSet<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -511,29 +581,40 @@ impl Document {
             .filter(|(_, s)| uids.contains(&s.uid))
             .map(|(i, _)| i)
             .collect();
-        let ids = self.element_ids(&idx);
+        let ids = self.layout_ids(&idx);
+        if ids.is_empty() && !idx.is_empty() {
+            return Err(anyhow!("an arrowhead is part of its line: copy the line"));
+        }
         let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
         let by_id = super::elements_by_id(&doc);
         let parents = self.parent_transforms(&by_id, &ids)?;
-        // Groups every member of which is being copied.
-        let picked: HashSet<usize> = idx.iter().copied().collect();
-        let whole = |g: &String| {
-            self.shapes
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| s.groups.contains(g))
-                .all(|(i, _)| picked.contains(&i))
-        };
+        let css = super::carry::css_of(&doc);
+        let mut source = super::carry::Source::new(&self.xml, &doc, &css);
+        // A group is copied whole unless one of its members stays behind.
+        // Look up labels and groups once, even when every run is selected.
+        let mut by_shape = HashMap::new();
+        let mut partial = HashSet::new();
+        for (i, s) in self.shapes.iter().enumerate() {
+            if let Some(id) = self.trace_id(i) {
+                by_shape.entry(id).or_insert(s);
+            }
+            by_shape.entry(s.id.as_str()).or_insert(s);
+            if !uids.contains(&s.uid) {
+                partial.extend(s.groups.iter());
+            }
+        }
+        let machine_min_stitch_mm = (idx.len() == self.shapes.len()
+            && self.settings.min_stitch_mm < super::DEFAULT_MIN_STITCH_MM
+            && self.shapes.iter().all(|s| {
+                s.params.kind == Some(Kind::Manual) && self.originals.contains_key(&s.id)
+            }))
+            .then_some(self.settings.min_stitch_mm);
+        let mut patterns = HashMap::new();
         let pictures = super::references::photo_pictures(&doc, &self.references);
         let mut out = Vec::new();
         for id in ids {
             let n = by_id[id.as_str()];
             let r = n.range();
-            let a = n
-                .attributes()
-                .find(|a| a.name() == "id")
-                .expect("has id")
-                .range_value();
             // Text on a path or an arc: its baseline, the path just before
             // it, goes with it. (Left behind, the copy would be on the
             // original's: not text on a path to edit, and moved with it.)
@@ -546,41 +627,41 @@ impl Document {
                     Some((id.to_string(), p.range().start))
                 });
             let start = arc.as_ref().map_or(r.start, |a| a.1);
-            let xml = &self.xml[start..r.end];
+            let own = source.carry(start, n).expect("has id");
+            let shape = by_shape[id.as_str()];
+            let groups: Vec<_> = shape.groups.iter()
+                .take_while(|g| **g != id)
+                .filter(|g| !partial.contains(*g))
+                .cloned()
+                .collect();
+            let pattern = shape.params.pattern_id.and_then(|id| {
+                if id < 100 { return None; }
+                let entry = patterns.entry(id).or_insert_with(|| {
+                    self.pattern(id).cloned().map(std::sync::Arc::new)
+                });
+                entry.clone()
+            });
             out.push(Fragment {
-                pictures: super::references::pictures_in(xml)
+                pattern,
+                pictures: super::references::pictures_in(&own.xml)
                     .into_iter()
                     .filter_map(|p| Some((p.clone(), pictures.get(&p)?.clone())))
                     .collect(),
-                xml: xml.to_string(),
-                id_range: a.start - start..a.end - start,
+                xml: own.xml,
+                id_range: own.id_range,
+                inherits: own.inherits,
+                namespaces: own.namespaces,
+                defs: own.defs,
                 arc: arc.map(|a| a.0),
                 parent_px: parents[&id],
                 offset: self.offset,
-                label: self
-                    .shapes
+                machine_min_stitch_mm,
+                label: shape.label.clone(),
+                group_names: groups
                     .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.label.clone())
-                    .unwrap_or_default(),
-                groups: self
-                    .shapes
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| s.groups.iter().filter(|g| whole(g)).cloned().collect())
-                    .unwrap_or_default(),
-                group_names: self
-                    .shapes
-                    .iter()
-                    .find(|s| s.id == id)
-                    .map(|s| {
-                        s.groups
-                            .iter()
-                            .filter(|g| whole(g))
-                            .filter_map(|g| Some((g.clone(), self.group_names.get(g)?.clone())))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                    .filter_map(|g| Some((g.clone(), self.group_names.get(g)?.clone())))
+                    .collect(),
+                groups,
                 id,
             });
         }
@@ -605,11 +686,20 @@ impl Document {
             ns.insert_str(0, " xmlns=\"http://www.w3.org/2000/svg\"");
         }
         let mut out = format!("<svg{ns}>\n");
+        let more = |names: &[(String, String)]| {
+            xmlns(names.iter().filter(|(p, _)| !ns.contains(&format!(" xmlns:{p}="))))
+        };
+        let mut had = HashSet::new();
+        for d in fragments.iter().flat_map(|f| &f.defs).filter(|d| had.insert(&d.id)) {
+            let _ = writeln!(out, "<defs{}>{}</defs>", more(&d.namespaces), d.xml);
+        }
         for f in fragments {
             let _ = writeln!(
                 out,
-                "<g transform=\"{}\">{}</g>",
+                "<g transform=\"{}\"{}{}>{}</g>",
                 fmt_matrix(f.parent_px),
+                more(&f.namespaces),
+                super::carry::inherited_attributes(&f.inherits, &Default::default(), &HashMap::new()),
                 f.xml
             );
         }
@@ -626,11 +716,60 @@ impl Document {
         self.sync()?;
         let r_inv = affine_inv(self.root_transform()?)
             .ok_or_else(|| anyhow!("document root transform isn't invertible"))?;
-        let mut used: HashSet<String> = {
+        // What they refer to, under the names it has here: what's here
+        // already, or brought in with them.
+        let mut names: HashMap<String, String> = HashMap::new();
+        let mut defs: Vec<(String, std::sync::Arc<super::carry::Def>)> = Vec::new();
+        // The namespaces this file has no word for; and what's at the top
+        // of it takes from the file itself.
+        let mut declared: Vec<(String, String)> = Vec::new();
+        let (mut ids, here, known) = {
             let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
-            doc.descendants()
+            let mut used: HashSet<String> = doc
+                .descendants()
                 .filter_map(|n| n.attribute("id").map(str::to_string))
-                .collect()
+                .collect();
+            let css = super::carry::css_of(&doc);
+            let mut source = super::carry::Source::new(&self.xml, &doc, &css);
+            let needed = source.defs_to_copy(fragments.iter().flat_map(|f| &f.defs));
+            // Reserve new IDs before allocating suffixes for collisions.
+            used.extend(needed.iter().map(|d| d.id.clone()));
+            for d in needed {
+                let mut id = d.id.clone();
+                if source.by_id(&d.id).is_some() {
+                    let mut k = 2;
+                    loop {
+                        id = format!("{}-{k}", d.id);
+                        if used.insert(id.clone()) {
+                            break;
+                        }
+                        k += 1;
+                    }
+                    names.insert(d.id.clone(), id.clone());
+                }
+                defs.push((id, d.clone()));
+            }
+            let root = doc.root_element();
+            let mut known: HashMap<String, String> = root
+                .namespaces()
+                .filter_map(|n| Some((n.name()?.to_string(), n.uri().to_string())))
+                .collect();
+            for (p, u) in fragments
+                .iter()
+                .flat_map(|f| f.namespaces.iter().chain(f.defs.iter().flat_map(|d| &d.namespaces)))
+            {
+                if !known.contains_key(p) {
+                    known.insert(p.clone(), u.clone());
+                    declared.push((p.clone(), u.clone()));
+                }
+            }
+            let ids = super::CopyIds { used, ..Default::default() };
+            (ids, source.inherited(Some(root)), known)
+        };
+        // (A prefix that stands for something else here is said again on
+        // what uses it.)
+        let said_again = |names: &[(String, String)]| {
+            xmlns(names.iter().filter(|(p, u)| known.get(p) != Some(u)))
         };
         // Rebuild copied groups: fragments nest under fresh group ids, in
         // the order their groups first appear.
@@ -657,7 +796,7 @@ impl Document {
                 let (id, tag) = self.photo_picture_for(source.clone())?;
                 pictures.push_str(&tag.unwrap_or_default());
                 brought.push((id.clone(), source.clone()));
-                used.insert(id.clone());
+                ids.used.insert(id.clone());
                 renamed.insert(was.clone(), id);
             }
         }
@@ -682,24 +821,21 @@ impl Document {
                     base = parts.join("_");
                 }
             }
-            let mut k = 2;
-            let mut new_id = format!("{base}_#{k}");
-            while used.contains(&new_id) {
-                k += 1;
-                new_id = format!("{base}_#{k}");
-            }
-            used.insert(new_id.clone());
+            let new_id = ids.fresh(&base);
             let mut x = f.xml.clone();
             x.replace_range(f.id_range.clone(), &xml_escape(&new_id));
             if !renamed.is_empty() {
                 x = super::references::rename_pictures(&x, &renamed);
+            }
+            if !names.is_empty() {
+                x = super::carry::rename_refs(&x, &names);
             }
             if let Some(arc) = &f.arc {
                 // (Its own baseline, by a name nothing here has.)
                 let fresh = loop {
                     self.next_group += 1;
                     let id = format!("tl-arc-{}", self.next_group);
-                    if used.insert(id.clone()) {
+                    if ids.used.insert(id.clone()) {
                         break id;
                     }
                 };
@@ -713,37 +849,68 @@ impl Document {
             let shift = translation(P::new(d.x / PX_TO_UNITS, d.y / PX_TO_UNITS));
             let g = affine_mul(r_inv, affine_mul(shift, f.parent_px));
             pieces.push(format!(
-                "<g id=\"tl-paste-{}\" transform=\"{}\">{x}</g>\n",
+                "<g id=\"tl-paste-{}\" transform=\"{}\"{}{}>{x}</g>\n",
                 self.next_group,
-                fmt_matrix(g)
+                fmt_matrix(g),
+                said_again(&f.namespaces),
+                super::carry::inherited_attributes(&f.inherits, &here, &names),
             ));
         }
         let mut body = String::new();
         // (The names came with the copies: from this document or another.)
-        let names: HashMap<String, String> = fragments
+        let group_names: HashMap<String, String> = fragments
             .iter()
             .flat_map(|f| f.group_names.iter().map(|(g, n)| (g.clone(), n.clone())))
             .collect();
-        tree.emit(&pieces, &mut used, &names, &mut body);
-        body.insert_str(0, &pictures);
+        for (id, d) in defs.iter().rev() {
+            let x = super::carry::rename_refs(&d.named(id), &names);
+            body.push_str(&format!("<defs{}>{x}</defs>\n", said_again(&d.namespaces)));
+        }
+        body.push_str(&pictures);
+        tree.emit(&pieces, &mut ids, &group_names, &mut body);
         let close = self
             .xml
             .rfind("</svg>")
             .ok_or_else(|| anyhow!("document has no closing </svg>"))?;
-        self.xml.insert_str(close, &body);
+        let mut xml = self.xml.clone();
+        xml.insert_str(close, &body);
+        if !declared.is_empty() {
+            let tag = super::root_tag(&xml).ok_or_else(|| anyhow!("document has no <svg>"))?;
+            let at = tag.as_ptr() as usize - xml.as_ptr() as usize
+                + tag.find(|c: char| c.is_whitespace() || c == '>').unwrap_or(1);
+            xml.insert_str(at, &xmlns(&declared));
+        }
         let before: HashSet<(String, Part)> =
             self.shapes.iter().map(|s| (s.id.clone(), s.part)).collect();
-        let (xml, _) = super::prepare_ids(&self.xml, &mut self.next_group)?;
+        let (xml, _) = super::prepare_ids(&xml, &mut self.next_group)?;
         self.xml = xml;
         let map = self.uid_map(&HashMap::new());
         self.import(&map)?;
-        Ok(self
-            .shapes
-            .iter()
-            .enumerate()
+        // Only adopt a machine file's minimum in a blank document with
+        // the default minimum. An existing design keeps its own settings.
+        if before.is_empty()
+            && self.references.is_empty()
+            && !self.shapes.is_empty()
+            && self.settings.min_stitch_mm == super::DEFAULT_MIN_STITCH_MM
+            && let Some(mm) = fragments[0].machine_min_stitch_mm
+            && fragments.iter().all(|f| f.machine_min_stitch_mm == Some(mm))
+        {
+            self.settings.min_stitch_mm = mm;
+        }
+        let pasted: Vec<_> = self.shapes.iter().enumerate()
             .filter(|(_, s)| !before.contains(&(s.id.clone(), s.part)))
             .map(|(i, _)| i)
-            .collect())
+            .collect();
+        let linked: HashSet<_> = fragments.iter().filter_map(|f| f.pattern.as_deref())
+            .filter(|p| self.pattern(p.id).is_some_and(|here| here.lines == p.lines))
+            .map(|p| p.id).collect();
+        for &i in &pasted {
+            let params = &mut self.shapes[i].params;
+            if params.pattern_id.is_some_and(|id| id >= 100 && !linked.contains(&id)) {
+                params.pattern_id = None;
+            }
+        }
+        Ok(pasted)
     }
 
     /// Duplicate shapes, offset by `offset`. Returns the copies' indices.
@@ -775,6 +942,174 @@ mod tests {
         let m = HashMap::new();
         e.import(&m).unwrap();
         e
+    }
+
+    /// Everything in `svg` copied into a new document: as `(color, box)`
+    /// in both, and the new document, saved and opened again.
+    fn all_into_a_new_document(svg: &str) -> (Vec<([u8; 3], [i64; 4])>, Vec<([u8; 3], [i64; 4])>, Document) {
+        let look = |d: &Document| {
+            (0..d.shapes.len())
+                .map(|i| {
+                    let b = bounds(d, i);
+                    let r = |v: f64| v.round() as i64;
+                    (d.shapes[i].color, [r(b.min.x), r(b.min.y), r(b.max.x), r(b.max.y)])
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut d = Document::from_svg(svg, "t", None).unwrap();
+        let all: Vec<usize> = (0..d.shapes.len()).collect();
+        let frags = d.copy(&all).unwrap();
+        let mut to = Document::empty();
+        assert_eq!(to.paste(&frags, P::default()).unwrap().len(), all.len());
+        // (What goes on the system clipboard is whole as well.)
+        let clip = Document::from_svg(&d.fragments_svg(&frags), "t", None).unwrap();
+        let colors = |d: &Document| d.shapes.iter().map(|s| s.color).collect::<Vec<_>>();
+        assert_eq!(colors(&clip), colors(&d));
+        let saved = reopen(&to);
+        assert_eq!(look(&saved), look(&to));
+        (look(&d), look(&to), to)
+    }
+
+    const PAGE: &str = r#"xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100mm" height="100mm" viewBox="0 0 100 100""#;
+
+    #[test]
+    fn a_whole_design_goes_into_a_new_document_as_it_looks() {
+        for (what, body) in [
+            ("clones", r##"<defs><path id="s" d="M0 0H20V20H0Z"/></defs><use id="u" xlink:href="#s" fill="#f00"/><use href="#s" x="40" y="10" fill="#00f" transform="scale(2)"/>"##),
+            ("a clone of a clone", r##"<g id="a"><rect id="r" width="5" height="5" fill="#f00"/></g><use id="b" href="#a" x="10"/><use href="#b" y="10"/>"##),
+            ("a symbol", r##"<symbol id="s" viewBox="0 0 10 10"><rect width="10" height="5" fill="#0a0"/><circle cx="5" cy="8" r="2"/></symbol><use href="#s" x="10" y="20" width="30" height="40" fill="#00f"/>"##),
+            ("a stylesheet", r##"<style>.a{fill:#f00}.b{fill:none;stroke:#00f;stroke-width:2} g rect{fill:#0a0}</style><path class="a" d="M0 0H20V20H0Z"/><path class="b" style="stroke-width:3" d="M40 0H60V20"/><g><rect y="50" width="9" height="9"/></g>"##),
+            ("clones with a stylesheet", r##"<style>.a{fill:#f00} defs .in{fill:#00f}</style><defs><g id="s"><rect class="in" width="5" height="5"/><rect x="9" width="5" height="5"/></g></defs><use class="a" href="#s"/><use href="#s" y="20"/>"##),
+            ("colors on groups", r##"<g fill="#f00"><path id="a" d="M0 0H20V20H0Z"/></g><g style="fill:none;stroke:#00f;stroke-width:2"><path id="b" d="M40 0H60V20"/></g>"##),
+            ("a gradient", r##"<defs><linearGradient id="c"><stop stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient><linearGradient id="g" xlink:href="#c"/></defs><path fill="url(#g)" d="M0 0H20V20H0Z"/>"##),
+            ("an arrowhead", r##"<defs><marker id="m" markerWidth="4" markerHeight="4"><path d="M0 0L4 2L0 4Z" fill="#f00"/></marker></defs><path id="l" d="M0 0H50" fill="none" stroke="#00f" marker-end="url(#m)"/>"##),
+        ] {
+            let (was, now, _) = all_into_a_new_document(&format!("<svg {PAGE}>{body}</svg>"));
+            assert!(!was.is_empty(), "{what}");
+            assert_eq!(now, was, "{what}");
+        }
+    }
+
+    #[test]
+    fn copy_keeps_percentage_clones_and_their_local_namespaces() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40">
+            <defs xmlns:art="urn:art">
+                <rect id="leaf" art:label="Leaf" width="5" height="5"/>
+                <symbol id="bud" viewBox="0 0 5 5"><rect art:label="Bud" width="5" height="5"/></symbol>
+            </defs>
+            <use href="#leaf" x="25%" y="50%" fill="blue"/>
+            <use href="#bud" x="50%" width="25%" height="50%" fill="red"/>
+            <rect width="5" height="5"/>
+        </svg>"##;
+        let (was, now, _) = all_into_a_new_document(svg);
+        assert_eq!(now, was);
+        assert_eq!(now.len(), 3);
+        assert_eq!(now[0].1[0] - now[2].1[0], 200);
+        assert_eq!(now[0].1[1] - now[2].1[1], 200);
+        assert_eq!(now[1].1[2] - now[1].1[0], 200);
+    }
+
+    #[test]
+    fn copy_keeps_id_rules_even_when_the_stylesheet_hides_probe_paths() {
+        let svg = format!(r##"<svg {PAGE}>
+            <style>path {{display:none}} #a {{fill:red}} #b {{fill:blue}}</style>
+            <rect id="a" width="4" height="4"/>
+            <rect id="b" x="15" width="4" height="4"/>
+            <defs>
+                <linearGradient id="stops"><stop stop-color="red"/></linearGradient>
+                <linearGradient id="paint" xlink:href = "#stops"/>
+            </defs>
+            <rect x="30" width="4" height="4" fill="url(#paint)"/>
+        </svg>"##);
+        let (was, now, _) = all_into_a_new_document(&svg);
+        assert_eq!(now, was);
+        let colors: Vec<_> = now.iter().map(|(c, _)| *c).collect();
+        assert_eq!(colors, [[255, 0, 0], [0, 0, 255], [255, 0, 0]]);
+    }
+
+    #[test]
+    fn inkscape_attributes_and_illustrator_entities_paste() {
+        let (was, now, to) = all_into_a_new_document(&format!(
+            r##"<svg {PAGE} xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"><path id="a" inkscape:label="Leaf" fill="#f00" d="M0 0H20V20H0Z"/></svg>"##
+        ));
+        assert_eq!(now, was);
+        assert!(to.to_svg().unwrap().contains(r#"inkscape:label="Leaf""#));
+        let (was, now, _) = all_into_a_new_document(&format!(
+            r##"<!DOCTYPE svg [<!ENTITY st0 "fill:#00FF00;">]><svg {PAGE}><path style="&st0;" d="M0 0H20V20H0Z"/><!-- &st0; --></svg>"##
+        ));
+        assert_eq!(now, was);
+        assert_eq!(now[0].0, [0, 255, 0]);
+    }
+
+    #[test]
+    fn group_colors_has_the_same_colors_to_group_after_a_paste() {
+        let squares: String = (0..6)
+            .map(|k| format!(r#"<rect class="c{}" x="{}" width="9" height="9"/>"#, k % 2, k * 15))
+            .collect();
+        let (_, _, to) = all_into_a_new_document(&format!(
+            "<svg {PAGE}><style>.c0{{fill:#f00}}.c1{{fill:#00f}}</style>{squares}</svg>"
+        ));
+        let colors: Vec<_> = crate::design::grouped_by_color(&to.shapes)
+            .into_iter()
+            .map(|i| to.shapes[i].color)
+            .collect();
+        assert_eq!(colors, [[[255, 0, 0]; 3], [[0, 0, 255]; 3]].concat());
+    }
+
+    #[test]
+    fn a_paste_keeps_its_look_where_the_same_names_mean_something_else() {
+        let art = |c: &str| {
+            format!(
+                r##"<svg {PAGE} xmlns:x="urn:{n}" fill="{c}"><style>.st0{{fill:{c}}}</style><defs><linearGradient id="g"><stop stop-color="{c}"/></linearGradient></defs><path id="a" x:y="1" class="st0" d="M0 0H9V9H0Z"/><path id="b" fill="url(#g)" d="M20 0H29V9H20Z"/><path id="c" d="M40 0H49V9H40Z"/></svg>"##,
+                n = &c[1..]
+            )
+        };
+        let mut from = Document::from_svg(&art("#ff0000"), "t", None).unwrap();
+        let mut to = Document::from_svg(&art("#0000ff"), "t", None).unwrap();
+        let frags = from.copy(&[0, 1, 2]).unwrap();
+        // (Twice: the second finds the first's there.)
+        to.paste(&frags, P::default()).unwrap();
+        to.paste(&frags, P::default()).unwrap();
+        let colors: Vec<_> = reopen(&to).shapes.iter().map(|s| s.color).collect();
+        assert_eq!(colors, [[[0, 0, 255]; 3], [[255, 0, 0]; 3], [[255, 0, 0]; 3]].concat());
+        // Beside itself, nothing it refers to is brought in again.
+        from.paste(&frags, P::new(50.0, 50.0)).unwrap();
+        assert_eq!(from.to_svg().unwrap().matches("<linearGradient").count(), 1);
+    }
+
+    #[test]
+    fn a_duplicate_out_of_a_colored_group_keeps_its_color() {
+        let mut d = Document::from_svg(
+            &format!(r##"<svg {PAGE}><g id="set" fill="#c00000"><rect id="a" width="9" height="9"/><rect id="b" x="20" width="9" height="9"/></g></svg>"##),
+            "t",
+            None,
+        )
+        .unwrap();
+        let new = d.duplicate(&[0], P::new(0.0, 100.0)).unwrap();
+        assert_eq!(d.shapes[new[0]].color, [0xc0, 0, 0]);
+    }
+
+    #[test]
+    fn clones_open_as_objects_to_edit_and_ones_without_end_are_left() {
+        let mut d = Document::from_svg(
+            &format!(r##"<svg {PAGE}><path id="s" fill="#f00" d="M0 0H20V20H0Z"/><use href="#s" x="40"/></svg>"##),
+            "t",
+            None,
+        )
+        .unwrap();
+        assert!(d.shapes.iter().all(|s| !s.id.is_empty() && s.groups.is_empty()));
+        let was = bounds(&d, 0);
+        d.transform(&[1], translation(P::new(100.0, 0.0))).unwrap();
+        assert_eq!(bounds(&d, 0).min.x, was.min.x);
+        // Each ten of the one before: more than anyone drew.
+        let mut body = String::from(r#"<g id="g0"><rect width="1" height="1"/></g>"#);
+        for k in 1..9 {
+            let uses = format!(r##"<use href="#g{}"/>"##, k - 1).repeat(10);
+            body.push_str(&format!(r#"<g id="g{k}">{uses}</g>"#));
+        }
+        assert!(super::super::uses::written_out(&format!("<svg {PAGE}>{body}</svg>")).is_none());
+        let round = format!(r##"<svg {PAGE}><g id="a"><use href="#a"/></g></svg>"##);
+        assert!(super::super::uses::written_out(&round).is_none());
     }
 
     #[test]
@@ -918,6 +1253,40 @@ mod tests {
     }
 
     #[test]
+    fn a_brushed_line_keeps_its_widths_as_it_turns_or_flips() {
+        for nib in ["flat", "oval", "tapered"] {
+            let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+                <path id="a_satin_w=4_nib={nib}" d="M10 10L30 22L50 12" fill="none" stroke="#000" stroke-width="4"/></svg>"##);
+            let widths = |d: &Document| {
+                let rails = crate::design::satin_rails(&d.shapes[0]);
+                let r = rails.iter().find_map(|r| r.as_ref().ok()).unwrap();
+                r.a.iter().zip(&r.b).map(|(a, b)| a.dist(*b)).collect::<Vec<_>>()
+            };
+            let mut doc = Document::from_svg(&svg, "t", None).unwrap();
+            let before = widths(&doc);
+            let (s, c) = 30f64.to_radians().sin_cos();
+            for m in [[0., 1., -1., 0., 0., 0.], [c, s, -s, c, 0., 0.], [-1., 0., 0., 1., 0., 0.]] {
+                doc.transform(&[0], m).unwrap();
+                let after = widths(&reopen(&doc));
+                assert_eq!(before.len(), after.len(), "{nib}");
+                for (a, b) in before.iter().zip(&after) {
+                    assert!((a - b).abs() < 0.1, "{nib} {m:?} {a} {b}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mirrored_fill_keeps_its_feather_on_the_mirrored_side() {
+        use crate::stitch::fill::FeatherSide;
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="30mm" viewBox="0 0 30 30">
+            <rect id="patch_fill_a=0_feather=2_featherside=end" x="4" y="7" width="22" height="16"/></svg>"#;
+        let mut doc = Document::from_svg(svg, "t", None).unwrap();
+        doc.transform(&[0], [-1.0, 0.0, 0.0, 1.0, 0.0, 0.0]).unwrap();
+        assert_eq!(reopen(&doc).shapes[0].params.feather_side, Some(FeatherSide::Start));
+    }
+
+    #[test]
     fn a_mirrored_line_keeps_its_satin_on_the_mirrored_side() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 60 40">
             <path id="top_satin_pos=80" d="M5 10 L55 10" fill="none" stroke="#000" stroke-width="2"/>
@@ -980,5 +1349,139 @@ mod tests {
         let st = d.shapes[dot[1]].stitches.as_ref().unwrap();
         let pts = st.placed(d.shapes[dot[1]].origin);
         assert!(pts[0][1].x < pts[0][0].x, "mirrored x order: {:?}", pts[0]);
+    }
+}
+
+#[cfg(test)]
+mod review_0123 {
+    use super::*;
+    use std::fmt::Write as _;
+
+    fn doc(body: &str) -> Document {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+                 width="100mm" height="100mm" viewBox="0 0 100 100">{body}</svg>"#
+        );
+        Document::from_svg(&svg, "test", None).unwrap()
+    }
+
+    #[test]
+    fn symbol_percentages_use_the_symbol_viewport() {
+        let mut d = doc(r##"<defs><symbol id="s" viewBox="0 0 20 20">
+            <rect width="100%" height="100%"/>
+        </symbol></defs><use href="#s" width="20" height="20"/>"##);
+        let mut pasted = Document::empty();
+        pasted.paste(&d.copy(&[0]).unwrap(), P::default()).unwrap();
+        let reopened = Document::from_svg(&d.to_svg().unwrap(), "saved", None).unwrap();
+        for doc in [&d, &pasted, &reopened] {
+            let b = svg::shapes_bounds(&doc.shapes);
+            assert!((b.width() - 200.).abs() < 0.01 && (b.height() - 200.).abs() < 0.01);
+        }
+    }
+
+    /// An icon drawn in 24 units and placed at 48: 100% is all 24 of its
+    /// own units, so the square is 48 mm across, not 96.
+    #[test]
+    fn symbol_percentages_are_of_its_view_box() {
+        let d = doc(r##"<defs><symbol id="s" viewBox="0 0 24 24">
+            <rect width="100%" height="50%"/>
+        </symbol></defs><use href="#s" width="48" height="48"/>"##);
+        let b = svg::shapes_bounds(&d.shapes);
+        assert!((b.width() - 480.).abs() < 0.01 && (b.height() - 240.).abs() < 0.01, "{b:?}");
+    }
+
+    #[test]
+    fn nested_uses_resolve_percentages_inside_the_symbol() {
+        let d = doc(r##"<defs>
+            <rect id="tile" width="50%" height="25%"/>
+            <symbol id="s"><use href="#tile" x="25%"/></symbol>
+        </defs><use href="#s" width="20" height="40"/>"##);
+        let b = svg::shapes_bounds(&d.shapes);
+        assert!((b.width() - 100.).abs() < 0.01 && (b.height() - 100.).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_rule_for_groups_does_not_recolor_a_use() {
+        for rule in ["g", "g rect"] {
+            let mut d = doc(&format!(r##"<style>{rule} {{fill:blue}}</style>
+                <defs><rect id="r" width="10" height="10"/></defs>
+                <use href="#r" fill="red"/><g><rect width="5" height="5"/></g>"##));
+            let mut pasted = Document::empty();
+            pasted.paste(&d.copy(&[0, 1]).unwrap(), P::default()).unwrap();
+            let reopened = Document::from_svg(&d.to_svg().unwrap(), "saved", None).unwrap();
+            for doc in [&d, &pasted, &reopened] {
+                assert_eq!(doc.shapes[0].color, [255, 0, 0]);
+                assert_eq!(doc.shapes[1].color, [0, 0, 255]);
+            }
+        }
+    }
+
+    #[test]
+    fn matching_gradient_aliases_can_reference_different_stops() {
+        let art = |c: &str| {
+            doc(&format!(
+                r##"<defs>
+            <linearGradient id="base"><stop stop-color="{c}"/><stop offset="1" stop-color="{c}"/></linearGradient>
+            <linearGradient id="middle" xlink:href="#base"/>
+            <linearGradient id="paint" xlink:href="#middle"/>
+        </defs><rect width="10" height="10" fill="url(#paint)"/>"##
+            ))
+        };
+        let mut from = art("red");
+        let mut to = art("blue");
+        let copied = from.copy(&[0]).unwrap();
+        let added = to.paste(&copied, P::default()).unwrap();
+        assert_eq!(to.shapes[0].color, [0, 0, 255]);
+        assert_eq!(to.shapes[added[0]].color, [255, 0, 0]);
+        let reopened = Document::from_svg(&to.to_svg().unwrap(), "saved", None).unwrap();
+        assert_eq!(reopened.shapes[added[0]].color, [255, 0, 0]);
+        from.paste(&copied, P::default()).unwrap();
+        assert_eq!(from.to_svg().unwrap().matches("<linearGradient").count(), 3);
+    }
+
+    #[test]
+    fn copy_ids_skip_existing_suffixes_and_keep_gaps_available() {
+        let mut ids = super::super::CopyIds::default();
+        ids.used.extend(["tile_#2".to_string(), "tile_#4".to_string()]);
+        assert_eq!(ids.fresh("tile"), "tile_#3");
+        assert_eq!(ids.fresh("other"), "other_#2");
+        assert_eq!(ids.fresh("tile"), "tile_#5");
+    }
+
+    #[test]
+    #[ignore = "manual scaling measurement, run with --ignored --nocapture"]
+    fn clone_copy_paste_scaling() {
+        for count in [1000, 2000, 4000, 8000] {
+            for clones in [false, true] {
+                let mut body =
+                    String::from(r#"<defs><rect id="tile" width="0.8" height="0.8"/></defs>"#);
+                for i in 0..count {
+                    let (x, y) = (i % 100, i / 100);
+                    if clones {
+                        write!(body, r##"<use href="#tile" x="{x}" y="{y}"/>"##).unwrap();
+                    } else {
+                        write!(
+                            body,
+                            r#"<rect id="tile{i}" width="0.8" height="0.8" x="{x}" y="{y}"/>"#
+                        )
+                        .unwrap();
+                    }
+                }
+                let mut from = doc(&body);
+                let mut to = Document::empty();
+                let indices = (0..count).collect::<Vec<usize>>();
+                let start = std::time::Instant::now();
+                let copied = from.copy(&indices).unwrap();
+                let mid = std::time::Instant::now();
+                let added = to.paste(&copied, P::default()).unwrap();
+                let end = std::time::Instant::now();
+                assert_eq!(added.len(), count);
+                println!(
+                    "{count} clones={clones} copy={:?} paste={:?}",
+                    mid - start,
+                    end - mid
+                );
+            }
+        }
     }
 }

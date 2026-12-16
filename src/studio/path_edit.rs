@@ -34,8 +34,8 @@ use zigzag::i18n::tr;
 pub use zigzag::editor::tools::path_edit::*;
 
 impl Studio {
-    /// Keys for the Direct Selection tool: Delete removes the selected
-    /// points, arrows nudge them, Esc deselects them. True when used.
+    /// Arrows nudge selected points, Esc deselects them. Delete goes
+    /// through the same command as the Edit menu and custom shortcuts.
     pub fn direct_keys(&mut self, ctx: &egui::Context) -> bool {
         if !matches!(self.ws.tool, Tool::Direct | Tool::Angle)
             || ctx.egui_wants_keyboard_input()
@@ -46,9 +46,7 @@ impl Studio {
         {
             return false;
         }
-        let (del, esc, nudge) = ctx.input_mut(|i| {
-            let del = i.consume_key(egui::Modifiers::NONE, Key::Backspace)
-                || i.consume_key(egui::Modifiers::NONE, Key::Delete);
+        let (esc, nudge) = ctx.input_mut(|i| {
             let esc = i.consume_key(egui::Modifiers::NONE, Key::Escape);
             let step = if i.modifiers.shift { 50.0 } else { 5.0 };
             let mut d = P::default();
@@ -64,14 +62,11 @@ impl Studio {
                     d = d + v;
                 }
             }
-            (del, esc, d)
+            (esc, d)
         });
         if esc {
             self.ws.path_edit.selected.clear();
             return true;
-        }
-        if del {
-            return self.delete_selected_points();
         }
         let Some(path) = self.editable_path() else {
             return false;
@@ -373,6 +368,33 @@ mod tests {
         );
         assert_eq!(now[0].params.rails, Some((1, 2)), "still two rails");
         assert_eq!(h.state().ed.undo.len(), undo + 1);
+    }
+
+    #[test]
+    fn holding_delete_cannot_turn_an_anchor_edit_into_object_removal() {
+        for key in [Key::Backspace, Key::Delete] {
+            let mut h = studio();
+            h.key_press(Key::A);
+            h.run_steps(2);
+            let i = sun(&h);
+            h.state_mut().set_selection(&[i]);
+            h.run_steps(2);
+            let path = h.state_mut().editable_path().unwrap();
+            let pt = screen(&h, path[0].anchors[0].p);
+            click(&mut h, pt);
+            let count = h.state().ed.doc.shapes.len();
+            h.key_down(key);
+            h.run_steps(2);
+            assert_eq!(h.state_mut().editable_path().unwrap()[0].anchors.len(), 3);
+            h.key_down(key);
+            h.run_steps(2);
+            assert_eq!(h.state().ed.doc.shapes.len(), count);
+            h.key_up(key);
+            h.run_steps(1);
+            h.key_press(key);
+            h.run_steps(2);
+            assert_eq!(h.state().ed.doc.shapes.len(), count - 1);
+        }
     }
 
     #[test]
@@ -2114,6 +2136,84 @@ mod tests {
             cached.is_some_and(|(r, p)| r == rev && p.is_some_and(|p| p[0].anchors.len() == 4)),
             "its outline read once and kept for drawing its points"
         );
+    }
+
+    #[test]
+    fn hover_marks_the_target_a_press_would_take() {
+        use crate::cursors::Glyph;
+        use zigzag::editor::input::CanvasInput;
+        use zigzag::editor::overlay::{Mark, Overlay};
+
+        fn hover(h: &mut Harness<'_, Studio>, q: P, want: Glyph) -> Overlay {
+            let at = screen(h, q);
+            let s = h.state_mut();
+            s.tell_ws();
+            let rect = s.ws.canvas_rect;
+            let mut input = CanvasInput::idle(rect);
+            input.hover = Some(at);
+            input.hovered = true;
+            let mut overlay = Overlay::default();
+            s.ws.take_cursor();
+            s.ws.canvas_tools(&mut s.ed, &input, &mut overlay, rect, 1.0, false, false, false);
+            assert_eq!(s.ws.take_cursor(), Some(want));
+            overlay
+        }
+
+        let mut h = studio();
+        let i = sun(&h);
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[]);
+        h.run_steps(2);
+        let path = h.state().ed.doc.edit_path(i).unwrap();
+        let a = path[0].anchors[0];
+        let on = screen(&h, a.p);
+        let marks = hover(&mut h, a.p, Glyph::Hollow(true));
+        assert!(marks.marks.iter().any(|m| matches!(m,
+            Mark::Shape(egui::Shape::Rect(r)) if r.rect.center().distance(on) < 0.1
+        )));
+        assert!(h.state().sel_indices().is_empty());
+        click(&mut h, on);
+        hover(&mut h, a.p, Glyph::DirectAnchorSelected);
+        let handle = screen(&h, a.h_out);
+        let marks = hover(&mut h, a.h_out, Glyph::Hollow(false));
+        assert!(marks.marks.iter().any(|m| matches!(m,
+            Mark::Shape(egui::Shape::Circle(c)) if c.center.distance(handle) < 0.1
+        )));
+        let mid = bezier::cubic_at(&path[0].cubic(0, 1), 0.5);
+        assert!(hover(&mut h, mid, Glyph::Reshape).is_empty());
+        assert!(h.state().ed.undo.is_empty());
+
+        let mut h = square();
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(2);
+        let at = widgets(&mut h)[0].1;
+        hover(&mut h, at, Glyph::CornerRadius);
+        let path = h.state().ed.doc.edit_path(0).unwrap();
+        let mid = bezier::cubic_at(&path[0].cubic(0, 1), 0.5);
+        assert!(hover(&mut h, mid, Glyph::Hollow(false)).is_empty());
+    }
+
+    #[test]
+    fn touch_picks_the_nearer_anchor_or_handle() {
+        let mut h = studio();
+        let i = sun(&h);
+        let s = h.state_mut();
+        s.set_selection(&[i]);
+        s.set_tool(Tool::Direct);
+        let mut path = s.ed.doc.edit_path(i).unwrap();
+        let p = path[0].anchors[0].p;
+        let handle = p + P::new(2.0, 0.0);
+        path[0].anchors[0].h_in = p;
+        path[0].anchors[0].h_out = handle;
+        s.ws.path_edit.selected = vec![(0, 0)];
+        let mut window = s.ws.window();
+        window.touch = true;
+        s.ws.set_window(window);
+        for (q, hit) in [(p, Hit::Anchor((0, 0))), (handle, Hit::Handle((0, 0), true))] {
+            assert!(s.ws.over_point(&s.ed, Some(&path), q, 3.0));
+            assert_eq!(s.ws.direct_hit(&s.ed, Some(&path), q, 3.0), hit);
+        }
     }
 
     #[test]

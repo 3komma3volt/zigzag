@@ -161,6 +161,13 @@ impl Document {
 
     /// Simplify the design as far as `opt` says: see [`SimplifyDesign`].
     pub fn simplify_design(&mut self, opt: &SimplifyDesign) -> Result<SimplifyReport> {
+        // Reducing colors or merging geometry would change the output
+        // without changing the recipe used by Edit Trace.
+        if !self.traces.is_empty()
+            && (opt.threads.is_some_and(|n| n < self.threads().len()) || opt.unite != Unite::Off)
+        {
+            anyhow::bail!("Convert traces to stitches before merging threads or shapes");
+        }
         let mut report = SimplifyReport {
             connect_mm: (self.settings.connect_mm, self.settings.connect_mm),
             ..SimplifyReport::default()

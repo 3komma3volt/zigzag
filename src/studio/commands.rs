@@ -14,8 +14,8 @@ use zigzag::tr;
 pub enum Action {
     /// Object › Route Thread Along Path, Edit Thread Route, Clear Thread Route.
     RouteThread,
-    /// Object › Use as Motif.
-    UseAsMotif,
+    /// Object › Create Pattern….
+    CreatePattern,
     EditRoute,
     ClearRoute,
     New,
@@ -85,6 +85,9 @@ pub enum Action {
     AddText,
     Tool(Tool),
     ToggleGrid,
+    ToggleRulers,
+    ToggleGuides,
+    LockGuides,
     ToggleSmartGuides,
     /// Show lengths in this unit (View › Units).
     Units(crate::units::Unit),
@@ -332,10 +335,9 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
         Item(Action::Kind(Kind::Blanket), "Blanket", None),
         Item(Action::Kind(Kind::Applique), "Appliqué", None),
         Item(Action::Kind(Kind::Meander), "Meander Fill", None),
-        Item(Action::Kind(Kind::Ripple), "Ripple Fill", None),
         Item(Action::Kind(Kind::Cross), "Cross-Stitch", None),
         Item(Action::Kind(Kind::Tartan), "Tartan", None),
-        Item(Action::Kind(Kind::Motif), "Motif Fill", None),
+        Item(Action::Kind(Kind::Motif), "Pattern Fill", None),
         Item(Action::Kind(Kind::Couching), "Couching", None),
         Item(Action::Kind(Kind::Manual), "Manual Stitches", None),
         Sep,
@@ -443,7 +445,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                         Item(Action::SewAppliqueEachPiece, "One Piece at a Time", None),
                     ],
                 ),
-                Item(Action::UseAsMotif, "Use as Motif", None),
+                Item(Action::CreatePattern, "Create Pattern…", None),
                 Sub(
                     "Path",
                     vec![
@@ -588,6 +590,9 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Sep,
                 Item(Action::ToggleShapes, "Shapes", None),
                 Item(Action::ToggleStitchLines, "Stitch Lines", cmd(Key::Y)),
+                Item(Action::ToggleRulers, "Rulers", cmd(Key::R)),
+                Item(Action::ToggleGuides, "Guides", None),
+                Item(Action::LockGuides, "Lock Guides", None),
                 Item(Action::ToggleGrid, "Grid", cmd(Key::Quote)),
                 Item(Action::ToggleSmartGuides, "Smart Guides", cmd(Key::U)),
                 Item(Action::ToggleEditDirection, "Editable Stitch Direction", None),
@@ -805,7 +810,9 @@ impl Studio {
     /// Lock or unlock, hide or show, the objects `of`. What's locked or
     /// hidden isn't selected any more: it can't be on the canvas.
     pub(crate) fn set_flag(&mut self, of: &[usize], flag: Flag, on: bool) {
-        for &i in of {
+        let mut members = of.to_vec();
+        self.ed.doc.expand_traces(&mut members);
+        for i in members {
             if let Some(s) = self.ed.doc.shapes.get_mut(i) {
                 let to = on.then_some(true);
                 match flag {
@@ -839,7 +846,9 @@ impl Studio {
             return;
         }
         let result = self.structural(|d| {
-            for &i in of {
+            let mut members = of.to_vec();
+            d.expand_traces(&mut members);
+            for i in members {
                 if let Some(s) = d.shapes.get_mut(i) {
                     match flag {
                         Flag::Lock => s.params.lock = on.then_some(true),
@@ -885,7 +894,7 @@ pub struct MenuState {
     any_grouped: bool,
     has_removable_outline: bool,
     has_route_pair: bool,
-    has_motif_pair: bool,
+    can_create_pattern: bool,
     has_sel_fill: bool,
     has_sel_stroke: bool,
     has_sel_photo: bool,
@@ -939,7 +948,7 @@ impl Studio {
             .any(|&i| self.takes_outline(i) && stroke_ids.contains(self.ed.doc.shapes[i].id.as_str()));
         let any_grouped = has_sel && self.any_grouped(&sel);
         let has_route_pair = sel.len() == 2 && self.route_pair().is_some();
-        let has_motif_pair = sel.len() >= 2 && self.motif_pair().is_some();
+        let can_create_pattern = self.pattern_source().is_some();
         MenuState {
             has_sel,
             has_objects,
@@ -954,7 +963,7 @@ impl Studio {
             any_grouped,
             has_removable_outline,
             has_route_pair,
-            has_motif_pair,
+            can_create_pattern,
             has_sel_fill,
             has_sel_stroke,
             has_sel_photo,
@@ -962,6 +971,9 @@ impl Studio {
     }
 
     pub fn action_enabled_with(&self, a: Action, ms: &MenuState) -> bool {
+        if self.library.open && matches!(a, Action::SelectAll | Action::Deselect) {
+            return self.browse_can_select();
+        }
         if of_ai(a) && !self.ai() {
             return false;
         }
@@ -991,7 +1003,7 @@ impl Studio {
             }
             Action::TypeOnPath => ms.sel_len == 2 && ms.lettering_count == 1,
             Action::RouteThread => ms.has_route_pair,
-            Action::UseAsMotif => ms.has_motif_pair,
+            Action::CreatePattern => ms.can_create_pattern,
             Action::EditRoute | Action::ClearRoute => ms.has_via,
             // Plain Paste stays enabled so clipboard images from other apps
             // can always be pasted via Edit › Paste and macOS ⌘V.
@@ -1011,7 +1023,7 @@ impl Studio {
             Action::NextStop => has_design && self.player.is_some(),
             Action::Share | Action::SaveToCloud => !self.ed.doc.shapes.is_empty(),
             // (Only for a machine ZigZag sends to.)
-            Action::SendToMachine => has_design && self.sends_direct(),
+            Action::SendToMachine => has_design && self.send_target().is_some(),
             Action::ExportForMachine => has_design && self.machine_format().is_some(),
             Action::FlipH
             | Action::FlipV
@@ -1069,6 +1081,9 @@ impl Studio {
     }
 
     pub fn action_enabled(&self, a: Action) -> bool {
+        if self.library.open && matches!(a, Action::SelectAll | Action::Deselect) {
+            return self.browse_can_select();
+        }
         if of_ai(a) && !self.ai() {
             return false;
         }
@@ -1113,7 +1128,7 @@ impl Studio {
                         == 1
             }
             Action::RouteThread => self.route_pair().is_some(),
-            Action::UseAsMotif => self.motif_pair().is_some(),
+            Action::CreatePattern => self.pattern_source().is_some(),
             Action::EditRoute | Action::ClearRoute => self
                 .sel_indices()
                 .iter()
@@ -1136,7 +1151,7 @@ impl Studio {
             Action::NextStop => has_design && self.player.is_some(),
             Action::Share | Action::SaveToCloud => !self.ed.doc.shapes.is_empty(),
             // (Only for a machine ZigZag sends to.)
-            Action::SendToMachine => has_design && self.sends_direct(),
+            Action::SendToMachine => has_design && self.send_target().is_some(),
             Action::ExportForMachine => has_design && self.machine_format().is_some(),
             Action::FlipH
             | Action::FlipV
@@ -1195,13 +1210,16 @@ impl Studio {
             Action::Kind(k) => self
                 .sel_indices()
                 .iter()
-                .any(|&i| crate::widgets::allowed_kinds(&self.ed.doc.shapes[i]).contains(&k)),
+                .any(|&i| zigzag::editor::objects::takes_kind(&self.ed.doc.shapes[i], k)),
             _ => true,
         }
     }
 
     pub fn action_checked(&self, a: Action) -> Option<bool> {
         Some(match a {
+            Action::ToggleRulers => self.ws.view_tools.rulers,
+            Action::ToggleGuides => !self.ws.view_tools.hide_guides,
+            Action::LockGuides => self.ws.view_tools.lock_guides,
             Action::ToggleGrid => self.ws.view_tools.grid,
             Action::ToggleSmartGuides => self.prefs.smart_guides,
             Action::Units(u) => self.dock.units == u,
@@ -1234,7 +1252,9 @@ impl Studio {
             Action::Tool(t) => self.ws.tool == t,
             Action::Kind(k) => self
                 .sel_index()
-                .is_some_and(|i| self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == k),
+                .is_some_and(|i| {
+                    zigzag::editor::objects::offered_as(self.ed.doc.shapes[i].params.stitch_style()) == k
+                }),
             _ => return None,
         })
     }
@@ -1255,17 +1275,17 @@ impl Studio {
         if self.run_satin_guide_action(a) {
             return;
         }
-        // The menu and a remapped Delete must take the same points as the
-        // physical key. In the Angle tool an empty pick is never the object.
-        if a == Action::Delete && self.ws.selected_fill(&self.ed).is_some() {
-            let points = &self.ws.path_edit.selected;
-            let on_line = self.ws.tool == Tool::Direct
-                && matches!(self.ws.path_edit.line, crate::path_edit::LineSlot::At(n)
-                    if !points.is_empty() && points.iter().all(|&(s, _)| s == n));
-            if self.ws.tool == Tool::Angle || on_line {
-                if !points.is_empty() && self.ws.path_edit.drag.is_none() {
-                    self.delete_selected_points();
-                }
+        // Menu, shortcuts and both delete keys act on the same selection.
+        // Never fall through to the object if a point edit cannot be made.
+        if a == Action::Delete && matches!(self.ws.tool, Tool::Direct | Tool::Lasso | Tool::Angle) {
+            if self.ws.path_edit.drag.is_some() || !self.ws.view_tools.lasso.is_empty() {
+                return;
+            }
+            if !self.ws.path_edit.selected.is_empty() {
+                self.delete_selected_points();
+                return;
+            }
+            if self.ws.tool == Tool::Angle && self.ws.selected_fill(&self.ed).is_some() {
                 return;
             }
         }
@@ -1337,7 +1357,7 @@ impl Studio {
                 self.file_dialog(req, crate::file_dialog::Then::ImportReference);
             }
             Action::Save => {
-                if self.ed.doc.path.is_some() {
+                if self.ed.doc.path.is_some() || self.is_pattern_tab() {
                     self.save(None);
                 } else {
                     self.save_as_dialog()
@@ -1364,10 +1384,12 @@ impl Studio {
                 // Ask the OS clipboard first when running in a window so images
                 // copied from other apps open Trace Image even after an internal
                 // shape was copied earlier in the session (macOS ⌘V / Edit › Paste).
-                if let Some(ctx) = self.egui_ctx.clone()
-                    && (self.native_menu.is_some() || self.layout.clipboard.is_empty())
-                {
-                    self.layout.pending_paste = 2;
+                #[cfg(all(target_os = "macos", not(test)))]
+                if self.native_menu.is_some() && let Some(svg) = crate::layout::native_svg() {
+                    self.paste_text(&svg);
+                    return;
+                }
+                if let Some(ctx) = self.egui_ctx.clone() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
                     ctx.request_repaint();
                 } else {
@@ -1379,6 +1401,8 @@ impl Studio {
             Action::PasteInPlace => self.paste_at(crate::layout::PasteAt::InPlace),
             Action::Duplicate => self.duplicate_selected(),
             Action::Delete => self.delete_selection(),
+            Action::SelectAll if self.library.open => self.browse_select_all(),
+            Action::Deselect if self.library.open => self.browse_deselect_all(),
             Action::SelectAll => {
                 // Inside a group, Select All means everything in it.
                 // (Not what's locked or hidden.)
@@ -1422,11 +1446,14 @@ impl Studio {
             Action::GroupColors => self.group_colors(),
             Action::RecolorArtwork => self.open_recolor(),
             Action::RouteThread => self.route_along_selected(),
-            Action::UseAsMotif => self.use_as_motif(),
+            Action::CreatePattern => self.create_pattern(),
             Action::EditRoute => self.edit_route_as_path(),
             Action::ClearRoute => self.clear_routes(),
             Action::AddText => self.open_text_window(),
             Action::Tool(t) => self.set_tool(t),
+            Action::ToggleRulers => self.ws.view_tools.rulers = !self.ws.view_tools.rulers,
+            Action::ToggleGuides => self.ws.view_tools.hide_guides = !self.ws.view_tools.hide_guides,
+            Action::LockGuides => self.ws.view_tools.lock_guides = !self.ws.view_tools.lock_guides,
             Action::ToggleGrid => self.ws.view_tools.grid = !self.ws.view_tools.grid,
             Action::Units(u) => self.set_units(u),
             Action::ToggleSmartGuides => {
@@ -1925,6 +1952,17 @@ fn menu_scrolled(ui: &mut egui::Ui, max_h: f32, add: impl FnOnce(&mut egui::Ui))
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn couching_is_available_for_a_stroke_in_both_menus() {
+        let mut s = crate::app::Studio::with_file(None, None);
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30"><path id="line" fill="none" stroke="red" d="M2 2L50 20"/></svg>"#;
+        s.set_document(zigzag::document::Document::from_svg(svg, "line", None).unwrap());
+        s.set_selection(&[0]);
+        let action = Action::Kind(Kind::Couching);
+        assert!(s.action_enabled(action));
+        assert!(s.action_enabled_with(action, &s.menu_state()));
+    }
 
     #[test]
     fn realistic_thread_needs_stitches_drawn_on_the_gpu() {

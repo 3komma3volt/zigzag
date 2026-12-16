@@ -168,6 +168,9 @@ pub struct Prefs {
     pub seen_version: String,
     /// The font text was last set in: what new text starts in.
     pub last_font: Option<String>,
+    /// The model Trace Image's Remove Background last used,
+    /// by its id (see `zigzag::matte::MODELS`): `None` for the default.
+    pub matte_model: Option<String>,
     /// The thread chart colors are named from (Brother or Janome).
     pub thread_chart: crate::threads::Brand,
     /// My Charts (Settings › General › Threads): the only charts menus,
@@ -241,6 +244,7 @@ impl Default for Prefs {
             auto_download: true,
             seen_version: String::new(),
             last_font: None,
+            matte_model: None,
             thread_chart: Default::default(),
             my_charts: Vec::new(),
             share_defaults: None,
@@ -502,6 +506,9 @@ impl Prefs {
         if let Some(font) = v["last_font"].as_str() {
             p.last_font = Some(font.to_string());
         }
+        if let Some(id) = v["matte_model"].as_str() {
+            p.matte_model = Some(id.to_string());
+        }
         if let Some(b) = v["thread_chart"].as_str().and_then(crate::threads::Brand::from_id) {
             p.thread_chart = b;
         }
@@ -567,6 +574,7 @@ impl Prefs {
             "auto_download": self.auto_download,
             "seen_version": self.seen_version,
             "last_font": self.last_font,
+            "matte_model": self.matte_model,
             "advanced": self.advanced,
             "show_jumps": self.show_jumps,
             "zoom_keys": self.zoom_keys,
@@ -622,6 +630,7 @@ impl Prefs {
 pub enum Section {
     #[default]
     Machines,
+    Connect,
     General,
     Checks,
     Agent,
@@ -629,8 +638,9 @@ pub enum Section {
 }
 
 impl Section {
-    pub(crate) const ALL: [Section; 5] = [
+    pub(crate) const ALL: [Section; 6] = [
         Section::Machines,
+        Section::Connect,
         Section::General,
         Section::Checks,
         Section::Agent,
@@ -643,9 +653,10 @@ impl Section {
         self != Section::Agent || ai
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Section::Machines => tr("Machines"),
+            Section::Connect => "ZigZag Connect",
             Section::General => tr("General"),
             Section::Checks => tr("Checks"),
             Section::Agent => tr("Agent"),
@@ -750,6 +761,7 @@ fn machine_row(
     line: &str,
     on: bool,
     default: bool,
+    paired: bool,
     renaming: Option<&mut String>,
 ) -> RowDone {
     let p = pal_ui(ui);
@@ -863,19 +875,33 @@ fn machine_row(
             }
         }
         None => {
-            let at = ui.painter().text(
-                egui::pos2(x, r.top() + 7.0),
-                egui::Align2::LEFT_TOP,
-                name,
-                egui::FontId::proportional(13.0),
-                p.text,
+            // Leave the Z and rename pencil clear of the default check.
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                name.to_owned(), egui::FontId::proportional(13.0), p.text,
             );
+            let extra = if paired { 21. } else { 0. };
+            job.wrap = egui::text::TextWrapping::truncate_at_width(
+                (hit.left() - x - 26. - extra).max(1.),
+            );
+            let galley = ui.painter().layout_job(job);
+            let at = egui::Rect::from_min_size(egui::pos2(x, r.top() + 7.), galley.size());
+            ui.painter().galley(at.min, galley, p.text);
+            let mut right = at.right();
+            if paired {
+                let z = egui::Rect::from_center_size(
+                    egui::pos2(right + 14., at.center().y), Vec2::splat(14.),
+                );
+                crate::machines::connect_mark(ui, z);
+                ui.interact(z, resp.id.with("connect"), egui::Sense::hover())
+                    .on_hover_text(Section::Connect.label());
+                right = z.right();
+            }
             let pencil = egui::Rect::from_min_size(
-                egui::pos2(at.right() + 4.0, at.center().y - 9.0),
+                egui::pos2(right + 4.0, at.center().y - 9.0),
                 Vec2::splat(18.0),
             );
             let hit = ui.interact(
-                at.union(pencil).expand(2.0),
+                if paired { at.expand(2.0) } else { at.union(pencil).expand(2.0) },
                 egui::Id::unique(("machine-name", name)),
                 egui::Sense::click(),
             );
@@ -883,6 +909,11 @@ fn machine_row(
                 egui::WidgetInfo::labeled(egui::Role::Button, true, tr!("Rename {name}", name = name))
             });
             let hit = hit.on_hover_text(tr("Rename"));
+            let hit = if paired {
+                hit.union(ui.interact(pencil, resp.id.with("pencil"), egui::Sense::click()).on_hover_text(tr("Rename")))
+            } else {
+                hit
+            };
             if resp.hovered() || hit.hovered() || check.hovered() {
                 if hit.hovered() {
                     ui.painter().rect_filled(pencil, 4.0, p.pressed);
@@ -1279,7 +1310,36 @@ impl Studio {
             dialog::Place::Center,
             |ui| {
                 ui.set_width(WIDTH);
-                dialog::heading(ui, tr("Settings"));
+                // Keep the account outside the scrolling pane, in the same
+                // place whichever section is selected.
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(tr("Settings"))
+                            .font(semibold(15.0))
+                            .color(pal_ui(ui).text),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(account) = &self.account.file().account {
+                            let email = &account.email;
+                            let text = egui::RichText::new(email).color(pal_ui(ui).secondary);
+                            let link = ui
+                                .add(egui::Label::new(text).truncate().sense(egui::Sense::click()))
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .on_hover_ui(|ui| {
+                                    ui.weak(tr("Signed in as"));
+                                    ui.label(email);
+                                });
+                            if link.clicked() {
+                                self.settings_ui.section = Section::Account;
+                            }
+                        } else if self.settings_ui.section != Section::Account
+                            && ui.link(tr("Sign In…")).clicked()
+                        {
+                            self.settings_ui.section = Section::Account;
+                        }
+                    });
+                });
+                ui.add_space(space::M);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = GUTTER;
                     let p = pal_ui(ui);
@@ -1319,6 +1379,7 @@ impl Studio {
                                     ui.spacing_mut().item_spacing.y = space::S;
                                     match self.settings_ui.section {
                                         Section::Machines => self.settings_machines(ui),
+                                        Section::Connect => self.settings_connect(ui),
                                         Section::General => self.settings_general(ui),
                                         Section::Checks => self.settings_checks(ui),
                                         Section::Agent => self.settings_agent(ui),
@@ -1376,14 +1437,14 @@ impl Studio {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 remove = ui
                     .add_enabled_ui(selected.is_some(), |ui| {
-                        icon_button(ui, Icon::Minus, tr("Remove Machine"), false, ROW_H)
+                        crate::theme::icon_control(ui, Icon::Minus, tr("Remove Machine"), false, ROW_H)
                             .on_hover_text(tr(
                                 "Take this machine off your machines. Designs set up for it keep their hoop.",
                             ))
                             .clicked()
                     })
                     .inner;
-                let plus = icon_button(ui, Icon::Plus, tr("Add Machine…"), false, ROW_H)
+                let plus = crate::theme::icon_control(ui, Icon::Plus, tr("Add Machine…"), false, ROW_H)
                     .on_hover_text(tr("Add a machine: one ZigZag knows, or one of your own"));
                 egui::Popup::menu(&plus)
                     // (Opening a brand doesn't close the list: choosing does.)
@@ -1418,6 +1479,7 @@ impl Studio {
                 tr("Add your machine with +: one ZigZag knows, or one of your own."),
             );
         }
+        self.update_connect(ui.ctx(), true);
         // Your machines, a row each: its name, and its model.
         let list_h = (yours.len() as f32 * MACHINE_ROW_H).min(3.5 * MACHINE_ROW_H);
         egui::ScrollArea::vertical()
@@ -1436,11 +1498,12 @@ impl Studio {
                         .model_of(m)
                         .map_or_else(|| tr("Custom machine").to_string(), |b| b.name.clone());
                     let is_default = default.as_deref() == Some(m.id.as_str());
+                    let paired = self.paired_machine(&m.id);
                     let typing = match &mut self.settings_ui.renaming {
                         Some((id, text)) if *id == m.id => Some(text),
                         _ => None,
                     };
-                    let done = machine_row(ui, &m.name, &line, on, is_default, typing);
+                    let done = machine_row(ui, &m.name, &line, on, is_default, paired, typing);
                     if done.default_check {
                         toggle_default = Some(m.id.clone());
                     } else if done.rename {
@@ -1613,6 +1676,86 @@ impl Studio {
             toggle = Some(MachinePart::About);
         }
 
+        let head = part_head(ui, tr("Stitches"), false, e_stitches);
+        row(ui, tr("Min stitch"), |ui, lid| {
+            let mut v = p.min_stitch_mm.unwrap_or(DEFAULT_MIN_STITCH_MM);
+            if e_stitches {
+                ui.add(crate::units::drag_mm(&mut v, MIN_STITCH_MM, 0.01))
+                    .labelled_by(lid)
+                    .on_hover_text(tr("No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."));
+                p.min_stitch_mm = (v != DEFAULT_MIN_STITCH_MM).then_some(v);
+            } else {
+                value(ui, &crate::units::fmt_mm(v)).labelled_by(lid);
+            }
+        });
+        let ties_help = if p.format == Some("pen") {
+            tr("The Skitch uses its own lock stitches.")
+        } else {
+            tr("On export, ZigZag adds short stitches to secure the thread at the start of each run and before each cut. Connected objects can share a run. Choose None to omit these stitches.")
+        };
+        row(ui, tr("Tie-ins & tie-offs"), |ui, lid| {
+            let mut lock = p.lock.unwrap_or_default();
+            if e_stitches {
+                egui::ComboBox::from_id_salt("settings-lock")
+                    .selected_text(lock_name(lock.style))
+                    .width(132.0)
+                    .show_ui(ui, |ui| {
+                        for s in [LockStyle::Back, LockStyle::Triangle, LockStyle::None] {
+                            ui.selectable_value(&mut lock.style, s, lock_name(s));
+                        }
+                    })
+                    .response
+                    .labelled_by(lid)
+                    .on_hover_text(ties_help);
+                if lock.style != LockStyle::None {
+                    ui.add(crate::units::drag_mm(&mut lock.len_mm, Lock::LEN_MM, 0.01))
+                        .on_hover_text(
+                            tr("How long each lock stitch is (never shorter than the shortest stitch)"),
+                        )
+                        .widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::SpinButton,
+                                true,
+                                tr("Lock stitch length"),
+                            )
+                        });
+                    ui.label("×");
+                    ui.add(
+                        egui::DragValue::new(&mut lock.count)
+                            .range(2..=Lock::MAX_COUNT)
+                            .speed(0.05),
+                    )
+                    .on_hover_text(
+                        tr("How many lock stitches: twos back and forth, threes round a triangle"),
+                    )
+                    .widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::SpinButton, true, tr("Lock stitches"))
+                    });
+                }
+                let lock = Lock::new(lock.style, lock.len_mm, lock.count);
+                p.lock = (lock != Lock::default()).then_some(lock);
+            } else {
+                value(
+                    ui,
+                    &match lock.style {
+                        LockStyle::None => tr("None").to_string(),
+                        s => format!(
+                            "{}, {} × {}",
+                            lock_name(s),
+                            lock.count,
+                            crate::units::fmt_mm(lock.len_mm)
+                        ),
+                    },
+                )
+                .labelled_by(lid)
+                .on_hover_text(ties_help);
+            }
+        });
+        part_end(ui, &head);
+        if head.toggled {
+            toggle = Some(MachinePart::Stitches);
+        }
+
         let head = part_head(ui, tr("Hoops"), false, e_hoops);
         row(ui, tr("Sizes"), |ui, _| {
             ui.vertical(|ui| {
@@ -1688,83 +1831,9 @@ impl Studio {
             toggle = Some(MachinePart::Hoops);
         }
 
-        let head = part_head(ui, tr("Stitches"), false, e_stitches);
-        row(ui, tr("Min stitch"), |ui, lid| {
-            let mut v = p.min_stitch_mm.unwrap_or(DEFAULT_MIN_STITCH_MM);
-            if e_stitches {
-                ui.add(crate::units::drag_mm(&mut v, MIN_STITCH_MM, 0.01))
-                    .labelled_by(lid)
-                    .on_hover_text(tr("No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."));
-                p.min_stitch_mm = (v != DEFAULT_MIN_STITCH_MM).then_some(v);
-            } else {
-                value(ui, &format!("{} mm", zigzag::params::fmt_num(v))).labelled_by(lid);
-            }
-        });
-        row(ui, tr("Locks"), |ui, lid| {
-            let mut lock = p.lock.unwrap_or_default();
-            if e_stitches {
-                egui::ComboBox::from_id_salt("settings-lock")
-                    .selected_text(lock_name(lock.style))
-                    .width(132.0)
-                    .show_ui(ui, |ui| {
-                        for s in [LockStyle::Back, LockStyle::Triangle, LockStyle::None] {
-                            ui.selectable_value(&mut lock.style, s, lock_name(s));
-                        }
-                    })
-                    .response
-                    .labelled_by(lid)
-                    .on_hover_text(tr("The small stitches that hold the thread where sewing starts and before each cut, in the files you export. (The Skitch has locks of its own.)"));
-                if lock.style != LockStyle::None {
-                    ui.add(crate::units::drag_mm(&mut lock.len_mm, Lock::LEN_MM, 0.01))
-                        .on_hover_text(
-                            tr("How long each lock stitch is (never shorter than the shortest stitch)"),
-                        )
-                        .widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::Role::SpinButton,
-                                true,
-                                tr("Lock stitch length"),
-                            )
-                        });
-                    ui.label("×");
-                    ui.add(
-                        egui::DragValue::new(&mut lock.count)
-                            .range(2..=Lock::MAX_COUNT)
-                            .speed(0.05),
-                    )
-                    .on_hover_text(
-                        tr("How many lock stitches: twos back and forth, threes round a triangle"),
-                    )
-                    .widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::Role::SpinButton, true, tr("Lock stitches"))
-                    });
-                }
-                let lock = Lock::new(lock.style, lock.len_mm, lock.count);
-                p.lock = (lock != Lock::default()).then_some(lock);
-            } else {
-                value(
-                    ui,
-                    &match lock.style {
-                        LockStyle::None => tr("None").to_string(),
-                        s => format!(
-                            "{}, {} × {} mm",
-                            lock_name(s),
-                            lock.count,
-                            zigzag::params::fmt_num(lock.len_mm)
-                        ),
-                    },
-                )
-                .labelled_by(lid);
-            }
-        });
-        part_end(ui, &head);
-        if head.toggled {
-            toggle = Some(MachinePart::Stitches);
-        }
-
         // Machines sent to over Wi-Fi: those found or added, for one that
         // ZigZag sends to that way.
-        if p.link == Some("brother-wlan") {
+        if matches!(p.link, Some("brother-wlan" | "brother-wifi")) {
             group(ui, tr("Connections"), false);
             if std::mem::take(&mut self.settings_ui.to_connections) {
                 ui.scroll_to_cursor(Some(egui::Align::TOP));
@@ -2407,6 +2476,28 @@ mod tests {
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn tie_settings_are_visible_above_a_long_list_of_hoops() {
+        use egui_kittest::kittest::Queryable;
+        let mut s = Studio::with_file(None, None);
+        s.ws.machines.add_model("bernina-7-series").unwrap();
+        s.choose_machine(Some("bernina-7-series"));
+        s.open_settings(Section::Machines);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1360.0, 860.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(6);
+        let label = h.get_by_label("Tie-ins & tie-offs");
+        assert!(label.rect().bottom() < h.get_by_label("Hoops").rect().top());
+        h.get_by_label("Back and forth, 4 × 0.4 mm").hover();
+        h.run_steps(45);
+        assert!(h.query_by_label_contains("Connected objects can share a run").is_some());
+        h.get_by_label("Edit Stitches").click();
+        h.run_steps(5);
+        assert!(h.query_by_label("Lock stitch length").is_some());
+        assert!(h.query_by_label("Lock stitches").is_some());
     }
 
     #[test]

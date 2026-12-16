@@ -26,6 +26,11 @@ trc("stitch", "Run")                                      // one English word, t
   (`Kind::Run => tr("Run")`) if it's only shown, or translated where it's
   shown (`tr(label)`) if it's also a key: then the table is added to
   `template()` in `src/studio/language.rs` so it's collected.
+- What the design checks say is in `src/issue_text.rs`, a sentence each. An
+  issue's message stays in English (agents read it); the window shows
+  `checks::display_message(&issue.message)`. Keep what it's about first, up
+  to a colon, semicolon, full stop or bracket where the English has one:
+  a narrow panel shows only that.
 - Not translated: what agents see (MCP tools, their descriptions and
   results, prompts), the command line, files ZigZag writes, logs, ids,
   settings keys, names of products and brands.
@@ -91,3 +96,29 @@ Drafted by Claude; to be checked by someone whose language it is. Informal
 | path / anchor point | Pfad / Ankerpunkt |
 | outline | Umrandung (stitched) / Kontur |
 | button | Schaltfläche |
+
+## Vietnamese, Hindi and Bengali
+
+Drafted by Claude; to be checked by people who digitize in them. Labels
+are short, as in German. Hindi and Bengali write the trade's English words
+in their own script, with everyday words around them, since that's what
+shops say; Western digits throughout. Person: "bạn", आप, আপনি.
+
+| English | Tiếng Việt | हिन्दी | বাংলা |
+|---|---|---|---|
+| stitch | mũi | स्टिच | স্টিচ |
+| fill (stitch type) | Tatami | फ़िल | ফিল |
+| satin | satin | साटन | সাটিন |
+| run (stitch) | mũi chạy | रनिंग | রান |
+| underlay | mũi lót | अंडरले | আন্ডারলে |
+| density | mật độ | डेंसिटी | ডেনসিটি |
+| pull compensation | bù co rút | पुल कंपेंसेशन | পুল কমপেনসেশন |
+| jump stitch | mũi nhảy | जंप | জাম্প |
+| trim (thread cut) | cắt chỉ | ट्रिम | ট্রিম |
+| lock stitches | mũi khóa | लॉक स्टिच | লক স্টিচ |
+| appliqué | đắp vải | एप्लिक | অ্যাপ্লিক |
+| hoop | khung | हूप | হুপ |
+| digitize | đánh mẫu | डिजिटाइज़ | ডিজিটাইজ |
+
+System Settings' names are macOS's own in Vietnamese and Hindi; macOS has
+no Bengali, so they stay English there.

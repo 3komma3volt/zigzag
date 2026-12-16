@@ -89,6 +89,8 @@ pub struct Workspace {
     /// The selected text was changed on the canvas (the Text panel's
     /// pending edit of it is out of date).
     pub text_changed: bool,
+    /// Open Trace Image for the double-clicked trace.
+    pub trace_request: Option<usize>,
     /// Start typing into text object `.0` with the caret nearest `.1`: the
     /// window's (it has the keyboard).
     pub text_request: Option<(usize, crate::geom::P)>,
@@ -199,6 +201,7 @@ impl Default for Workspace {
             hint: Default::default(),
             left_isolation: false,
             text_changed: false,
+            trace_request: None,
             text_request: None,
             entered_group: None,
             unavailable: Default::default(),

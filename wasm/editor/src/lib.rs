@@ -292,7 +292,7 @@ impl Studio {
     }
 
     /// Open a file's bytes as the document: an SVG, a machine file
-    /// (PES, PEC, DST, EXP, JEF, VP3) or an image to trace.
+    /// (PES, PEC, DST, EXP, JEF, VP3, ZHS) or an image to trace.
     pub fn open(&mut self, bytes: &[u8], file_name: &str) -> Result<(), JsError> {
         let (stem, ext) = match file_name.rsplit_once('.') {
             Some((s, e)) => (s.to_string(), e.to_ascii_lowercase()),
@@ -312,7 +312,7 @@ impl Studio {
             Document::from_svg(&t.svg, &stem, None)
         } else {
             let xml = std::str::from_utf8(bytes)
-                .map_err(|_| JsError::new("ZigZag opens SVG, images to trace, and PES, PEC, DST, EXP, JEF and VP3 machine files"))?;
+                .map_err(|_| JsError::new("ZigZag opens SVG, images to trace, and PES, PEC, DST, EXP, JEF, VP3 and ZHS machine files"))?;
             let doc = Document::from_svg(xml, &stem, None).map_err(err)?;
             // An SVG that's only a picture (a PNG or JPEG wrapped in one):
             // there's nothing to sew in it, so the picture is traced.
@@ -427,10 +427,7 @@ impl Studio {
                 let (spacing, len) = match kind {
                     Kind::Satin => (p.satin_spacing(&fabric), 0.0),
                     Kind::Run | Kind::Blanket => (0.0, p.run_len(&fabric)),
-                    Kind::Couching => (
-                        p.spacing_set().unwrap_or(zigzag::params::defaults::COUCHING_SPACING),
-                        0.0,
-                    ),
+                    Kind::Couching => (p.couching_spacing(), 0.0),
                     Kind::Contour => (p.contour_spacing(), p.run_len(&fabric)),
                     Kind::Meander => (p.meander_spacing(), p.run_len(&fabric)),
                     Kind::Ripple => (p.ripple_spacing(), p.run_len(&fabric)),
@@ -454,6 +451,7 @@ impl Studio {
                     "underlay": match kind { Kind::Satin => p.underlay_on(), _ => p.fill_underlay_on() },
                     "repeats": p.run_repeats(),
                     "width": match &s.geometry {
+                        _ if kind == Kind::Couching => p.couching_width(),
                         Geometry::Stroke { width, .. } => p.width.unwrap_or(width / MM),
                         _ => p.width.unwrap_or(0.0),
                     },

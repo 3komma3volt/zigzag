@@ -9,6 +9,10 @@ pub enum Glyph {
     Cross(Option<Icon>),
     /// Direct Selection's arrow; `true` over a point or handle.
     Hollow(bool),
+    /// A filled square marks an anchor on a selected path.
+    DirectAnchorSelected,
+    /// A rounded corner beside the arrow marks a radius widget.
+    CornerRadius,
     /// Rotate, the arrow facing `angle` (radians, screen y down).
     Rotate(f32),
     /// The Brush: a circle as wide as the line it paints (radius, points).

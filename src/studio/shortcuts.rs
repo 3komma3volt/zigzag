@@ -222,9 +222,15 @@ impl Binding {
             key,
             modifiers,
             pressed: true,
+            repeat,
             ..
         } = event
         {
+            // Direct Selection consumed the first press on a point. A repeat
+            // must never fall through to deleting its parent object.
+            if *repeat && self.target == Target::Action(Action::Delete) {
+                return false;
+            }
             if *key == sc.key && modifiers.matches_exact(sc.egui().modifiers) {
                 return true;
             }

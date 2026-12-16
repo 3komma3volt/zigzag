@@ -1645,6 +1645,11 @@ impl Document {
     /// its glyph outlines (no longer editable as text), keeping its stitch
     /// settings and place in the order. Returns the new object's index.
     pub fn expand_lettering(&mut self, index: usize) -> Result<usize> {
+        // (Settings not written into the file yet, any object's, would be
+        // lost as it's read again below.)
+        let uid = self.shapes.get(index).map(|s| s.uid);
+        self.sync()?;
+        let index = self.shapes.iter().position(|s| Some(s.uid) == uid).unwrap_or(index);
         let Some(spec) = self.lettering(index) else {
             bail!("that object isn't lettering");
         };
@@ -1658,10 +1663,14 @@ impl Document {
         let path = crate::bezier::from_rings(rings, 0.0);
         // (Filled as the text is: a letter its font draws in overlapping
         // pieces, the bar of an A laid over its legs, has no holes there.)
-        let paint = match rule {
-            crate::geom::FillRule::NonZero => "fill=\"#000\" fill-rule=\"nonzero\"",
-            crate::geom::FillRule::EvenOdd => "fill=\"#000\" fill-rule=\"evenodd\"",
+        // In its thread: that's said apart from the fill only where the two
+        // differ.
+        let [r, g, b] = s.color;
+        let rule = match rule {
+            crate::geom::FillRule::NonZero => "nonzero",
+            crate::geom::FillRule::EvenOdd => "evenodd",
         };
+        let paint = format!("fill=\"#{r:02x}{g:02x}{b:02x}\" fill-rule=\"{rule}\"");
         let (color, params) = (s.color, s.params.clone());
         // (A BX font's letters are stitches: the outlines keep them, as
         // stitches edited by hand would be.)
@@ -1679,7 +1688,7 @@ impl Document {
             if base.is_empty() { "text" } else { &base },
             spec.id_tokens().join("_")
         );
-        let id = self.insert_shape_painted(&path, Some(index), &name, paint)?;
+        let id = self.insert_shape_painted(&path, Some(index), &name, &paint)?;
         let uid_old = self.shapes[index].uid;
         let map = self.uid_map(&HashMap::new());
         self.import(&map)?;
@@ -1723,6 +1732,17 @@ impl Document {
         })
     }
 
+    /// Convert editable lettering to separately adjustable outlines. Keep
+    /// the source on the group for Type › Convert to Text, even after save.
+    pub fn separate_letters(&mut self, index: usize) -> Result<(Vec<usize>, Vec<String>)> {
+        let spec = self.lettering(index).ok_or_else(|| anyhow!("not lettering"))?;
+        let (made, mut groups) = self.expand_by_letter(index)?;
+        if let Some(id) = groups.first_mut() {
+            *id = self.record_text(id, &spec)?;
+        }
+        Ok((made, groups))
+    }
+
     /// Which glyph each ring of text `index`'s outline is of.
     fn ring_letters(&self, index: usize) -> Vec<usize> {
         let Some(Geometry::Fill { rings, .. }) = self.shapes.get(index).map(|s| &s.geometry) else {
@@ -1760,6 +1780,32 @@ impl Document {
             .cloned()
     }
 
+    /// Record in group `id`'s id the text its shapes were made from, as
+    /// Illustrator does, for Convert to Text.
+    pub(super) fn record_text(&mut self, id: &str, spec: &TextSpec) -> Result<String> {
+        self.sync()?;
+        let (range, new) = {
+            let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
+            let g = doc
+                .descendants()
+                .find(|n| n.tag_name().name() == "g" && n.attribute("id") == Some(id))
+                .ok_or_else(|| anyhow!("there's no group {id}"))?;
+            let at = g.attributes().find(|a| a.name() == "id").expect("has id").range_value();
+            // (Two texts that say the same are told apart by their ids.)
+            let base = format!("{}_{}", svg::name_words(id).join("_"), spec.id_tokens().join("_"));
+            let taken: std::collections::HashSet<&str> =
+                doc.descendants().filter_map(|n| n.attribute("id")).collect();
+            let new = std::iter::once(base.clone())
+                .chain((2..).map(|k| format!("{base}_#{k}")))
+                .find(|id| !taken.contains(id.as_str()))
+                .expect("some id is free");
+            (at, new)
+        };
+        self.xml.replace_range(range, &super::xml_escape(&new));
+        self.read_again()?;
+        Ok(new)
+    }
+
     /// True if shape `k` is outlines that can become text again.
     pub fn records_text(&self, k: usize) -> bool {
         self.type_source(k).is_some()
@@ -1775,22 +1821,54 @@ impl Document {
         let src = self
             .type_source(index)
             .ok_or_else(|| anyhow!("these outlines don't record any text"))?;
+        let uid = self.shapes[index].uid;
         self.sync()?;
-        // (Syncing may have renamed things: look again.)
+        // (Syncing may have renamed things: look again. The object itself,
+        // not any that says the same: two texts may.)
         let index = (0..self.shapes.len())
-            .find(|&k| {
-                self.type_source(k)
-                    .is_some_and(|t| type_tokens(&t) == type_tokens(&src))
-            })
+            .find(|&k| self.shapes[k].uid == uid && self.type_source(k).is_some())
             .ok_or_else(|| anyhow!("the outlines went away"))?;
         let src = self.type_source(index).unwrap_or(src);
-        let s = &self.shapes[index];
+        // (The steps of outlines broken apart each have a name of their
+        // own, and record the same text in the same place.)
+        let place = |k: usize| svg::shapes_bounds(&self.shapes[k..=k]);
+        let (step, here) = (self.shapes[index].params.step, place(index));
+        let same_place = |k: usize| {
+            let b = place(k);
+            [b.min.x - here.min.x, b.min.y - here.min.y, b.max.x - here.max.x, b.max.y - here.max.y]
+                .iter()
+                .all(|d| d.abs() < 0.1)
+        };
+        let members: Vec<usize> = (0..self.shapes.len())
+            .filter(|&k| {
+                self.type_source(k).is_some_and(|t| {
+                    t == src
+                        || (step.is_some()
+                            && self.shapes[k].params.step.is_some()
+                            && type_tokens(&t) == type_tokens(&src)
+                            && same_place(k))
+                })
+            })
+            .collect();
+        // An appliqué's steps become the whole appliqué, with its cover's
+        // settings and what was said after the last of them.
+        let cover = members
+            .iter()
+            .copied()
+            .filter(|&k| self.shapes[k].params.step == Some(crate::params::AppliqueStep::Cover))
+            .next_back();
+        let s = &self.shapes[cover.unwrap_or(index)];
         let spec = TextSpec::from_id(&src, s.color, s.params.kind.unwrap_or(Kind::Fill))
             .ok_or_else(|| anyhow!("the text recorded there can't be read"))?;
-        let params = s.params.clone();
-        let members: Vec<usize> = (0..self.shapes.len())
-            .filter(|&k| self.type_source(k).as_deref() == Some(src.as_str()))
-            .collect();
+        let mut params = s.params.clone();
+        if params.step.take().is_some() {
+            params.keep = None;
+            let first = &self.shapes[members[0]].params;
+            (params.trim_before, params.via) = (first.trim_before, first.via.clone());
+            if cover.is_none() {
+                params.stop = None;
+            }
+        }
         let picked: Vec<crate::svg::Shape> =
             members.iter().map(|&k| self.shapes[k].clone()).collect();
         let c = svg::shapes_bounds(&picked).center();
@@ -2757,6 +2835,23 @@ mod tests {
     }
 
     #[test]
+    fn outlines_keep_their_thread_and_leave_other_objects_settings_alone() {
+        let mut d = Document::empty();
+        let blue = [0x33, 0x66, 0x99];
+        let spec = TextSpec { text: "A".into(), color: blue, ..TextSpec::default() };
+        let i = d.add_lettering(&spec, (0.0, 0.0)).unwrap();
+        let other = d.add_lettering(&spec, (30.0, 0.0)).unwrap();
+        // (Set, and not written into the file yet.)
+        d.shapes[other].params.kind = Some(Kind::Applique);
+        d.expand_lettering(i).unwrap();
+        let back = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        for d in [&d, &back] {
+            assert!(d.shapes.iter().all(|s| s.color == blue), "{:?}", d.shapes.iter().map(|s| s.color).collect::<Vec<_>>());
+            assert!(d.shapes.iter().any(|s| s.params.kind == Some(Kind::Applique)));
+        }
+    }
+
+    #[test]
     fn create_outlines_makes_a_plain_shape_with_the_same_stitches() {
         let mut d = Document::empty();
         let i = d
@@ -3518,5 +3613,72 @@ mod tests {
         let e = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(e.shapes[0].params.letters, links);
         assert_eq!((letter(&e, 2), letter(&e, 4)), ('B', 'C'));
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    #[test]
+    fn separate_letters_restore_after_reopening() {
+        let mut d = Document::empty();
+        let spec = TextSpec { text: "Hello\nWorld".into(), font: "Oswald".into(), ..Default::default() };
+        let i = d.add_lettering(&spec, (0., 0.)).unwrap();
+        let (made, groups) = d.separate_letters(i).unwrap();
+        assert_eq!(made.len(), 10);
+        assert!(d.shapes[made[0]].groups.contains(&groups[0]));
+        let mut d = Document::from_svg(&d.to_svg().unwrap(), "again", None).unwrap();
+        let j = d.restore_lettering(made[1]).unwrap();
+        assert_eq!(d.shapes.len(), 1);
+        assert_eq!(d.lettering(j).unwrap().text, spec.text);
+    }
+
+    #[test]
+    fn multiline_fills_keep_each_letter_together() {
+        let trims = |text: &str| {
+            let mut d = Document::empty();
+            let spec = TextSpec { text: text.into(), font: "Oswald".into(), size_mm: 12., kind: Kind::Fill, ..Default::default() };
+            d.add_lettering(&spec, (0., 0.)).unwrap();
+            d.plan().trim_count()
+        };
+        let apart: usize = ["HELLO", "WORLD", "AGAIN"].map(trims).iter().sum();
+        let together = trims("HELLO\nWORLD\nAGAIN");
+        assert!(together <= apart + 4, "{together} trims, {apart} a line at a time");
+    }
+
+    #[test]
+    fn multiline_goes_to_its_end_point_once() {
+        for kind in [Kind::Satin, Kind::Fill] {
+            let mut d = Document::empty();
+            let spec = TextSpec { text: "HELLO\nWORLD\nAGAIN".into(), font: "Oswald".into(), size_mm: 12., kind, ..Default::default() };
+            let i = d.add_lettering(&spec, (0., 0.)).unwrap();
+            d.shapes[i].params.end = Some(0.02);
+            let end = crate::design::outline_at(&d.shapes[i].geometry, 0.02).unwrap();
+            let plan = d.plan();
+            let runs: Vec<_> = plan.blocks.iter().flat_map(|b| &b.runs).collect();
+            let there = |r: &crate::design::Run| r.pts.last().unwrap().dist(end) < 1.;
+            assert!(there(runs.last().unwrap()), "{kind:?}");
+            assert_eq!(runs.iter().filter(|r| there(r)).count(), 1, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn multiline_sews_in_text_order_even_upside_down() {
+        for kind in [Kind::Satin, Kind::Fill] {
+            let mut d = Document::empty();
+            let spec = TextSpec { text: "HELLO\nWORLD".into(), font: "Oswald".into(), kind, ..Default::default() };
+            let i = d.add_lettering(&spec, (0., 0.)).unwrap();
+            for sign in [1., -1.] {
+                if sign < 0. {
+                    d.transform(&[i], crate::geom::rotate_about(P::default(), 180.)).unwrap();
+                }
+                let plan = d.plan();
+                let mut rows: Vec<_> = plan.blocks.iter().flat_map(|b| &b.runs)
+                    .flat_map(|r| &r.pts).map(|p| p.y * sign > 0.).collect();
+                rows.dedup();
+                assert_eq!(rows, [false, true], "{kind:?}, {sign}");
+            }
+        }
     }
 }

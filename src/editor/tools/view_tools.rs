@@ -32,6 +32,9 @@ pub enum Marker {
 
 pub struct ViewTools {
     pub grid: bool,
+    pub rulers: bool,
+    pub hide_guides: bool,
+    pub lock_guides: bool,
     /// View › Density Map and View › Sewing Order.
     pub density: bool,
     pub order_labels: bool,
@@ -95,6 +98,9 @@ impl Default for ViewTools {
         ViewTools {
             stitch_edit: None,
             grid: false,
+            rulers: false,
+            hide_guides: false,
+            lock_guides: false,
             density: false,
             order_labels: false,
             marker_pick: None,
@@ -364,9 +370,13 @@ pub fn measure_text(a: P, b: P) -> String {
 impl Workspace {
     /// Reorder to sew each color in as few passes as layering allows.
     pub fn group_colors(&mut self, ed: &mut Editor) {
-        let before = ed.design.blocks.len();
+        // Just after a paste the last plan may still be for the empty
+        // document. With Group threads on, it may already sew in groups
+        // even though the layers themselves still need reordering.
+        let before = ed.plan_is_current().then_some(ed.design.blocks.len());
         let order = crate::design::grouped_by_color(&ed.doc.shapes);
-        if order.iter().enumerate().any(|(k, &i)| k != i) {
+        let reordered = order.iter().enumerate().any(|(k, &i)| k != i);
+        if reordered {
             // An edit like any other: one undo step, and unsaved.
             let _ = self.structural(ed, |d| {
                 let shapes = std::mem::take(&mut d.shapes);
@@ -381,15 +391,63 @@ impl Workspace {
         }
         self.replan(ed);
         let after = ed.design.blocks.len();
-        self.status = if after < before {
+        if ed.planner.failed {
+            return;
+        }
+        self.status = if let Some(before) = before.filter(|&n| after < n) {
             format!(
                 "Color changes: {} → {}.",
                 before.saturating_sub(1),
                 after.saturating_sub(1)
             )
+        } else if reordered {
+            tr("Grouped layers by thread.").into()
+        } else if !ed.doc.shapes.is_empty()
+            && ed.doc.shapes.iter().enumerate().all(|(i, s)| {
+                s.color == s.paint && ed.doc.original_thread(i).is_some_and(|t| t.color.is_none())
+            })
+        {
+            tr("This file had no thread colors. Assign matching colors in Threads to group them.").into()
         } else {
             "Already in the fewest color changes the layering allows.".into()
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Document;
+    use crate::editor::{History, tools::layout::PasteAt};
+
+    #[test]
+    fn group_colors_reports_reordered_layers_after_a_paste() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+            <rect width="8" height="8" fill="red"/>
+            <rect width="8" height="8" x="30" fill="blue"/>
+            <rect width="8" height="8" x="60" fill="red"/>
+        </svg>"#;
+        let mut from = Editor::new(Document::from_svg(svg, "t", None).unwrap());
+        from.set_selection(&[0, 1, 2]);
+        let mut ws = Workspace::default();
+        let (frags, _) = ws.copy_selection(&mut from).unwrap();
+        for planned in [false, true] {
+            let mut ed = Editor::new(Document::empty());
+            ws.paste_fragments(&mut ed, &frags, PasteAt::Offset, 1);
+            if planned {
+                ed.plan().unwrap();
+                assert_eq!(ed.design.blocks.len(), 2);
+            }
+            let colors = |ed: &Editor| ed.doc.shapes.iter().map(|s| s.color).collect::<Vec<_>>();
+            let (r, b) = ([255, 0, 0], [0, 0, 255]);
+            assert_eq!(colors(&ed), [r, b, r]);
+            ws.group_colors(&mut ed);
+            assert_eq!(colors(&ed), [r, r, b]);
+            assert_eq!(ws.status, tr("Grouped layers by thread."));
+            assert_eq!(ed.design.blocks.len(), 2);
+            assert!(ed.step(History::Undo));
+            assert_eq!(colors(&ed), [r, b, r]);
+        }
     }
 }
 

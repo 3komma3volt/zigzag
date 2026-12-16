@@ -15,9 +15,12 @@
 //!   ul=LIST    satin underlay: center+contour+zigzag, or none
 //!   fu=LIST    fill underlay: walk+rows, or none (the fabric's unless it's said)
 //!   pc=MM      pull compensation per side
+//!   us=MM      spacing of fill underlay rows or satin zigzag peaks (0.5 to 5)
 //!   ui=MM      how far inside the edge the underlay runs (0 to 3; the stock 0.4 if not said)
 //!   r=N        running-stitch passes (3 = bean)
 //!   w=MM       satin width (overrides stroke width)
+//!   nib=NAME   satin brush profile (round, flat, oval or tapered)
+//!   nibturn=A  how far the brush has turned with its line, degrees
 //!   border     satin on a filled shape follows its outline instead of filling it
 //!              (couching: border=0 fills the shape with rows of yarn)
 //!   spiral     contour fill as one spiral from the center (Ink/Stitch's circular fill)
@@ -31,6 +34,8 @@
 //!   nobg       photo: the picture's background is left bare (nobg=0: sewn)
 //!   tol=N      photo: how unlike its edges the picture can be and still be
 //!              background, 0 to 1
+//!   stagger=N random=PCT feather=MM featherside=start|end|both   fill texture
+//!   featherposition=inside|outside   shorten or extend the selected row ends
 //!   fade=PCT   fill: the rows open up across the shape, to bare cloth at 100
 //!              (negative: from the other side)
 //!   ss=0|1     short stitches on tight satin curves
@@ -333,6 +338,10 @@ impl AppliqueStep {
 
 /// The most an underlay may be set back from the edge, mm.
 pub const MAX_UNDERLAY_INSET_MM: f64 = 3.0;
+pub const MIN_UNDERLAY_SPACING_MM: f64 = 0.5;
+pub const MAX_UNDERLAY_SPACING_MM: f64 = 5.0;
+
+use crate::stitch::fill::{FeatherPosition, FeatherSide, Texture};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Params {
@@ -349,10 +358,18 @@ pub struct Params {
     /// and zigzag, fill rows and edge walk); None: [`defaults::UNDERLAY_INSET_MM`].
     /// `ui=0.8` in an id.
     pub underlay_inset: Option<f64>,
+    /// Distance between fill underlay rows or satin zigzag peaks, in mm.
+    /// Unset follows the fabric for fills and the stock zigzag for satin.
+    pub underlay_spacing: Option<f64>,
     /// Where a satin stroke or border sits on its line, percent: 0 all
     /// outside (right of the way an open line runs), 50 centered, 100 all
     /// inside (left); None: 50. `pos=80` in an id.
     pub satin_position: Option<f64>,
+    /// Width along a satin line or border. Unset keeps a constant width.
+    pub satin_brush: Option<crate::stitch::satin::SatinBrush>,
+    /// How far a flat or an oval brush is turned from the way it's held,
+    /// degrees: with its line, so turning a stroke doesn't change its widths.
+    pub satin_brush_turn: Option<f64>,
     pub repeats: Option<u32>,
     pub width: Option<f64>,
     pub border: Option<bool>,
@@ -404,11 +421,19 @@ pub struct Params {
     /// negative: from the other side; 0: not at all, said outright, as an
     /// object in a group that fades does). See [`crate::stitch::fill::FillParams::fade`].
     pub fade: Option<f64>,
+    /// Optional overrides inherit independently from the group.
+    pub stagger: Option<u32>,
+    pub randomness: Option<f64>,
+    pub feather: Option<f64>,
+    pub feather_side: Option<FeatherSide>,
+    pub feather_position: Option<FeatherPosition>,
     /// A motif (see [`crate::stitch::motif`]): its lines, mm, each a list
     /// of points; laid out from their top-left corner. On a fill, a
     /// patterned fill; on a motif fill, what's repeated. `motif=X:Y+X:Y`,
     /// lines separated by `/`.
     pub motif: Option<Vec<Vec<(f64, f64)>>>,
+    /// Shared drawing. The lines above remain self-contained on export.
+    pub pattern_id: Option<u64>,
     /// A fill's direction line: its rows follow this line, laid across
     /// it, instead of running straight at `angle` (see
     /// [`crate::stitch::fill::guided`]). A path of its own, edited with
@@ -636,6 +661,7 @@ pub mod defaults {
     /// How far inside the edge an underlay runs, mm (the satin's; a fill's
     /// rows too, its edge walk 0.5).
     pub const UNDERLAY_INSET_MM: f64 = 0.4;
+    pub const ZIGZAG_SPACING_MM: f64 = 3.0;
     /// A satin stroke or border centered on its line, percent.
     pub const SATIN_POSITION_PCT: f64 = 50.0;
     pub const FILL_ANGLE: f64 = 0.0;
@@ -655,6 +681,12 @@ pub mod defaults {
     /// built-in couching designs are sewn.
     pub const COUCHING_SPACING: f64 = 3.0;
     pub const COUCHING_WIDTH: f64 = 1.8;
+    /// The spacing and width couching is sewn at, mm. A spacing or width
+    /// kept from another stitch type (a fill's 0.4 mm rows, a satin's
+    /// 5 mm column), or given by a group, is brought inside them: closer
+    /// triangles stitch back over the yarn too often for the foot.
+    pub const COUCHING_SPACING_MM: std::ops::RangeInclusive<f64> = 1.5..=6.0;
+    pub const COUCHING_WIDTH_MM: std::ops::RangeInclusive<f64> = 0.8..=4.0;
     pub const APPLIQUE_WIDTH: f64 = 3.0;
     /// An appliqué's tack-down zigzag, sewn centered on the cut edge, mm.
     pub const APPLIQUE_TACK_WIDTH: f64 = 1.2;
@@ -714,7 +746,10 @@ impl Params {
             fill_underlay,
             pull,
             underlay_inset,
+            underlay_spacing,
             satin_position,
+            satin_brush,
+            satin_brush_turn,
             repeats,
             width,
             border,
@@ -736,7 +771,13 @@ impl Params {
             sett,
             cell,
             fade,
+            stagger,
+            randomness,
+            feather,
+            feather_side,
+            feather_position,
             motif,
+            pattern_id: _, // The lines, not the swatch identity, determine the stitches.
             guide,
             tile,
             layout,
@@ -765,7 +806,10 @@ impl Params {
         fill_underlay.hash(h);
         hopt_f64(*pull, h);
         hopt_f64(*underlay_inset, h);
+        hopt_f64(*underlay_spacing, h);
         hopt_f64(*satin_position, h);
+        satin_brush.hash(h);
+        hopt_f64(*satin_brush_turn, h);
         repeats.hash(h);
         hopt_f64(*width, h);
         border.hash(h);
@@ -794,6 +838,11 @@ impl Params {
         }
         hopt_f64(*cell, h);
         hopt_f64(*fade, h);
+        stagger.hash(h);
+        hopt_f64(*randomness, h);
+        hopt_f64(*feather, h);
+        feather_side.hash(h);
+        feather_position.hash(h);
         motif.is_some().hash(h);
         if let Some(motif) = motif {
             motif.len().hash(h);
@@ -908,6 +957,11 @@ impl Params {
     pub fn underlay_inset_mm(&self) -> f64 {
         self.underlay_inset.unwrap_or(defaults::UNDERLAY_INSET_MM)
     }
+
+    pub fn underlay_spacing_mm(&self, default: f64) -> f64 {
+        self.underlay_spacing.filter(|v| v.is_finite())
+            .map_or(default, |v| v.clamp(MIN_UNDERLAY_SPACING_MM, MAX_UNDERLAY_SPACING_MM))
+    }
     /// A satin stroke or border's position on its line, percent: what's
     /// said, or 50 (centered).
     pub fn satin_position_pct(&self) -> f64 {
@@ -981,9 +1035,43 @@ impl Params {
     pub fn couching_fills(&self) -> bool {
         self.border == Some(false)
     }
+    /// Couching's spacing and width, mm, inside what it's sewn at
+    /// ([`defaults::COUCHING_SPACING_MM`]).
+    pub fn couching_spacing(&self) -> f64 {
+        let r = defaults::COUCHING_SPACING_MM;
+        self.spacing.unwrap_or(defaults::COUCHING_SPACING).clamp(*r.start(), *r.end())
+    }
+    pub fn couching_width(&self) -> f64 {
+        let r = defaults::COUCHING_WIDTH_MM;
+        self.width.unwrap_or(defaults::COUCHING_WIDTH).clamp(*r.start(), *r.end())
+    }
     pub fn satin_style(&self) -> crate::stitch::satin::SatinStyle {
         self.style.unwrap_or_default()
     }
+    /// Settings kept on a shape switched to another kind must not
+    /// affect the plain fill used as a fallback by that kind.
+    pub fn fill_texture(&self) -> Texture {
+        if !matches!(self.kind, None | Some(Kind::Fill)) {
+            return Texture::STANDARD;
+        }
+        Texture {
+            stagger: self.stagger.unwrap_or(4).clamp(1, Texture::MAX_STAGGER),
+            randomness: self.randomness.unwrap_or(0.0).clamp(0.0, 100.0),
+            feather_mm: self.feather.unwrap_or(0.0).clamp(0.0, Texture::MAX_DEPTH),
+            side: self.feather_side.unwrap_or_default(),
+            position: self.feather_position.unwrap_or_default(),
+        }
+    }
+
+    /// A preset sets every override, even on a group with its own texture.
+    pub fn set_fill_texture(&mut self, t: Texture) {
+        self.stagger = Some(t.stagger);
+        self.randomness = Some(t.randomness);
+        self.feather = Some(t.feather_mm);
+        self.feather_side = Some(t.side);
+        self.feather_position = Some(t.position);
+    }
+
     /// How far a fill fades, −1 to 1 (0: not at all; see [`Params::fade`]).
     /// A fill's alone: a satin or a motif fill that kept the setting from
     /// when it was one sews solid, also where part of it is filled instead
@@ -995,9 +1083,9 @@ impl Params {
         self.fade.unwrap_or(0.0).clamp(-100.0, 100.0) / 100.0
     }
     /// A fill's stitches hide what's sewn beneath them: no further apart
-    /// than `within` (mm), and not opened up by a fade.
+    /// than `within` (mm), with no faded or feathered areas.
     pub fn fill_hides(&self, f: &Fabric, within: f64) -> bool {
-        self.fill_spacing(f) <= within && self.fill_fade() == 0.0
+        self.fill_spacing(f) <= within && self.fill_fade() == 0.0 && self.fill_texture().feather_mm == 0.0
     }
     /// Cross-stitch cell, mm.
     pub fn cross_cell(&self) -> f64 {
@@ -1048,8 +1136,11 @@ impl Params {
             satin_underlay: child.satin_underlay.or(self.satin_underlay),
             fill_underlay: child.fill_underlay.or(self.fill_underlay),
             pull: child.pull.or(self.pull),
+            underlay_spacing: child.underlay_spacing.or(self.underlay_spacing),
             underlay_inset: child.underlay_inset.or(self.underlay_inset),
             satin_position: child.satin_position.or(self.satin_position),
+            satin_brush: child.satin_brush.or(self.satin_brush),
+            satin_brush_turn: child.satin_brush_turn.or(self.satin_brush_turn),
             repeats: child.repeats.or(self.repeats),
             width: child.width.or(self.width),
             border: child.border.or(self.border),
@@ -1071,6 +1162,12 @@ impl Params {
             sett: child.sett.clone().or_else(|| self.sett.clone()),
             cell: child.cell.or(self.cell),
             fade: child.fade.or(self.fade),
+            stagger: child.stagger.or(self.stagger),
+            randomness: child.randomness.or(self.randomness),
+            feather: child.feather.or(self.feather),
+            feather_side: child.feather_side.or(self.feather_side),
+            feather_position: child.feather_position.or(self.feather_position),
+            pattern_id: if child.motif.is_some() { child.pattern_id } else { self.pattern_id },
             motif: child.motif.clone().or_else(|| self.motif.clone()),
             // (An object's own: drawn across it, not across its group.)
             guide: child.guide.clone(),
@@ -1189,6 +1286,8 @@ impl Params {
             "ul" => self.satin_underlay = underlay::parse(v),
             "fu" => self.fill_underlay = fill_underlay::parse(v),
             "pc" | "pull" => self.pull = num.filter(|v| *v >= 0.0),
+            "us" => self.underlay_spacing = num.filter(|v| v.is_finite())
+                .map(|v| v.clamp(MIN_UNDERLAY_SPACING_MM, MAX_UNDERLAY_SPACING_MM)),
             "ui" => self.underlay_inset = num.map(|v| v.clamp(0.0, MAX_UNDERLAY_INSET_MM)),
             "pos" => self.satin_position = num.map(|v| v.clamp(0.0, 100.0)),
             "r" | "repeats" => self.repeats = num.map(|v| v.clamp(1.0, 9.0) as u32),
@@ -1217,6 +1316,8 @@ impl Params {
             "lock" => self.lock = flag.filter(|&on| on),
             "keep" => self.keep = flag.filter(|&on| on),
             "spiral" => self.spiral = flag,
+            "nib" => self.satin_brush = crate::stitch::satin::SatinBrush::parse(v),
+            "nibturn" => self.satin_brush_turn = num.filter(|v| v.is_finite()).map(|v| v % 180.0),
             "style" => self.style = crate::stitch::satin::SatinStyle::parse(v),
             "colors" => {
                 let cs: Option<Vec<[u8; 3]>> = v.split('+').map(parse_hex).collect();
@@ -1239,6 +1340,12 @@ impl Params {
             // (`fade=0` is kept: it's how an object in a group that fades
             // says it doesn't.)
             "fade" => self.fade = num.map(|v| v.clamp(-100.0, 100.0)),
+            "stagger" => self.stagger = num.map(|x| (x.round() as u32).clamp(1, Texture::MAX_STAGGER)),
+            "random" => self.randomness = num.map(|x| x.clamp(0.0, 100.0)),
+            "feather" => self.feather = num.map(|x| x.clamp(0.0, Texture::MAX_DEPTH)),
+            "featherside" => self.feather_side = FeatherSide::parse(v),
+            "featherposition" => self.feather_position = FeatherPosition::parse(v),
+            "swatch" => self.pattern_id = v.parse().ok(),
             "motif" => self.motif = parse_motif(v),
             "guide" => self.guide = parse_line(v),
             "tile" => {
@@ -1341,6 +1448,7 @@ impl Params {
         num("l", self.len);
         num("pc", self.pull);
         num("ui", self.underlay_inset);
+        num("us", self.underlay_spacing);
         num("pos", self.satin_position);
         num("w", self.width);
         num("r", self.repeats.map(|r| r as f64));
@@ -1350,6 +1458,15 @@ impl Params {
         num("en", self.end);
         num("cell", self.cell);
         num("fade", self.fade);
+        num("stagger", self.stagger.map(f64::from));
+        num("random", self.randomness);
+        num("feather", self.feather);
+        if let Some(side) = self.feather_side {
+            t.push(format!("featherside={}", side.name()));
+        }
+        if let Some(position) = self.feather_position {
+            t.push(format!("featherposition={}", position.name()));
+        }
         if let Some(e) = self.even {
             t.push(format!("even={}", e as u8));
         }
@@ -1370,6 +1487,12 @@ impl Params {
         }
         if let Some((a, b)) = self.rails {
             t.push(format!("rails={a}+{b}"));
+        }
+        if let Some(brush) = self.satin_brush {
+            t.push(format!("nib={}", brush.name()));
+        }
+        if let Some(turn) = self.satin_brush_turn {
+            t.push(format!("nibturn={}", fmt_num(turn)));
         }
         if let Some(st) = self.style {
             t.push(format!("style={}", st.name()));
@@ -1394,6 +1517,9 @@ impl Params {
         }
         if let Some(m) = &self.motif {
             t.push(format!("motif={}", format_motif(m)));
+            if let Some(id) = self.pattern_id {
+                t.push(format!("swatch={id}"));
+            }
         }
         if let Some(g) = &self.guide {
             t.push(format!("guide={}", format_line(g)));
@@ -1752,6 +1878,11 @@ mod tests {
             sett: Some(vec![([10, 20, 30], 4.0), ([200, 200, 0], 1.5)]),
             cell: Some(3.0),
             fade: Some(-60.0),
+            stagger: Some(5),
+            randomness: Some(65.0),
+            feather: Some(1.75),
+            feather_side: Some(FeatherSide::Start),
+            feather_position: Some(FeatherPosition::Outside),
             motif: Some(vec![
                 vec![(0.0, 0.0), (1.25, -2.5), (2.5, 0.0)],
                 vec![(0.5, 0.5), (2.0, 0.5)],
@@ -1861,6 +1992,23 @@ mod tests {
     }
 
     #[test]
+    fn texture_values_inherit_independently_and_only_apply_to_fills() {
+        assert_eq!(Params::parse("fill feather=2").fill_texture().position, FeatherPosition::Inside);
+        let parent = Params::parse("stagger=12 random=160 feather=8 featherside=end featherposition=outside");
+        let mut p = parent.merged(&Params::parse("fill feather=0"));
+        assert_eq!(p.fill_texture(), Texture {
+            stagger: 8, randomness: 100.0, feather_mm: 0.0, side: FeatherSide::End,
+            position: FeatherPosition::Outside,
+        });
+        p.kind = Some(Kind::Satin);
+        assert_eq!(p.fill_texture(), Texture::STANDARD);
+        p.kind = Some(Kind::Fill);
+        p.set_fill_texture(Texture::STANDARD);
+        let child = Params::parse(&p.tokens().join("_"));
+        assert_eq!(parent.merged(&child).fill_texture(), Texture::STANDARD);
+    }
+
+    #[test]
     fn only_a_fill_fades() {
         let f = Fabric::standard();
         let mut p = Params {
@@ -1881,6 +2029,18 @@ mod tests {
     }
 
     #[test]
+    fn underlay_spacing_round_trips_and_inherits() {
+        let p = Params::parse("fill_us=1.8");
+        assert_eq!(p.underlay_spacing, Some(1.8));
+        assert!(p.tokens().contains(&"us=1.8".to_string()));
+        assert_eq!(p.merged(&Params::default()).underlay_spacing, Some(1.8));
+        assert_eq!(p.merged(&Params::parse("us=0")).underlay_spacing, Some(0.5));
+        assert_eq!(Params::parse("us=9").underlay_spacing, Some(5.0));
+        assert_eq!(Params::parse("us=NaN").underlay_spacing, None);
+        assert_eq!(Params::default().underlay_spacing_mm(1.2), 1.2);
+    }
+
+    #[test]
     fn underlay_inset_round_trips_defaults_to_none_and_merges() {
         assert_eq!(Params::parse("satin").underlay_inset, None);
         assert!(!Params::parse("satin").tokens().iter().any(|t| t.starts_with("ui=")));
@@ -1895,6 +2055,22 @@ mod tests {
         let own = Params { underlay_inset: Some(0.2), ..Params::default() };
         assert_eq!(parent.merged(&own).underlay_inset, Some(0.2));
         assert_eq!(Params::default().underlay_inset_mm(), 0.4);
+    }
+
+    #[test]
+    fn satin_brush_tokens_survive_editing_and_unknown_styles_are_ignored() {
+        use crate::stitch::satin::SatinBrush;
+        let flat = Params::parse("satin_nib=flat");
+        assert_eq!(
+            flat.merged(&Params::default()).satin_brush,
+            Some(SatinBrush::Flat)
+        );
+        for brush in SatinBrush::ALL {
+            let own = Params::parse(&format!("satin_nib={}", brush.name()));
+            assert_eq!(flat.merged(&own).satin_brush, Some(brush));
+            assert_eq!(Params::parse(&own.tokens().join("_")), own);
+        }
+        assert_eq!(Params::parse("satin_nib=unknown"), Params::parse("satin"));
     }
 
     #[test]

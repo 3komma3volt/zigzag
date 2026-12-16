@@ -18,11 +18,33 @@ use crate::icons::Icon;
 impl Studio {
     /// The tool's bar on the canvas, if it has one.
     pub fn tool_bar(&self) -> Option<Bar> {
-        self.satin_guide_bar().or_else(|| self.ws.tool_bar())
+        let mut bar = self.satin_guide_bar().or_else(|| self.ws.tool_bar())?;
+        if self.ws.tool == crate::app::Tool::Shape && self.ws.shapes.drag.is_none()
+            && let Some(shape) = self.sel_index().and_then(|i| self.ed.doc.radial_shape(i))
+        {
+            for item in &mut bar.items {
+                if let Item::Number(n) = item {
+                    match n.id {
+                        "points" if shape.inner.is_some() => n.value = shape.count as f64,
+                        "sides" if shape.inner.is_none() => n.value = shape.count as f64,
+                        "inner" if shape.inner.is_some() => n.value = shape.inner.unwrap() * 100.,
+                        _ => continue,
+                    }
+                    n.late = true;
+                }
+            }
+        }
+        Some(bar)
     }
 
     /// Take a change made in the tool's bar.
     pub fn set_tool_option(&mut self, change: &Change) {
+        if self.ws.tool == crate::app::Tool::Shape && self.ws.shapes.drag.is_none()
+            && matches!(change, Change::Set("points" | "sides" | "inner", _))
+            && let Some(i) = self.sel_index()
+        {
+            self.edit_radial(i, change);
+        }
         if !self.set_satin_guide_option(change) { self.ws.set_tool_option(change); }
     }
 }
@@ -127,10 +149,8 @@ impl Studio {
             }
             Item::Icons { id, options, chosen } => {
                 for (k, o) in options.iter().enumerate() {
-                    let mut resp = crate::theme::icon_button(ui, o.icon, &o.name, k == *chosen, button);
-                    if let Some(tip) = &o.tip {
-                        resp = resp.on_hover_text(tip);
-                    }
+                    let resp = crate::theme::icon_control(ui, o.icon, &o.name, k == *chosen, button)
+                        .on_hover_text(o.tip.as_deref().unwrap_or(&o.name));
                     if resp.clicked() {
                         changes.push((Change::Choose(id, k), resp.rect));
                     }
@@ -142,16 +162,18 @@ impl Studio {
                         label(ui, &n.label);
                     }
                     let (lo, hi) = n.range;
-                    let mut v = n.value;
-                    let mut whole = n.value.round() as i64;
+                    // The bar is rebuilt each frame. Keep a drag's pending value
+                    // until release so the edit makes just one undo step.
+                    let pending = ui.scope_id().with((bar, n.id, "pending"));
+                    let mut v = if n.late {
+                        ui.data(|d| d.get_temp::<f64>(pending)).unwrap_or(n.value)
+                    } else {
+                        n.value
+                    };
+                    let mut whole = v.round() as i64;
                     let field = match n.unit {
                         Unit::Count => egui::DragValue::new(&mut whole).range(lo as i64..=hi as i64),
-                        Unit::Mm => egui::DragValue::new(&mut v)
-                            .range(lo..=hi)
-                            .speed(n.speed)
-                            .fixed_decimals(1)
-                            .suffix(" mm"),
-                        Unit::Length => crate::units::drag_mm(&mut v, lo..=hi, n.speed),
+                        Unit::Mm | Unit::Length => crate::units::drag_mm(&mut v, lo..=hi, n.speed),
                         Unit::Percent => egui::DragValue::new(&mut v)
                             .range(lo..=hi)
                             .speed(n.speed)
@@ -176,6 +198,13 @@ impl Studio {
                         resp = resp.on_hover_text(tip);
                     }
                     let taken = if n.late {
+                        ui.data_mut(|d| {
+                            if resp.dragged() {
+                                d.insert_temp(pending, v);
+                            } else {
+                                d.remove::<f64>(pending);
+                            }
+                        });
                         resp.drag_stopped() || resp.lost_focus()
                     } else {
                         v != n.value
@@ -211,14 +240,13 @@ impl Studio {
                 if resp.hovered() || open {
                     ui.painter().rect_filled(r, 6.0, p.hover);
                 }
-                if let Some(k) = chosen.and_then(|c| options.get(c)).and_then(|o| o.kind) {
-                    crate::widgets::draw_kind_icon(
+                if let Some(option) = chosen.and_then(|c| options.get(c)) {
+                    crate::flyout::menu_icon(option.icon).paint(
                         ui.painter(),
                         Rect::from_center_size(
                             egui::pos2(r.left() + 14.0, r.center().y),
                             Vec2::splat(16.0),
                         ),
-                        k,
                         p.text,
                     );
                 }
@@ -249,7 +277,7 @@ impl Studio {
                     ui.set_min_width(200.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     for (k, o) in options.iter().enumerate() {
-                        let icon = o.kind.map_or(crate::flyout::RowIcon::None, crate::flyout::RowIcon::Kind);
+                        let icon = crate::flyout::menu_icon(o.icon);
                         if crate::flyout::menu_row(ui, icon, &o.name, "", *chosen == Some(k), true).clicked() {
                             changes.push((Change::Choose(id, k), r));
                             ui.close();
@@ -351,10 +379,8 @@ impl Studio {
                 }
             }
             Item::Action { id, icon, name, tip } => {
-                let mut resp = crate::theme::icon_button(ui, *icon, name, false, button);
-                if let Some(tip) = tip {
-                    resp = resp.on_hover_text(tip);
-                }
+                let resp = crate::theme::icon_control(ui, *icon, name, false, button)
+                    .on_hover_text(tip.as_deref().unwrap_or(name));
                 if resp.clicked() {
                     changes.push((Change::Press(id), resp.rect));
                 }
@@ -399,10 +425,15 @@ mod tests {
     #[test]
     fn the_brushs_width_is_there_only_for_satin() {
         let mut s = studio(Tool::Brush);
-        assert_eq!(ids(&s.tool_bar().unwrap()), ["kind", "width", "smoothness"]);
+        assert_eq!(
+            ids(&s.tool_bar().unwrap()),
+            ["kind", "nib", "width", "smoothness"]
+        );
         s.set_tool_option(&Change::Choose("kind", 1));
         assert_eq!(s.ws.brush.kind, Kind::Run);
-        assert_eq!(ids(&s.tool_bar().unwrap()), ["kind", "smoothness"]);
+        assert_eq!(ids(&s.tool_bar().unwrap()), ["kind", "passes", "smoothness"]);
+        s.set_tool_option(&Change::Choose("passes", 1));
+        assert_eq!(s.ws.brush.repeats, 2);
         s.set_tool_option(&Change::Set("smoothness", 20.0));
         assert_eq!(s.ws.brush.smoothness, 20.0);
     }
@@ -473,7 +504,10 @@ mod task_bar_tests {
         let Item::Menu { options, .. } = &bar.top.items[0] else {
             panic!("not a menu");
         };
-        let contour = options.iter().position(|o| o.kind == Some(Kind::Contour)).unwrap();
+        let contour = options
+            .iter()
+            .position(|o| o.icon == MenuIcon::Kind(Kind::Contour))
+            .unwrap();
         s.set_task_option(&egui::Context::default(), &Change::Choose("kind", contour));
         assert_eq!(s.ed.doc.shapes[0].params.kind, Some(Kind::Contour));
     }

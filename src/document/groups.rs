@@ -125,8 +125,11 @@ impl Document {
     /// id), or with `None` out of every group, at the top of the file. Each
     /// stays where it is on the cloth, as it looks, and where it is in the
     /// sewing order. False when they're all there already.
+    /// (A live trace goes whole, whichever of its paths are named.)
     pub fn regroup(&mut self, indices: &[usize], into: Option<&str>) -> Result<bool> {
-        let uids: HashSet<usize> = indices
+        let mut whole = indices.to_vec();
+        self.expand_traces(&mut whole);
+        let uids: HashSet<usize> = whole
             .iter()
             .filter_map(|&i| self.shapes.get(i))
             .map(|s| s.uid)
@@ -138,7 +141,7 @@ impl Document {
         let idx: Vec<usize> = (0..self.shapes.len())
             .filter(|&i| uids.contains(&self.shapes[i].uid))
             .collect();
-        let ids = self.element_ids(&idx);
+        let ids = self.layout_ids(&idx);
         let edits = {
             let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
             let by_id = super::elements_by_id(&doc);
@@ -149,6 +152,10 @@ impl Document {
                     .filter(|n| is_group(**n))
                     .ok_or_else(|| anyhow!("there's no group {g}"))?,
             };
+            anyhow::ensure!(
+                !target.ancestors().any(|a| a.attribute("id").is_some_and(|g| self.traces.contains(g))),
+                "Cannot add objects to a live trace"
+            );
             // What moves: each element, or the wrapper that's only its.
             let mut seen = HashSet::new();
             let mut units = Vec::new();
@@ -384,7 +391,13 @@ impl Document {
             .filter(|s| uids.contains(&s.uid))
             .collect();
         // The groups every one of them is in, outermost first.
-        let mut shared: Vec<String> = of[0].groups.clone();
+        // (A trace isn't one: a group is made round it, not in it.)
+        let mut shared: Vec<String> = of[0]
+            .groups
+            .iter()
+            .take_while(|g| !self.traces.contains(*g))
+            .cloned()
+            .collect();
         for s in &of[1..] {
             let n = shared
                 .iter()
@@ -423,8 +436,12 @@ impl Document {
     /// Take the objects at `indices` out of the group each is in, into the
     /// one that group is in (or to the top). A group left with nothing in
     /// it goes. How many came out.
+    /// (A live trace comes out whole; its own paths stay together.)
     pub fn ungroup(&mut self, indices: &[usize]) -> Result<usize> {
-        let uids: Vec<usize> = indices
+        let mut whole = indices.to_vec();
+        self.expand_traces(&mut whole);
+        let traced = whole.iter().any(|&i| self.trace_id(i).is_some());
+        let uids: Vec<usize> = whole
             .iter()
             .filter_map(|&i| self.shapes.get(i))
             .map(|s| s.uid)
@@ -435,8 +452,8 @@ impl Document {
         {
             let doc = crate::svg::parse_xml(&self.xml).context("parsing document")?;
             let by_id = super::elements_by_id(&doc);
-            for s in self.shapes.iter().filter(|s| uids.contains(&s.uid)) {
-                let Some(n) = by_id.get(s.id.as_str()) else {
+            for (i, s) in self.shapes.iter().enumerate().filter(|(_, s)| uids.contains(&s.uid)) {
+                let Some(n) = by_id.get(self.trace_id(i).unwrap_or(&s.id)) else {
                     continue;
                 };
                 let u = unit(*n, doc.root_element());
@@ -471,6 +488,7 @@ impl Document {
                 out += idx.len();
             }
         }
+        anyhow::ensure!(out > 0 || !traced, "Convert the trace to stitches before editing paths");
         Ok(out)
     }
 }
@@ -777,7 +795,7 @@ mod tests {
             <rect id="a" x="1" y="1" width="6" height="4"/>
             <rect id="b" x="10" y="1" width="6" height="4"/>
           </g>
-          <use id="u" href="#set" x="20"/>
+          <use id="u" href="#set" x="2em"/>
         </svg>"##;
         let mut d = Document::from_svg(svg, "t", None).unwrap();
         let new = d.rename_group("set", "Wing").unwrap();

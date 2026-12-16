@@ -39,11 +39,11 @@ msgstr "Yerleştir…"
 msgid "Import Reference Image…"
 msgstr "Referans görseli içe aktar…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Close"
 msgstr "Kapat"
 
-#: src/studio/account.rs src/studio/commands.rs src/studio/tabs.rs
+#: src/studio/account.rs src/studio/commands.rs src/studio/patterns.rs src/studio/tabs.rs
 msgid "Save"
 msgstr "Kaydet"
 
@@ -115,7 +115,7 @@ msgstr "Adları Dışa Aktar…"
 msgid "Print Worksheet…"
 msgstr "Föyü Yazdır…"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
 msgstr "Makineye Gönder…"
 
@@ -123,7 +123,7 @@ msgstr "Makineye Gönder…"
 msgid "Edit"
 msgstr "Düzen"
 
-#: src/studio/commands.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "Geri Al"
 
@@ -151,11 +151,11 @@ msgstr "Arkaya Yapıştır"
 msgid "Paste in Place"
 msgstr "Yerine Yapıştır"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/satin_guides.rs src/studio/taskbar.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/satin_guides.rs src/studio/taskbar.rs
 msgid "Duplicate"
 msgstr "Çoğalt"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs src/studio/wlan/connect/files.rs
 msgid "Delete"
 msgstr "Sil"
 
@@ -199,15 +199,15 @@ msgstr "Nesne"
 msgid "Stitch Type"
 msgstr "Dikiş Türü"
 
-#: src/studio/commands.rs src/studio/widgets.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
 msgid "Fill"
 msgstr "Dolgu"
 
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Satin"
 msgstr "Saten"
 
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "Düz Dikiş"
 
@@ -220,20 +220,12 @@ msgid "Blanket"
 msgstr "Battaniye"
 
 #: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "Couching"
-
-#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Aplike"
 
 #: src/studio/commands.rs
 msgid "Meander Fill"
 msgstr "Kıvrımlı Dolgu"
-
-#: src/studio/commands.rs
-msgid "Ripple Fill"
-msgstr "Dalga Dolgu"
 
 #: src/studio/commands.rs
 msgid "Cross-Stitch"
@@ -243,9 +235,13 @@ msgstr "Kanaviçe"
 msgid "Tartan"
 msgstr "Ekose"
 
-#: src/studio/commands.rs
-msgid "Motif Fill"
-msgstr "Motif Dolgu"
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "Desen dolgusu"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
 
 #: src/editor/tools/pen.rs src/studio/commands.rs
 msgid "Manual Stitches"
@@ -335,9 +331,9 @@ msgstr "Tüm Kumaş Bir Kerede"
 msgid "One Piece at a Time"
 msgstr "Parça Parça"
 
-#: src/studio/commands.rs
-msgid "Use as Motif"
-msgstr "Motif Olarak Kullan"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "Desen oluştur…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -415,11 +411,11 @@ msgstr "Buda"
 msgid "Merge"
 msgstr "Kaynaştır"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Crop"
 msgstr "Kırp"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Outline"
 msgstr "Anahat"
 
@@ -603,13 +599,25 @@ msgstr "Sığacak Şekilde Yakınlaştır"
 msgid "Actual Size"
 msgstr "Gerçek Boyut"
 
-#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Shapes"
 msgstr "Şekiller"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "Dikiş Çizgileri"
+
+#: src/studio/commands.rs
+msgid "Rulers"
+msgstr "Cetveller"
+
+#: src/studio/commands.rs
+msgid "Guides"
+msgstr "Kılavuzlar"
+
+#: src/studio/commands.rs
+msgid "Lock Guides"
+msgstr "Kılavuzları kilitle"
 
 #: src/stitch/motif.rs src/studio/chrome.rs src/studio/commands.rs
 msgid "Grid"
@@ -727,7 +735,7 @@ msgstr "Sıralama"
 msgid "Issues"
 msgstr "Sorunlar"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
 msgid "Stitch"
 msgstr "Dikiş"
 
@@ -739,7 +747,7 @@ msgstr "Dönüştür"
 msgid "Lettering"
 msgstr "Yazı"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs
 msgid "Threads"
 msgstr "İplikler"
 
@@ -808,6 +816,10 @@ msgid "Wi-Fi and USB cable (Brother, Baby Lock Wireless LAN)"
 msgstr "Wi-Fi ve USB kablosu (Brother, Baby Lock Wireless LAN)"
 
 #: src/machine/profile.rs
+msgid "Wi-Fi (Brother Wireless LAN)"
+msgstr "Wi-Fi (Brother Wireless LAN)"
+
+#: src/machine/profile.rs
 msgid "USB cable (Brother, Baby Lock)"
 msgstr "USB kablosu (Brother, Baby Lock)"
 
@@ -859,7 +871,7 @@ msgstr "Nakış iğnesini yerine takın."
 msgid "Check that the bobbin is in the right way round."
 msgstr "Masuranın doğru yönde takıldığını kontrol edin."
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse/live.rs
 msgid "Busy"
 msgstr "Meşgul"
 
@@ -923,7 +935,7 @@ msgstr "Makineyi kapatın, ardından yeniden açın."
 msgid "If it keeps happening, note the error code and contact Brother support."
 msgstr "Tekrarlanırsa hata kodunu not edin ve Brother desteğiyle iletişime geçin."
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Ready to sew"
 msgstr "Dikişe hazır"
 
@@ -971,11 +983,11 @@ msgstr "İğne iplik takma kolunu durduğu yere kadar yukarı itin."
 msgid "Trial run done"
 msgstr "Deneme çalışması bitti"
 
-#: src/machine/protocol.rs src/studio/dock.rs
+#: src/machine/protocol.rs src/studio/dock.rs src/studio/rehearse.rs
 msgid "Sewing"
 msgstr "Dikiliyor"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Finished"
 msgstr "Bitti"
 
@@ -983,15 +995,15 @@ msgstr "Bitti"
 msgid "Interrupted"
 msgstr "Kesildi"
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Waiting for a thread change"
 msgstr "İplik değişimi bekleniyor"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Paused"
 msgstr "Duraklatıldı"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/mod.rs src/machine/protocol.rs src/studio/browse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
 msgid "Stopped"
 msgstr "Durduruldu"
 
@@ -1131,6 +1143,222 @@ msgstr "düz logo"
 msgid "posterized"
 msgstr "posterleştirilmiş"
 
+#: src/document/patterns.rs
+msgid "Waves"
+msgstr "Dalgalar"
+
+#: src/document/patterns.rs
+msgid "Borders"
+msgstr "Bordürler"
+
+#: src/document/patterns.rs
+msgid "Chevrons"
+msgstr "Zikzaklar"
+
+#: src/document/patterns.rs
+msgid "Geometric"
+msgstr "Geometrik"
+
+#: src/document/patterns.rs
+msgid "Scallops"
+msgstr "Dilimler"
+
+#: src/document/patterns.rs
+msgid "Diamonds"
+msgstr "Baklavalar"
+
+#: src/document/patterns.rs
+msgid "Hearts"
+msgstr "Kalpler"
+
+#: src/document/patterns.rs
+msgid "Decorative"
+msgstr "Dekoratif"
+
+#: src/document/patterns.rs
+msgid "Stars"
+msgstr "Yıldızlar"
+
+#: src/document/patterns.rs
+msgid "Daisies"
+msgstr "Papatyalar"
+
+#: src/document/patterns.rs
+msgid "Floral"
+msgstr "Çiçekler"
+
+#: src/document/patterns.rs
+msgid "Leaves"
+msgstr "Yapraklar"
+
+#: src/document/patterns.rs
+msgid "Nature"
+msgstr "Doğa"
+
+#: src/document/patterns.rs
+msgid "Loops"
+msgstr "İlmekler"
+
+#: src/document/patterns.rs src/studio/patterns.rs
+msgid "Texture"
+msgstr "Doku"
+
+#: src/document/patterns.rs
+msgid "Bows"
+msgstr "Fiyonklar"
+
+#: src/document/patterns.rs
+msgid "Tulips"
+msgstr "Laleler"
+
+#: src/document/patterns.rs
+msgid "Sparkles"
+msgstr "Parıltılar"
+
+#: src/document/patterns.rs
+msgid "Rosebud"
+msgstr "Gül goncası"
+
+#: src/document/patterns.rs
+msgid "Lotus"
+msgstr "Lotus"
+
+#: src/document/patterns.rs
+msgid "Bellflower"
+msgstr "Çan çiçeği"
+
+#: src/document/patterns.rs
+msgid "Lavender"
+msgstr "Lavanta"
+
+#: src/document/patterns.rs
+msgid "Poppy"
+msgstr "Gelincik"
+
+#: src/document/patterns.rs
+msgid "Clover"
+msgstr "Yonca"
+
+#: src/document/patterns.rs
+msgid "Pebbles"
+msgstr "Çakıl taşları"
+
+#: src/document/patterns.rs
+msgid "Ripples"
+msgstr "Dalgacıklar"
+
+#: src/document/patterns.rs
+msgid "Herringbone"
+msgstr "Balıksırtı"
+
+#: src/document/patterns.rs
+msgid "Basket weave"
+msgstr "Sepet örgüsü"
+
+#: src/document/patterns.rs
+msgid "Stipple"
+msgstr "Kıvrımlar"
+
+#: src/document/patterns.rs
+msgid "Cable"
+msgstr "Kordon"
+
+#: src/document/patterns.rs
+msgid "Fish scales"
+msgstr "Balık pulları"
+
+#: src/document/patterns.rs
+msgid "Hexagons"
+msgstr "Altıgenler"
+
+#: src/document/patterns.rs
+msgid "Triangles"
+msgstr "Üçgenler"
+
+#: src/document/patterns.rs
+msgid "Hourglasses"
+msgstr "Kum saatleri"
+
+#: src/document/patterns.rs
+msgid "Crosses"
+msgstr "Çarpılar"
+
+#: src/document/patterns.rs
+msgid "Cubes"
+msgstr "Küpler"
+
+#: src/document/patterns.rs
+msgid "Kites"
+msgstr "Uçurtmalar"
+
+#: src/document/patterns.rs
+msgid "Mountains"
+msgstr "Dağlar"
+
+#: src/document/patterns.rs
+msgid "Pines"
+msgstr "Çamlar"
+
+#: src/document/patterns.rs
+msgid "Butterflies"
+msgstr "Kelebekler"
+
+#: src/document/patterns.rs
+msgid "Feathers"
+msgstr "Tüyler"
+
+#: src/document/patterns.rs
+msgid "Sprigs"
+msgstr "Dallar"
+
+#: src/document/patterns.rs
+msgid "Suns"
+msgstr "Güneşler"
+
+#: src/document/patterns.rs
+msgid "Clouds"
+msgstr "Bulutlar"
+
+#: src/document/patterns.rs
+msgid "Greek key"
+msgstr "Yunan meanderi"
+
+#: src/document/patterns.rs
+msgid "Arches"
+msgstr "Kemerler"
+
+#: src/document/patterns.rs
+msgid "Lace"
+msgstr "Dantel"
+
+#: src/document/patterns.rs
+msgid "Vine"
+msgstr "Sarmaşık"
+
+#: src/document/patterns.rs
+msgid "Braids"
+msgstr "Örgüler"
+
+#: src/document/patterns.rs
+msgid "Pickets"
+msgstr "Çitler"
+
+#: src/document/patterns.rs
+msgid "Crowns"
+msgstr "Taçlar"
+
+#: src/document/patterns.rs
+msgid "Snowflakes"
+msgstr "Kar taneleri"
+
+#: src/document/patterns.rs
+msgid "Moons"
+msgstr "Aylar"
+
+#: src/document/patterns.rs
+msgid "Ribbons"
+msgstr "Kurdeleler"
+
 #: src/studio/dock.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "Kontur"
@@ -1140,16 +1368,8 @@ msgid "Meander"
 msgstr "Kıvrım"
 
 #: src/studio/widgets.rs
-msgid "Ripple"
-msgstr "Dalga"
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch"
 msgstr "Kanaviçe"
-
-#: src/studio/dock.rs src/studio/widgets.rs
-msgid "Motif"
-msgstr "Motif"
 
 #: src/studio/widgets.rs
 msgid "Manual"
@@ -1255,7 +1475,7 @@ msgstr "En fazla iplik"
 msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
 msgstr "Bir milimetrekarede bundan fazla iplik üst üste yığılır: 20, yaklaşık dört kat satendir."
 
-#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs src/studio/rehearse.rs
 msgid "Hoop"
 msgstr "Kasnak"
 
@@ -1266,6 +1486,360 @@ msgstr "Kenar payı"
 #: src/limits.rs
 msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
 msgstr "Baskı ayağı çerçeveye çarpmasın diye tasarımla kasnağın kenarı arasında bırakılacak boşluk."
+
+#: src/issue_text.rs
+msgid "{n} stitch too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop it."
+msgid_plural "{n} stitches too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop them."
+msgstr[0] "{n} dikiş çok kısa: {limit} mm’nin altında (en kısası {worst} mm, {x}, {y} mm konumunda). Makine bu dikişi atlayabilir."
+msgstr[1] "{n} dikiş çok kısa: {limit} mm’nin altında (en kısası {worst} mm, {x}, {y} mm konumunda). Makine bu dikişleri atlayabilir."
+
+#: src/issue_text.rs
+msgid "{n} stitch too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgid_plural "{n} stitches too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgstr[0] "{n} dikiş çok uzun: {limit} mm’nin üzerinde (en uzunu {worst} mm, {x}, {y} mm konumunda). Kısaltın ya da Otomatik bölme’yi açın."
+msgstr[1] "{n} dikiş çok uzun: {limit} mm’nin üzerinde (en uzunu {worst} mm, {x}, {y} mm konumunda). Kısaltın ya da Otomatik bölme’yi açın."
+
+#: src/issue_text.rs
+msgid "{n} piece hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgid_plural "{n} pieces hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgstr[0] "{n} parçayı kesmek zor: kesmeler arasında {few} dikişten veya {limit} mm’den az (en kısası {worst} mm, {x}, {y} mm konumunda). Bağla ile birleştirin ya da uzatın."
+msgstr[1] "{n} parçayı kesmek zor: kesmeler arasında {few} dikişten veya {limit} mm’den az (en kısası {worst} mm, {x}, {y} mm konumunda). Bağla ile birleştirin ya da uzatın."
+
+#: src/issue_text.rs
+msgid "Tiny stitches one after another in {n} place: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgid_plural "Tiny stitches one after another in {n} places: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgstr[0] "{n} yerde art arda minik dikişler: {limit} mm’nin altında peş peşe {many}+ dikiş (en kısası {worst} mm, {x}, {y} mm konumunda). İplik tiftiklenir ve kopar. En kısa dikiş değerini {limit} mm’ye çıkarın ya da burayı büyütün."
+msgstr[1] "{n} yerde art arda minik dikişler: {limit} mm’nin altında peş peşe {many}+ dikiş (en kısası {worst} mm, {x}, {y} mm konumunda). İplik tiftiklenir ve kopar. En kısa dikiş değerini {limit} mm’ye çıkarın ya da burayı büyütün."
+
+#: src/issue_text.rs
+msgid "Needle holes bunched in {n} spot: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgid_plural "Needle holes bunched in {n} spots: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgstr[0] "{n} noktada toplanmış iğne delikleri: {limit} mm içinde {many}+ delik (en çok {worst}, {x}, {y} mm konumunda). Kumaşı kesebilirler. Kısa dikişlerle ya da daha geniş bir uçla dağıtın."
+msgstr[1] "{n} noktada toplanmış iğne delikleri: {limit} mm içinde {many}+ delik (en çok {worst}, {x}, {y} mm konumunda). Kumaşı kesebilirler. Kısa dikişlerle ya da daha geniş bir uçla dağıtın."
+
+#: src/issue_text.rs
+msgid "Thread piles up over {area} mm²: up to {worst} mm of thread per mm² (at {x}, {y} mm). Stiff, and hard on needles. Open the spacing or cut back overlaps (View › Density Map)."
+msgstr "{area} mm² alanda iplik birikiyor: mm² başına {worst} mm’ye varan iplik ({x}, {y} mm konumunda). Sert olur ve iğneleri zorlar. Sıra aralığını açın ya da örtüşmeleri azaltın (Görüntü › Yoğunluk Haritası)."
+
+#: src/issue_text.rs
+msgid "Long jumps left uncut: {n} jump over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgid_plural "Long jumps left uncut: {n} jumps over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgstr[0] "Kesilmemiş uzun atlamalar: {limit} mm’nin üzerinde {n} atlama (en uzunu {worst} mm, {x}, {y} mm konumunda). İpliğin kesilmesine izin verin ya da daha yakına dikin."
+msgstr[1] "Kesilmemiş uzun atlamalar: {limit} mm’nin üzerinde {n} atlama (en uzunu {worst} mm, {x}, {y} mm konumunda). İpliğin kesilmesine izin verin ya da daha yakına dikin."
+
+#: src/issue_text.rs
+msgid "Thread shows on top: it crosses {n} sewn stitch between parts of this object."
+msgid_plural "Thread shows on top: it crosses {n} sewn stitches between parts of this object."
+msgstr[0] "İplik üstte görünüyor: bu nesnenin parçaları arasında, dikilmiş {n} dikişin üzerinden geçiyor."
+msgstr[1] "İplik üstte görünüyor: bu nesnenin parçaları arasında, dikilmiş {n} dikişin üzerinden geçiyor."
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out. Redraw it over a like color, or clear it to cut."
+msgstr "Çizilen iplik yolu görünüyor: {all} mm’nin {seen} mm’si göze çarpıyor. Benzer bir rengin üzerinden yeniden çizin ya da ipliğin kesilmesi için yolu silin."
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out, {bare} mm of it on bare cloth. Redraw it over a like color, or clear it to cut."
+msgstr "Çizilen iplik yolu görünüyor: {all} mm’nin {seen} mm’si göze çarpıyor, bunun {bare} mm’si çıplak kumaşta. Benzer bir rengin üzerinden yeniden çizin ya da ipliğin kesilmesi için yolu silin."
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm."
+msgstr "Tasarım {w} × {h} mm; kasnağın dikiş alanı {hoop_w} × {hoop_h} mm."
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm. Turned a quarter turn, it fits."
+msgstr "Tasarım {w} × {h} mm; kasnağın dikiş alanı {hoop_w} × {hoop_h} mm. Çeyrek tur döndürülünce sığıyor."
+
+#: src/issue_text.rs
+msgid "Design fits the hoop but isn't centered in it."
+msgstr "Tasarım kasnağa sığıyor ama ortalanmamış."
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: make it smaller, or use a bigger hoop."
+msgstr "Kasnağın kenarına yakın: {room} mm uzakta; baskı ayağı için {limit} mm bırakın: tasarımı küçültün ya da daha büyük bir kasnak kullanın."
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: turn it a quarter turn, which leaves that."
+msgstr "Kasnağın kenarına yakın: {room} mm uzakta; baskı ayağı için {limit} mm bırakın: tasarımı çeyrek tur döndürün, o zaman bu kadar yer kalır."
+
+#: src/issue_text.rs
+msgid "Covered by objects on top; it won't be sewn."
+msgstr "Üstteki nesnelerle örtülü; dikilmeyecek."
+
+#: src/issue_text.rs
+msgid "Too small to fill: {size} mm across. Make it bigger, or use Run."
+msgstr "Doldurmak için çok küçük: {size} mm genişliğinde. Büyütün ya da Düz Dikiş kullanın."
+
+#: src/issue_text.rs
+msgid "Looks like small lettering (under {limit} mm tall): fill won't read. Use Satin, or make it taller."
+msgstr "Küçük yazıya benziyor (yüksekliği {limit} mm’nin altında): dolguyla okunmaz. Saten kullanın ya da yüksekliğini artırın."
+
+#: src/issue_text.rs
+msgid "Narrow for a fill: {size} mm wide. Satin looks cleaner."
+msgstr "Dolgu için dar: {size} mm genişliğinde. Saten daha temiz durur."
+
+#: src/issue_text.rs
+msgid "Gap under {limit} mm: thread will close it up."
+msgstr "{limit} mm’den dar boşluk: iplik burayı kapatır."
+
+#: src/issue_text.rs
+msgid "Sewn in rows that turn with it: up to {max} mm wide, so rows are split into stitches under {limit} mm."
+msgstr "Şekille birlikte dönen sıralar halinde dikiliyor: genişliği {max} mm’ye varıyor, bu yüzden sıralar {limit} mm’den kısa dikişlere bölünüyor."
+
+#: src/issue_text.rs
+msgid "Long stitches split: up to {max} mm wide, split past {split} mm."
+msgstr "Uzun dikişler bölündü: genişlik {max} mm’ye varıyor, {split} mm’den uzunlar bölünüyor."
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. Turn on auto split, or use Fill."
+msgstr "Dikişler çok uzun: bu satenin genişliği {max} mm’ye varıyor; {limit} mm’den uzun dikişler takılır. Otomatik bölme’yi açın ya da Dolgu kullanın."
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. They're split only past {split} mm: split them sooner, or use Fill."
+msgstr "Dikişler çok uzun: bu satenin genişliği {max} mm’ye varıyor; {limit} mm’den uzun dikişler takılır. Yalnızca {split} mm’den sonra bölünüyorlar: daha kısa uzunlukta bölün ya da Dolgu kullanın."
+
+#: src/issue_text.rs
+msgid "Satin only {mean} mm wide on average: too thin to look smooth. Use Run."
+msgstr "Saten ortalama yalnızca {mean} mm genişliğinde: düzgün görünmek için çok ince. Düz Dikiş kullanın."
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make it larger, or sew the thin parts as Run."
+msgstr "Bu satenin %{share} kadarı {limit} mm’den dar (ince çizgiler, sivri uçlar): oralarda pürüzlü durur. Büyütün ya da ince kısımları Düz Dikiş olarak dikin."
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make the letters taller, or use a heavier font."
+msgstr "Bu satenin %{share} kadarı {limit} mm’den dar (ince çizgiler, sivri uçlar): oralarda pürüzlü durur. Harflerin yüksekliğini artırın ya da daha kalın bir yazı tipi kullanın."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has more than one hole, too many for one satin column."
+msgstr "Saten değil, dolgu olarak dikildi: bu şeklin bir kısmında birden fazla delik var, tek bir saten sütun için çok fazla."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape branches or bends too much for satin; split it into simple strokes, or use Fill."
+msgstr "Saten değil, dolgu olarak dikildi: bu şeklin bir kısmı saten için fazla dallanıyor ya da kıvrılıyor; basit çizgilere bölün ya da Dolgu kullanın."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape is {size} mm wide; satin stitches over {limit} mm snag. Narrow it, or use Fill."
+msgstr "Saten değil, dolgu olarak dikildi: bu şeklin bir kısmı {size} mm genişliğinde; {limit} mm’den uzun saten dikişleri takılır. Daraltın ya da Dolgu kullanın."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has a gap across the automatic column."
+msgstr "Saten değil, dolgu olarak dikildi: bu şeklin bir kısmında otomatik sütunu enine kesen bir boşluk var."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: {why}"
+msgstr "Saten değil, dolgu olarak dikildi: {why}"
+
+#: src/issue_text.rs
+msgid "Couldn't work out this object's stitches ({error}); it's left out. Try another stitch type, Object › Path › Clean Up, or Simplify."
+msgstr "Bu nesnenin dikişleri hesaplanamadı ({error}); tasarımın dışında kalıyor. Başka bir dikiş türünü, Nesne › Yol › Temizle’yi ya da Basitleştir’i deneyin."
+
+#: src/issue_text.rs
+msgid "Choose a swatch in Pattern Fill. Until then the shape uses a plain fill."
+msgstr "Desen dolgusundan bir örnek seçin. O zamana kadar şekil düz dolguyla işlenir."
+
+#: src/issue_text.rs
+msgid "Pattern skipped. Increase repeat spacing or simplify the swatch."
+msgstr "Desen atlandı. Tekrar aralığını artırın veya örneği sadeleştirin."
+
+#: src/issue_text.rs
+msgid "The motif has no lines, or no size."
+msgstr "Motifin çizgisi ya da boyutu yok."
+
+#: src/issue_text.rs
+msgid "The tile is too small: at {w} × {h} mm, the motif is lost in the stitches (it needs 1.5 mm)."
+msgstr "Döşeme çok küçük: {w} × {h} mm boyutunda motif dikişlerin içinde kaybolur (1.5 mm gerekir)."
+
+#: src/issue_text.rs
+msgid "{share}% of the motif runs along the fill's rows, and won't show: turn the fill's angle, or the motif."
+msgstr "Motifin %{share} kadarı dolgunun sıralarıyla aynı yönde ve görünmeyecek: dolgunun açısını ya da motifi döndürün."
+
+#: src/issue_text.rs
+msgid "The motif ends {gap} mm from where the next copy starts (its start, one tile to the right): a straight stitch joins them."
+msgstr "Motif, sonraki kopyanın başladığı yerden {gap} mm uzakta bitiyor (kendi başlangıcının bir döşeme sağı): ikisini düz bir dikiş birleştirir."
+
+#: src/issue_text.rs
+msgid "Part of this shape is too small to fill with yarn, and isn't sewn. Choose Outline, or make it bigger."
+msgstr "Bu şeklin bir bölümü yün ipliğiyle doldurulamayacak kadar küçük ve işlenmiyor. Anahat seçin veya şekli büyütün."
+
+#: src/issue_text.rs
+msgid "This photo's picture isn't in the design, so it's filled instead: bring the picture back in with Trace Image."
+msgstr "Bu fotoğrafın resmi tasarımda yok, bu yüzden yerine dolgu dikiliyor: resmi Görselin İzini Çıkar ile yeniden getirin."
+
+#: src/issue_text.rs
+msgid "This photo isn't sewn: {why}."
+msgstr "Bu fotoğraf dikilmiyor: {why}."
+
+#: src/issue_text.rs
+msgid "it has no frame"
+msgstr "çerçevesi yok"
+
+#: src/issue_text.rs
+msgid "a photo is sewn 5 to 1000 mm across"
+msgstr "bir fotoğraf 5 ile 1000 mm arası genişlikte dikilir"
+
+#: src/issue_text.rs
+msgid "with its background gone there's nothing of the photo left to sew"
+msgstr "arka planı kaldırılınca fotoğraftan dikilecek bir şey kalmıyor"
+
+#: src/issue_text.rs
+msgid "there's too little inside its frame to sew"
+msgstr "çerçevesinin içinde dikilecek çok az şey var"
+
+#: src/issue_text.rs
+msgid "that's {count} stitches: sew it smaller, or with its rows further apart"
+msgstr "{count} dikiş ediyor: daha küçük ya da sıraları daha aralıklı dikin"
+
+#: src/issue_text.rs
+msgid "that's over {most} stitches: sew it smaller, or with its rows further apart"
+msgstr "{most} dikişten fazla ediyor: daha küçük ya da sıraları daha aralıklı dikin"
+
+#: src/issue_text.rs
+msgid "its picture isn't one kept in the design"
+msgstr "resmi, tasarımda saklanan resimlerden biri değil"
+
+#: src/issue_text.rs
+msgid "its picture can't be read ({error})"
+msgstr "resmi okunamıyor ({error})"
+
+#: src/issue_text.rs
+msgid "Some satin guides aren't used: {why}"
+msgstr "Bazı saten kılavuzları kullanılmıyor: {why}"
+
+#: src/issue_text.rs
+msgid "Region {region}: {why}"
+msgstr "Bölge {region}: {why}"
+
+#: src/issue_text.rs
+msgid "Satin controls need repositioning (invalid data or changed outline topology)."
+msgstr "Saten denetimlerinin yeniden yerleştirilmesi gerekiyor (geçersiz veri ya da değişmiş anahat topolojisi)."
+
+#: src/issue_text.rs
+msgid "Guided satin needs closed outlines."
+msgstr "Kılavuzlu saten için kapalı anahatlar gerekir."
+
+#: src/issue_text.rs
+msgid "Guided satin needs simple outlines without crossings."
+msgstr "Kılavuzlu saten için kendini kesmeyen, basit anahatlar gerekir."
+
+#: src/issue_text.rs
+msgid "Add a virtual division across the hole to open it for satin."
+msgstr "Deliği satene açmak için üzerinden geçen bir sanal bölme ekleyin."
+
+#: src/issue_text.rs
+msgid "Divisions must form connected regions."
+msgstr "Bölmeler birbirine bağlı bölgeler oluşturmalı."
+
+#: src/issue_text.rs
+msgid "Divisions must form a connected sequence."
+msgstr "Bölmeler birbirine bağlı bir dizi oluşturmalı."
+
+#: src/issue_text.rs
+msgid "Division {id} has an invalid bead."
+msgstr "Bölme {id} geçersiz bir tutamaç içeriyor."
+
+#: src/issue_text.rs
+msgid "Division {id} crosses or touches another division."
+msgstr "Bölme {id} başka bir bölmeyi kesiyor ya da ona değiyor."
+
+#: src/issue_text.rs
+msgid "Division {id} must cross exactly one region."
+msgstr "Bölme {id} tam olarak bir bölgeyi boydan boya geçmeli."
+
+#: src/issue_text.rs
+msgid "Division {id} only cuts off a sliver. Drag one end to the other side."
+msgstr "{id} numaralı bölme yalnızca ince bir parça kesiyor. Bir ucunu diğer tarafa sürükleyin."
+
+#: src/issue_text.rs
+msgid "Direction {id} has an invalid bead."
+msgstr "Yön {id} geçersiz bir tutamaç içeriyor."
+
+#: src/issue_text.rs
+msgid "Direction {id} must cross the shape."
+msgstr "Yön {id} şekli boydan boya geçmeli."
+
+#: src/issue_text.rs
+msgid "Direction {id} crosses or touches another direction."
+msgstr "Yön {id} başka bir yönü kesiyor ya da ona değiyor."
+
+#: src/issue_text.rs
+msgid "direction {id}: first bead must be on the same side as the other first beads."
+msgstr "yön {id}: ilk tutamaç, diğer ilk tutamaçlarla aynı kenarda olmalı."
+
+#: src/issue_text.rs
+msgid "direction {id}: second bead must be on the opposite side; swap its ends if needed."
+msgstr "yön {id}: ikinci tutamaç karşı kenarda olmalı; gerekirse uçlarını yer değiştirin."
+
+#: src/issue_text.rs
+msgid "add a stitch direction before generating satin."
+msgstr "saten oluşturmadan önce bir dikiş yönü ekleyin."
+
+#: src/issue_text.rs
+msgid "direction endpoints must follow opposite sides"
+msgstr "yönlerin uçları karşılıklı kenarları izlemeli"
+
+#: src/issue_text.rs
+msgid "direction lines must advance along both sides."
+msgstr "yön çizgileri her iki kenar boyunca ilerlemeli."
+
+#: src/issue_text.rs
+msgid "place direction lines inside the column, away from its end caps."
+msgstr "yön çizgilerini sütunun içine, uçlarından uzağa yerleştirin."
+
+#: src/issue_text.rs
+msgid "ambiguous end caps; divide the outline into simpler regions."
+msgstr "sütunun uçları belirsiz; anahattı daha basit bölgelere bölün."
+
+#: src/issue_text.rs
+msgid "rows cross a gap. Add a virtual division at the base of the notch and direct each side."
+msgstr "sıralar bir boşluğun üzerinden geçiyor. Girintinin dibine bir sanal bölme ekleyin ve her iki yana ayrı yön verin."
+
+#: src/issue_text.rs
+msgid "directions would sew outside this region; add a virtual division or adjust the lines."
+msgstr "yönler bu bölgenin dışına diker; bir sanal bölme ekleyin ya da çizgileri ayarlayın."
+
+#: src/issue_text.rs
+msgid "Satin rows cross this gap"
+msgstr "Saten sıraları bu boşluktan geçiyor"
+
+#: src/issue_text.rs
+msgid "Under {limit} mm wide here"
+msgstr "Burada {limit} mm’den dar"
+
+#: src/issue_text.rs
+msgid "Crosses {n} stitch on top"
+msgid_plural "Crosses {n} stitches on top"
+msgstr[0] "{n} dikişin üstünden geçiyor"
+msgstr[1] "{n} dikişin üstünden geçiyor"
+
+#: src/issue_text.rs
+msgid "{seen} mm of route stands out"
+msgstr "Yolun {seen} mm’si göze çarpıyor"
+
+#: src/issue_text.rs
+msgid "{n} stitch, {length} mm between cuts"
+msgid_plural "{n} stitches, {length} mm between cuts"
+msgstr[0] "{n} dikiş, kesmeler arası {length} mm"
+msgstr[1] "{n} dikiş, kesmeler arası {length} mm"
+
+#: src/issue_text.rs
+msgid "{length} mm stitch"
+msgstr "{length} mm dikiş"
+
+#: src/issue_text.rs
+msgid "{n} stitch under {limit} mm"
+msgid_plural "{n} stitches under {limit} mm"
+msgstr[0] "{limit} mm’den kısa {n} dikiş"
+msgstr[1] "{limit} mm’den kısa {n} dikiş"
+
+#: src/issue_text.rs
+msgid "{n} needle hole within {limit} mm"
+msgid_plural "{n} needle holes within {limit} mm"
+msgstr[0] "{limit} mm içinde {n} iğne deliği"
+msgstr[1] "{limit} mm içinde {n} iğne deliği"
+
+#: src/issue_text.rs
+msgid "{length} mm jump, not cut"
+msgstr "{length} mm atlama, kesilmemiş"
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1611,7 +2185,7 @@ msgctxt "tool"
 msgid "Pen"
 msgstr "Kalem"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/dock.rs
 msgctxt "tool"
 msgid "Brush"
 msgstr "Fırça"
@@ -2074,7 +2648,7 @@ msgstr "Sistem"
 msgid "Chip"
 msgstr "Yonga"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+#: src/studio/rehearse/live.rs src/studio/settings.rs src/studio/sew.rs src/studio/support.rs src/studio/trace_ui/models.rs
 msgid "Model"
 msgstr "Model"
 
@@ -2094,7 +2668,7 @@ msgstr "Ekran ölçeği"
 msgid "Stitches drawn by"
 msgstr "Dikişleri çizen"
 
-#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine"
 msgstr "Makine"
 
@@ -2102,23 +2676,15 @@ msgstr "Makine"
 msgid "Language"
 msgstr "Dil"
 
-#: src/checks.rs
-msgid "Sewn as a fill, not satin"
-msgstr "Saten yerine dolgu olarak işlendi"
-
-#: src/checks.rs
-msgid "Some satin guides aren't used"
-msgstr "Bazı saten kılavuzları kullanılmıyor"
-
 #: src/cloud/designs.rs
 msgid "Recent"
 msgstr "Son"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/patterns.rs src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Name"
 msgstr "Ad"
 
-#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs src/studio/wlan/connect/list.rs
 msgid "Size"
 msgstr "Boyut"
 
@@ -2242,7 +2808,7 @@ msgstr "Prova · Onaylandı {when}"
 msgid "Proof · Changes asked for {when}"
 msgstr "Prova · Değişiklik istendi {when}"
 
-#: src/editor/machines.rs
+#: src/editor/machines.rs src/studio/dock.rs src/studio/patterns.rs
 msgid "Custom"
 msgstr "Özel"
 
@@ -2308,6 +2874,22 @@ msgstr "Yeşil çizgiyi yeniden şekillendirin, ardından Nesne › İpliği Yol
 msgid "Couldn't make its line: {error}"
 msgstr "Çizgisi oluşturulamadı: {error}"
 
+#: src/editor/tools/brush.rs src/studio/layout.rs
+msgid "Round"
+msgstr "Yuvarlak"
+
+#: src/editor/tools/brush.rs
+msgid "Flat"
+msgstr "Yassı"
+
+#: src/editor/tools/brush.rs
+msgid "Oval"
+msgstr "Oval"
+
+#: src/editor/tools/brush.rs
+msgid "Tapered"
+msgstr "Sivri uçlu"
+
 #: src/editor/tools/brush.rs
 msgid "Draw a shape freehand: it's smoothed and filled, closed if you don't close it · Alt for a straight line"
 msgstr "Serbest elle bir şekil çizin: düzgünleştirilir ve doldurulur, kapatmazsanız kapatılır · Düz çizgi için Alt"
@@ -2348,13 +2930,29 @@ msgstr "Dolgulu bir şekil çizildi."
 msgid "Drew a running-stitch line."
 msgstr "Düz dikiş çizgisi çizildi."
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/editor/tools/brush.rs
+msgid "Brush style"
+msgstr "Fırça stili"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "Genişlik"
 
 #: src/editor/tools/brush.rs
-msgid "Satin column width. Keep it under 7 mm."
-msgstr "Saten sütun genişliği. 7 mm’nin altında tutun."
+msgid "Satin column width. Keep it under {limit}."
+msgstr "Saten sütun genişliği. {limit}’nin altında tutun."
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Single"
+msgstr "Tek"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Double"
+msgstr "Çift"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Triple"
+msgstr "Üçlü"
 
 #: src/editor/tools/brush.rs src/editor/tools/build_tools.rs src/editor/tools/path_tools.rs
 msgid "Smoothness"
@@ -2644,13 +3242,13 @@ msgstr[1] "{n} nesne seçildi."
 msgid "Couldn't copy: {error}"
 msgstr "Kopyalanamadı: {error}"
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Pasted {n} object."
 msgid_plural "Pasted {n} objects."
 msgstr[0] "{n} nesne yapıştırıldı."
 msgstr[1] "{n} nesne yapıştırıldı."
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Couldn't paste: {error}"
 msgstr "Yapıştırılamadı: {error}"
 
@@ -2793,6 +3391,10 @@ msgid "Radius {radius}"
 msgstr "Yarıçap {radius}"
 
 #: src/editor/tools/path_edit.rs
+msgid "Select fewer points. An open path needs two points and a closed path needs three."
+msgstr "Daha az nokta seçin. Açık bir yol için iki, kapalı bir yol için üç nokta gerekir."
+
+#: src/editor/tools/path_edit.rs
 msgid "Deleted {n} point."
 msgid_plural "Deleted {n} points."
 msgstr[0] "{n} nokta silindi."
@@ -2933,12 +3535,16 @@ msgid "Click to set the reference point · drag to rotate · Shift: 45° steps �
 msgstr "Referans noktasını ayarlamak için tıklayın · döndürmek için sürükleyin · Shift: 45°’lik adımlar · Option: kopya · tam açı için Option ile tıklayın"
 
 #: src/editor/tools/satin_guides.rs
-msgid "No room for a line here. Drag across the satin to set a direction."
-msgstr "Burada çizgi için yer yok. Yön belirlemek için satenin üzerinden enine sürükleyin."
+msgid "Drag a diamond to move the join · Option/Alt-drag to reshape the outline"
+msgstr "Birleşimi taşımak için eşkenar dörtgeni sürükleyin · Konturu değiştirmek için Option/Alt ile sürükleyin"
 
 #: src/editor/tools/satin_guides.rs
 msgid "A division goes through the shape, from one side to the other."
 msgstr "Bir bölme, şeklin bir yanından öbür yanına geçer."
+
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "Burada çizgi için yer yok. Yön belirlemek için satenin üzerinden enine sürükleyin."
 
 #: src/editor/tools/select.rs
 msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
@@ -3000,22 +3606,26 @@ msgstr "Şekil eklenemedi: {error}"
 msgid "Corners"
 msgstr "Köşeler"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Sides"
 msgstr "Kenar"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgctxt "star"
 msgid "Points"
 msgstr "Köşe"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Inner"
 msgstr "İç"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Select one object to edit its stitches."
 msgstr "Dikişlerini düzenlemek için bir nesne seçin."
+
+#: src/editor/tools/stitch_edit.rs src/studio/agent.rs src/studio/dock.rs
+msgid "Convert to Stitches"
+msgstr "Dikişlere dönüştür"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
@@ -3129,6 +3739,14 @@ msgstr "Dikiş orada biter. Taşımak için işaretçiyi sürükleyin."
 msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
 msgstr "U  {distance}\nAçı  {angle}°\nG  {width}    Y  {height}"
 
+#: src/editor/tools/view_tools.rs
+msgid "Grouped layers by thread."
+msgstr "Katmanlar ipliğe göre gruplandı."
+
+#: src/editor/tools/view_tools.rs
+msgid "This file had no thread colors. Assign matching colors in Threads to group them."
+msgstr "Bu dosyada iplik renkleri belirtilmemiş. Gruplamak istediğiniz katmanlara İplikler panelinde aynı rengi atayın."
+
 #: src/editor/workspace.rs
 msgid "Undone."
 msgstr "Geri alındı."
@@ -3147,7 +3765,7 @@ msgstr[1] "{n} nesnenin dikiş düzenlemeleri gitti: dikişleri yeniden oluştur
 msgid "Version {version} · SVG to machine embroidery"
 msgstr "Sürüm {version} · SVG’den makine nakışına"
 
-#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
+#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
 msgid "OK"
 msgstr "Tamam"
 
@@ -3168,14 +3786,10 @@ msgid "Account"
 msgstr "Hesap"
 
 #: src/studio/account.rs
-msgid "Signed in as"
-msgstr "Oturum açan:"
-
-#: src/studio/account.rs
 msgid "Screen name"
 msgstr "Ekran adı"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/recolor_artwork.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "Vazgeç"
 
@@ -3199,7 +3813,7 @@ msgstr "Oturumu Kapat"
 msgid "Email"
 msgstr "E-posta"
 
-#: src/studio/account.rs src/studio/agent.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/wlan/connect.rs src/studio/wlan/queue.rs
 msgid "Sign In"
 msgstr "Oturum Aç"
 
@@ -3207,11 +3821,11 @@ msgstr "Oturum Aç"
 msgid "Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."
 msgstr "Tasarımları buluta kaydetmek ve herhangi bir bilgisayarda açmak, paylaştığınız tasarımları değiştirmek için oturum açın. Size e-postayla bir kod göndeririz; parola yok."
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/wlan/connect.rs
 msgid "Code"
 msgstr "Kod"
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/rehearse.rs
 msgid "Continue"
 msgstr "Devam"
 
@@ -3726,7 +4340,7 @@ msgstr "Yükleyici bitti, ancak ZigZag henüz `{program}` komutunu bulamıyor. Z
 msgid "Install from a terminal instead"
 msgstr "Bunun yerine terminalden yükle"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/wlan.rs
 msgid "Check Again"
 msgstr "Yeniden Denetle"
 
@@ -3806,7 +4420,7 @@ msgstr "{agent} yüklü. Tarayıcınızda {account} hesabınızla oturum açın.
 msgid "Installing"
 msgstr "Yükleniyor"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/rehearse/live.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "Gönder"
 
@@ -3878,7 +4492,7 @@ msgstr "Menü çubuğu kullanılamıyor: {error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "Bir SVG açın (ya da pencereye bırakın)."
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/browse.rs src/studio/trace_ui.rs
 msgid "Reading {file}…"
 msgstr "Okunuyor: {file}…"
 
@@ -4018,7 +4632,7 @@ msgstr "Vektör çizimi yerleştirildi. Referans görsellerini korumak için SVG
 msgid "Couldn't place {file}: {error}"
 msgstr "{file} yerleştirilemedi: {error}"
 
-#: src/studio/app.rs
+#: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} indiriliyor…"
 
@@ -4071,8 +4685,8 @@ msgid "Lettering is edited with its text settings, not point by point."
 msgstr "Yazı nokta nokta değil, metin ayarlarıyla düzenlenir."
 
 #: src/studio/app.rs
-msgid "Drag near the outline to add a line. Drag its handles to edit."
-msgstr "Çizgi eklemek için konturun yakınında sürükleyin. Düzenlemek için tutamaçları sürükleyin."
+msgid "Drag a purple join to adjust it · Double-click inside or drag edge to edge to add a division"
+msgstr "Mor birleşimi ayarlamak için sürükleyin · Bölme eklemek için içeriye çift tıklayın veya bir kenardan diğerine sürükleyin"
 
 #: src/studio/app.rs
 msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
@@ -4099,6 +4713,10 @@ msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} burada, “{document}” içindeki sohbetten çalışıyor."
 
 #: src/studio/app.rs
+msgid "This artwork is still linked to its picture. Convert it to stitches to select and edit each part."
+msgstr "Bu çizim hâlâ resmine bağlı. Parçaları tek tek seçip düzenlemek için dikişlere dönüştürün."
+
+#: src/studio/app.rs
 msgid "Not all of these lines are used yet. {reason}"
 msgstr "Bu çizgilerin hepsi henüz kullanılmıyor. {reason}"
 
@@ -4119,6 +4737,10 @@ msgid "Broke it into its placement line, tack-down and cover, sewn as before wit
 msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
 msgstr[0] "Yerleştirme çizgisi, teyel ve kaplamaya ayrıldı; ilk ikisinden sonra duruşla eskisi gibi dikilir. Her adımın ipliği ve ayarları kendisinindir."
 msgstr[1] "{n} aplike yerleştirme çizgileri, teyeller ve kaplamalara ayrıldı; eskisi gibi dikilir. Her adımın ipliği ve ayarları kendisinindir."
+
+#: src/studio/applique_steps.rs
+msgid "The text is outlines now: Type › Convert to Text makes it one text again."
+msgstr "Metin artık anahatlardan oluşuyor: Yazı › Metne Dönüştür onu yeniden tek bir metin yapar."
 
 #: src/studio/applique_steps.rs
 msgid "Couldn't break the appliqué apart: {error}"
@@ -4148,11 +4770,11 @@ msgstr "Bu eklenemedi: {error}"
 msgid "couldn't be read"
 msgstr "okunamadı"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/connect/transfer.rs
 msgid "Too big to be a machine file."
 msgstr "Bir makine dosyası için fazla büyük."
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan.rs
+#: src/studio/browse.rs src/studio/library.rs src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/list.rs src/studio/wlan/connect/setup.rs
 msgid "Refresh"
 msgstr "Yenile"
 
@@ -4173,14 +4795,14 @@ msgid "Looking in the folder…"
 msgstr "Klasöre bakılıyor…"
 
 #: src/studio/browse.rs
-msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
-msgstr "Burada nakış dosyası yok. ZigZag PES, PEC, DST, EXP, JEF, VP3 ve CSE dosyalarını ve bunların bulunabileceği klasörleri gösterir."
+msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
+msgstr "Burada nakış dosyası yok. ZigZag PES, PEC, DST, EXP, JEF, VP3, ZHS ve CSE dosyalarını ve bunların bulunabileceği klasörleri gösterir."
 
 #: src/studio/browse.rs src/studio/library.rs
 msgid "Modified"
 msgstr "Değiştirilme"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "{n} design"
 msgid_plural "{n} designs"
 msgstr[0] "{n} tasarım"
@@ -4195,6 +4817,14 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} klasör"
 msgstr[1] "{n} klasör"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} seçili"
+
+#: src/studio/browse.rs
+msgid "Send to Device…"
+msgstr "Cihaza gönder…"
 
 #: src/studio/browse.rs
 msgid "Place in This Design"
@@ -4234,7 +4864,7 @@ msgstr[1] "{n} kesme"
 msgid "Can't be read: {why}"
 msgstr "Okunamıyor: {why}"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
 msgstr "Okunamıyor"
 
@@ -4246,7 +4876,7 @@ msgstr "Sorunlar’ın her tasarım için sınırı çektiği yer: bir sınırı
 msgid "usually {value}"
 msgstr "genelde {value}"
 
-#: src/studio/check_limits.rs src/studio/personalise.rs
+#: src/studio/check_limits.rs src/studio/personalise.rs src/studio/wlan/connect.rs
 msgid "None chosen"
 msgstr "Seçilmedi"
 
@@ -4306,7 +4936,7 @@ msgstr "Dışa Aktar…"
 msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
 msgstr "Bu sınırları ve makinenizinkileri, sizin için dijitalleştiren kişiye vermek üzere bir dikiş sınırları dosyasına yaz."
 
-#: src/studio/check_limits.rs src/studio/dock.rs
+#: src/studio/check_limits.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Reset to Defaults"
 msgstr "Varsayılanlara Sıfırla"
 
@@ -4338,7 +4968,7 @@ msgstr "Sınırlar dışa aktarıldı: {file}."
 msgid "Couldn't write {file}: {error}."
 msgstr "{file} yazılamadı: {error}."
 
-#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs src/studio/stitch_edit.rs
 msgid "Virtual Divisions"
 msgstr "Sanal bölmeler"
 
@@ -4346,11 +4976,11 @@ msgstr "Sanal bölmeler"
 msgid "Stitch Direction"
 msgstr "Dikiş yönü"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Katmanları Göster veya Gizle"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "Panelleri Göster veya Gizle"
 
@@ -4402,6 +5032,14 @@ msgstr "TÜMÜ"
 msgid "Every machine file, in a folder or .zip"
 msgstr "Tüm makine dosyaları, bir klasörde veya .zip içinde"
 
+#: src/studio/chrome.rs
+msgid "Send to Skitch"
+msgstr "Skitch’e Gönder"
+
+#: src/studio/chrome.rs
+msgid "Sew it on your Skitch"
+msgstr "Skitch’inizde dikin"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "Makineye Gönder"
@@ -4410,13 +5048,17 @@ msgstr "Makineye Gönder"
 msgid "Send it to your machine: over the network, or by its USB cable"
 msgstr "Makinenize gönderin: ağ üzerinden ya da USB kablosuyla"
 
-#: src/studio/chrome.rs
-msgid "Send to Skitch"
-msgstr "Skitch’e Gönder"
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Export PES…"
+msgstr "PES olarak dışa aktar…"
 
 #: src/studio/chrome.rs
-msgid "Sew it on your Skitch"
-msgstr "Skitch’inizde dikin"
+msgid "Copy the PES file to a USB stick."
+msgstr "PES dosyasını bir USB belleğe kopyalayın."
+
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Import the PES file in MyPatterns."
+msgstr "PES dosyasını MyPatterns'a aktarın."
 
 #: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
@@ -4467,7 +5109,7 @@ msgstr "Bu duruşun başına dön (,)"
 msgid "On to where this stop ends, where the machine stops (.)"
 msgstr "Bu duruşun sonuna, makinenin durduğu yere git (.)"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/rehearse.rs
 msgid "Playback speed"
 msgstr "Oynatma hızı"
 
@@ -4587,7 +5229,7 @@ msgstr "Yeni belge."
 msgid "Designs"
 msgstr "Tasarımlar"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/patterns.rs
 msgid "SVG artwork"
 msgstr "SVG çizimi"
 
@@ -4683,7 +5325,7 @@ msgstr "Başka bir rastgele düzen"
 msgid "Drag the corners."
 msgstr "Köşeleri sürükleyin."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Reset"
 msgstr "Sıfırla"
 
@@ -4699,7 +5341,7 @@ msgstr "Sol, noktaları dışarı ve kenarları içeri çeker; sağ, kenarları 
 msgid "Bloat"
 msgstr "Şişir"
 
-#: src/studio/distort.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/trace_ui/controls.rs
 msgid "Detail"
 msgstr "Ayrıntı"
 
@@ -4728,7 +5370,7 @@ msgstr "Dikey"
 msgid "Move"
 msgstr "Taşı"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Açı"
 
@@ -4835,6 +5477,10 @@ msgstr "Kurulum"
 #: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel} paneli"
+
+#: src/studio/dock.rs
+msgid "Hide Agent"
+msgstr "Aracıyı gizle"
 
 #: src/studio/dock.rs
 msgid "Agent:"
@@ -4962,11 +5608,11 @@ msgstr "Tümünü {palette} ile Eşle"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "Tasarımdaki her rengi bu paletteki en yakın renge değiştir"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Expand"
 msgstr "Genişlet"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Collapse"
 msgstr "Daralt"
 
@@ -5011,12 +5657,12 @@ msgid "Drop to attach"
 msgstr "Eklemek için bırak"
 
 #: src/studio/dock.rs
-msgid "Always Show Trims"
-msgstr "Kesmeleri Hep Göster"
+msgid "Always Show Sewing Actions"
+msgstr "Dikiş İşlemlerini Hep Göster"
 
 #: src/studio/dock.rs
-msgid "Show on every row, all the time, what the thread does after its object: cut, sewn on, jumped, stopped. Off: the ones you set, and the rest for the row you point at or select."
-msgstr "Her satırda, her zaman, ipliğin nesneden sonra ne yaptığını gösterir: kesme, dikerek devam, atlama, durma. Kapalı: senin ayarladıkların, geri kalanı da üzerine geldiğin veya seçtiğin satırda."
+msgid "Show planned actions on every row. When off, hover over or select a row to see them. Actions you set stay visible."
+msgstr "Planlanan işlemleri her satırda gösterir. Bu seçenek kapalıyken işlemleri görmek için satırın üzerine gelin veya satırı seçin. Sizin belirlediğiniz işlemler görünür kalır."
 
 #: src/studio/dock.rs
 msgid "{panel} panel height"
@@ -5253,12 +5899,12 @@ msgstr[0] "{n} değişim"
 msgstr[1] "{n} değişim"
 
 #: src/studio/dock.rs
-msgid "Showing every row's trims and stops. Click to show them only for the row you point at."
-msgstr "Her satırın kesme ve durmaları gösteriliyor. Yalnızca üzerine geldiğin satırda göstermek için tıkla."
+msgid "Click to show planned actions only on hover or selection."
+msgstr "Planlanan işlemleri yalnızca satırın üzerine geldiğinizde veya satırı seçtiğinizde görmek için tıklayın."
 
 #: src/studio/dock.rs
-msgid "Click to show every row's trims and stops all the time"
-msgstr "Her satırın kesme ve durmalarını hep göstermek için tıkla"
+msgid "Click to show planned actions on every row."
+msgstr "Planlanan işlemleri her satırda görmek için tıklayın."
 
 #: src/studio/dock.rs
 msgid "Renamed to {name}."
@@ -5268,7 +5914,7 @@ msgstr "Yeni adı: {name}."
 msgid "Couldn't rename it: {error}."
 msgstr "Yeniden adlandırılamadı: {error}."
 
-#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Stop"
 msgstr "Dur"
 
@@ -5306,7 +5952,7 @@ msgid_plural "No problems found ({n} hidden)."
 msgstr[0] "Sorun bulunamadı ({n} gizli)."
 msgstr[1] "Sorun bulunamadı ({n} gizli)."
 
-#: src/studio/dock.rs src/studio/issue_spot.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
 msgstr "Tasarım"
 
@@ -5362,6 +6008,10 @@ msgid_plural "{count} stitches"
 msgstr[0] "{count} dikiş"
 msgstr[1] "{count} dikiş"
 
+#: src/studio/dock.rs src/studio/trace_ui/saved.rs
+msgid "Edit Trace"
+msgstr "İzlemeyi düzenle"
+
 #: src/studio/dock.rs
 msgid "The selected objects have different stitch types. Pick one to use it for all of them."
 msgstr "Seçili nesnelerin dikiş türleri farklı. Hepsinde kullanmak için birini seçin."
@@ -5379,8 +6029,8 @@ msgid "Off: not stitched. Pick a stitch type to stitch it."
 msgstr "Kapalı: işlenmez. İşlemek için bir dikiş türü seçin."
 
 #: src/studio/dock.rs
-msgid "Draw it in to {width} mm where it's wider, so one stitch goes right across it"
-msgstr "Daha geniş olduğu yerlerde {width} mm’ye daraltır; böylece tek dikiş boydan boya geçer"
+msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
+msgstr "Daha geniş olduğu yerlerde {width}’ye daraltır; böylece tek dikiş boydan boya geçer"
 
 #: src/studio/dock.rs
 msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
@@ -5467,39 +6117,6 @@ msgid "Extends rows at the edges to counter fabric pulling in"
 msgstr "Kumaşın içe çekmesini dengelemek için sıraları kenarlarda uzatır"
 
 #: src/studio/dock.rs
-msgid "Edge walk"
-msgstr "Kenar yürütme"
-
-#: src/studio/dock.rs
-msgid "A run just inside the edge: keeps the edges from curling"
-msgstr "Kenarın hemen içinden geçen dikiş: kenarların kıvrılmasını önler"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Rows"
-msgstr "Sıralar"
-
-#: src/studio/dock.rs
-msgid "Sparse rows across the fill's: hold the cloth flat under it"
-msgstr "Dolgu sıralarını kesen seyrek sıralar: alttaki kumaşı düz tutar"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: an edge walk and rows"
-msgstr "Bu kumaşın gerektirdiği: kenar yürütme ve sıralar"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: rows"
-msgstr "Bu kumaşın gerektirdiği: sıralar"
-
-#: src/studio/dock.rs
-msgid "Inset"
-msgstr "İç pay"
-
-#: src/studio/dock.rs
-msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
-msgstr "Alt dikişin kenardan ne kadar içeriden geçtiği; 0 kenarın üstüne koyar"
-
-#: src/studio/dock.rs
 msgid "Which way the rows run across the picture"
 msgstr "Sıraların resim boyunca hangi yönde ilerlediği"
 
@@ -5527,7 +6144,7 @@ msgstr "Açık"
 msgid "Dark"
 msgstr "Koyu"
 
-#: src/studio/dock.rs src/studio/trace_ui.rs
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
 msgid "Remove background"
 msgstr "Arka planı kaldır"
 
@@ -5543,11 +6160,15 @@ msgstr "Tolerans"
 msgid "How much of the picture counts as its background: more, when it isn't quite plain"
 msgstr "Resmin ne kadarının arka plan sayılacağı: tam düz değilse daha fazla"
 
+#: src/studio/dock.rs src/studio/swatches.rs
+msgid "Stitch length"
+msgstr "Dikiş uzunluğu"
+
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "Motif boyunca en uzun dikiş"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs
 msgid "Direction"
 msgstr "Yön"
 
@@ -5581,60 +6202,9 @@ msgid_plural "{n} lines"
 msgstr[0] "{n} çizgi"
 msgstr[1] "{n} çizgi"
 
-#: src/studio/dock.rs
-msgid "Shape"
-msgstr "Şekil"
-
-#: src/studio/dock.rs
-msgid "Column"
-msgstr "Sütun"
-
-#: src/studio/dock.rs
-msgid "Border"
-msgstr "Kenar"
-
-#: src/studio/dock.rs
-msgctxt "satin"
-msgid "Columns"
-msgstr "Sütunlar"
-
-#: src/studio/dock.rs
-msgid "Strokes"
-msgstr "Darbeler"
-
-#: src/studio/dock.rs
-msgid "Overlapping"
-msgstr "Örtüşen"
-
-#: src/studio/dock.rs
-msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
-msgstr "Bu metin artık sunulmayan örtüşen darbelere ayarlı: sütunlara göre daha fazla ek yeri ve üst üste binen saten bırakır. Darbeler eski hâline getirir."
-
-#: src/studio/dock.rs src/studio/trace_ui.rs
-msgid "Auto"
-msgstr "Otomatik"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Mitred"
-msgstr "Gönyeli"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Cut"
-msgstr "Kesik"
-
-#: src/studio/dock.rs
-msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
-msgstr "Gönyeli: harfin her darbesi ayrı bir sütundur ve bir köşede buluşan iki darbe aralarındaki çizgide biter. Kesik: şekil, darbelerinin ayrıldığı yerlerde sütunlara kesilir; köşeler düzdür, bir darbe devam eder, diğeri ona dayanarak biter. Otomatik: köşe gönyenin temiz dikilemeyeceği kadar keskinse (V’nin ucu) ya da birleşim net okunamıyorsa kesik, değilse gönyeli. Varsayılan Kesik’tir."
-
-#: src/studio/dock.rs
-msgid "S-stitch"
-msgstr "S dikişi"
-
-#: src/studio/dock.rs
-msgid "Zig-zag"
-msgstr "Zikzak"
+#: src/studio/dock.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Thread color"
+msgstr "İplik rengi"
 
 #: src/studio/dock.rs
 msgid "Add a thread: the column is split across its width, one strip per thread"
@@ -5643,18 +6213,6 @@ msgstr "İplik ekle: sütun, genişliği boyunca her iplik için bir şerit olac
 #: src/studio/dock.rs
 msgid "Remove the last thread"
 msgstr "Son ipliği kaldır"
-
-#: src/studio/dock.rs
-msgid "one"
-msgstr "bir"
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Position"
-msgstr "Konum"
-
-#: src/studio/dock.rs
-msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
-msgstr "Satenin kenara göre nerede durduğu: 0 tamamen dışarıda, 50 ortada, 100 tamamen içeride. Açık bir çizgide 100, çiziliş yönünün solundadır"
 
 #: src/studio/dock.rs
 msgid "Density"
@@ -5667,75 +6225,6 @@ msgstr "Zikzaklar arası mesafe (ayarlanmadıkça genişliğe göre otomatik)"
 #: src/studio/dock.rs
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "Her yana ek genişlik; satenler çizildiğinden daha dar çekilir"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Center"
-msgstr "Orta"
-
-#: src/studio/dock.rs
-msgid "A run down the middle: anchors narrow columns"
-msgstr "Ortadan geçen düz dikiş: dar sütunları sabitler"
-
-#: src/studio/dock.rs
-msgid "Runs just inside both edges: crisp edges on wide columns"
-msgstr "İki kenarın hemen içinden geçen dikişler: geniş sütunlarda keskin kenarlar"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zikzak"
-
-#: src/studio/dock.rs
-msgid "Sparse zigzag: lifts and supports wide columns"
-msgstr "Seyrek zikzak: geniş sütunları kaldırır ve destekler"
-
-#: src/studio/dock.rs
-msgid "None under {width} mm on this fabric, center walk to 4 mm, contour + zigzag above"
-msgstr "Bu kumaşta {width} mm altında yok, 4 mm’ye kadar orta yürütme, üstünde kontur + zikzak"
-
-#: src/studio/dock.rs
-msgid "Curves"
-msgstr "Eğriler"
-
-#: src/studio/dock.rs
-msgid "Short stitches"
-msgstr "Kısa dikişler"
-
-#: src/studio/dock.rs
-msgid "Shortens every other stitch on the inside of tight curves"
-msgstr "Dar eğrilerin iç tarafında her iki dikişten birini kısaltır"
-
-#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
-msgid "Stitches"
-msgstr "Dikişler"
-
-#: src/studio/dock.rs
-msgid "Even"
-msgstr "Eşit"
-
-#: src/studio/dock.rs
-msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
-msgstr "Sütun boyunca her adım gidiş ve dönüş dikişi arasında paylaşılır, böylece ikisi de aynı eğimde olur. Kapalı: bir dikiş dümdüz geçer, sonraki tüm adımı alır."
-
-#: src/studio/dock.rs
-msgid "Lean"
-msgstr "Eğim"
-
-#: src/studio/dock.rs
-msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
-msgstr "Dikişlerin sütuna diklikten ne kadar eğildiği. Birkaç derece, örme kumaşın sıraları arasına gömülmelerini önler; daha fazlası yaprak damarları gibi bir eğim gösterir."
-
-#: src/studio/dock.rs
-msgid "Auto split"
-msgstr "Otomatik bölme"
-
-#: src/studio/dock.rs
-msgid "Split stitches longer than this so wide columns don't snag"
-msgstr "Geniş sütunlar takılmasın diye bundan uzun dikişleri böl"
-
-#: src/studio/dock.rs
-msgid "Split length"
-msgstr "Bölme uzunluğu"
 
 #: src/studio/dock.rs src/studio/lettering.rs
 msgid "Style"
@@ -5764,6 +6253,10 @@ msgstr "Diş"
 #: src/studio/dock.rs
 msgid "Prong length"
 msgstr "Diş uzunluğu"
+
+#: src/studio/dock.rs
+msgid "Shape"
+msgstr "Şekil"
 
 #: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
@@ -5796,6 +6289,10 @@ msgstr "Kaplama"
 #: src/studio/dock.rs
 msgid "Satin cover width"
 msgstr "Saten kaplama genişliği"
+
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Konum"
 
 #: src/studio/dock.rs
 msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
@@ -5853,14 +6350,6 @@ msgstr "Her çizgi içindeki sıra aralığı"
 msgid "Passes"
 msgstr "Geçiş"
 
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Single"
-msgstr "Tek"
-
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Triple"
-msgstr "Üçlü"
-
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "Bu nesne dikilmeyecek."
@@ -5879,16 +6368,16 @@ msgid "End"
 msgstr "Bitiş"
 
 #: src/studio/dock.rs
-msgid "Let the planner choose where to start and end"
-msgstr "Başlangıç ve bitiş yerini planlayıcı seçsin"
-
-#: src/studio/dock.rs
 msgid "Set Start Point"
 msgstr "Başlangıcı Belirle"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
 msgstr "Bu nesnenin dikişe başlaması gereken yerde anahattı tıklayın (taşımak için işaretçiyi sürükleyin)"
+
+#: src/studio/dock.rs
+msgid "Clear Start Point"
+msgstr "Başlangıç noktasını temizle"
 
 #: src/studio/dock.rs
 msgid "Trim Before"
@@ -5899,16 +6388,28 @@ msgid "Cut before this object if a thread is running; turn off to let the planne
 msgstr "İplik geçiyorsa bu nesneden önce kes; planlayıcıya bırakmak için kapatın"
 
 #: src/studio/dock.rs
-msgid "As Planned"
-msgstr "Planlandığı Gibi"
-
-#: src/studio/dock.rs
 msgid "Set End Point"
 msgstr "Bitişi Belirle"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should finish (the thread goes on from there)"
 msgstr "Bu nesnenin bitmesi gereken yerde anahattı tıklayın (iplik oradan devam eder)"
+
+#: src/studio/dock.rs
+msgid "Clear End Point"
+msgstr "Bitiş noktasını temizle"
+
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Connection"
+msgstr "Bağlantı"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui/models.rs
+msgid "Automatic"
+msgstr "Otomatik"
+
+#: src/studio/dock.rs
+msgid "Let the planner choose the connection to the next object"
+msgstr "Sonraki nesneye bağlantıyı planlayıcı seçsin"
 
 #: src/studio/dock.rs
 msgid "Cut the thread after this object, even if the next one is close"
@@ -5960,8 +6461,8 @@ msgid "Remove overlaps"
 msgstr "Örtüşmeleri kaldır"
 
 #: src/studio/dock.rs
-msgid "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)"
-msgstr "Üstteki nesnelerin kaplayacağı alanları doldurma (0,5 mm örtüşme bırakır)"
+msgid "Don't fill areas that objects on top will cover (keeps {overlap} of overlap)"
+msgstr "Üstteki nesnelerin kaplayacağı alanları doldurma ({overlap} örtüşme bırakır)"
 
 #: src/studio/dock.rs
 msgid "Group threads"
@@ -6033,37 +6534,275 @@ msgstr "Bu iplikteki son nesne: iplik zaten burada bitiyor"
 msgid "None"
 msgstr "Yok"
 
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Automatic"
+#: src/studio/dock.rs
+msgid "Column"
+msgstr "Sütun"
+
+#: src/studio/dock.rs
+msgid "Border"
+msgstr "Kenar"
+
+#: src/studio/dock.rs
+msgctxt "satin"
+msgid "Columns"
+msgstr "Sütunlar"
+
+#: src/studio/dock.rs
+msgid "Strokes"
+msgstr "Darbeler"
+
+#: src/studio/dock.rs
+msgid "Overlapping"
+msgstr "Örtüşen"
+
+#: src/studio/dock.rs
+msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
+msgstr "Bu metin artık sunulmayan örtüşen darbelere ayarlı: sütunlara göre daha fazla ek yeri ve üst üste binen saten bırakır. Darbeler eski hâline getirir."
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
 msgstr "Otomatik"
 
 #: src/studio/dock.rs
-msgid "Pattern"
-msgstr "Desen"
+msgctxt "corners"
+msgid "Mitred"
+msgstr "Gönyeli"
 
 #: src/studio/dock.rs
-msgid "Back to a plain fill"
-msgstr "Düz dolguya dön"
+msgctxt "corners"
+msgid "Cut"
+msgstr "Kesik"
 
 #: src/studio/dock.rs
-msgid "Take the motif off (it stops sewing)"
-msgstr "Motifi kaldır (dikilmez olur)"
-
-#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
-msgid "Remove"
-msgstr "Kaldır"
+msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
+msgstr "Gönyeli: harfin her darbesi ayrı bir sütundur ve bir köşede buluşan iki darbe aralarındaki çizgide biter. Kesik: şekil, darbelerinin ayrıldığı yerlerde sütunlara kesilir; köşeler düzdür, bir darbe devam eder, diğeri ona dayanarak biter. Otomatik: köşe gönyenin temiz dikilemeyeceği kadar keskinse (V’nin ucu) ya da birleşim net okunamıyorsa kesik, değilse gönyeli. Varsayılan Kesik’tir."
 
 #: src/studio/dock.rs
-msgid "None. Draw a small line, select it with this shape, and choose Object › Use as Motif."
-msgstr "Yok. Küçük bir çizgi çizin, bu şekille birlikte seçin ve Nesne › Motif Olarak Kullan’ı seçin."
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Satenin kenara göre nerede durduğu: 0 tamamen dışarıda, 50 ortada, 100 tamamen içeride. Açık bir çizgide 100, çiziliş yönünün solundadır"
+
+#: src/studio/dock.rs
+msgid "S-stitch"
+msgstr "S dikişi"
+
+#: src/studio/dock.rs
+msgid "Zig-zag"
+msgstr "Zikzak"
+
+#: src/studio/dock.rs
+msgid "Curves"
+msgstr "Eğriler"
+
+#: src/studio/dock.rs
+msgid "Short stitches"
+msgstr "Kısa dikişler"
+
+#: src/studio/dock.rs
+msgid "Shortens every other stitch on the inside of tight curves"
+msgstr "Dar eğrilerin iç tarafında her iki dikişten birini kısaltır"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
+msgid "Stitches"
+msgstr "Dikişler"
+
+#: src/studio/dock.rs
+msgid "Even"
+msgstr "Eşit"
+
+#: src/studio/dock.rs
+msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
+msgstr "Sütun boyunca her adım gidiş ve dönüş dikişi arasında paylaşılır, böylece ikisi de aynı eğimde olur. Kapalı: bir dikiş dümdüz geçer, sonraki tüm adımı alır."
+
+#: src/studio/dock.rs
+msgid "Lean"
+msgstr "Eğim"
+
+#: src/studio/dock.rs
+msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
+msgstr "Dikişlerin sütuna diklikten ne kadar eğildiği. Birkaç derece, örme kumaşın sıraları arasına gömülmelerini önler; daha fazlası yaprak damarları gibi bir eğim gösterir."
+
+#: src/studio/dock.rs
+msgid "Auto split"
+msgstr "Otomatik bölme"
+
+#: src/studio/dock.rs
+msgid "Split stitches longer than this so wide columns don't snag"
+msgstr "Geniş sütunlar takılmasın diye bundan uzun dikişleri böl"
+
+#: src/studio/dock.rs
+msgid "Split length"
+msgstr "Bölme uzunluğu"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Center"
+msgstr "Orta"
+
+#: src/studio/dock.rs
+msgid "A run down the middle: anchors narrow columns"
+msgstr "Ortadan geçen düz dikiş: dar sütunları sabitler"
+
+#: src/studio/dock.rs
+msgid "Runs just inside both edges: crisp edges on wide columns"
+msgstr "İki kenarın hemen içinden geçen dikişler: geniş sütunlarda keskin kenarlar"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zikzak"
+
+#: src/studio/dock.rs
+msgid "Sparse zigzag: lifts and supports wide columns"
+msgstr "Seyrek zikzak: geniş sütunları kaldırır ve destekler"
+
+#: src/studio/dock.rs
+msgid "None under {width} on this fabric, center walk to {limit}, contour + zigzag above"
+msgstr "Bu kumaşta {width} altında yok, {limit}’ye kadar orta yürütme, üstünde kontur + zikzak"
+
+#: src/studio/dock.rs
+msgid "Edge walk"
+msgstr "Kenar yürütme"
+
+#: src/studio/dock.rs
+msgid "A run just inside the edge: keeps the edges from curling"
+msgstr "Kenarın hemen içinden geçen dikiş: kenarların kıvrılmasını önler"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Rows"
+msgstr "Sıralar"
+
+#: src/studio/dock.rs
+msgid "Sparse rows across the fill's: hold the cloth flat under it"
+msgstr "Dolgu sıralarını kesen seyrek sıralar: alttaki kumaşı düz tutar"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: an edge walk and rows"
+msgstr "Bu kumaşın gerektirdiği: kenar yürütme ve sıralar"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: rows"
+msgstr "Bu kumaşın gerektirdiği: sıralar"
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "İç pay"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "Alt dikişin kenardan ne kadar içeriden geçtiği; 0 kenarın üstüne koyar"
+
+#: src/studio/dock.rs
+msgid "Zigzag gap"
+msgstr "Zikzak aralığı"
+
+#: src/studio/dock.rs
+msgid "Row gap"
+msgstr "Sıra aralığı"
+
+#: src/studio/dock.rs
+msgid "Smaller gaps make the underlay denser without changing the top stitches"
+msgstr "Daha dar aralıklar üst dikişleri değiştirmeden altlığı sıklaştırır"
+
+#: src/studio/dock.rs
+msgid "Coverage"
+msgstr "Kaplama"
+
+#: src/studio/dock.rs
+msgid "Solid"
+msgstr "Dolu"
+
+#: src/studio/dock.rs
+msgctxt "coverage"
+msgid "Open"
+msgstr "Seyrek"
+
+#: src/studio/dock.rs
+msgid "Fill Style"
+msgstr "Dolgu Stili"
+
+#: src/studio/dock.rs
+msgid "Tatami"
+msgstr "Tatami"
+
+#: src/studio/dock.rs
+msgid "Natural"
+msgstr "Doğal"
+
+#: src/studio/dock.rs
+msgid "Fur"
+msgstr "Kürk"
+
+#: src/studio/dock.rs
+msgid "Thread Painting"
+msgstr "İplikle boyama"
+
+#: src/studio/dock.rs
+msgid "Hide fill settings"
+msgstr "Dolgu ayarlarını gizle"
+
+#: src/studio/dock.rs
+msgid "Show fill settings"
+msgstr "Dolgu ayarlarını göster"
+
+#: src/studio/dock.rs
+msgid "Stagger"
+msgstr "Kaydırma"
+
+#: src/studio/dock.rs
+msgid "Rows before the needle positions repeat"
+msgstr "İğne konumlarının tekrarına kadar geçen sıra sayısı"
+
+#: src/studio/dock.rs
+msgid "Randomness"
+msgstr "Rastgelelik"
+
+#: src/studio/dock.rs
+msgid "Vary stitch lengths within each row"
+msgstr "Her sıradaki dikiş uzunluklarını değiştir"
+
+#: src/studio/dock.rs
+msgid "Feather"
+msgstr "Püskül"
+
+#: src/studio/dock.rs
+msgid "Vary how far the row ends reach inside or outside the shape"
+msgstr "Sıra uçlarının şeklin içine veya dışına ne kadar uzanacağını ayarlayın"
+
+#: src/studio/dock.rs
+msgid "Edges"
+msgstr "Kenarlar"
+
+#: src/studio/dock.rs
+msgid "Both"
+msgstr "İkisi de"
+
+#: src/studio/dock.rs
+msgid "Start and end follow the fill direction"
+msgstr "Başlangıç ve bitiş dolgu yönünü izler"
+
+#: src/studio/dock.rs
+msgid "Inside"
+msgstr "İçeri"
+
+#: src/studio/dock.rs
+msgid "Outside"
+msgstr "Dışarı"
+
+#: src/studio/dock.rs
+msgid "Increase Size or Repeat spacing to at least {size} in both directions."
+msgstr "Boyutu veya tekrar aralığını iki yönde de en az {size} değerine çıkarın."
 
 #: src/studio/dock.rs
 msgid "How big the motif is (its longer side)"
 msgstr "Motifin büyüklüğü (uzun kenarı)"
 
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Layout"
+msgstr "Yerleşim"
+
 #: src/studio/dock.rs
-msgid "Tile"
-msgstr "Döşeme"
+msgid "Repeat spacing"
+msgstr "Tekrar aralığı"
 
 #: src/studio/dock.rs
 msgid "How far apart the copies are, across"
@@ -6074,16 +6813,8 @@ msgid "How far apart the rows of copies are"
 msgstr "Kopya sıralarının birbirinden uzaklığı"
 
 #: src/studio/dock.rs
-msgid "Fit"
-msgstr "Sığdır"
-
-#: src/studio/dock.rs
-msgid "Copies touching: the tile the motif's own size"
-msgstr "Kopyalar bitişik: döşeme motifin kendi boyutunda"
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Layout"
-msgstr "Yerleşim"
+msgid "Fit spacing to motif"
+msgstr "Aralığı motife uydur"
 
 #: src/studio/export_all.rs src/studio/file_dialog.rs
 msgid "Couldn't export {file}: {error}"
@@ -6207,7 +6938,7 @@ msgstr "{font} indirilemedi"
 msgid "This lettering is set in {font}, which ZigZag couldn't download ({why}). It's shown, and would sew, in a stand-in font until {font} is here."
 msgstr "Bu yazı {font} ile dizilmiş ve ZigZag bu yazı tipini indiremedi ({why}). {font} gelene kadar yerine geçen bir yazı tipiyle gösterilir ve öyle dikilir."
 
-#: src/studio/fonts.rs src/studio/sew.rs src/studio/update.rs
+#: src/studio/fonts.rs src/studio/sew.rs src/studio/trace_ui/models.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect/firmware.rs
 msgid "Try Again"
 msgstr "Yeniden Dene"
 
@@ -6271,7 +7002,11 @@ msgstr "%{n} büyüt"
 msgid "Widen"
 msgstr "Genişlet"
 
-#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+#: src/studio/issue_spot.rs src/studio/patterns.rs src/studio/wlan.rs
+msgid "Remove"
+msgstr "Kaldır"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
 msgid "Connect"
 msgstr "Bağla"
 
@@ -6344,8 +7079,8 @@ msgid "Couldn't {operation}: {error}"
 msgstr "İşlem yapılamadı ({operation}): {error}"
 
 #: src/studio/layout.rs
-msgid "Offset by {distance} mm (the new shape is behind)."
-msgstr "{distance} mm kaydırıldı (yeni şekil arkada)."
+msgid "Offset by {distance} (the new shape is behind)."
+msgstr "{distance} kaydırıldı (yeni şekil arkada)."
 
 #: src/studio/layout.rs
 msgid "Couldn't offset: {error}"
@@ -6452,10 +7187,6 @@ msgid "Radius"
 msgstr "Yarıçap"
 
 #: src/studio/layout.rs
-msgid "Round"
-msgstr "Yuvarlak"
-
-#: src/studio/layout.rs
 msgid "Inverted"
 msgstr "Ters"
 
@@ -6523,7 +7254,7 @@ msgstr "Döndür"
 msgid "Rotation angle"
 msgstr "Döndürme açısı"
 
-#: src/studio/layout.rs
+#: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "Uygula"
 
@@ -6595,10 +7326,6 @@ msgstr "Kalın"
 msgid "Italic"
 msgstr "İtalik"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Thread color"
-msgstr "İplik rengi"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "Yükseklik"
@@ -6636,12 +7363,16 @@ msgid "How far apart letters may be and still be joined"
 msgstr "Harflerin bağlanabileceği en büyük aralık"
 
 #: src/studio/lettering.rs
-msgid "By Letter"
-msgstr "Harf Harf"
+msgid "Convert"
+msgstr "Dönüştür"
 
 #: src/studio/lettering.rs
-msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
-msgstr "Her harfi ayrı bir şekil yapar; dikiş yönünü üzerindeki sarı çizgiyle ayarlarsınız. Sonrasında yazı yeniden yazılamaz; Geri Al metni geri getirir."
+msgid "Separate Letters"
+msgstr "Harfleri ayır"
+
+#: src/studio/lettering.rs
+msgid "Convert text to separate shapes to adjust stitch directions. Use Undo or Type › Convert to Text to edit the words again. Changes to individual outlines won't carry over."
+msgstr "Her harfin dikiş yönünü ayarlamak için metni şekillere dönüştürün. Metni yeniden düzenlemek için Geri Al veya Yazı › Metne Dönüştür komutunu kullanın. Ayrı kontur değişiklikleri kaybolur."
 
 #: src/studio/lettering.rs
 msgid "Kern"
@@ -6900,7 +7631,7 @@ msgstr "Bu kopyada henüz yüklenmemiş değişiklikler var: buluta koymak için
 msgid "This Computer"
 msgstr "Bu Bilgisayar"
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/wlan.rs
 msgid "Cloud Designs"
 msgstr "Buluttaki Tasarımlar"
 
@@ -6916,7 +7647,7 @@ msgstr "Tasarımlarınızı bulutta saklayın"
 msgid "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it."
 msgstr "zigzag.diy hesabıyla ücretsiz: tasarımlarınız için {size}, oturum açtığınız her bilgisayarda açmak için."
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/settings.rs
 msgid "Sign In…"
 msgstr "Oturum Aç…"
 
@@ -7080,7 +7811,7 @@ msgstr "paylaşılan tasarım"
 msgid "This build has no Bluetooth. Rebuild with --features gui,ble."
 msgstr "Bu derlemede Bluetooth yok. --features gui,ble ile yeniden derleyin."
 
-#: src/studio/machine.rs
+#: src/studio/machine.rs src/studio/wlan/connect/transfer.rs
 msgid "Not connected to the machine."
 msgstr "Makineye bağlı değil."
 
@@ -7131,16 +7862,16 @@ msgid "Other"
 msgstr "Diğer"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length} mm"
-msgstr "{length} mm altında dikiş yok"
+msgid "no stitch under {length}"
+msgstr "{length} altında dikiş yok"
 
 #: src/studio/machines.rs
 msgid "no locks"
 msgstr "sabitleme yok"
 
 #: src/studio/machines.rs
-msgid "{count} × {length} mm locks"
-msgstr "{count} × {length} mm sabitleme"
+msgid "{count} × {length} locks"
+msgstr "{count} × {length} sabitleme"
 
 #: src/studio/machines.rs
 msgid "triangle locks"
@@ -7170,7 +7901,7 @@ msgstr "Tasarım yaptığınız makine: kasnakları, okuduğu dosya ve dikişler
 msgid "Any machine"
 msgstr "Herhangi bir makine"
 
-#: src/studio/machines.rs src/studio/wlan.rs
+#: src/studio/machines.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine Settings…"
 msgstr "Makine Ayarları…"
 
@@ -7226,7 +7957,7 @@ msgstr "Çalışmıyor"
 msgid "Running"
 msgstr "Çalışıyor"
 
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Connected"
 msgstr "Bağlı"
 
@@ -7250,7 +7981,7 @@ msgstr "Stüdyo --no-mcp ile başlatıldı. Ajanların tuvalde çalışabilmesi 
 msgid "Agents can still work headless, on a document no one sees: zigzag-studio --mcp-stdio."
 msgstr "Ajanlar yine de arayüzsüz, kimsenin görmediği bir belgede çalışabilir: zigzag-studio --mcp-stdio."
 
-#: src/studio/mcp_chip.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/wlan.rs
 msgid "Address"
 msgstr "Adres"
 
@@ -7460,7 +8191,7 @@ msgstr "Basitleştir"
 msgid "Fewer points"
 msgstr "Daha az nokta"
 
-#: src/studio/path_tools.rs
+#: src/studio/path_tools.rs src/studio/trace_ui/controls.rs
 msgid "Left for fewer points, right to keep closer to the original"
 msgstr "Daha az nokta için sola, asıla daha yakın kalmak için sağa"
 
@@ -7529,6 +8260,106 @@ msgstr "Üst üste binen noktalar ve düz çizgilerin ortasındaki noktalar"
 #: src/studio/path_tools.rs
 msgid "Couldn't clean up: {error}"
 msgstr "Temizlenemedi: {error}"
+
+#: src/studio/patterns.rs
+msgid "My patterns"
+msgstr "Desenlerim"
+
+#: src/studio/patterns.rs
+msgid "All"
+msgstr "Tümü"
+
+#: src/studio/patterns.rs
+msgid "Pattern"
+msgstr "Desen"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler drawing at least {size} across."
+msgstr "En az {size} boyutunda daha basit bir çizim seçin."
+
+#: src/studio/patterns.rs src/studio/personalise.rs src/studio/settings.rs
+msgid "Choose…"
+msgstr "Seç…"
+
+#: src/studio/patterns.rs
+msgid "Edit Pattern"
+msgstr "Deseni düzenle"
+
+#: src/studio/patterns.rs
+msgid "Back to a plain fill"
+msgstr "Düz dolguya dön"
+
+#: src/studio/patterns.rs
+msgid "Mode"
+msgstr "Mod"
+
+#: src/studio/patterns.rs
+msgid "Motif"
+msgstr "Motif"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler SVG with visible lines or shapes."
+msgstr "Görünür çizgi veya şekiller içeren daha basit bir SVG seçin."
+
+#: src/studio/patterns.rs
+msgid "Click to add points. Drag to move them."
+msgstr "Nokta eklemek için tıklayın. Taşımak için sürükleyin."
+
+#: src/studio/patterns.rs
+msgid "Drag points to adjust the imported outlines."
+msgstr "İçe aktarılan konturları ayarlamak için noktaları sürükleyin."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit every use of this pattern in the design."
+msgstr "Tasarımda bu desenin kullanıldığı her yeri düzenlemek için noktaları sürükleyin."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit a copy. The original stays in the gallery."
+msgstr "Kopyayı düzenlemek için noktaları sürükleyin. Aslı galeride kalır."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit. The drawing on the canvas stays as it is."
+msgstr "Düzenlemek için noktaları sürükleyin. Tuvaldeki çizim değişmez."
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "Klasör"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG içe aktar…"
+
+#: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "Tuvalde düzenle"
+
+#: src/studio/patterns.rs
+msgid "Opens a new tab. Save there to update the pattern in this design."
+msgstr "Yeni bir sekme açar. Bu tasarımdaki deseni güncellemek için o sekmede kaydedin."
+
+#: src/studio/patterns.rs
+msgid "Remove from gallery"
+msgstr "Galeriden kaldır"
+
+#: src/studio/patterns.rs
+msgid "Keep the stitches on each shape."
+msgstr "Her şeklin dikişlerini koru."
+
+#: src/studio/patterns.rs
+msgid "Save and Apply"
+msgstr "Kaydet ve uygula"
+
+#: src/studio/patterns.rs
+msgid "Pattern saved. Select a shape and choose Pattern Fill."
+msgstr "Desen kaydedildi. Bir şekil seçip Desen dolgusu seçeneğine tıklayın."
+
+#: src/studio/patterns.rs
+msgid "The original pattern changed. Use Save As to keep this drawing."
+msgstr "Özgün desen değişti. Bu çizimi korumak için Farklı Kaydet’i kullanın."
+
+#: src/studio/patterns.rs
+msgid "Pattern updated in {design}."
+msgstr "{design} içindeki desen güncellendi."
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -7611,14 +8442,6 @@ msgstr "Her biri için föy"
 #: src/studio/personalise.rs
 msgid "A production worksheet (HTML) beside each file, with the name as its title"
 msgstr "Her dosyanın yanında, başlığı ad olan bir üretim föyü (HTML)"
-
-#: src/studio/personalise.rs
-msgid "Folder"
-msgstr "Klasör"
-
-#: src/studio/personalise.rs src/studio/settings.rs
-msgid "Choose…"
-msgstr "Seç…"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7810,6 +8633,134 @@ msgstr "Bir referans görüntüsü zaten içe aktarılıyor. Tamamlanmasını be
 msgid "Reference image added and locked. Right-click it in Layers to unlock it or change its opacity."
 msgstr "Referans görüntüsü eklendi ve kilitlendi. Kilidini açmak veya opaklığını değiştirmek için Katmanlar’da sağ tıklayın."
 
+#: src/studio/rehearse/live.rs
+msgid "Wi-Fi (experimental)"
+msgstr "Wi-Fi (deneysel)"
+
+#: src/studio/rehearse/live.rs src/studio/shortcuts.rs
+msgid "Search"
+msgstr "Ara"
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/transfer.rs
+msgid "Copy diagnostics"
+msgstr "Tanılama bilgilerini kopyala"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect.rs
+msgid "Not connected"
+msgstr "Bağlı değil"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Sending…"
+msgstr "Gönderiliyor…"
+
+#: src/studio/rehearse/live.rs src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/setup.rs
+msgid "Connecting…"
+msgstr "Bağlanıyor…"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Looking on this network"
+msgstr "Bu ağda aranıyor"
+
+#: src/studio/rehearse/live.rs
+msgid "Transfer verified"
+msgstr "Aktarım doğrulandı"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Not found on this network"
+msgstr "Bu ağda bulunamadı"
+
+#: src/studio/rehearse/live.rs
+msgid "Select"
+msgstr "Seç"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
+msgid "Firmware"
+msgstr "Bellenim"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Hoop on the machine"
+msgstr "Kasnak makinede"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Stitches sewn"
+msgstr "Dikilen dikiş"
+
+#: src/studio/rehearse/live.rs
+msgid "The machine already has a design. Nothing was sent."
+msgstr "Makinede zaten bir desen var. Hiçbir şey gönderilmedi."
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs
+msgid "The machine is not ready."
+msgstr "Makine hazır değil."
+
+#: src/studio/rehearse/live.rs
+msgid "Send this experimental ZHS file to the machine? Check the design before sewing."
+msgstr "Bu deneysel ZHS dosyası makineye gönderilsin mi? Nakışa başlamadan önce deseni kontrol edin."
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect/setup.rs
+msgid "Back"
+msgstr "Geri"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs
+msgid "Choose a hoop for this machine."
+msgstr "Bu makine için bir kasnak seçin."
+
+#: src/studio/rehearse.rs
+msgid "Simulation only. Nothing is sent to your machine."
+msgstr "Bu yalnızca bir simülasyondur. Makinenize hiçbir şey gönderilmez."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Trial run…"
+msgstr "Deneme çalışması…"
+
+#: src/studio/rehearse.rs
+msgid "Simulation"
+msgstr "Simülasyon"
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "There's nothing to sew yet."
+msgstr "Henüz dikilecek bir şey yok."
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Too big for the hoop."
+msgstr "Kasnak için çok büyük."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "Bir kısmı kasnağın dışında: içeri taşıyın ya da Ortalanmış’ı seçin."
+
+#: src/studio/rehearse.rs src/studio/remote.rs src/studio/sew.rs
+msgid "Disconnect"
+msgstr "Bağlantıyı Kes"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Connect to a Simulated Machine"
+msgstr "Benzetilmiş Makineye Bağlan"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Thread {k} of {total}"
+msgstr "İplik {k} / {total}"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "The needle goes around the outline without sewing, to check where it lands."
+msgstr "İğne, nereye denk geldiğini kontrol etmek için dikmeden anahattın çevresinde dolaşır."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Drag the bar to move the needle, then Resume."
+msgstr "İğneyi taşımak için çubuğu sürükleyin, sonra Sürdür."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Resume"
+msgstr "Sürdür"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Sew Again"
+msgstr "Yeniden Dik"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Başlat"
+
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
 msgstr "Yapay zekâ özellikleri kapalıyken kapalı"
@@ -7817,10 +8768,6 @@ msgstr "Yapay zekâ özellikleri kapalıyken kapalı"
 #: src/studio/remote.rs
 msgid "Sign in under Account to let agents in"
 msgstr "Ajanları içeri almak için Hesap bölümünden giriş yapın"
-
-#: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
-msgid "Connecting…"
-msgstr "Bağlanıyor…"
 
 #: src/studio/remote.rs
 msgid "Can't reach zigzag.diy ({error}). Trying again."
@@ -7837,10 +8784,6 @@ msgstr "Bağlı, bir ajan bekleniyor"
 #: src/studio/remote.rs src/studio/settings.rs
 msgid "Agents Elsewhere"
 msgstr "Uzaktaki ajanlar"
-
-#: src/studio/remote.rs src/studio/sew.rs
-msgid "Disconnect"
-msgstr "Bağlantıyı Kes"
 
 #: src/studio/review.rs
 msgid "Annotate"
@@ -8016,6 +8959,34 @@ msgstr "Kopya (dönüştürülmüş bir kopya oluştur)"
 msgid "Preview"
 msgstr "Önizleme"
 
+#: src/studio/rulers.rs
+msgid "Unlock guides in View to create a guide"
+msgstr "Kılavuz oluşturmak için Görüntü menüsünden kılavuzların kilidini açın"
+
+#: src/studio/rulers.rs
+msgid "Drag onto the canvas to create a guide"
+msgstr "Kılavuz oluşturmak için tuvale sürükleyin"
+
+#: src/studio/rulers.rs
+msgid "Drag to move · Shift-drag to rotate · Double-click for guide settings"
+msgstr "Taşımak için sürükleyin · Döndürmek için Shift ile sürükleyin · Ayarlar için çift tıklayın"
+
+#: src/studio/rulers.rs
+msgid "Guide Settings"
+msgstr "Kılavuz ayarları"
+
+#: src/studio/rulers.rs
+msgid "Origin X"
+msgstr "Başlangıç X"
+
+#: src/studio/rulers.rs
+msgid "Origin Y"
+msgstr "Başlangıç Y"
+
+#: src/studio/rulers.rs
+msgid "Delete Guide"
+msgstr "Kılavuzu sil"
+
 #: src/studio/satin_guides.rs
 msgid "No room for another line here. Drag across the satin to set a direction."
 msgstr "Burada başka bir çizgi için yer yok. Yön belirlemek için satenin üzerinden enine sürükleyin."
@@ -8096,7 +9067,7 @@ msgstr "Makine adı"
 msgid "Rename {name}"
 msgstr "Yeniden adlandır: {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "Bitti"
 
@@ -8165,6 +9136,10 @@ msgid "Settings"
 msgstr "Ayarlar"
 
 #: src/studio/settings.rs
+msgid "Signed in as"
+msgstr "Oturum açan:"
+
+#: src/studio/settings.rs
 msgid "Your Machines"
 msgstr "Makineleriniz"
 
@@ -8221,12 +9196,44 @@ msgid "By file"
 msgstr "Dosyayla"
 
 #: src/studio/settings.rs
-msgid "Connection"
-msgstr "Bağlantı"
-
-#: src/studio/settings.rs
 msgid "How a design gets to this machine. One ZigZag connects to has Send in the toolbar and the File menu; the rest take an exported file."
 msgstr "Tasarımın bu makineye nasıl ulaştığı. ZigZag’ın bağlandığı bir makinede araç çubuğunda ve Dosya menüsünde Gönder bulunur; diğerleri dışa aktarılmış bir dosya alır."
+
+#: src/studio/settings.rs
+msgid "Min stitch"
+msgstr "En kısa dikiş"
+
+#: src/studio/settings.rs
+msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
+msgstr "Kısa dikişleri atlayan makineler için, bundan kısa dikiş olmaz. Bundan daha sık dolgu sıraları ikide bir dikilir, sonra aradaki sıralar dikilir; diğer kısa dikişler komşularıyla birleştirilir."
+
+#: src/studio/settings.rs
+msgid "The Skitch uses its own lock stitches."
+msgstr "Skitch kendi sabitleme dikişlerini kullanır."
+
+#: src/studio/settings.rs
+msgid "On export, ZigZag adds short stitches to secure the thread at the start of each run and before each cut. Connected objects can share a run. Choose None to omit these stitches."
+msgstr "ZigZag, dışa aktarırken her dikiş dizisinin başına ve her kesimden önce ipliği sabitlemek için kısa dikişler ekler. Bağlı nesneler aynı dizide yer alabilir. Bu dikişleri atlamak için “Yok” seçeneğini belirleyin."
+
+#: src/studio/settings.rs
+msgid "Tie-ins & tie-offs"
+msgstr "İplik sabitleme"
+
+#: src/studio/settings.rs
+msgid "How long each lock stitch is (never shorter than the shortest stitch)"
+msgstr "Her sabitleme dikişinin uzunluğu (hiçbir zaman en kısa dikişten kısa değil)"
+
+#: src/studio/settings.rs
+msgid "Lock stitch length"
+msgstr "Sabitleme dikişi uzunluğu"
+
+#: src/studio/settings.rs
+msgid "How many lock stitches: twos back and forth, threes round a triangle"
+msgstr "Kaç sabitleme dikişi: ikişerli ileri geri, üçerli üçgen şeklinde"
+
+#: src/studio/settings.rs
+msgid "Lock stitches"
+msgstr "Sabitleme dikişleri"
 
 #: src/studio/settings.rs
 msgid "Hoops"
@@ -8263,38 +9270,6 @@ msgstr "Yeni kasnak yüksekliği"
 #: src/studio/settings.rs
 msgid "Add Hoop"
 msgstr "Kasnak Ekle"
-
-#: src/studio/settings.rs
-msgid "Min stitch"
-msgstr "En kısa dikiş"
-
-#: src/studio/settings.rs
-msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
-msgstr "Kısa dikişleri atlayan makineler için, bundan kısa dikiş olmaz. Bundan daha sık dolgu sıraları ikide bir dikilir, sonra aradaki sıralar dikilir; diğer kısa dikişler komşularıyla birleştirilir."
-
-#: src/studio/settings.rs
-msgid "Locks"
-msgstr "Sabitleme"
-
-#: src/studio/settings.rs
-msgid "The small stitches that hold the thread where sewing starts and before each cut, in the files you export. (The Skitch has locks of its own.)"
-msgstr "Dışa aktardığınız dosyalarda, ipliği dikişin başladığı yerde ve her kesmeden önce tutan küçük dikişler. (Skitch’in kendi sabitleme dikişleri vardır.)"
-
-#: src/studio/settings.rs
-msgid "How long each lock stitch is (never shorter than the shortest stitch)"
-msgstr "Her sabitleme dikişinin uzunluğu (hiçbir zaman en kısa dikişten kısa değil)"
-
-#: src/studio/settings.rs
-msgid "Lock stitch length"
-msgstr "Sabitleme dikişi uzunluğu"
-
-#: src/studio/settings.rs
-msgid "How many lock stitches: twos back and forth, threes round a triangle"
-msgstr "Kaç sabitleme dikişi: ikişerli ileri geri, üçerli üçgen şeklinde"
-
-#: src/studio/settings.rs
-msgid "Lock stitches"
-msgstr "Sabitleme dikişleri"
 
 #: src/studio/settings.rs src/studio/wlan.rs
 msgid "Connections"
@@ -8526,7 +9501,7 @@ msgstr "İstemi ajanın yaptığıyla birlikte sakla"
 msgid "Saved in the design with each object the agent adds, so it can look back at what was asked for. Shared files carry them too."
 msgstr "Ajanın eklediği her nesneyle birlikte tasarıma kaydedilir, böylece ne istendiğine geri bakabilir. Paylaşılan dosyalar da bunları taşır."
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/wlan/connect/transfer.rs
 msgid "History"
 msgstr "Geçmiş"
 
@@ -8574,7 +9549,7 @@ msgstr "Bu bilgisayardaki Claude Code, Claude Desktop, Codex ve diğer ajanlar i
 msgid "Port"
 msgstr "Bağlantı noktası"
 
-#: src/studio/settings.rs src/studio/share.rs
+#: src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Status"
 msgstr "Durum"
 
@@ -8648,20 +9623,16 @@ msgid "Not paired"
 msgstr "Eşlenmedi"
 
 #: src/studio/sew.rs
-msgid "Not connected"
-msgstr "Bağlı değil"
+msgid "Skitch Menu"
+msgstr "Skitch Menüsü"
+
+#: src/studio/sew.rs src/studio/share.rs
+msgid "More"
+msgstr "Diğer"
 
 #: src/studio/sew.rs
 msgid "Minimize: it carries on, and the status bar shows how it's doing"
 msgstr "Küçült: devam eder, durum çubuğu ne durumda olduğunu gösterir"
-
-#: src/studio/sew.rs
-msgid "Skitch Menu"
-msgstr "Skitch Menüsü"
-
-#: src/studio/sew.rs
-msgid "Connect to a Simulated Machine"
-msgstr "Benzetilmiş Makineye Bağlan"
 
 #: src/studio/sew.rs
 msgid "Try it without a Skitch: the simulated one does each step on the machine by itself"
@@ -8710,6 +9681,18 @@ msgstr "{done} / {total} dikiş"
 #: src/studio/sew.rs
 msgid "{time} left"
 msgstr "{time} kaldı"
+
+#: src/studio/sew.rs
+msgid "Threaded with {thread}"
+msgstr "{thread} takılı"
+
+#: src/studio/sew.rs
+msgid "Threaded with the first color"
+msgstr "İlk renk takılı"
+
+#: src/studio/sew.rs src/studio/wlan/connect/setup.rs
+msgid "Use ZigZag Connect"
+msgstr "ZigZag Connect kullan"
 
 #: src/studio/sew.rs
 msgid "Pair the Skitch with this computer"
@@ -8779,25 +9762,9 @@ msgstr "Skitch’inize bağlanın"
 msgid "Turn the machine on."
 msgstr "Makineyi açın."
 
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "Henüz dikilecek bir şey yok."
-
-#: src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "Too big for this machine: it sews up to {size}."
 msgstr "Bu makine için çok büyük: en fazla {size} diker."
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "Kasnak için çok büyük."
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "Bir kısmı kasnağın dışında: içeri taşıyın ya da Ortalanmış’ı seçin."
-
-#: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
-msgid "Sending…"
-msgstr "Gönderiliyor…"
 
 #: src/studio/sew.rs
 msgid "Send the design"
@@ -8828,16 +9795,8 @@ msgid "Send Design"
 msgstr "Tasarımı Gönder"
 
 #: src/studio/sew.rs
-msgid "Thread {k} of {total}"
-msgstr "İplik {k} / {total}"
-
-#: src/studio/sew.rs
 msgid "Do a trial run"
 msgstr "Deneme çalışması yapın"
-
-#: src/studio/sew.rs
-msgid "The needle goes around the outline without sewing, to check where it lands."
-msgstr "İğne, nereye denk geldiğini kontrol etmek için dikmeden anahattın çevresinde dolaşır."
 
 #: src/studio/sew.rs
 msgid "Press Accept on the machine"
@@ -8846,10 +9805,6 @@ msgstr "Makinede Kabul’e basın"
 #: src/studio/sew.rs
 msgid "To start the trial run."
 msgstr "Deneme çalışmasını başlatmak için."
-
-#: src/studio/sew.rs
-msgid "Trial run…"
-msgstr "Deneme çalışması…"
 
 #: src/studio/sew.rs
 msgid "Check the needle clears the frame's magnets, seams and the brim."
@@ -8888,10 +9843,6 @@ msgid "Thread this one, needle too."
 msgstr "Bunu takın, iğneye de."
 
 #: src/studio/sew.rs
-msgid "Next: {thread}"
-msgstr "Sonraki: {thread}"
-
-#: src/studio/sew.rs
 msgid "Clear the problem on the machine."
 msgstr "Makinedeki sorunu giderin."
 
@@ -8904,26 +9855,14 @@ msgid "Press Accept on the machine."
 msgstr "Makinede Kabul’e basın."
 
 #: src/studio/sew.rs
-msgid "Drag the bar to move the needle, then Resume."
-msgstr "İğneyi taşımak için çubuğu sürükleyin, sonra Sürdür."
-
-#: src/studio/sew.rs
 msgid "Moved back {n} stitch ({why})."
 msgid_plural "Moved back {n} stitches ({why})."
 msgstr[0] "{n} dikiş geri gidildi ({why})."
 msgstr[1] "{n} dikiş geri gidildi ({why})."
 
 #: src/studio/sew.rs
-msgid "Resume"
-msgstr "Sürdür"
-
-#: src/studio/sew.rs
-msgid "Sew Again"
-msgstr "Yeniden Dik"
-
-#: src/studio/sew.rs
-msgid "Start"
-msgstr "Başlat"
+msgid "Next: {thread}"
+msgstr "Sonraki: {thread}"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -8932,6 +9871,10 @@ msgstr "Makineyi hazırlar: sonra makinede Başlat’a basın"
 #: src/studio/sew.rs
 msgid "Pause with the Start/Stop button on the Skitch: it can't be paused over Bluetooth."
 msgstr "Skitch’teki Başlat/Durdur düğmesiyle duraklatın: Bluetooth üzerinden duraklatılamaz."
+
+#: src/studio/sew.rs
+msgid "End Job"
+msgstr "İşi Bitir"
 
 #: src/studio/sew.rs
 msgid "End the job: the design comes off the machine"
@@ -8948,10 +9891,6 @@ msgstr "Bu iş bitirilsin mi?"
 #: src/studio/sew.rs
 msgid "The design comes off the machine. Send it again to start over."
 msgstr "Tasarım makineden kaldırılır. Baştan başlamak için yeniden gönderin."
-
-#: src/studio/sew.rs
-msgid "End Job"
-msgstr "İşi Bitir"
 
 #: src/studio/sew.rs
 msgid "Trial Run"
@@ -9002,24 +9941,12 @@ msgid "Threads to have ready"
 msgstr "Hazır tutulacak iplikler"
 
 #: src/studio/sew.rs
-msgid "Threaded with {thread}"
-msgstr "{thread} takılı"
-
-#: src/studio/sew.rs
-msgid "Threaded with the first color"
-msgstr "İlk renk takılı"
-
-#: src/studio/sew.rs
 msgid "Bobbin wound and in"
 msgstr "Masura sarılı ve takılı"
 
 #: src/studio/sew.rs
 msgid "Fabric hooped smooth and tight"
 msgstr "Kumaş kasnağa düz ve gergin takılı"
-
-#: src/studio/sew.rs
-msgid "Hoop on the machine"
-msgstr "Kasnak makinede"
 
 #: src/studio/sew.rs
 msgid "Needle up"
@@ -9030,28 +9957,20 @@ msgid "Before you sew"
 msgstr "Dikmeden önce"
 
 #: src/studio/sew.rs
-msgid "Machine details"
-msgstr "Makine ayrıntıları"
-
-#: src/studio/sew.rs
 msgid "Serial"
 msgstr "Seri no"
-
-#: src/studio/sew.rs
-msgid "Firmware"
-msgstr "Bellenim"
 
 #: src/studio/sew.rs
 msgid "Sewing area"
 msgstr "Dikiş alanı"
 
 #: src/studio/sew.rs
-msgid "Stitches sewn"
-msgstr "Dikilen dikiş"
-
-#: src/studio/sew.rs
 msgid "Since service"
 msgstr "Bakımdan beri"
+
+#: src/studio/sew.rs
+msgid "Machine details"
+msgstr "Makine ayrıntıları"
 
 #: src/studio/sew.rs
 msgid "Change thread: {thread}"
@@ -9149,7 +10068,7 @@ msgstr "Tut"
 msgid "The design's page"
 msgstr "Tasarımın sayfası"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/wlan.rs
 msgid "Saving…"
 msgstr "Kaydediliyor…"
 
@@ -9169,7 +10088,7 @@ msgstr "Yukarıdaki ayarlarla zigzag.diy’ye koy ve adresini kopyala"
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "Paylaşan: {by}. Değiştirmek için Ayarlar › Hesap’ta o hesapla oturum açın."
 
-#: src/studio/share.rs src/studio/teach.rs
+#: src/studio/share.rs src/studio/teach.rs src/studio/wlan/connect/firmware.rs
 msgid "Update"
 msgstr "Güncelle"
 
@@ -9262,10 +10181,6 @@ msgid "Share"
 msgstr "Paylaş"
 
 #: src/studio/share.rs
-msgid "More"
-msgstr "Diğer"
-
-#: src/studio/share.rs
 msgid "Anyone"
 msgstr "Herkes"
 
@@ -9342,10 +10257,6 @@ msgid "Menu Commands"
 msgstr "Menü komutları"
 
 #: src/studio/shortcuts.rs
-msgid "Search"
-msgstr "Ara"
-
-#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "Bir komutun adı ya da tuşları"
 
@@ -9405,7 +10316,7 @@ msgstr "Kalacak iplikler"
 msgid "all {total}"
 msgstr "tümü ({total})"
 
-#: src/studio/simplify.rs
+#: src/studio/simplify.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Details"
 msgstr "Ayrıntılar"
 
@@ -9678,6 +10589,14 @@ msgid "Leave this object's stitches (Esc)"
 msgstr "Bu nesnenin dikişlerinden çık (Esc)"
 
 #: src/studio/stitch_edit.rs
+msgid "Leave needle points and edit the satin joins"
+msgstr "İğne noktalarından çıkıp saten birleşimlerini düzenle"
+
+#: src/studio/stitch_edit.rs
+msgid "Manual stitch edits are active. Undo them or use Discard Edits to return to automatic satin."
+msgstr "Dikişler elle düzenlendi. Otomatik satene dönmek için değişiklikleri geri alın veya “Düzenlemeleri At”ı seçin."
+
+#: src/studio/stitch_edit.rs
 msgid "+ add · − remove · right-click for more"
 msgstr "+ ekle · − çıkar · daha fazlası için sağ tık"
 
@@ -9743,14 +10662,10 @@ msgid "Sent with it: about this computer"
 msgstr "Birlikte gönderilen: bu bilgisayar hakkında"
 
 #: src/studio/swatches.rs
-msgid "Stitch length"
-msgstr "Dikiş uzunluğu"
-
-#: src/studio/swatches.rs
 msgid "Pull compensation"
 msgstr "Çekme telafisi"
 
-#: src/studio/swatches.rs
+#: src/studio/swatches.rs src/studio/trace_ui/controls.rs
 msgid "Satin width"
 msgstr "Saten genişliği"
 
@@ -10491,9 +11406,201 @@ msgid_plural "Matched {n} objects to {name}."
 msgstr[0] "{n} nesne {name} paletiyle eşlendi."
 msgstr[1] "{n} nesne {name} paletiyle eşlendi."
 
-#: src/studio/trace_ui.rs
+#: src/studio/trace_ui/controls.rs
+msgid "Photo"
+msgstr "Fotoğraf"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Line Drawing"
+msgstr "Çizgi çizim"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Sew thin lines as lines"
+msgstr "İnce çizgileri çizgi olarak dik"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Order for sewing"
+msgstr "İşleme sırasına koy"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
+msgstr "Önce alanlar, sonra dış hatlar, en son kenar; her iplik tek seferde ve parçaları tek nesne: daha az iplik değişimi ve kesme. Kapalı: çizilen her parça ayrı bir nesne, çizim sırasıyla: en fazla ayrıntı, daha çok değişim ve kesme."
+
+#: src/studio/trace_ui/controls.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Fotoğraf boyunca sıralar halinde tek iplik: koyu yerlerde geniş, açık yerlerde tek çizgi. Boyutunu veya bu ayarları Dikiş panelinde değiştirin, yeniden işlenir."
+
+#: src/studio/trace_ui/controls.rs
+msgid "No separate background found. The whole picture is kept."
+msgstr "Ayrı bir arka plan bulunamadı. Resmin tamamı korunur."
+
+#: src/studio/trace_ui/controls.rs
+msgid "Mask"
+msgstr "Maske"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Clean up"
+msgstr "Temizle"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Strength"
+msgstr "Güç"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Fill gaps"
+msgstr "Boşlukları doldur"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Keep detached parts"
+msgstr "Ayrık parçaları tut"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest"
+msgstr "En küçük"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest part"
+msgstr "En küçük parça"
+
+#: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+msgid "Threshold"
+msgstr "Eşik"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Colors"
+msgstr "Renkler"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Ignore specks"
+msgstr "Lekeleri yoksay"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "En fazla"
+
+#: src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Hue"
+msgstr "Ton"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Saturation"
+msgstr "Doygunluk"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Brightness"
+msgstr "Parlaklık"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Edit image"
+msgstr "Görseli düzenle"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Method"
+msgstr "Yöntem"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Advanced"
+msgstr "Gelişmiş"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur"
+msgstr "Bulanıklık"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the picture is blurred first: less finds finer lines. (Pixels in a picture 600 pixels across.)"
+msgstr "Resmin önce ne kadar bulanıklaştırıldığı: az olması daha ince çizgiler bulur. (600 piksel genişliğindeki bir resimde piksel.)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur ratio"
+msgstr "Bulanıklık oranı"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How many times as much the second blur is: more makes wider lines."
+msgstr "İkinci bulanıklığın kaç kat fazla olduğu: fazlası daha geniş çizgiler verir."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much darker an edge's side must be to be drawn: less draws fainter edges."
+msgstr "Bir kenarın tarafının çizilmesi için ne kadar koyu olması gerektiği: az olması daha soluk kenarları çizer."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How dark a part must come out to be drawn: less fills in more."
+msgstr "Bir kısmın çizilmesi için ne kadar koyu çıkması gerektiği: az olması daha çok doldurur."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong an edge must be to start a line: less draws fainter edges."
+msgstr "Bir kenarın çizgi başlatması için ne kadar güçlü olması gerektiği: az olması daha soluk kenarları çizer."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sharpness"
+msgstr "Keskinlik"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the edges are sharpened: more makes bolder lines."
+msgstr "Kenarların ne kadar keskinleştirildiği: fazlası daha kalın çizgiler verir."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Weak edges"
+msgstr "Zayıf kenarlar"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong, as a share of Threshold, an edge must be to carry on a line: less joins up more."
+msgstr "Bir kenarın, Eşiğin payı olarak, bir çizgiyi sürdürmesi için ne kadar güçlü olması gerektiği: az olması daha çok birleştirir."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sketch - (DoG)"
+msgstr "Eskiz - (DoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Ink - (XDoG)"
+msgstr "Mürekkep - (XDoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Outlines - (Canny)"
+msgstr "Dış hatlar - (Canny)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Soft lines along light and dark, like a pencil sketch."
+msgstr "Açık ve koyu boyunca yumuşak çizgiler, kurşun kalem eskizi gibi."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Bold lines, with the darkest parts filled in, like an ink drawing."
+msgstr "Kalın çizgiler, en koyu kısımlar dolu, mürekkep çizimi gibi."
+
+#: src/studio/trace_ui/lines.rs
+msgid "One clean line along each edge, with few specks. Suits a running stitch."
+msgstr "Her kenar boyunca tek temiz çizgi, az benekle. Düz dikişe uygundur."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Back to what Detail sets"
+msgstr "Ayrıntının belirlediğine dön"
+
+#: src/studio/trace_ui/models.rs
+msgid "Couldn't remove the background: {error}"
+msgstr "Arka plan kaldırılamadı: {error}"
+
+#: src/studio/trace_ui/models.rs src/studio/update.rs
+msgid "Download"
+msgstr "İndir"
+
+#: src/studio/trace_ui/models.rs
+msgid "Tiny and fast; rougher edges."
+msgstr "Küçücük ve hızlı; kenarlar daha kaba."
+
+#: src/studio/trace_ui/models.rs
+msgid "The full U²-Net: smoother edges than U²-Netp."
+msgstr "Tam U²-Net: U²-Netp'den daha düzgün kenarlar."
+
+#: src/studio/trace_ui/models.rs
+msgid "Sharper edges than U²-Net; slower."
+msgstr "U²-Net'ten daha keskin kenarlar; daha yavaş."
+
+#: src/studio/trace_ui/models.rs
+msgid "The sharpest edges and fine detail; the slowest."
+msgstr "En keskin kenarlar ve ince ayrıntı; en yavaşı."
+
+#: src/studio/trace_ui.rs src/studio/trace_ui/saved.rs
+msgid "Couldn't open the trace: {error}"
+msgstr "İz açılamadı: {error}"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"
@@ -10524,8 +11631,20 @@ msgid "Traced"
 msgstr "İzi çıkarıldı"
 
 #: src/studio/trace_ui.rs
+msgid "Edited"
+msgstr "Düzenlenmiş"
+
+#: src/studio/trace_ui.rs
+msgid "Removing the background…"
+msgstr "Arka plan kaldırılıyor…"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing…"
 msgstr "İzi çıkarılıyor…"
+
+#: src/studio/trace_ui.rs
+msgid "Drag the box or its handles, then choose Done."
+msgstr "Kutuyu veya tutamaçlarını sürükleyin, ardından Bitti’yi seçin."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -10544,46 +11663,6 @@ msgid "+{n}"
 msgstr "+{n}"
 
 #: src/studio/trace_ui.rs
-msgid "Photo"
-msgstr "Fotoğraf"
-
-#: src/studio/trace_ui.rs
-msgid "Colors"
-msgstr "Renkler"
-
-#: src/studio/trace_ui.rs
-msgid "Ignore specks"
-msgstr "Lekeleri yoksay"
-
-#: src/studio/trace_ui.rs
-msgid "Remove white background"
-msgstr "Beyaz arka planı kaldır"
-
-#: src/studio/trace_ui.rs
-msgid "Sew thin lines as lines"
-msgstr "İnce çizgileri çizgi olarak dik"
-
-#: src/studio/trace_ui.rs
-msgid "Order for sewing"
-msgstr "İşleme sırasına koy"
-
-#: src/studio/trace_ui.rs
-msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
-msgstr "Önce alanlar, sonra dış hatlar, en son kenar; her iplik tek seferde ve parçaları tek nesne: daha az iplik değişimi ve kesme. Kapalı: çizilen her parça ayrı bir nesne, çizim sırasıyla: en fazla ayrıntı, daha çok değişim ve kesme."
-
-#: src/studio/trace_ui.rs
-msgid "Up to"
-msgstr "En fazla"
-
-#: src/studio/trace_ui.rs
-msgid "mm wide"
-msgstr "mm genişlik"
-
-#: src/studio/trace_ui.rs
-msgid "Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."
-msgstr "En iyi düz logoların izi çıkar: birkaç düz renk, keskin kenarlar. Fotoğraflar posterleştirilir."
-
-#: src/studio/trace_ui.rs
 msgid "Place"
 msgstr "Yerleştir"
 
@@ -10598,10 +11677,6 @@ msgstr "{file} ({stitches})"
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
 msgstr "İzi çıkarıldı: {what}. SVG olarak tutmak için kaydedin."
-
-#: src/studio/trace_ui.rs
-msgid "Couldn't open the trace: {error}"
-msgstr "İz açılamadı: {error}"
 
 #: src/studio/trace_ui.rs
 msgid "Placed traced {what}."
@@ -10643,7 +11718,7 @@ msgstr "Güncelleme bu Mac’te kendi denetimini geçemedi, bu yüzden yüklenme
 msgid "This release needs macOS {need} or later, and this Mac has {have}, so it wasn't installed. Nothing was changed."
 msgstr "Bu sürüm macOS {need} veya sonrasını gerektiriyor, bu Mac’te ise {have} var, bu yüzden yüklenmedi. Hiçbir şey değiştirilmedi."
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "Güncellemenin imzası geçerli değil, bu yüzden yüklenmedi ({error})."
 
@@ -10759,7 +11834,7 @@ msgstr "ZigZag burada bir uygulama olarak çalışmıyor, bu yüzden kendini de�
 msgid "{got} of {total} MB"
 msgstr "{got} / {total} MB"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update to {version}"
 msgstr "{version} Sürümüne Güncelle"
 
@@ -10779,7 +11854,7 @@ msgstr "İndiriliyor %{percent}"
 msgid "Downloading the update. ZigZag stays as it is until you relaunch."
 msgstr "Güncelleme indiriliyor. Yeniden başlatana kadar ZigZag olduğu gibi kalır."
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "Denetleniyor…"
 
@@ -10803,7 +11878,7 @@ msgstr "Güncellemeyi Bitirmek İçin Çık"
 msgid "The update is in place: quit ZigZag and open it again"
 msgstr "Güncelleme yerinde: ZigZag’den çıkıp yeniden açın"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update Failed"
 msgstr "Güncelleme Başarısız"
 
@@ -10839,7 +11914,7 @@ msgstr "{version} Sürümüne Dön"
 msgid "Skip This Version"
 msgstr "Bu Sürümü Atla"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Updated to {version}"
 msgstr "{version} Sürümüne Güncellendi"
 
@@ -10920,10 +11995,6 @@ msgid "Downloads it, checks it's signed by ZigZag's developer, puts it in place 
 msgstr "İndirir, ZigZag’ın geliştiricisi tarafından imzalandığını denetler, bunun yerine koyar ve açar. Açık belgeleriniz geri gelir."
 
 #: src/studio/update.rs
-msgid "Download"
-msgstr "İndir"
-
-#: src/studio/update.rs
 msgid "Later"
 msgstr "Sonra"
 
@@ -10959,21 +12030,21 @@ msgstr "ZigZag kendini yeniden açamadı. Bitirmek için çıkıp yeniden açın
 msgid "ZigZag {version} wasn't installed"
 msgstr "ZigZag {version} yüklenmedi"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Couldn't look for updates"
 msgstr "Güncellemeler aranamadı"
 
 #: src/studio/widgets.rs
-msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)"
-msgstr "Tatami dolgu: bir alanı kaplayan dikiş sıraları. ~7 mm’den geniş şekiller için en iyisi. (F)"
+msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~{width}. (F)"
+msgstr "Tatami dolgu: bir alanı kaplayan dikiş sıraları. ~{width}’den geniş şekiller için en iyisi. (F)"
 
 #: src/studio/widgets.rs
 msgid "Satin column across the shape (narrow shapes, letters, rings), or a satin border along its outline. (S)"
 msgstr "Şeklin üzerinden saten sütun (dar şekiller, harfler, halkalar) ya da anahattı boyunca saten kenar. (S)"
 
 #: src/studio/widgets.rs
-msgid "Satin column: smooth, shiny zigzag 1–7 mm wide. Great for lettering and borders. (S)"
-msgstr "Saten sütun: 1–7 mm genişliğinde pürüzsüz, parlak zikzak. Yazı ve kenarlar için ideal. (S)"
+msgid "Satin column: smooth, shiny zigzag {width} wide. Great for lettering and borders. (S)"
+msgstr "Saten sütun: {width} genişliğinde pürüzsüz, parlak zikzak. Yazı ve kenarlar için ideal. (S)"
 
 #: src/studio/widgets.rs
 msgid "Running stitch along the outline: a thin line. (R)"
@@ -11016,10 +12087,6 @@ msgid "Meander: one wandering line through the shape, quilting style. Light and 
 msgstr "Kıvrım: şekil boyunca kapitone tarzı gezinen tek bir çizgi. Hafif ve yumuşak; ince kumaşta ve geniş alanlarda iyi."
 
 #: src/studio/widgets.rs
-msgid "Ripple: open running-stitch rows following the outline, like ripples on water, or one spiral from the center."
-msgstr "Dalga: sudaki halkalar gibi anahattı izleyen açık düz dikiş sıraları ya da merkezden tek bir spiral."
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch: a grid of X's, like hand cross-stitch. Flat and blocky."
 msgstr "Kanaviçe: el kanaviçesi gibi X’lerden bir ızgara. Düz ve köşeli."
 
@@ -11028,8 +12095,8 @@ msgid "Tartan: woven stripes in several threads. Set the stripes below; each thr
 msgstr "Ekose: birkaç iplikle dokuma çizgiler. Çizgileri aşağıda ayarlayın; her iplik kendi rengiyle dikilir."
 
 #: src/studio/widgets.rs
-msgid "Motif fill: your own small drawing repeated over the shape in rows of running stitch. Draw a line, select it with the shape, and choose Use as Motif."
-msgstr "Motif dolgu: kendi küçük çiziminiz, şeklin üzerinde düz dikiş sıraları hâlinde tekrarlanır. Bir çizgi çizin, şekille birlikte seçin ve Motif Olarak Kullan’ı seçin."
+msgid "Texture marks a solid fill. Motif repeats the drawing in running stitches."
+msgstr "Doku, düz dolguya desen işler. Motif, çizimi düz dikişlerle tekrarlar."
 
 #: src/studio/widgets.rs
 msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
@@ -11044,12 +12111,12 @@ msgid "Multiple"
 msgstr "Birden çok"
 
 #: src/studio/widgets.rs
-msgid "Rows of stitches covering an area wider than ~7 mm."
-msgstr "~7 mm’den geniş bir alanı kaplayan dikiş sıraları."
+msgid "Rows of stitches covering an area wider than ~{width}."
+msgstr "~{width}’den geniş bir alanı kaplayan dikiş sıraları."
 
 #: src/studio/widgets.rs
-msgid "Glossy columns 1–7 mm wide: borders, letters, rings."
-msgstr "1–7 mm genişliğinde parlak sütunlar: kenarlar, harfler, halkalar."
+msgid "Glossy columns {width} wide: borders, letters, rings."
+msgstr "{width} genişliğinde parlak sütunlar: kenarlar, harfler, halkalar."
 
 #: src/studio/widgets.rs
 msgid "A line of stitches for details; triple run is bolder."
@@ -11080,20 +12147,12 @@ msgid "One wandering line, quilting style: light and soft."
 msgstr "Kapitone tarzı gezinen tek çizgi: hafif ve yumuşak."
 
 #: src/studio/widgets.rs
-msgid "Open rows following the outline, or one spiral."
-msgstr "Anahattı izleyen açık sıralar ya da tek bir spiral."
-
-#: src/studio/widgets.rs
 msgid "A grid of X's, like hand cross-stitch."
 msgstr "El kanaviçesi gibi X’lerden bir ızgara."
 
 #: src/studio/widgets.rs
 msgid "Woven stripes in several threads."
 msgstr "Birkaç iplikle dokuma çizgiler."
-
-#: src/studio/widgets.rs
-msgid "Your own motif repeated in rows of running stitch."
-msgstr "Kendi motifiniz, düz dikiş sıraları hâlinde tekrarlanır."
 
 #: src/studio/widgets.rs
 msgid "A picture sewn by its light and dark."
@@ -11107,9 +12166,313 @@ msgstr "Dikilmez."
 msgid "Saturation and brightness"
 msgstr "Doygunluk ve parlaklık"
 
-#: src/studio/widgets.rs
-msgid "Hue"
-msgstr "Ton"
+#: src/studio/wlan/connect/files.rs src/studio/wlan/queue.rs
+msgid "The file list changed. Refresh and try again."
+msgstr "Dosya listesi değişti. Yenileyip tekrar deneyin."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files"
+msgstr "Dosyalar"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Manage files…"
+msgstr "Dosyaları yönet…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files on stick"
+msgstr "Bellekteki dosyalar"
+
+#: src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Offline"
+msgstr "Çevrimdışı"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Unverified files cannot be deleted."
+msgstr "Doğrulanmamış dosyalar silinemez."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Only the first 200 files are listed."
+msgstr "Yalnızca ilk 200 dosya gösteriliyor."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete…"
+msgstr "Sil…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All…"
+msgstr "Tümünü sil…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete from stick?"
+msgstr "Bellekten silinsin mi?"
+
+#: src/studio/wlan/connect/files.rs
+msgid "All {count} listed files will be deleted."
+msgstr "Listedeki {count} dosyanın tümü silinecek."
+
+#: src/studio/wlan/connect/files.rs
+msgid "This cannot be undone. Keep the machine idle until deletion finishes."
+msgstr "Bu işlem geri alınamaz. Silme işlemi bitene kadar makineyi çalıştırmayın."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All"
+msgstr "Tümünü sil"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Updating…"
+msgstr "Güncelleniyor…"
+
+#: src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Waiting for the stick to confirm…"
+msgstr "Belleğin onayı bekleniyor…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Restarting…"
+msgstr "Yeniden başlatılıyor…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Up to date"
+msgstr "Güncel"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick restarted with its previous firmware."
+msgstr "Cihaz önceki aygıt yazılımıyla yeniden başlatıldı."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick did not confirm the update in time."
+msgstr "Cihaz güncellemeyi zamanında doğrulamadı."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick couldn't install the update. Check Wi-Fi and try again when the machine is idle."
+msgstr "Cihaz güncellemeyi yükleyemedi. Wi-Fi bağlantısını kontrol edin ve makine boştayken tekrar deneyin."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "On slow Wi-Fi this can take a few minutes. If the stick was unplugged, plug it back in and the update continues."
+msgstr "Yavaş Wi-Fi bağlantısında bu birkaç dakika sürebilir. Cihaz çıkarıldıysa yeniden takın, güncelleme devam eder."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick will restart and briefly disconnect from USB. Keep it plugged in."
+msgstr "Cihaz yeniden başlatılacak ve USB bağlantısı kısa süreliğine kesilecek. Cihazı çıkarmayın."
+
+#: src/studio/wlan/connect/list.rs
+msgid "Time"
+msgstr "Saat"
+
+#: src/studio/wlan/connect/list.rs
+msgid "No files on the stick."
+msgstr "Bellekte dosya yok."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag account"
+msgstr "ZigZag hesabı"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Add ZigZag Connect"
+msgstr "ZigZag Connect ekle"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect USB stick with a poppy on its screen"
+msgstr "Ekranında gelincik olan ZigZag Connect USB bellek"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send designs over Wi-Fi"
+msgstr "Desenleri Wi-Fi üzerinden gönder"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect is a Wi-Fi USB stick that stays plugged into your embroidery machine. Designs you send from ZigZag appear in the machine’s USB menu."
+msgstr "ZigZag Connect nakış makinenize takılı kalan Wi-Fi özellikli bir USB bellektir. ZigZag ile gönderdiğiniz desenler makinenin USB menüsünde görünür."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Learn more about ZigZag Connect"
+msgstr "ZigZag Connect hakkında bilgi"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up ZigZag Connect"
+msgstr "ZigZag Connect kurulumu"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up Wi-Fi"
+msgstr "Wi-Fi kurulumu"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on the stick with your phone and choose your 2.4 GHz Wi-Fi network."
+msgstr "Telefonunuzla bellekteki QR kodunu tarayın ve 2,4 GHz Wi-Fi ağınızı seçin."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Hide setup help"
+msgstr "Yardımı gizle"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Setup help"
+msgstr "Kurulum yardımı"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Plug in the stick and join ZigZag-Setup on your phone. If setup doesn’t open, visit 192.168.4.1 on your phone."
+msgstr "Belleği takıp telefonunuzdan ZigZag-Setup ağına katılın. Kurulum açılmazsa telefonunuzda 192.168.4.1 adresine gidin."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Already see “Add to ZigZag” on the stick? Continue to the next step."
+msgstr "Bellekte “Add to ZigZag” yazıyor mu? Sonraki adıma geçin."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to sign in"
+msgstr "Oturum açmaya geç"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to pairing"
+msgstr "Eşleştirmeye geç"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify your email"
+msgstr "E-postanızı doğrulayın"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the sign-in code sent to {email}."
+msgstr "{email} adresine gönderilen oturum açma kodunu girin."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "You’ll use the code on your stick in the next step."
+msgstr "Sonraki adımda bellekteki kodu kullanacaksınız."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in or create an account"
+msgstr "Oturum açın veya hesap oluşturun"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "We’ll email you a sign-in code."
+msgstr "Size e-postayla oturum açma kodu göndereceğiz."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Email address"
+msgstr "E-posta adresi"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Valid email format"
+msgstr "Geçerli e-posta biçimi"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify email"
+msgstr "E-postayı doğrula"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send sign-in code"
+msgstr "Oturum açma kodu gönder"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the pairing code"
+msgstr "Eşleştirme kodunu girin"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Use the code shown on your stick under “Add to ZigZag”."
+msgstr "Bellekte “Add to ZigZag” altında gösterilen kodu kullanın."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair device"
+msgstr "Cihazı eşleştir"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in"
+msgstr "Oturum aç"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on your stick."
+msgstr "Belleğinizdeki QR kodunu tarayın."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Example pairing code on the stick"
+msgstr "Bellekte örnek eşleştirme kodu"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Paired"
+msgstr "Eşleştirildi"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Change machine…"
+msgstr "Makineyi değiştir…"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair another device…"
+msgstr "Başka cihaz eşleştir…"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Delivery unconfirmed. Check the stick before sending again."
+msgstr "Teslimat doğrulanamadı. Yeniden göndermeden önce USB belleği kontrol edin."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick is full. Free up space and try again."
+msgstr "USB bellek dolu. Yer açıp tekrar deneyin."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick already has {file}. Check it before sending again."
+msgstr "{file} zaten USB bellekte. Tekrar göndermeden önce kontrol edin."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick couldn't save {file}."
+msgstr "{file} USB belleğe kaydedilemedi."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "View history…"
+msgstr "Geçmişi görüntüle…"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "No transfers yet"
+msgstr "Henüz aktarım yok"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Sent"
+msgstr "Gönderildi"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Failed"
+msgstr "Başarısız"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
+msgid "Sending"
+msgstr "Gönderiliyor"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Unconfirmed"
+msgstr "Onaylanmadı"
+
+#: src/studio/wlan/connect.rs
+msgid "Unexpected response from ZigZag Connect."
+msgstr "ZigZag Connect beklenmeyen bir yanıt verdi."
+
+#: src/studio/wlan/connect.rs
+msgid "What is ZigZag Connect?"
+msgstr "ZigZag Connect nedir?"
+
+#: src/studio/wlan/connect.rs
+msgid "Pair a stick"
+msgstr "USB belleği eşleştir"
+
+#: src/studio/wlan/connect.rs
+msgid "Connect the stick to Wi-Fi. Enter the six characters shown under “Add to ZigZag”."
+msgstr "USB belleği Wi-Fi ağına bağlayın. “Add to ZigZag” altında görünen altı karakteri girin."
+
+#: src/studio/wlan/connect.rs
+msgid "Pair"
+msgstr "Eşleştir"
+
+#: src/studio/wlan/connect.rs
+msgid "Sign in to pair a stick and see its status."
+msgstr "USB belleği eşleştirmek ve durumunu görmek için oturum açın."
+
+#: src/studio/wlan/connect.rs
+msgid "Online"
+msgstr "Çevrimiçi"
+
+#: src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Not found"
+msgstr "Bulunamadı"
+
+#: src/studio/wlan.rs
+msgid "Ejecting…"
+msgstr "Çıkarılıyor…"
+
+#: src/studio/wlan.rs
+msgid "It's sending already."
+msgstr "Zaten gönderiliyor."
 
 #: src/studio/wlan.rs
 msgid "Instructions"
@@ -11122,10 +12485,6 @@ msgstr "Yerel Ağ İzni"
 #: src/studio/wlan.rs
 msgid "Pick the drive to send to first."
 msgstr "Önce gönderilecek sürücüyü seçin."
-
-#: src/studio/wlan.rs
-msgid "It's sending already."
-msgstr "Zaten gönderiliyor."
 
 #: src/studio/wlan.rs
 msgid "Pick the machine to send to first."
@@ -11148,12 +12507,12 @@ msgid "sending"
 msgstr "gönderiliyor"
 
 #: src/studio/wlan.rs
-msgid "connecting"
-msgstr "bağlanıyor"
-
-#: src/studio/wlan.rs
 msgid "the last design didn't send"
 msgstr "son tasarım gönderilemedi"
+
+#: src/studio/wlan.rs
+msgid "connecting"
+msgstr "bağlanıyor"
 
 #: src/studio/wlan.rs
 msgid "connected"
@@ -11170,6 +12529,10 @@ msgstr "bağlı değil"
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine status"
 msgstr "Wi-Fi makine durumu"
+
+#: src/studio/wlan.rs
+msgid "USB machine status"
+msgstr "USB makinesinin durumu"
 
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine: not connected. Click to find it on this network."
@@ -11236,6 +12599,10 @@ msgid "{thread} · {stitches} · sewn {times} times"
 msgstr "{thread} · {stitches} · {times} kez dikildi"
 
 #: src/studio/wlan.rs
+msgid "Stopping…"
+msgstr "Durduruluyor…"
+
+#: src/studio/wlan.rs
 msgid "Sending to another machine…"
 msgstr "Başka bir makineye gönderiliyor…"
 
@@ -11256,20 +12623,12 @@ msgid "Looking on this network · {k} of {of} addresses"
 msgstr "Bu ağda aranıyor · {k} / {of} adres"
 
 #: src/studio/wlan.rs
-msgid "Looking on this network"
-msgstr "Bu ağda aranıyor"
-
-#: src/studio/wlan.rs
 msgid "The machine to send to. Click to choose another"
 msgstr "Gönderilecek makine. Başka birini seçmek için tıklayın"
 
 #: src/studio/wlan.rs
 msgid "0 of {n} found"
 msgstr "{n} adresten 0 bulundu"
-
-#: src/studio/wlan.rs
-msgid "Not found"
-msgstr "Bulunamadı"
 
 #: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
@@ -11326,14 +12685,6 @@ msgstr[0] "Kaldırılan makineyi göster"
 msgstr[1] "Kaldırılan {n} makineyi göster"
 
 #: src/studio/wlan.rs
-msgid "Sending {file}…"
-msgstr "Gönderiliyor: {file}…"
-
-#: src/studio/wlan.rs
-msgid "A machine asleep can take a little while to answer."
-msgstr "Uykudaki bir makinenin yanıt vermesi biraz sürebilir."
-
-#: src/studio/wlan.rs
 msgid "Sent to {machine}"
 msgstr "Gönderildi: {machine}"
 
@@ -11374,10 +12725,6 @@ msgid "Ejected: you can unplug the cable."
 msgstr "Çıkarıldı: kabloyu sökebilirsiniz."
 
 #: src/studio/wlan.rs
-msgid "Ejecting…"
-msgstr "Çıkarılıyor…"
-
-#: src/studio/wlan.rs
 msgid "Eject"
 msgstr "Çıkar"
 
@@ -11388,10 +12735,6 @@ msgstr "Çıkarılamadı: {error}"
 #: src/studio/wlan.rs
 msgid "Didn't send: {error}"
 msgstr "Gönderilemedi: {error}"
-
-#: src/studio/wlan.rs
-msgid "Back"
-msgstr "Geri"
 
 #: src/studio/wlan.rs
 msgid "System Settings opens at Privacy & Security. Open Local Network there."
@@ -11422,14 +12765,6 @@ msgid "Local Network: ZigZag's switch turned on"
 msgstr "Yerel Ağ: ZigZag’ın anahtarı açık"
 
 #: src/studio/wlan.rs
-msgid "Sent"
-msgstr "Gönderildi"
-
-#: src/studio/wlan.rs
-msgid "Sending"
-msgstr "Gönderiliyor"
-
-#: src/studio/wlan.rs
 msgid "Look again for a machine"
 msgstr "Yeniden makine ara"
 
@@ -11440,10 +12775,6 @@ msgstr "Henüz gönderilecek makine yok"
 #: src/studio/wlan.rs
 msgid "Didn't answer. Is it on and awake?"
 msgstr "Yanıt vermedi. Açık ve uyanık mı?"
-
-#: src/studio/wlan.rs
-msgid "Not found on this network"
-msgstr "Bu ağda bulunamadı"
 
 #: src/studio/wlan.rs
 msgid "sews {size}"
@@ -11470,6 +12801,10 @@ msgid "USB cable"
 msgstr "USB kablosu"
 
 #: src/studio/wlan.rs
+msgid "Test Connection"
+msgstr "Bağlantıyı test et"
+
+#: src/studio/wlan.rs
 msgid "Ask {host} again"
 msgstr "{host} yeniden sorulsun"
 
@@ -11492,4 +12827,3 @@ msgstr "Yakınlaştırma %"
 #: src/studio/zoom.rs
 msgid "Zoom level"
 msgstr "Yakınlaştırma düzeyi"
-

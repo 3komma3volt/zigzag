@@ -40,6 +40,7 @@ pub(crate) enum Then {
     Open,
     Place,
     ImportReference,
+    ImportPattern,
     SaveAs {
         tab: u32,
         after: crate::tabs::AfterSave,
@@ -339,6 +340,7 @@ impl Studio {
                     | Then::ExportsFolder
                     | Then::BrowseFolder
                     | Then::AddFont
+                    | Then::ImportPattern
                     | Then::ImportLimits
                     | Then::ExportLimits
             )
@@ -364,10 +366,12 @@ impl Studio {
                 | Then::ExportsFolder
                 | Then::BrowseFolder
                 | Then::AddFont
+                | Then::ImportPattern
                 | Then::ImportLimits
                 | Then::ExportLimits
         );
         match then {
+            Then::ImportPattern => self.import_pattern(&path),
             Then::ImportLimits => self.import_limits(&path),
             Then::ExportLimits => self.export_limits(&path),
             Then::Open => self.load(&path),

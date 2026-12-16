@@ -15,6 +15,7 @@ use anyhow::{Context, Result, anyhow, bail};
 
 mod applique;
 mod build;
+mod carry;
 mod cleanup;
 mod columns;
 mod cut;
@@ -25,11 +26,17 @@ mod groups;
 pub mod lettering;
 mod pathfinder;
 mod paths;
+pub mod patterns;
+mod guides;
+pub use guides::Guide;
 pub mod personalise;
 pub mod references;
 mod satin_guides;
 mod simplify;
 mod stitches;
+mod traces;
+pub use traces::SavedTrace;
+mod uses;
 pub use stitches::NoStitchEdit;
 pub use applique::Sewn;
 pub use build::Face;
@@ -40,10 +47,31 @@ pub use effects::{Across, EffectTarget, effect_bounds};
 pub use glyphs::{Carets, GlyphBox};
 pub use lettering::{Align, Case, TextSpec, default_font, font_families, has_type_tokens};
 pub use pathfinder::Pathfinder;
-pub use paths::RowShape;
+pub use paths::{RadialShape, RowShape};
 pub use simplify::{SimplifyDesign, SimplifyReport, Unite};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+
+/// IDs taken during one expansion, save or paste. Since nothing is
+/// released during the pass, each suffix only needs to be tried once.
+#[derive(Default)]
+struct CopyIds {
+    used: HashSet<String>,
+    next: HashMap<String, usize>,
+}
+
+impl CopyIds {
+    fn fresh(&mut self, base: &str) -> String {
+        let next = self.next.entry(base.to_string()).or_insert(2);
+        loop {
+            let id = format!("{base}_#{next}");
+            *next += 1;
+            if self.used.insert(id.clone()) {
+                return id;
+            }
+        }
+    }
+}
 
 /// The attribute on an element an agent made: the prompt it was made for.
 pub const PROMPT_ATTR: &str = "data-zigzag-prompt";
@@ -109,6 +137,11 @@ pub struct Settings {
     /// `checks::issue_key`): Issues doesn't list them, and neither Fix
     /// Issues nor an agent fixes them.
     pub ignored: Vec<String>,
+    /// Non-sewing ruler guides in design units, relative to the hoop center.
+    pub guides: Vec<Guide>,
+    /// Named drawings available to every Pattern Fill in this document.
+    pub patterns: Vec<patterns::Pattern>,
+    pub gallery: patterns::Gallery,
 }
 
 /// `v` as it's kept in the settings attribute: no spaces or commas.
@@ -207,6 +240,9 @@ impl Default for Settings {
             lock: Lock::default(),
             chats: None,
             ignored: Vec::new(),
+            guides: Vec::new(),
+            patterns: Vec::new(),
+            gallery: patterns::Gallery::default(),
         }
     }
 }
@@ -244,6 +280,15 @@ impl Settings {
                 }
                 "lock" => s.lock = Lock::parse(v).unwrap_or_default(),
                 "chats" if is_chats_id(v) => s.chats = Some(v.into()),
+                "gallery" => s.gallery = patterns::Gallery::parse(v),
+                "pattern" => {
+                    if let Some(pattern) = patterns::Pattern::parse(v)
+                        && !s.patterns.iter().any(|p| p.id == pattern.id)
+                    {
+                        s.patterns.push(pattern);
+                    }
+                }
+                "guides" => s.guides = v.split(';').filter_map(Guide::parse).collect(),
                 "ignore" => s.ignored = v.split(',').filter_map(decode_ignored).filter(|k| !k.is_empty()).collect(),
                 // (Until 0.1.21 a design kept how narrow a satin could be
                 // before it was warned about: `narrowsatin=`. It's the
@@ -303,6 +348,20 @@ impl Settings {
         if let Some(id) = self.chats.as_deref().filter(|v| is_chats_id(v)) {
             s.push_str(&format!(" chats={id}"));
         }
+        if self.gallery != patterns::Gallery::default() {
+            s.push_str(" gallery=");
+            s.push_str(&self.gallery.encode());
+        }
+        for pattern in &self.patterns {
+            s.push_str(" pattern=");
+            s.push_str(&pattern.encode());
+        }
+        if !self.guides.is_empty() {
+            let guides: Vec<_> = self.guides.iter().map(|g| {
+                format!("{},{},{}", g.origin.x, g.origin.y, g.angle)
+            }).collect();
+            s.push_str(&format!(" guides={}", guides.join(";")));
+        }
         if !self.ignored.is_empty() {
             let keys: Vec<String> = self.ignored.iter().map(|k| encode_ignored(k)).collect();
             s.push_str(&format!(" ignore={}", keys.join(",")));
@@ -311,12 +370,15 @@ impl Settings {
     }
 
     /// Whether these settings plan the same stitches as `o`'s: all of them
-    /// but which issues are ignored.
+    /// but the swatch library, guides and which issues are ignored.
     pub fn same_for_plan(&self, o: &Settings) -> bool {
-        if self.ignored == o.ignored {
+        if self.ignored == o.ignored && self.guides == o.guides && self.patterns == o.patterns && self.gallery == o.gallery {
             return self == o;
         }
-        Settings { ignored: o.ignored.clone(), ..self.clone() } == *o
+        Settings {
+            gallery: o.gallery.clone(), patterns: o.patterns.clone(), guides: o.guides.clone(), ignored: o.ignored.clone(),
+            ..self.clone()
+        } == *o
     }
     pub fn fabric(&self) -> Fabric {
         *Fabric::by_id(&self.fabric).unwrap_or(Fabric::standard())
@@ -358,6 +420,10 @@ pub struct Document {
     pub offset: P,
     pub shapes: Vec<Shape>,
     pub settings: Settings,
+    /// A machine file just opened: it names no hoop, and keeps its size,
+    /// so the hoop is chosen to fit it as it opens (the app's machine's,
+    /// which this file doesn't know). Cleared once chosen.
+    pub hoop_to_fit: bool,
     /// Parts removed from elements that still have another part.
     removed_parts: HashSet<(String, Part)>,
     next_uid: usize,
@@ -366,6 +432,8 @@ pub struct Document {
     /// when the SVG is read, so asking whether an object is lettering
     /// doesn't parse the whole SVG.
     pub(crate) lettering_ids: HashSet<String>,
+    /// Checked once at import, never by parsing SVG on every toolbar frame.
+    radial_shapes: HashMap<String, RadialShape>,
     /// The prompts agents made elements for (by element id; see [`PROMPT_ATTR`]).
     prompts: HashMap<String, String>,
     /// The threads a machine file gave the objects opened from it (by
@@ -375,6 +443,7 @@ pub struct Document {
     /// an id keeps only the words that aren't stitch settings, so a placed
     /// "Fun Run 5k.pes" is id `Fun_5k` but still named "Fun Run 5k".
     group_names: HashMap<String, String>,
+    pub(crate) traces: HashSet<String>,
     /// The SVG as usvg read it at the last import (outlines and transforms
     /// are read from it rather than parsing the SVG again). Shared by the
     /// document's copies (undo steps).
@@ -410,6 +479,10 @@ fn next_rev() -> u64 {
     NEXT_REV.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+// Where the design's origin is from the hoop's center, "x y" in units:
+// native designs with a live or converted trace reopen where they were.
+// (Early 0.1.23 files say "true", the hoop's center itself.)
+const HOOP_ORIGIN: &str = "data-zigzag-hoop-origin";
 const EMPTY_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="-50 -50 100 100">
 </svg>
 "#;
@@ -428,7 +501,7 @@ impl Document {
         d
     }
 
-    /// Open an SVG, a machine file (PES/PEC/DST/EXP/JEF/VP3) as manual stitches,
+    /// Open an SVG, a machine file (PES/PEC/DST/EXP/JEF/VP3/ZHS/CSE) as manual stitches,
     /// or a raster logo (PNG/JPEG/…) traced into shapes. Machine files and
     /// images get no save path, so they're never overwritten with SVG.
     pub fn open(path: &Path) -> Result<Document> {
@@ -444,11 +517,13 @@ impl Document {
         if crate::formats::READABLE_FORMATS.contains(&ext.as_str()) {
             let bytes =
                 std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-            let file = crate::formats::read::read_stitch_file(&bytes, &ext)?;
-            let mut d = Document::from_svg(&crate::formats::read::to_svg(&file), &name, None)?;
+            let file = crate::formats::read::read_stitch_file_at(&bytes, path)?;
+            let svg = crate::formats::read::import_svg(&file, &ext, None);
+            let mut d = Document::from_svg(&svg, &name, None)?;
             // A file brought in is sewn as it came: its stitches aren't
             // merged to the usual shortest, only to what a file holds.
             d.settings.min_stitch_mm = *MIN_STITCH_MM.start();
+            d.hoop_to_fit = true;
             return Ok(d);
         }
         if crate::trace::is_image(&ext) {
@@ -478,6 +553,10 @@ impl Document {
     /// Load SVG text, centering its artwork on the hoop.
     pub fn from_svg(xml: &str, name: &str, path: Option<PathBuf>) -> Result<Document> {
         let (xml, references) = references::extract(xml)?;
+        // (Each object an element of its own, that says all it says: see
+        // `carry` and `uses`.)
+        let xml = carry::entities_written_out(&xml).unwrap_or(xml);
+        let xml = uses::written_out(&xml).unwrap_or(xml);
         let (xml, _) = prepare_ids(&xml, &mut 0)?;
         let settings = root_settings(&xml);
         // (What's added from here on is numbered after what's in the file.)
@@ -494,9 +573,11 @@ impl Document {
             next_uid: 0,
             next_group,
             lettering_ids: HashSet::new(),
+            radial_shapes: HashMap::new(),
             prompts: HashMap::new(),
             originals: HashMap::new(),
             group_names: HashMap::new(),
+            traces: HashSet::new(),
             tree: None,
             text_trees: HashMap::new(),
             root_ts: Default::default(),
@@ -504,17 +585,30 @@ impl Document {
             renaming: None,
             rev: next_rev(),
             plan_rev: next_rev(),
+            hoop_to_fit: false,
         };
         d.import(&HashMap::new())?;
         let mut b = svg::shapes_bounds(&d.shapes);
-        if b.is_empty() && !d.references.is_empty() {
+        let mut on_hoop = false;
+        if !d.traces.is_empty()
+            || (b.is_empty() && !d.references.is_empty())
+            || root_tag(&d.xml).is_some_and(|tag| tag.contains(HOOP_ORIGIN))
+        {
             let xml = crate::svg::parse_xml(&d.xml)?;
-            if hoop_canvas(xml.root_element()).is_some() {
-                // Like a new document: the native hoop's center is its origin,
-                // not the center of a moved reference. Reopening must not undo a move.
+            let root = xml.root_element();
+            if hoop_canvas(root).is_some()
+                && (b.is_empty() || !d.traces.is_empty() || root.has_attribute(HOOP_ORIGIN))
+            {
+                // A saved trace or reference keeps its position on a native hoop.
+                on_hoop = true;
                 let ts = d.root_transform()?;
-                d.offset = P::new((ts[4] * PX_TO_UNITS).round(), (ts[5] * PX_TO_UNITS).round());
-            } else {
+                let from = root.attribute(HOOP_ORIGIN).and_then(|v| {
+                    let mut v = v.split_whitespace().map(|n| n.parse::<f64>().ok().filter(|n| n.is_finite()));
+                    Some(P::new(v.next()??, v.next()??))
+                });
+                d.offset = P::new((ts[4] * PX_TO_UNITS).round(), (ts[5] * PX_TO_UNITS).round())
+                    + from.unwrap_or_default();
+            } else if b.is_empty() {
                 for image in d
                     .images()?
                     .into_iter()
@@ -529,8 +623,10 @@ impl Document {
         if !b.is_empty() {
             // On a whole 0.1 mm unit, so points on the machine's grid stay
             // on it (an opened stitch file exports unchanged).
-            let c = b.center();
-            d.offset = P::new(c.x.round(), c.y.round());
+            if !on_hoop {
+                let c = b.center();
+                d.offset = P::new(c.x.round(), c.y.round());
+            }
             translate(&mut d.shapes, -d.offset);
         }
         d.adopt_foreign_lettering()?;
@@ -600,7 +696,11 @@ impl Document {
                 })
                 .collect();
             let mut stitches = HashMap::new();
+            let mut radial = HashMap::new();
             for n in doc.descendants().filter(|n| n.is_element()) {
+                if let Some(shape) = RadialShape::read(n) && let Some(id) = n.attribute("id") {
+                    radial.insert(id.to_owned(), shape);
+                }
                 for (attr, part) in [
                     (crate::edited::ATTR, Part::Fill),
                     (crate::edited::STROKE_ATTR, Part::Stroke),
@@ -617,11 +717,11 @@ impl Document {
                     }
                 }
             }
-            (ids, (prompts, originals), group_names, stitches)
+            ((ids, radial), (prompts, originals), group_names, stitches)
         };
         let (mut shapes, tree, found) =
             svg::load_with_tree_and(self.xml.as_bytes(), lettering_ids)?;
-        let (ids, (prompts, originals), group_names, mut stitches) = found.unwrap_or_default();
+        let ((ids, radial), (prompts, originals), group_names, mut stitches) = found.unwrap_or_default();
         if !stitches.is_empty() {
             for s in &mut shapes {
                 let kept = stitches.remove(&(s.id.clone(), s.part));
@@ -634,9 +734,13 @@ impl Document {
             }
         }
         self.lettering_ids = ids;
+        self.radial_shapes = radial;
         self.prompts = prompts;
         self.originals = originals;
         self.group_names = group_names;
+        // The geometry parser strips images, so resolve trace references
+        // against the original XML, just as we do for photo frames.
+        self.traces = traces::live_groups(&self.xml, &self.references)?;
         self.tree = Some(std::sync::Arc::new(tree));
         self.text_trees.clear();
         shapes.retain(|s| !self.removed_parts.contains(&(s.id.clone(), s.part)));
@@ -858,6 +962,10 @@ impl Document {
     /// SVG once for all of them. Elements go once none of their parts remain.
     pub fn delete_many(&mut self, indices: &[usize]) -> Result<()> {
         let mut idx: Vec<usize> = indices.to_vec();
+        self.expand_traces(&mut idx);
+        let traces: HashSet<_> = idx.iter()
+            .filter_map(|&i| self.trace_id(i).map(str::to_owned))
+            .collect();
         idx.sort_unstable();
         idx.dedup();
         if let Some(&i) = idx.last()
@@ -877,7 +985,10 @@ impl Document {
         }
         self.shapes = kept;
         let left: HashSet<&str> = self.shapes.iter().map(|s| s.id.as_str()).collect();
-        let mut whole: HashSet<String> = HashSet::new();
+        for g in &traces {
+            self.traces.remove(g);
+        }
+        let mut whole = traces;
         // An outline deleted from a shape that stays: the stroke comes off
         // the element (so it isn't there, switched off, the next time the
         // file is opened).
@@ -970,6 +1081,25 @@ impl Document {
             preserve_text: true,
             ..Default::default()
         });
+        // usvg drops private attributes. Carry the original threads by
+        // path id before prepare_ids disambiguates a second placement.
+        use crate::formats::read::THREAD_ATTR;
+        let normalized = if fragment.contains(THREAD_ATTR) {
+            let source = svg::parse_xml(fragment)?;
+            let threads: HashMap<_, _> = source.descendants()
+                .filter_map(|n| Some((n.attribute("id")?, n.attribute(THREAD_ATTR)?)))
+                .collect();
+            let doc = svg::parse_xml(&normalized)?;
+            let edits = doc.descendants().filter_map(|n| {
+                let id = n.attribute_node("id")?;
+                let thread = xml_escape(threads.get(id.value())?);
+                let at = id.range().end;
+                Some((at..at, format!(r#" {THREAD_ATTR}="{thread}""#)))
+            }).collect();
+            apply_edits(&normalized, edits)
+        } else {
+            normalized
+        };
         let ndoc = crate::svg::parse_xml(&normalized).context("normalizing the added SVG")?;
         let root = ndoc.root_element();
         let inner_start = root
@@ -1088,7 +1218,8 @@ impl Document {
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            return self.place_stitch_file(&bytes, &ext, &name, place);
+            let file = crate::formats::read::read_stitch_file_at(&bytes, path)?;
+            return self.place_stitches(&file, &ext, &name, place);
         }
         let svg = if crate::trace::is_image(&ext) {
             crate::trace::trace_bytes(&bytes, &crate::trace::TraceOptions::default())
@@ -1118,6 +1249,16 @@ impl Document {
         place: Placement,
     ) -> Result<Vec<usize>> {
         let file = crate::formats::read::read_stitch_file(bytes, ext)?;
+        self.place_stitches(&file, ext, name, place)
+    }
+
+    fn place_stitches(
+        &mut self,
+        file: &crate::formats::read::StitchFile,
+        ext: &str,
+        name: &str,
+        place: Placement,
+    ) -> Result<Vec<usize>> {
         if file
             .blocks
             .iter()
@@ -1128,7 +1269,7 @@ impl Document {
                 ext.to_ascii_uppercase()
             );
         }
-        let svg = crate::formats::read::to_svg_grouped(&file, &placed_group_id(name));
+        let svg = crate::formats::read::import_svg(file, ext, Some(&placed_group_id(name)));
         let added = self.add_svg(&svg, place)?;
         // The id keeps only words that aren't stitch settings: the group's
         // name is the file's, whole.
@@ -1192,8 +1333,16 @@ impl Document {
         Ok(m)
     }
 
+    /// What [`HOOP_ORIGIN`] says. (From the hoop's center, so a change of
+    /// hoop doesn't change it.)
+    fn hoop_origin(&self) -> Result<String> {
+        let ts = self.root_transform()?;
+        let d = self.offset - P::new((ts[4] * PX_TO_UNITS).round(), (ts[5] * PX_TO_UNITS).round());
+        Ok(format!("{} {}", d.x, d.y))
+    }
+
     fn measure_root_transform(xml: &str) -> Result<[f64; 6]> {
-        const PROBE: &str = r#"<path id="tl-probe" d="M0 0 L1 0 L0 1 Z" fill="black"/>"#;
+        let path = transform_probe("tl-probe");
         let extract = |tree: &usvg::Tree| -> Option<[f64; 6]> {
             let t = tree.node_by_id("tl-probe")?.abs_transform();
             Some([
@@ -1216,9 +1365,9 @@ impl Document {
                 .unwrap_or(0);
             let name = &tag[1..1 + name_end];
             if !name.is_empty() {
-                let mut probe = String::with_capacity(tag.len() + PROBE.len() + name.len() + 3);
+                let mut probe = String::with_capacity(tag.len() + path.len() + name.len() + 3);
                 probe.push_str(tag);
-                probe.push_str(PROBE);
+                probe.push_str(&path);
                 probe.push_str("</");
                 probe.push_str(name);
                 probe.push('>');
@@ -1230,7 +1379,7 @@ impl Document {
             }
         }
         let mut probe = xml.to_owned();
-        insert_before_root_close(&mut probe, PROBE)?;
+        insert_before_root_close(&mut probe, &path)?;
         let tree = svg::parse_tree(probe.as_bytes())?;
         extract(&tree).ok_or_else(|| anyhow!("probe vanished"))
     }
@@ -1261,11 +1410,12 @@ impl Document {
             self.shapes.iter().map(|s| (s.id.clone(), s.part)).collect();
         let write_order = doc_order != current;
 
-        let mut used: HashSet<String> = doc
-            .descendants()
-            .filter(|n| n.is_element() && !DRAWABLE.contains(&n.tag_name().name()))
-            .filter_map(|n| n.attribute("id").map(str::to_string))
-            .collect();
+        let mut ids = CopyIds::default();
+        ids.used.extend(
+            doc.descendants()
+                .filter(|n| n.is_element() && !DRAWABLE.contains(&n.tag_name().name()))
+                .filter_map(|n| n.attribute("id").map(str::to_string)),
+        );
         let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         let mut renames = HashMap::new();
         // Each element's shapes, looked up rather than searched for (a
@@ -1283,15 +1433,16 @@ impl Document {
             .descendants()
             .filter(|n| n.is_element() && DRAWABLE.contains(&n.tag_name().name()))
         {
-            let Some(id) = n.attribute("id") else {
+            let Some(id_attr) = n.attribute_node("id") else {
                 continue;
             };
+            let id = id_attr.value();
             let fill = index.get(&(id, Part::Fill)).copied();
             let stroke = index.get(&(id, Part::Stroke)).copied();
             let fill_removed = removed.contains(&(id, Part::Fill));
             let stroke_removed = removed.contains(&(id, Part::Stroke));
             if fill.is_none() && stroke.is_none() && !fill_removed && !stroke_removed {
-                used.insert(id.to_string());
+                ids.used.insert(id.to_string());
                 continue;
             }
             if let Some(i) = fill {
@@ -1369,6 +1520,11 @@ impl Document {
             }
             let stroke_params = stroke.map(own).or(stroke_removed.then(|| skip.clone()));
             if let Some(p) = stroke_params {
+                if stroke.is_some() && svg::inkstitch::needs_run_defaults(n, &p) {
+                    // Preserve Ink/Stitch's attributes for other editors, even on Reset.
+                    let at = id_attr.range().end;
+                    edits.push((at..at, format!(r#" {}="1""#, svg::inkstitch::RUN_DEFAULTS)));
+                }
                 let toks = p.tokens();
                 if has_fill {
                     tokens.extend(toks.into_iter().map(|t| format!("stroke.{t}")));
@@ -1408,23 +1564,30 @@ impl Document {
             } else {
                 parts.join("_")
             };
-            let mut new_id = base.clone();
-            let mut k = 2;
-            while used.contains(&new_id) {
-                new_id = format!("{base}_#{k}");
-                k += 1;
-            }
-            used.insert(new_id.clone());
+            let new_id = if ids.used.insert(base.clone()) {
+                base
+            } else {
+                ids.fresh(&base)
+            };
             if new_id != id {
-                let attr = n.attributes().find(|a| a.name() == "id").expect("has id");
-                edits.push((attr.range_value(), xml_escape(&new_id)));
+                edits.push((id_attr.range_value(), xml_escape(&new_id)));
                 renames.insert(id.to_string(), new_id);
             }
         }
         // Whatever points at a renamed id by name follows it: `<use>`
         // copies and `<textPath>` (usvg drops one whose target is gone).
         if !renames.is_empty() {
+            // A rule such as #leaf { fill: red } stops matching as soon
+            // as stitch settings are written into the id, before Copy
+            // gets to read the object's style.
+            let css = carry::css_of(&doc);
+            let source = (!css.is_empty()).then(|| carry::Source::new(&self.xml, &doc, &css));
             for n in doc.descendants().filter(|n| n.is_element()) {
+                if let Some(source) = &source
+                    && n.attribute("id").is_some_and(|id| renames.contains_key(id))
+                {
+                    source.keep_id_style(n, &mut edits);
+                }
                 for a in n.attributes().filter(|a| a.name() == "href") {
                     if let Some(new_id) = a.value().strip_prefix('#').and_then(|o| renames.get(o)) {
                         edits.push((a.range_value(), format!("#{}", xml_escape(new_id))));
@@ -1434,7 +1597,36 @@ impl Document {
         }
         // Document settings on the root element.
         let root = doc.root_element();
-        let settings = self.settings.format();
+        // Guides must use the same origin as the reopened artwork.
+        let on_hoop = (root.has_attribute(HOOP_ORIGIN) || !self.traces.is_empty())
+            && hoop_canvas(root).is_some();
+        if on_hoop {
+            let value = self.hoop_origin()?;
+            match root.attributes().find(|a| a.name() == HOOP_ORIGIN) {
+                Some(a) => edits.push((a.range_value(), value)),
+                None => {
+                    let at = root.range().start
+                        + 1
+                        + root.tag_name().name().len()
+                        + root_prefix_len(&self.xml, root.range().start);
+                    edits.push((at..at, format!(" {HOOP_ORIGIN}=\"{value}\"")));
+                }
+            }
+        }
+        let settings = if on_hoop || self.settings.guides.is_empty() || self.shapes.is_empty() {
+            self.settings.format()
+        } else {
+            let mut settings = self.settings.clone();
+            let bounds = svg::shapes_bounds(&self.shapes);
+            if !bounds.is_empty() {
+                let c = bounds.center() + self.offset;
+                let delta = self.offset - P::new(c.x.round(), c.y.round());
+                for g in &mut settings.guides {
+                    g.origin = g.origin + delta;
+                }
+            }
+            settings.format()
+        };
         match root.attributes().find(|a| a.name() == SETTINGS_ATTR) {
             Some(a) => edits.push((a.range_value(), settings)),
             None => match root.attributes().find(|a| a.name() == OLD_SETTINGS_ATTR) {
@@ -1510,7 +1702,7 @@ impl Document {
         }
     }
 
-    /// The texts whose letters say what the thread does after them, with
+    /// Multiline texts and texts with explicit letter links, with
     /// where each glyph is: for the planner (see
     /// [`crate::design::PlanOptions::letters`]). Laid out only for those
     /// texts: most documents have none.
@@ -1522,14 +1714,20 @@ impl Document {
                 let said = s.params.letters.as_deref().unwrap_or(&[]);
                 // (Its Link Letters: only a text has one, and anything
                 // else is told apart at once, a text's settings kept.)
-                let link = self
-                    .lettering(i)
+                let text = self.lettering(i);
+                let multiline = text.as_ref().is_some_and(|t| t.text.contains('\n'))
+                    && matches!(s.params.kind, Some(crate::params::Kind::Satin | crate::params::Kind::Fill | crate::params::Kind::Run))
+                    && s.stitches.is_none();
+                let link = text.as_ref()
                     .and_then(|t| t.link)
                     .map(|(how, mm)| (how, mm * 10.0));
-                if said.is_empty() && link.is_none() {
+                if !multiline && said.is_empty() && link.is_none() {
                     return None;
                 }
-                let mut marks = self.letter_places(i, said);
+                let breaks: Vec<_> = text.as_ref().filter(|_| multiline).into_iter()
+                    .flat_map(|t| t.text.chars().enumerate())
+                    .filter_map(|(k,c)| (c == '\n').then_some(k)).collect();
+                let mut marks = self.letter_places_by_line(i, said, &breaks);
                 for m in &mut marks {
                     m.link = link;
                 }
@@ -1545,10 +1743,17 @@ impl Document {
         i: usize,
         said: &[(usize, crate::params::Link)],
     ) -> Vec<crate::design::LetterMark> {
+        self.letter_places_by_line(i, said, &[])
+    }
+
+    fn letter_places_by_line(
+        &self, i: usize, said: &[(usize, crate::params::Link)], breaks: &[usize],
+    ) -> Vec<crate::design::LetterMark> {
         self.glyph_boxes(i)
             .iter()
             .enumerate()
             .map(|(k, g)| crate::design::LetterMark {
+                line: breaks.partition_point(|&at| at < g.chars.start),
                 corners: [g.left.0, g.right.0, g.right.1, g.left.1],
                 after: said.iter().find(|l| l.0 == k).map(|l| l.1),
                 link: None,
@@ -1674,6 +1879,13 @@ pub(super) fn elements_by_id<'a, 'input>(
         }
     }
     out
+}
+
+/// A stylesheet can hide ordinary paths or leave them unpainted.
+pub(super) fn transform_probe(id: &str) -> String {
+    format!(
+        r#"<path xmlns="http://www.w3.org/2000/svg" id="{id}" d="M0 0 L1 0 L0 1 Z" style="display:inline;visibility:visible;fill:black;stroke:none"/>"#
+    )
 }
 
 /// The root element's start tag (`<svg ...>`), past any XML declaration,
@@ -2361,7 +2573,8 @@ mod tests {
         );
         d.rename(leaf, "Oak Leaf").unwrap();
         // The name changed (for the fill and its outline alike); the
-        // settings, the copy that points at it and its place didn't.
+        // settings and its place didn't, nor did the copy of it, which is
+        // an object of its own.
         assert_eq!(d.shapes.len(), before);
         assert_eq!(d.shapes[leaf].uid, uid);
         assert!(names(&d)[leaf].starts_with("Oak Leaf"), "{:?}", names(&d));
@@ -2369,11 +2582,8 @@ mod tests {
             (d.shapes[leaf].params.kind, d.shapes[leaf].params.width),
             (kind, width)
         );
-        assert_eq!(
-            names(&d).iter().filter(|n| n.contains("Oak Leaf")).count(),
-            names(&d).iter().filter(|n| !n.contains("Shape")).count()
-        );
-        assert!(!names(&d).iter().any(|n| n.contains("leaf")));
+        let called = |what: &str| names(&d).iter().filter(|n| n.contains(what)).count();
+        assert_eq!((called("Oak Leaf"), called("leaf")), (2, 2), "{:?}", names(&d));
         // It's in the file, and reads back.
         let out = d.to_svg().unwrap();
         assert!(out.contains("id=\"Oak_Leaf_"), "{out}");
@@ -2760,6 +2970,53 @@ mod tests {
 
     fn sample_pes() -> Vec<u8> {
         crate::formats::pes::write_pes(&sample_design()).unwrap()
+    }
+
+    #[test]
+    fn a_whole_machine_file_pasted_into_a_new_document_keeps_short_stitches() {
+        use crate::formats::{dst, more, pes};
+        let mut design = sample_design();
+        // Two successive 0.1 mm movements, shorter than a blank document's
+        // default. Keeping just the objects and their colors loses stitches.
+        let pts = &mut design.blocks[0].runs[0].pts;
+        pts.insert(1, P::new(-49.0, 0.0));
+        pts.insert(2, P::new(-48.0, 0.0));
+        for (ext, bytes) in [
+            ("pes", pes::write_pes(&design).unwrap()),
+            ("pec", pes::write_pec_file(&design)),
+            ("dst", dst::write_dst(&design)),
+            ("exp", more::write_exp(&design)),
+            ("jef", more::write_jef(&design)),
+            ("vp3", more::write_vp3(&design).unwrap()),
+        ] {
+            let path = std::env::temp_dir().join(format!("zigzag-copy-{}.{ext}", std::process::id()));
+            std::fs::write(&path, bytes).unwrap();
+            let mut from = Document::open(&path).unwrap();
+            std::fs::remove_file(path).unwrap();
+            assert_eq!(from.shapes.len(), 2, "{ext}");
+            let count = from.plan().stitch_count();
+            let copied = from.copy(&[0, 1]).unwrap();
+            let mut to = Document::empty();
+            let added = to.paste(&copied, P::new(30., 30.)).unwrap();
+            assert_eq!(added.len(), 2, "{ext}");
+            for (i, j) in added.into_iter().enumerate() {
+                assert_eq!(from.shapes[i].color, to.shapes[j].color, "{ext}");
+                assert_eq!(from.original_thread(i), to.original_thread(j), "{ext}");
+            }
+            assert_eq!(to.plan().stitch_count(), count, "{ext}");
+            let saved = Document::from_svg(&to.to_svg().unwrap(), "saved", None).unwrap();
+            assert_eq!(saved.plan().stitch_count(), count, "{ext}");
+
+            let mut partial = Document::empty();
+            partial.paste(&from.copy(&[0]).unwrap(), P::default()).unwrap();
+            assert_eq!(partial.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
+            partial.paste(&copied, P::default()).unwrap();
+            assert_eq!(partial.settings.min_stitch_mm, DEFAULT_MIN_STITCH_MM);
+            let mut custom = Document::empty();
+            custom.settings.min_stitch_mm = 0.5;
+            custom.paste(&copied, P::default()).unwrap();
+            assert_eq!(custom.settings.min_stitch_mm, 0.5);
+        }
     }
 
     #[test]

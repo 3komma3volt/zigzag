@@ -114,6 +114,7 @@ impl Studio {
         };
         let was_all = all;
         let mut done = false;
+        let mut divisions = false;
         let mut discard = false;
         // (Out to the document, or to one of the groups entered.)
         let mut go_to: Option<usize> = None;
@@ -143,6 +144,13 @@ impl Studio {
                                 done = true;
                             }
                             ui.add_space(crate::theme::space::XS);
+                            if self.ws.selected_satin_guides(&self.ed) == Some(i) {
+                                let button = egui::Button::new(tr("Virtual Divisions")).small();
+                                divisions = ui.add_enabled(!edited, button)
+                                    .on_hover_text(tr("Leave needle points and edit the satin joins"))
+                                    .on_disabled_hover_text(tr("Manual stitch edits are active. Undo them or use Discard Edits to return to automatic satin."))
+                                    .clicked();
+                            }
                             let crumbs: Vec<String> = std::iter::once(tr("Document").to_string())
                                 .chain(self.ed.isolated.iter().map(|g| self.group_label(g)))
                                 .collect();
@@ -203,8 +211,11 @@ impl Studio {
         if discard {
             self.discard_stitch_edits();
         }
-        if done || go_to.is_some() {
+        if done || divisions || go_to.is_some() {
             self.exit_stitch_edit();
+        }
+        if divisions {
+            self.activate_satin_editor(true);
         }
         if let Some(k) = go_to {
             while self.ed.isolated.len() > k {

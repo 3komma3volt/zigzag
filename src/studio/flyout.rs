@@ -12,7 +12,7 @@
 use crate::app::{Studio, Tool};
 pub use zigzag::editor::tools::strip::*;
 use crate::icons::{self, Icon};
-use crate::theme::{icon_button, pal_ui};
+use crate::theme::pal_ui;
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use zigzag::i18n::{tr, trc};
 use zigzag::tr;
@@ -139,7 +139,7 @@ impl Studio {
                 key = &item.key
             )
         };
-        let r = icon_button(ui, item.icon, label, item.active, 30.0).on_hover_text(tip);
+        let r = crate::theme::icon_control(ui, item.icon, label, item.active, 30.0).on_hover_text(tip);
         // Illustrator's mark for a tool group: a small triangle at the corner.
         let c = r.rect.right_bottom() + Vec2::new(-4.0, -4.0);
         ui.painter().add(egui::Shape::convex_polygon(
@@ -421,7 +421,7 @@ impl Studio {
                                     } else {
                                         format!("{} ({})", it.name, it.key)
                                     };
-                                    if icon_button(ui, it.icon, label, it.active, 30.0)
+                                    if crate::theme::icon_control(ui, it.icon, label, it.active, 30.0)
                                         .on_hover_text(tip)
                                         .clicked()
                                     {
@@ -452,8 +452,53 @@ pub enum RowIcon {
     Icon(Icon),
     /// A stitch type's own icon.
     Kind(zigzag::params::Kind),
+    Brush(zigzag::stitch::satin::SatinBrush),
     /// What the thread does after an object, as the layers' rows show it.
     Mark(crate::dock::Mark),
+}
+
+pub fn menu_icon(icon: crate::tool_options::MenuIcon) -> RowIcon {
+    use crate::tool_options::MenuIcon;
+    match icon {
+        MenuIcon::Kind(k) => RowIcon::Kind(k),
+        MenuIcon::Brush(b) => RowIcon::Brush(b),
+    }
+}
+
+impl RowIcon {
+    pub fn paint(self, painter: &egui::Painter, r: Rect, ink: Color32) {
+        use zigzag::stitch::satin::SatinBrush;
+        match self {
+            Self::None => {}
+            Self::Icon(i) => icons::paint(painter, r, i, ink),
+            Self::Kind(k) => crate::widgets::draw_kind_icon(painter, r, k, ink),
+            Self::Mark(m) => crate::dock::paint_mark(painter, r, m, ink),
+            Self::Brush(b) => {
+                let at = r.center();
+                let size = r.width() * 0.41;
+                match b {
+                    SatinBrush::Round => {
+                        painter.circle_filled(at, size * 0.82, ink);
+                    }
+                    SatinBrush::Oval => {
+                        painter.add(egui::Shape::ellipse_filled(at, Vec2::new(size, size * 0.68), ink));
+                    }
+                    SatinBrush::Flat => {
+                        let v = Vec2::new(size * 0.68, -size * 0.68);
+                        painter.line_segment([at - v, at + v], egui::Stroke::new(size * 0.8, ink));
+                    }
+                    SatinBrush::Tapered => {
+                        painter.add(zigzag::editor::tools::brush::brush_preview(
+                            b,
+                            &[r.left_center(), r.right_center()],
+                            size,
+                            ink,
+                        ));
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// One row of a menu, in the tool flyouts' style: an icon, the name, its key
@@ -500,13 +545,23 @@ pub fn menu_row(
         );
     }
     let ir = Rect::from_center_size(Pos2::new(r.left() + 28.0, r.center().y), Vec2::splat(15.0));
-    match icon {
-        RowIcon::None => {}
-        RowIcon::Icon(i) => icons::paint(ui.painter(), ir, i, ink),
-        RowIcon::Kind(k) => crate::widgets::draw_kind_icon(ui.painter(), ir, k, ink),
-        RowIcon::Mark(m) => crate::dock::paint_mark(ui.painter(), ir, m, ink),
-    }
+    icon.paint(ui.painter(), ir, ink);
     let mut name_end = r.right() - 8.0;
+    if let RowIcon::Brush(brush) = icon {
+        let wave: Vec<_> = (0..=48)
+            .map(|i| {
+                let t = i as f32 / 48.0;
+                Pos2::new(
+                    name_end - 76.0 + 72.0 * t,
+                    r.center().y - 6.0 * (t * std::f32::consts::TAU).sin(),
+                )
+            })
+            .collect();
+        ui.painter().add(zigzag::editor::tools::brush::brush_preview(
+            brush, &wave, 6.5, ink,
+        ));
+        name_end -= 88.0;
+    }
     if !key.is_empty() {
         let k = ui.painter().text(
             Pos2::new(r.right() - 8.0, r.center().y),

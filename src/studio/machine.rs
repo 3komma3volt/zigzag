@@ -233,7 +233,7 @@ impl Machine {
 }
 
 /// A random id for a sent design (no crate needed: the clock, hashed).
-fn new_uuid() -> [u8; 16] {
+pub(crate) fn new_uuid() -> [u8; 16] {
     use std::hash::{BuildHasher, Hasher};
     let mut out = [0u8; 16];
     for half in out.chunks_mut(8) {

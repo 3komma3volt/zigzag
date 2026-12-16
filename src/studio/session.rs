@@ -334,13 +334,12 @@ fn clean_sources(dir: &Path) {
 
 fn recovery_ops(doc: &Document, svg: &Path, ops: &mut Vec<FileOp>) -> Option<String> {
     let dir = svg.parent()?;
-    for source in doc.references.iter() {
+    doc.recovery_with_sources(|source| {
         ops.push(FileOp::Source {
             path: source_file(dir, source.key()),
             source: source.source.clone(),
         });
-    }
-    doc.to_recovery_svg().ok()
+    }).ok()
 }
 
 fn read_recovery(
@@ -688,12 +687,16 @@ impl Studio {
         );
         let tabs: Vec<serde_json::Value> = (0..self.tab_count())
             .map(|i| {
-                if i == self.tabs.active {
-                    front.clone()
+                let (mut entry, rec) = if i == self.tabs.active {
+                    (front.clone(), self.session.rec)
                 } else {
                     let t = &self.tabs.list[i];
-                    tab_meta(&t.doc, t.modified, t.rec, &t.view, t.sel_index())
+                    (tab_meta(&t.doc, t.modified, t.rec, &t.view, t.sel_index()), t.rec)
+                };
+                if let Some(link) = self.pattern_tabs.get(&rec).and_then(|p| p.recovery(self)) {
+                    entry["pattern"] = link;
                 }
+                entry
             })
             .collect();
         // The document in front at the top level too (what older versions
@@ -1300,6 +1303,12 @@ impl Studio {
                 let _ = std::fs::remove_file(m);
             }
             return false;
+        }
+        // The owner may follow its canvas after reordering the tabs.
+        for entry in &entries {
+            if entry["recovery"].as_bool() == Some(true) && entry["pattern"].is_object() {
+                self.restore_pattern_link(rec_of(entry), &entry["pattern"]);
+            }
         }
         if let Some(i) = front_tab {
             self.switch_tab(i);

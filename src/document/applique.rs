@@ -15,6 +15,12 @@
 //! Each step is the appliqué it came from, copied, sewing that step alone
 //! (`step=` in its id: see [`AppliqueStep`]), so what's sewn is what was
 //! sewn before, stitch for stitch.
+//!
+//! Lettering becomes outlines as it's broken apart (three texts would be
+//! three to edit): the whole text to break it apart, a shape for each
+//! letter to sew steps together, a letter being a piece of fabric like
+//! any other. What it said is recorded with the steps, and Type › Convert
+//! to Text makes them one text again, a whole appliqué.
 
 use super::Document;
 use crate::params::{AppliqueStep, Kind};
@@ -63,6 +69,7 @@ impl Document {
         // (In the order they're sewn.)
         uids.sort_by_key(|u| self.index_of_uid(*u));
         uids.dedup();
+        let uids = self.outline_applique_text(uids, sewn)?;
         let mut why = "select an appliqué";
         // Whole appliqués to break, and steps broken apart before.
         let mut whole: Vec<usize> = Vec::new();
@@ -72,10 +79,6 @@ impl Document {
             let s = &self.shapes[i];
             if s.params.kind != Some(Kind::Applique) || s.part != Part::Fill || !matches!(s.geometry, Geometry::Fill { .. })
             {
-                continue;
-            }
-            if self.lettering(i).is_some() {
-                why = "turn the text into shapes first (Type › Create Outlines)";
                 continue;
             }
             if s.stitches.is_some() {
@@ -212,6 +215,54 @@ impl Document {
         self.move_to(&order, in_order[0].0);
         self.sync()?;
         Ok(order.iter().filter_map(|&u| self.index_of_uid(u)).collect())
+    }
+
+    /// `uids` with the appliqué texts among them made outlines: each whole
+    /// where its steps stay where it was, else a shape for each letter, in
+    /// its place.
+    fn outline_applique_text(&mut self, uids: Vec<usize>, sewn: Sewn) -> Result<Vec<usize>> {
+        let mut out = Vec::with_capacity(uids.len());
+        for uid in uids {
+            let Some(i) = self.index_of_uid(uid) else { continue };
+            let s = &self.shapes[i];
+            if !self.is_lettering(i)
+                || s.params.kind != Some(Kind::Applique)
+                || s.params.step.is_some()
+                || s.stitches.is_some()
+                || !matches!(s.geometry, Geometry::Fill { .. })
+            {
+                out.push(uid);
+                continue;
+            }
+            if sewn == Sewn::Apart {
+                let k = self.expand_lettering(i)?;
+                out.push(self.shapes[k].uid);
+                continue;
+            }
+            let Some(spec) = self.lettering(i) else {
+                out.push(uid);
+                continue;
+            };
+            let (letters, groups) = self.expand_by_letter(i)?;
+            let made: Vec<usize> = letters.iter().map(|&k| self.shapes[k].uid).collect();
+            // What's said of the text as a whole is said of its first
+            // letter or its last, not of each.
+            for (n, &k) in letters.iter().enumerate() {
+                let p = &mut self.shapes[k].params;
+                p.letters = None;
+                if n > 0 {
+                    (p.trim_before, p.via, p.start) = (None, None, None);
+                }
+                if n + 1 < letters.len() {
+                    (p.trim, p.stop, p.join, p.end) = (None, None, None, None);
+                }
+            }
+            if let Some(g) = groups.first() {
+                self.record_text(g, &spec)?;
+            }
+            out.extend(made);
+        }
+        Ok(out)
     }
 
     /// A copy of object `i`'s element just after it, in the same group,
@@ -555,5 +606,109 @@ mod tests {
         for i in made {
             assert_eq!(named_doc.shapes[i].params.kind, Some(Kind::Applique));
         }
+    }
+
+    fn text(d: &mut Document, text: &str, at: (f64, f64)) -> usize {
+        let spec = crate::document::TextSpec {
+            text: text.into(),
+            size_mm: 12.0,
+            kind: Kind::Applique,
+            color: [0x33, 0x66, 0x99],
+            ..Default::default()
+        };
+        d.add_lettering(&spec, at).unwrap()
+    }
+
+    fn steps_of(d: &Document, made: &[usize]) -> Vec<AppliqueStep> {
+        made.iter().map(|&i| d.shapes[i].params.step.unwrap()).collect()
+    }
+
+    /// Issue 97: a word set a letter to a text object, with a patch.
+    #[test]
+    fn letters_in_texts_of_their_own_are_sewn_together_like_any_patch() {
+        use AppliqueStep::*;
+        let mut d = doc();
+        text(&mut d, "A", (10.0, 32.0));
+        text(&mut d, "B", (25.0, 32.0));
+        // (The same letter twice: two pieces.)
+        text(&mut d, "A", (45.0, 32.0));
+        let all: Vec<usize> = (0..d.shapes.len()).filter(|&i| d.name_of(i) != "dot").collect();
+        let made = d.break_apart_applique(&all, Sewn::Together).unwrap();
+        assert_eq!(steps_of(&d, &made), [[Placement; 5], [TackDown; 5], [Cover; 5]].concat());
+        let blue = d.plan().blocks.iter().filter(|b| b.color == [0x33, 0x66, 0x99]).count();
+        assert_eq!(blue, 3, "two stops in all");
+        let order: Vec<String> = made.iter().map(|&i| d.name_of(i)).collect();
+        // A piece at a time, and back, only moves the stops.
+        let each = d.break_apart_applique(&made, Sewn::EachPiece).unwrap();
+        assert_eq!(each.iter().map(|&i| d.name_of(i)).collect::<Vec<_>>(), order);
+        assert_eq!(d.shapes.iter().filter(|s| s.params.stop == Some(true)).count(), 6);
+        // Saved and read back, the order holds.
+        let mut d = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        let again: Vec<String> = (0..d.shapes.len()).map(|i| d.name_of(i)).filter(|n| n != "dot").collect();
+        assert_eq!(again, order);
+        // One of the two As is text again: its own three steps go, no others.
+        let n = d.shapes.len();
+        let k = (0..n).rev().find(|&i| d.records_text(i)).unwrap();
+        let x = |d: &Document, k: usize| crate::svg::shapes_bounds(&d.shapes[k..=k]).center().x;
+        let was = x(&d, k);
+        let k = d.restore_lettering(k).unwrap();
+        assert!((x(&d, k) - was).abs() < 1.0, "the one asked for, not the other A");
+        assert_eq!(d.shapes.len(), n - 2);
+        assert_eq!(d.lettering(k).unwrap().text, "A");
+        assert_eq!((d.shapes[k].params.kind, d.shapes[k].params.step), (Some(Kind::Applique), None));
+    }
+
+    #[test]
+    fn a_words_letters_are_laid_down_a_piece_at_a_time() {
+        use AppliqueStep::*;
+        let mut d = doc();
+        let i = text(&mut d, "HIO", (40.0, 32.0));
+        d.shapes[i].params.trim = Some(true);
+        d.sync().unwrap();
+        let before = d.plan();
+        let made = d.break_apart_applique(&[i], Sewn::EachPiece).unwrap();
+        assert_eq!(steps_of(&d, &made), [[Placement; 3], [TackDown; 3], [Cover; 3]].concat());
+        assert_eq!(
+            made.iter().map(|&i| d.shapes[i].params.stop).collect::<Vec<_>>(),
+            [None, None, Some(true), Some(true), Some(true), Some(true), None, None, None]
+        );
+        assert_eq!(
+            made.iter().map(|&i| d.shapes[i].params.trim).collect::<Vec<_>>(),
+            [None, None, None, None, None, None, None, None, Some(true)],
+            "what's said of the text is said once"
+        );
+        assert!(made.windows(2).all(|w| w[1] == w[0] + 1), "where the text was: {made:?}");
+        assert!(made.iter().all(|&i| d.shapes[i].color == [0x33, 0x66, 0x99]));
+        // (A few more where the thread is tied off at the extra stops.)
+        let more = d.plan().stitch_count().abs_diff(before.stitch_count());
+        assert!(more < 20, "{more}");
+        // Text again, from any of its letters' steps, saved in between.
+        let mut d = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
+        let k = (0..d.shapes.len()).rev().find(|&k| d.records_text(k)).unwrap();
+        let k = d.restore_lettering(k).unwrap();
+        assert_eq!(d.lettering(k).unwrap().text, "HIO");
+        let p = &d.shapes[k].params;
+        assert_eq!((p.step, p.stop, p.keep, p.trim), (None, None, None, Some(true)));
+        assert_eq!(d.shapes.len(), 4);
+        assert_eq!(d.plan().stitch_count(), before.stitch_count());
+    }
+
+    #[test]
+    fn text_broken_apart_sews_as_it_did_and_goes_back_to_text() {
+        let mut d = Document::empty();
+        let i = text(&mut d, "HI", (40.0, 32.0));
+        let before = d.plan();
+        let made = d.break_apart_applique(&[i], Sewn::Apart).unwrap();
+        assert_eq!(made.len(), 3);
+        assert_eq!(d.plan().stitch_count(), before.stitch_count());
+        assert_eq!(d.plan().blocks.len(), before.blocks.len(), "the same stops");
+        let cover = made[2];
+        d.shapes[cover].color = [200, 10, 10];
+        d.sync().unwrap();
+        let k = d.restore_lettering(made[0]).unwrap();
+        assert_eq!(d.shapes.len(), 1, "all three steps went");
+        assert_eq!(d.lettering(k).unwrap().text, "HI");
+        assert_eq!((d.shapes[k].params.step, d.shapes[k].params.stop), (None, None));
+        assert_eq!(d.shapes[k].color, [200, 10, 10], "in its cover's thread");
     }
 }

@@ -1,0 +1,76 @@
+# Stitches
+
+## Stitch types
+
+| Type | What it does | Works on |
+|---|---|---|
+| **Fill** (tatami) | Staggered rows, any angle, with underlay (edge walk + rows) and pull compensation | Filled shapes |
+| **Satin** | Zigzag column between two rails, with center/contour/zigzag underlay, pull compensation and short stitches on tight curves; plain, S-stitch or zig-zag top stitching; an even zigzag (each step shared between the stitch over and the stitch back; `even=0` for one straight across and one stepping); stitches square across or leaning (`lean=8`); several threads across the column (multicolor satin) | Strokes (any width); Ink/Stitch-style two-rail paths with rungs (open rails or closed ones, a ring; the rails are the pair every rung crosses, or the ones `rails=1+2` names); **filled shapes**: rings use inner/outer outline, bars and crescents split at their tips, letters and other shapes that branch or have a counter are read as strokes by their chordal axis (the middle line of the triangulated outline: a P a stem and a bowl, a T a bar and a stem), cut into columns where the branches part, corners squared, one stroke run on and the other ended against it (the default, Corners: Cut; also what a shape that can't be read as strokes is, a square or a dot); or, with `cut=0` (Corners: Auto), read as strokes by their chordal axis, each stroke a column with its stitches square across it, corners mitred and a stroke cut off at a slant ended along the cut, unless a corner is too sharp to mitre cleanly (the point of a V) or a join can't be read clearly, when it's cut (`mitred`, Corners: Mitred, mitres every corner); or `border` follows the outline |
+| **Run** | Running stitch, single, double (out and back) or triple | Strokes and outlines |
+| **Contour** | Rows that follow the outline inward, or one spiral out from the center (Ink/Stitch's circular fill). **Coverage** is Solid, or Open for light running-stitch rows spaced apart (`ripple` in ids and agent tools) | Filled shapes |
+| **Blanket** | E-stitch: a line with prongs into the shape | Edges, appliqué |
+| **Couching** | Yarn held down by small triangles, each pointing the way the line is sewn, for Brother's couching foot "Y" (Stellaire, Luminaire); the thread is cut and the machine stops before each line, so the yarn can be cut and laid at the next. A filled shape can also be filled with rows of yarn (`border=0`) | Strokes, outlines and filled shapes |
+| **Appliqué** | Placement line → stop → tack-down → stop → satin cover | Filled shapes |
+| **Manual** | Every path point is a needle point | Imported machine files, pen tool |
+| **Meander** | One wandering line through the shape, quilting style: light and soft | Filled shapes |
+| **Cross-stitch** | A grid of X's, sewn as rows of half-crosses out and back | Filled shapes |
+| **Tartan** | Woven stripes in several threads (a mirrored sett you edit in the panel), each thread its own color block | Filled shapes |
+
+Satins wider than 7 mm are **auto-split** (shorter, staggered stitches) and
+use **auto spacing** (narrow columns more open, wide ones denser).
+
+## Fill styles
+
+Select a closed shape, choose **Fill** (F), then open **Fill Style** in the
+Stitch panel. In Compact layout, click **More** if the menu is hidden.
+Choose a style to apply it. Each icon shows how the rows are stitched.
+Use **Fill Angle** (G) to drag along the fur or bend the line to follow a curve.
+
+| Style | Randomness | Feather depth | Edges |
+|---|---:|---:|---|
+| Tatami (default) | 0% | 0 mm | Neither |
+| Natural | 30% | 0 mm | Neither |
+| Fur | 75% | 1.5 mm | Both |
+| Thread Painting | 50% | 2.5 mm | End |
+
+All four presets use a four-row stagger. They keep the current thread,
+angle, spacing, maximum stitch length and Fade. Click the arrow beside
+the menu to adjust the selected style. Click it again to hide the settings
+and keep your changes. The menu reads **Custom** when the values no longer
+match a preset.
+
+- **Stagger** sets how many rows pass before the needle positions repeat
+  (1–8). At zero randomness, 1 aligns the rows and 4 shifts each by a
+  quarter of a stitch.
+- **Randomness** varies the needle positions within the rows. The pattern
+  stays the same when you reopen or export the design. More variation
+  can increase the stitch count.
+- **Feather** varies the ends of the rows by up to 5 mm. Above zero,
+  **Edges** selects the start, end or both along the fill direction.
+  At 0° the start is on the left.
+- **Position** sets where the tips fall relative to the outline. **Inside**
+  (the default) shortens rows, with less variation on narrow shapes.
+  **Outside** keeps the shape filled and extends the tips past its edge.
+  The tips stop short of meeting across narrow gaps.
+
+Underlay and automatic connecting stitches stay under the solid part of
+the fill. Where a connector would show through the tips, ZigZag can trim
+the thread. Fade opens the spacing across the rows and turns off underlay.
+
+For interlocking colors with **Inside**, overlap two shapes by at least
+the feather depth. Feather the upper shape where the colors meet so the
+base thread shows through. If the shapes just touch, choose **Outside**
+to extend the upper thread over the other color.
+Check the edge in the stitch preview and sew a small test on the same
+fabric. The [four-swatch sample](../examples/fill-textures.svg) uses
+Tatami and Natural across the top, Fur and Thread Painting below.
+
+## How a design is planned
+
+- **Remove overlaps:** fill hidden under later objects isn't sewn (keeps 0.5 mm of overlap).
+- **Cap order:** center-out, bottom-up, grouped by color, still respecting layering.
+- **Routing:** travel stitches stay out of sight: straight across where a straight line stays inside the fill, otherwise round the inside of its outline (Ink/Stitch's underpath), otherwise any way through the fill (round its holes, through its necks), under a satin that's about to be sewn, or under whatever is sewn later on top. An object's last piece is sewn toward the end the next object can be reached from. So satin lettering sewn stroke by stroke needs cuts only between letters when each stroke is followed by one that covers the way to it (a T's stem before its bar; an E's bars before its stem). A fill in separate parts is sewn part by part, each part's underlay and top together. So a fill with cut-outs, or a dither in scattered blocks under another color, is sewn with few or no cuts. Trims only where none of that works (up to 50 mm of travel).
+- **Sewing control per object:** a start and an end point (where the thread comes in and leaves, so the next object is close), trim after, stop after (to lay foam or trim appliqué). What's left to cut is the document's Connect bar (Object › Simplify Design…): drag it to sew across gaps up to N mm (between objects, or the parts of one) with running stitches instead of cuts. Those stitches show, so the window counts the cuts saved as you drag and the canvas lights up what would be sewn.
+- **Fabric presets:** standard, light woven, thin cotton cap, structured cap, knit, performance knit, towel and high pile, leather and vinyl.
+- **Checks:** narrow fills, wide/narrow satins, small lettering, tiny gaps, fully covered objects, hoop fit.
+- **Group colors:** reorder to cut thread changes without breaking layering.

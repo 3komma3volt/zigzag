@@ -27,8 +27,33 @@ pub use zigzag::editor::selection::SelectionId;
 
 pub use zigzag::editor::tools::layout::{DUPLICATE_OFFSET, PasteAt};
 
+/// Prefer vector data when a drawing app offers a bitmap too.
+/// Called only for a user paste in a window.
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) fn native_svg() -> Option<String> {
+    let pb = objc2_app_kit::NSPasteboard::generalPasteboard();
+    for mime in ["public.svg-image", "image/svg+xml", "org.inkscape.svg"] {
+        let kind = objc2_foundation::NSString::from_str(mime);
+        if let Some(data) = pb.dataForType(&kind)
+            && data.len() <= 64 << 20
+            && let Ok(svg) = String::from_utf8(data.to_vec())
+        {
+            return Some(svg);
+        }
+    }
+    None
+}
+
 /// Room left on each side when fitting artwork to the hoop (mm).
 pub const HOOP_MARGIN_MM: f64 = 2.0;
+
+#[derive(Clone, PartialEq)]
+struct Nudge {
+    tab: u32,
+    revision: u64,
+    edit: u64,
+    selection: Vec<zigzag::editor::selection::SelectionId>,
+}
 
 #[derive(Default, Clone)]
 pub struct LayoutState {
@@ -39,14 +64,13 @@ pub struct LayoutState {
     pub outline_row_closed: bool,
     /// Where the task bar's grip moved it.
     pub task_bar_place: crate::taskbar::TaskBarPlace,
+    // Only reuse the editable fragments if the clipboard still has our copy.
+    copied_svg: Option<std::sync::Arc<str>>,
+    last_nudge: Option<Nudge>,
     pub clipboard: Vec<Fragment>,
     /// A copy's SVG, waiting to go on the system clipboard (it needs the
     /// egui context, so it's written at the next frame).
     pub system_clipboard: Option<String>,
-    /// Waiting for an OS clipboard paste event after `RequestPaste` (e.g.
-    /// from the macOS menu's `⌘V`), falling back to internal `self.paste()`
-    /// once the countdown expires without an image/text event.
-    pub pending_paste: u8,
     /// Numeric fields being edited: x, y, w, h (mm).
     pub fields: Option<[f64; 4]>,
     pub lock_aspect: bool,
@@ -657,8 +681,8 @@ impl Studio {
             Ok(()) => {
                 self.set_selection(&new);
                 self.ws.status = tr!(
-                    "Offset by {distance} mm (the new shape is behind).",
-                    distance = format!("{mm:+.1}")
+                    "Offset by {distance} (the new shape is behind).",
+                    distance = crate::units::fmt_mm(mm)
                 );
             }
             Err(e) => self.ws.status = tr!("Couldn't offset: {error}", error = format!("{e:#}")),
@@ -1170,6 +1194,7 @@ impl Studio {
 
     pub fn copy_selected(&mut self) {
         if let Some((frags, svg)) = self.ws.copy_selection(&mut self.ed) {
+            self.layout.copied_svg = Some(svg.as_str().into());
             self.layout.system_clipboard = Some(svg);
             self.layout.clipboard = frags;
             self.layout.pastes = 0;
@@ -1181,6 +1206,61 @@ impl Studio {
         if let Some(svg) = self.layout.system_clipboard.take() {
             ctx.copy_text(svg);
         }
+    }
+
+    pub(crate) fn paste_text(&mut self, text: &str) {
+        let svg = text.trim_start_matches('\u{feff}').trim_end_matches('\0').trim();
+        if self.layout.copied_svg.as_deref().is_some_and(|s| {
+            s.trim() == svg || (svg.contains("\r\n") && svg.replace("\r\n", "\n") == s.trim())
+        }) {
+            self.paste();
+            return;
+        }
+        // Text for the canvas must be a drawing. Unrelated text must
+        // never paste an old selection, even when a copy still exists.
+        if !svg.starts_with('<') || svg.len() > 64 << 20 {
+            return;
+        }
+        let mut added = Vec::new();
+        let result = self.structural(|doc| {
+            anyhow::ensure!(zigzag::svg::parse_xml(svg)?.root_element().tag_name().name() == "svg", "Expected SVG");
+            added = doc.add_svg(svg, Default::default())?;
+            anyhow::ensure!(!added.is_empty(), "Empty SVG");
+            Ok(())
+        });
+        match result {
+            Ok(()) => {
+                self.set_selection(&added);
+                self.ws.status = zigzag::trn!("Pasted {n} object.", "Pasted {n} objects.", n = added.len());
+            }
+            Err(e) => self.ws.status = tr!("Couldn't paste: {error}", error = format!("{e:#}")),
+        }
+    }
+
+    fn nudge_state(&self) -> Nudge {
+        Nudge {
+            tab: self.session.rec,
+            revision: self.ed.doc.rev(),
+            edit: self.ed.redo_cleared,
+            selection: self.ed.selection_ids(),
+        }
+    }
+
+    fn nudge_selection(&mut self, delta: P, repeat: bool) {
+        let join = repeat && !self.ed.undo.is_empty()
+            && self.layout.last_nudge.as_ref() == Some(&self.nudge_state());
+        // Defer history trimming so that a repeat at the history limit
+        // doesn't push an unrelated old undo step out of the list.
+        let batching = self.ed.batching;
+        self.ed.batching |= join;
+        let before = self.ed.undo.len();
+        let changed = self.transform_selected(translation(delta), "Nudged");
+        self.ed.batching = batching;
+        if changed && join && self.ed.undo.len() == before + 1 {
+            self.ed.undo.pop();
+        }
+        self.ed.trim_history();
+        self.layout.last_nudge = changed.then(|| self.nudge_state());
     }
 
     pub fn paste(&mut self) {
@@ -1206,27 +1286,18 @@ impl Studio {
     }
 
     /// Keyboard layout shortcuts. Call before panels draw.
-    /// Paste asked of the system clipboard (see `Action::Paste`): when
-    /// nothing came of it in two frames, what was copied here is pasted. A
-    /// text field that took it ends the wait.
-    pub(crate) fn paste_tick(&mut self, ctx: &egui::Context) {
-        if self.layout.pending_paste == 0 {
-            return;
-        }
-        if ctx.egui_wants_keyboard_input() {
-            self.layout.pending_paste = 0;
-            return;
-        }
-        self.layout.pending_paste -= 1;
-        if self.layout.pending_paste == 0 {
-            self.paste();
-        } else {
-            ctx.request_repaint();
-        }
-    }
-
     pub fn layout_shortcuts(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| !i.focused || i.events.iter().any(|e| matches!(e,
+            egui::Event::WindowFocused(false)
+                | egui::Event::Key {
+                    key: Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown,
+                    pressed: false, ..
+                }
+        ))) {
+            self.layout.last_nudge = None;
+        }
         if ctx.egui_wants_keyboard_input() {
+            self.layout.last_nudge = None;
             return;
         }
         // (The stitch-out bar with the keyboard: the arrows are its.)
@@ -1240,41 +1311,45 @@ impl Studio {
                 _ => None,
             })
         });
-        let (copy, paste, nudge) = ctx.input(|i| {
+        let (copy, paste, nudge, repeat) = ctx.input(|i| {
             let cmd = i.modifiers.command;
             let step = if i.modifiers.shift { 50.0 } else { 5.0 };
             let mut d = P::default();
-            for (k, v) in [
-                (Key::ArrowLeft, P::new(-step, 0.0)),
-                (Key::ArrowRight, P::new(step, 0.0)),
-                (Key::ArrowUp, P::new(0.0, -step)),
-                (Key::ArrowDown, P::new(0.0, step)),
-            ] {
-                if i.key_pressed(k) && !cmd && !bar {
-                    d = d + v;
+            let mut held = true;
+            let mut text = None;
+            for event in &i.events {
+                match event {
+                    egui::Event::Paste(s) => text = Some(s.clone()),
+                    egui::Event::Key { key, pressed: true, repeat, .. } if !cmd && !bar => {
+                        match key {
+                            Key::ArrowLeft => d.x -= step,
+                            Key::ArrowRight => d.x += step,
+                            Key::ArrowUp => d.y -= step,
+                            Key::ArrowDown => d.y += step,
+                            _ => continue,
+                        }
+                        held &= *repeat;
+                    }
+                    _ => {}
                 }
             }
-            (
-                cmd && i.key_pressed(Key::C)
-                    || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
-                // (⌘⇧V is Paste in Place, a command of its own.)
-                cmd && !i.modifiers.shift && i.key_pressed(Key::V)
-                    || i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
-                d,
-            )
+            (cmd && i.key_pressed(Key::C) || i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+             text, d, held)
         });
         if copy {
             self.copy_selected();
         }
-        if let Some(img) = picture {
-            self.layout.pending_paste = 0;
-            self.open_pasted_image(&img);
-        } else if paste {
-            self.layout.pending_paste = 0;
-            self.paste();
+        if picture.is_some() || paste.is_some() {
+            if let Some(svg) = paste.as_deref().filter(|s| s.trim_start().starts_with('<')) {
+                self.paste_text(svg);
+            } else if let Some(img) = picture {
+                self.open_pasted_image(&img);
+            } else if let Some(text) = paste {
+                self.paste_text(&text);
+            }
         }
         if nudge.len() > 0.0 {
-            self.transform_selected(translation(nudge), "Nudged");
+            self.nudge_selection(nudge, repeat);
         }
     }
 
@@ -1391,16 +1466,12 @@ impl Studio {
         let mut rotate: Option<f64> = None;
         let mut flip: Option<(f64, f64)> = None;
         let mut center = false;
-        let mut duplicate = false;
         let mut fit = false;
         let hoop = |ui: &mut egui::Ui, center: &mut bool, fit: &mut bool| {
             *center |=
                 icon_button(ui, Icon::Target, tr("Center in Hoop"), false, PANEL_ICON).clicked();
             *fit |= icon_button(ui, Icon::ZoomFit, tr("Fit to Hoop"), false, PANEL_ICON).clicked();
         };
-        // (All five icons don't fit in a narrow panel's values' column, and
-        // in the Compact layout Flip's are put away.)
-        let hoop_row = narrow || crate::theme::compact(ui.ctx());
         let has_images = !self.selected_images().is_empty();
         let several = !has_images && self.subjects().len() >= 2;
         let mut rows = |fm: &mut crate::theme::Form| {
@@ -1496,7 +1567,7 @@ impl Studio {
                     }
                 });
             }
-            if hoop_row && fm.basic() {
+            if fm.basic() {
                 fm.row(tr("Hoop"), |ui, _| {
                     if narrow {
                         crate::theme::icons_flush(ui);
@@ -1514,15 +1585,6 @@ impl Studio {
                     }
                     if icon_button(ui, Icon::FlipV, tr("Flip Vertical"), false, PANEL_ICON).clicked() {
                         flip = Some((1.0, -1.0));
-                    }
-                    if !hoop_row {
-                        ui.add_space(if snug { 4.0 } else { 8.0 });
-                        hoop(ui, &mut center, &mut fit);
-                    }
-                    // (A reference image isn't copied.)
-                    if !has_images {
-                        duplicate = icon_button(ui, Icon::Duplicate, tr("Duplicate"), false, PANEL_ICON)
-                            .clicked();
                     }
                 });
             }
@@ -1545,7 +1607,7 @@ impl Studio {
                         for &op in ops {
                             // (Their names and help are translated here:
                             // `label` is a key, and both are the library's.)
-                            if icon_button(ui, pathfinder_icon(op), tr(op.label()), false, size)
+                            if crate::theme::icon_control(ui, pathfinder_icon(op), tr(op.label()), false, size)
                                 .on_hover_text(tr(op.help()))
                                 .clicked()
                             {
@@ -1563,9 +1625,6 @@ impl Studio {
         let more = left_out > 0;
         if fit {
             self.fit_to_hoop(false);
-        }
-        if duplicate {
-            self.duplicate_selected();
         }
         if let Some(op) = path_op {
             self.pathfinder_selected(op);
@@ -2128,6 +2187,19 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_shape_snaps_its_center_to_a_guide_intersection() {
+        use zigzag::document::Guide;
+        let mut h = studio();
+        let center = select(&mut h, "sun").center();
+        let target = P::new(783., 623.);
+        h.state_mut().ed.doc.settings.guides = vec![
+            Guide { origin: target, angle: 45. }, Guide { origin: target, angle: 0. },
+        ];
+        gesture(&mut h, None, center, target + P::new(3., 5.), mods(false, false, true));
+        assert!(h.state().selection_bounds().center().dist(target) < 0.001);
+    }
+
+    #[test]
     fn smart_guides_snap_to_the_hoop_and_other_objects() {
         let mut h = studio();
         let b = select(&mut h, "sun");
@@ -2610,6 +2682,49 @@ mod tests {
     }
 
     #[test]
+    fn paste_a_machine_design_in_a_new_tab_and_group_its_threads() {
+        use crate::commands::Action;
+        use zigzag::formats::read::{StitchBlock, StitchFile, to_svg};
+        // A DST has no thread chart. ZigZag shows a different color
+        // for each of the three blocks.
+        let blocks = [[30, 30, 30], [200, 40, 40], [30, 90, 170]]
+            .into_iter()
+            .enumerate()
+            .map(|(i, color)| {
+                let x = i as f64 * 100.0;
+                StitchBlock {
+                    color,
+                    runs: vec![vec![P::new(x, 0.), P::new(x + 10., 20.), P::new(x + 20., 0.)]],
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let svg = to_svg(&StitchFile { blocks, opened: true, ..Default::default() });
+        let mut h = studio();
+        h.state_mut().set_document(zigzag::document::Document::from_svg(&svg, "t", None).unwrap());
+        h.run_steps(3);
+        for action in [Action::SelectAll, Action::Copy, Action::New, Action::Paste] {
+            h.state_mut().run_action(action);
+            h.run_steps(3);
+        }
+        let s = h.state_mut();
+        assert_eq!(s.sel_indices().len(), 3);
+        assert_eq!(s.ed.design.blocks.len(), 3);
+        s.run_action(Action::GroupColors);
+        assert_eq!(
+            s.ws.status,
+            tr("This file had no thread colors. Assign matching colors in Threads to group them.")
+        );
+        s.structural(|d| {
+            d.shapes[2].color = d.shapes[0].color;
+            Ok(())
+        }).unwrap();
+        s.run_action(Action::GroupColors);
+        assert_eq!(s.ed.design.blocks.len(), 2);
+        assert_eq!(s.ed.doc.shapes[0].color, s.ed.doc.shapes[1].color);
+    }
+
+    #[test]
     fn paste_in_place_in_front_and_in_back() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
           <rect id="a" x="10" y="10" width="20" height="20" fill="#a00"/>
@@ -2759,6 +2874,74 @@ mod tests {
         h.state_mut().duplicate_selected();
         planned(&mut h);
         assert_eq!(h.state().player, Some(100));
+    }
+
+    #[test]
+    fn expanded_brush_art_keeps_editable_contours_and_thread_colors() {
+        let mut h = studio();
+        let n = h.state().ed.doc.shapes.len();
+        let art = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 80">
+            <g transform="translate(3 7)" id="wave">
+                <path fill="#205060" d="M0 5 Q45 0 100 22 Q45 11 0 5Z"/>
+                <path fill="#009966" d="M2 10 Q34 15 99 56 Q34 22 2 10Z"/>
+            </g></svg>"##;
+        h.event(egui::Event::Paste(art.into()));
+        h.run_steps(3);
+        let d = &h.state().ed.doc;
+        assert_eq!(d.shapes.len(), n + 2);
+        assert_eq!(d.shapes[n].color, [32, 80, 96]);
+        assert_eq!(d.shapes[n + 1].color, [0, 153, 102]);
+        assert!(d.edit_path(n).unwrap()[0].closed);
+        assert!(d.edit_path(n + 1).unwrap()[0].closed);
+    }
+
+    #[test]
+    fn fresh_svg_replaces_clipboard_data_and_plain_text_is_ignored() {
+        let mut h = studio();
+        let sun = index_of(&h, "sun");
+        let n = h.state().ed.doc.shapes.len();
+        h.state_mut().select_index(Some(sun));
+        h.state_mut().copy_selected();
+        h.run_steps(2);
+        for text in ["ordinary text", "<svg malformed", "<html/>"] {
+            h.event(egui::Event::Paste(text.to_string()));
+            h.run_steps(3);
+            assert_eq!(h.state().ed.doc.shapes.len(), n);
+        }
+        let drawing = r##"<?xml version="1.0"?><!-- vector -->
+            <svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10">
+            <rect width="4" height="4" fill="#ff00ff"/><circle cx="7" cy="7" r="1" fill="#008888"/></svg>"##;
+        h.event(egui::Event::Paste(drawing.into()));
+        h.run_steps(3);
+        assert_eq!(h.state().sel_indices().len(), 2);
+        assert_eq!(h.state().ed.doc.shapes[n].color, [255, 0, 255]);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(3);
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
+    }
+
+    #[test]
+    fn a_held_arrow_is_one_edit_and_a_new_tap_is_another() {
+        let mut h = studio();
+        let sun = index_of(&h, "sun");
+        h.state_mut().select_index(Some(sun));
+        let x = h.state().selection_bounds().center().x;
+        for _ in 0..5 {
+            h.key_down(Key::ArrowRight);
+            h.run_steps(2);
+        }
+        h.key_up(Key::ArrowRight);
+        h.run_steps(1);
+        assert_eq!(h.state().ed.undo.len(), 1);
+        assert!((h.state().selection_bounds().center().x - x - 25.).abs() < 0.01);
+        h.key_press(Key::ArrowRight);
+        h.run_steps(2);
+        assert_eq!(h.state().ed.undo.len(), 2);
+        for _ in 0..2 {
+            h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+            h.run_steps(2);
+        }
+        assert!((h.state().selection_bounds().center().x - x).abs() < 0.01);
     }
 
     #[test]

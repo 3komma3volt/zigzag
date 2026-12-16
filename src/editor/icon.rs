@@ -59,6 +59,8 @@ pub enum Icon {
     LeftPanel,
     RightPanel,
     ZoomFit,
+    /// Opposing diagonal arrows for fitting the repeat to the motif.
+    FitRepeat,
     Duplicate,
     /// Three lines: a panel's menu.
     Menu,
@@ -246,6 +248,7 @@ impl Icon {
             "LeftPanel" => Icon::LeftPanel,
             "RightPanel" => Icon::RightPanel,
             "ZoomFit" => Icon::ZoomFit,
+            "FitRepeat" => Icon::FitRepeat,
             "Duplicate" => Icon::Duplicate,
             "Menu" => Icon::Menu,
             "Close" => Icon::Close,
@@ -1501,6 +1504,12 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
             );
             let x = if icon == Icon::LeftPanel { 0.38 } else { 0.62 };
             line(&[(x, 0.16), (x, 0.84)]);
+        }
+        Icon::FitRepeat => {
+            line(&[(0.55, 0.11), (0.89, 0.11), (0.89, 0.45)]);
+            line(&[(0.89, 0.11), (0.57, 0.43)]);
+            line(&[(0.11, 0.55), (0.11, 0.89), (0.45, 0.89)]);
+            line(&[(0.11, 0.89), (0.43, 0.57)]);
         }
         Icon::ZoomFit => {
             for (a, b, c2) in [

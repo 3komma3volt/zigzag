@@ -593,6 +593,9 @@ fn keeps_the_objects(a: Action) -> bool {
         a,
         Copy | SelectAll
             | Deselect
+            | ToggleRulers
+            | ToggleGuides
+            | LockGuides
             | ToggleGrid
             | ToggleSmartGuides
             | Units(_)
@@ -5059,7 +5062,10 @@ impl Studio {
         let sel = self.sel_indices();
         !sel.is_empty()
             && sel.iter().all(|&i| {
-                self.ed.doc.shapes.get(i).is_some_and(|s| s.params.kind.unwrap_or(zigzag::params::Kind::Fill) == kind)
+                self.ed.doc.shapes.get(i).is_some_and(|s| {
+                    use zigzag::editor::objects::offered_as;
+                    offered_as(s.params.kind.unwrap_or(zigzag::params::Kind::Fill)) == offered_as(kind)
+                })
             })
     }
 
@@ -8839,7 +8845,8 @@ mod tests {
         // The toolbar's and the status bar's are the window's, not a
         // panel's that reaches under them.
         let rest = "the rest of the window (toolbar, task bar, tabs, status bar)";
-        for name in ["Share and Export", "Show or Hide Panels", "Issues", "Stitch Lines"] {
+        assert!(has(&v, "Sequence panel", "Show or Hide Panels").is_some());
+        for name in ["Share and Export", "Issues", "Stitch Lines"] {
             assert!(has(&v, rest, name).is_some(), "{name}: {:?}", all.iter().filter(|(_, g)| g.as_array().unwrap().iter().any(|c| c["name"] == name)).map(|(k, _)| k).collect::<Vec<_>>());
         }
         // Narrowed to a word.

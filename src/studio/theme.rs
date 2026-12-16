@@ -532,9 +532,7 @@ pub fn small_button_w(ui: &egui::Ui, label: &str) -> f32 {
     text.size().x + 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x
 }
 
-/// A stitch setting's unit. Where units are left off, "mm" is while it's
-/// the unit the status bar says, and shown when that's another: stitch
-/// settings are in millimetres whatever it is. ("°" and "%" always show.)
+/// A narrow field can omit the status bar's unit. Keep angles and percentages.
 pub fn unit<'a>(ui: &egui::Ui, suffix: &'a str) -> &'a str {
     let said = suffix.trim() == crate::units::current().suffix();
     if said && drops_units(ui) { "" } else { suffix }
@@ -814,6 +812,47 @@ pub fn form_for(ui: &mut egui::Ui, id: &str, advanced: bool, add: impl FnOnce(&m
     form_with(ui, id, advanced, Some(right), add)
 }
 
+/// What a ticked checkbox opens, under it: its left edge is where the
+/// checkbox's words start.
+pub fn under_checkbox<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let left = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    egui::Frame::new()
+        .inner_margin(egui::Margin { left: left.round() as i8, ..Default::default() })
+        .show(ui, add)
+        .inner
+}
+
+/// A form in [`under_checkbox`]: its labels start at the left, level with
+/// the checkboxes round them. `depth` checkboxes in, its controls still
+/// start where the other forms' do, if its labels leave them the room.
+pub fn form_under(ui: &mut egui::Ui, id: &str, depth: u8, add: impl FnOnce(&mut Form)) {
+    let left = (ui.spacing().icon_width + ui.spacing().icon_spacing).round();
+    let label_w = LABEL_W - f32::from(depth) * left;
+    let right = ui.max_rect().right();
+    let cell_ids = ui.make_persistent_id(("form-cell-heights", id));
+    egui::Grid::new(id).num_columns(2).spacing([space::S, space::S]).min_col_width(label_w).show(ui, |ui| {
+        add(&mut Form {
+            ui,
+            tight: None,
+            left: Some(label_w),
+            all: true,
+            part: Part::Whole,
+            heading: None,
+            group: None,
+            mark: false,
+            left_out: 0,
+            placed: None,
+            was: Vec::new(),
+            in_hand: false,
+            shown: Vec::new(),
+            wrap_at: Some(right),
+            cells: Vec::new(),
+            last_label: egui::Id::unique("form-top"),
+            cell_ids,
+        });
+    });
+}
+
 /// What becomes of a panel's advanced rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Advanced {
@@ -984,6 +1023,7 @@ fn form_rows(
                 let mut f = Form {
                     ui,
                     tight: Some(label_w),
+                    left: None,
                     all: advanced,
                     part,
                     heading: None,
@@ -1012,6 +1052,7 @@ fn form_rows(
             let mut f = Form {
                 ui,
                 tight: None,
+                left: None,
                 all: advanced,
                     part,
                     heading: None,
@@ -1081,6 +1122,9 @@ pub struct Form<'a> {
     /// In a narrow panel, how wide the labels' column is: every row is one
     /// line, its label and its controls cut short to fit.
     tight: Option<f32>,
+    /// Its labels start at the left, in a column this wide at least (see
+    /// [`form_under`]).
+    left: Option<f32>,
     /// Every row shows (Advanced), not only the basic ones.
     all: bool,
     /// Which rows are being drawn.
@@ -1208,6 +1252,18 @@ impl Form<'_> {
         show
     }
 
+    /// Give a narrow form room for a longer label while leaving most of
+    /// the row for the controls. Call before drawing the first row.
+    pub fn fit_narrow_label(&mut self, label: &str) {
+        if let Some(w) = &mut self.tight {
+            let text = self.ui.painter().layout_no_wrap(
+                label.to_owned(), FontId::proportional(11.0), pal_ui(self.ui).secondary,
+            );
+            let limit = (self.ui.available_width() * 0.45).min(LABEL_W);
+            *w = w.max(text.size().x.ceil().min(limit));
+        }
+    }
+
     /// One row: a right-aligned label and whatever `add` puts next to it.
     /// Returns the label's id so controls can be `labelled_by` it.
     /// (What in it has no name of its own has `label`: a number's only
@@ -1240,7 +1296,17 @@ impl Form<'_> {
                 ui.label_inputs_by(l.id, |ui| add(ui, l.id))
             });
         }
+        let left = self.left;
         let put_label = |ui: &mut egui::Ui| {
+            if let Some(w) = left {
+                let row = egui::Layout::left_to_right(egui::Align::Center);
+                return ui
+                    .allocate_ui_with_layout(Vec2::new(w, 22.0), row, |ui| {
+                        ui.set_min_height(22.0);
+                        ui.add(egui::Label::new(egui::RichText::new(label).color(p.secondary)).extend())
+                    })
+                    .inner;
+            }
             ui.allocate_ui_with_layout(
                 Vec2::new(LABEL_W, 22.0),
                 egui::Layout::right_to_left(egui::Align::Center),
@@ -1303,6 +1369,67 @@ impl Form<'_> {
         };
         self.ui.end_row();
         r
+    }
+
+    /// Keep the selector and its arrow on one line, including when the
+    /// selector needs to switch from segments to a menu in a narrow panel.
+    /// No arrow when there are no applicable details.
+    pub fn disclosure_row<R>(
+        &mut self,
+        label: &str,
+        id: egui::Id,
+        changed: Option<bool>,
+        add: impl FnOnce(&mut egui::Ui, egui::Id) -> R,
+    ) -> (R, bool) {
+        self.row(label, |ui, lid| {
+            // Keep the selector's width and widget id stable when choosing
+            // a mode with no details, even while its menu is still open.
+            let width = disclosure_width(ui);
+            let result = ui.allocate_ui_with_layout(
+                Vec2::new(width, DISCLOSURE_SIDE),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.set_width(width);
+                    add(ui, lid)
+                },
+            ).inner;
+            let Some(changed) = changed else {
+                return (result, false);
+            };
+            let mut open = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+            let tip = if open { zigzag::i18n::tr("Collapse") } else { zigzag::i18n::tr("Expand") };
+            if disclosure_button(ui, label, tip, &mut open, changed) {
+                ui.data_mut(|d| d.insert_temp(id, open));
+            }
+            (result, open)
+        })
+    }
+
+    /// A full-width inset below the selector. Its own columns keep padding
+    /// and longer labels from shifting any of the surrounding rows.
+    pub fn details(&mut self, id: egui::Id, add: impl FnOnce(&mut Form)) {
+        let ui = &mut *self.ui;
+        let padding = if narrow(ui) { space::S } else { space::M };
+        let mut outline = ui.max_rect().expand2(Vec2::new(space::XS, 0.0));
+        outline.min.y = ui.cursor().top();
+        let mut inner = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(id)
+                .max_rect(outline.shrink(padding))
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        const DETAILS_ID: &str = "details";
+        form_for(&mut inner, DETAILS_ID, true, add);
+        outline.max.y = inner.min_rect().bottom() + padding;
+        ui.painter().rect_stroke(
+            outline,
+            6.0,
+            Stroke::new(1.0, pal_ui(ui).control_border),
+            egui::StrokeKind::Inside,
+        );
+        // Reserve just the height. The frame spans both columns of the grid.
+        ui.allocate_space(Vec2::new(0.0, outline.height()));
+        ui.end_row();
     }
 
     /// Rows that belong together and whose controls say what they are
@@ -1468,6 +1595,33 @@ fn tight_line<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     .inner
 }
 
+/// Lengths are stored in mm. Convert only at the field boundary, preserving
+/// an unrounded value when the unit changes or the field just gets focus.
+pub fn length_of(
+    ui: &mut egui::Ui,
+    mm: &mut f64,
+    mixed: bool,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+) -> (Response, bool) {
+    let u = crate::units::current();
+    let k = u.mm();
+    let suffix = format!(" {}", u.suffix());
+    let mut shown = *mm / k;
+    let decimals = u.decimals().max((k / step).log10().ceil() as usize);
+    let (r, set) = number_of(ui, &mut shown, mixed, unit(ui, &suffix), |d| {
+        d.range(range.start() / k..=range.end() / k)
+            .speed(step / k)
+            .fixed_decimals(decimals)
+            .custom_parser(move |s| u.parse(s))
+    });
+    if set || r.changed() {
+        *mm = shown * k;
+    }
+    let changed = r.changed();
+    (r, if mixed { set } else { changed })
+}
+
 /// Slider plus an editable value field, for a setting that falls back to a
 /// default until changed. Returns the slider's response.
 #[allow(clippy::too_many_arguments)]
@@ -1504,8 +1658,9 @@ pub fn value_row_of(
         // (Wide enough for what the value is now: a control narrower than
         // its value would pull the value in just by being shown.)
         let range = range.start().min(shown)..=range.end().max(shown);
+        let length = suffix == " mm";
         let suffix = unit(ui, suffix);
-        let more = if suffix.len() > 2 { UNIT_W } else { 0.0 };
+        let more = if (length && !drops_units(ui)) || (!length && suffix.len() > 2) { UNIT_W } else { 0.0 };
         ui.spacing_mut().slider_width = slider_w(ui, 100.0, more);
         let r = slider_of(ui, &mut v, mixed, range.clone(), step).labelled_by(lid);
         let r = if tip.is_empty() {
@@ -1513,16 +1668,17 @@ pub fn value_row_of(
         } else {
             r.on_hover_text(tip)
         };
-        let decimals = if step >= 1.0 {
-            0
-        } else if step >= 0.1 {
-            1
+        if !slid(&r) {
+            v = shown;
+        }
+        let (field, typed) = if length {
+            length_of(ui, &mut v, mixed, range, step)
         } else {
-            2
+            let decimals = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
+            number_of(ui, &mut v, mixed, suffix, |d| {
+                d.range(range).speed(step).fixed_decimals(decimals)
+            })
         };
-        let (field, typed) = number_of(ui, &mut v, mixed, suffix, |d| {
-            d.range(range).speed(step).fixed_decimals(decimals)
-        });
         // Only a change someone made counts: the slider snaps to its steps,
         // and a value that isn't on one would be moved by being shown.
         let touched = r.dragged()
@@ -1532,11 +1688,40 @@ pub fn value_row_of(
             || field.has_focus()
             || field.lost_focus();
         let set = mixed && (slid(&r) || typed);
+        let mut r = r;
         if set || ((r.changed() || field.changed()) && touched && v != shown) {
             *value = Some(v);
+            r.mark_changed();
         }
         (r, set)
     })
+}
+
+const DISCLOSURE_SIDE: f32 = 22.0;
+
+/// Leave a button and the standard gap to the right of a selector.
+pub fn disclosure_width(ui: &egui::Ui) -> f32 {
+    (ui.available_width() - DISCLOSURE_SIDE - ui.spacing().item_spacing.x).clamp(0.0, 180.0)
+}
+
+pub fn disclosure_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    tip: &str,
+    open: &mut bool,
+    changed: bool,
+) -> bool {
+    let icon = if *open { Icon::ChevronDown } else { Icon::ChevronRight };
+    let (rect, r) = ui.allocate_exact_size(Vec2::splat(DISCLOSURE_SIDE), Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+    let clicked = r.clicked();
+    if clicked {
+        *open = !*open;
+    }
+    ui.ctx().accesskit_node_builder(r.id, |node| node.set_expanded(*open));
+    paint_icon_control(ui, rect, &r, icon, false, changed);
+    r.on_hover_text(tip);
+    clicked
 }
 
 /// A borderless square icon button (toolbar / tool strip style).
@@ -1547,10 +1732,33 @@ pub fn icon_button(
     selected: bool,
     size: f32,
 ) -> Response {
+    icon_control(ui, icon, label, selected, size).on_hover_text(label)
+}
+
+/// The same button with an accessible name, for callers supplying their own tooltip.
+pub fn icon_control(
+    ui: &mut egui::Ui,
+    icon: Icon,
+    label: &str,
+    selected: bool,
+    size: f32,
+) -> Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
     resp.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, label)
     });
+    paint_icon_control(ui, rect, &resp, icon, selected, selected);
+    resp
+}
+
+fn paint_icon_control(
+    ui: &egui::Ui,
+    rect: Rect,
+    resp: &Response,
+    icon: Icon,
+    selected: bool,
+    accent: bool,
+) {
     let p = pal_ui(ui);
     let enabled = ui.is_enabled();
     let bg = if selected {
@@ -1571,13 +1779,12 @@ pub fn icon_button(
     }
     let c = if !enabled {
         p.tertiary
-    } else if selected {
+    } else if accent {
         p.accent
     } else {
         p.secondary
     };
-    icons::paint(ui.painter(), rect.shrink(size * 0.22), icon, c);
-    resp.on_hover_text(label)
+    icons::paint(ui.painter(), rect.shrink(rect.width() * 0.22), icon, c);
 }
 
 /// Mac segmented control. Returns true when the value changed.

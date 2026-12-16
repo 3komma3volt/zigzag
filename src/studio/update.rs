@@ -1680,10 +1680,13 @@ pub enum Note {
 /// What changed in `version`, from the changelog this copy was built
 /// with: its section, without the links to the release's own pages.
 pub fn changelog_for(version: &str) -> String {
-    const CHANGELOG: &str = include_str!("../../CHANGELOG.md");
+    release_notes(include_str!("../../CHANGELOG.md"), version)
+}
+
+fn release_notes(changelog: &str, version: &str) -> String {
     let mut out = String::new();
     let mut inside = false;
-    for line in CHANGELOG.lines() {
+    for line in changelog.lines() {
         if let Some(h) = line.strip_prefix("## ") {
             if inside {
                 break;
@@ -3011,10 +3014,17 @@ mod tests {
     }
 
     #[test]
+    fn release_boundaries_preserve_subheadings() {
+        let log = "## 2 — today\n### Fill\n- New\n### Trace\n- Faster\n## 1\n- Old";
+        assert_eq!(release_notes(log, "2"), "### Fill\n- New\n### Trace\n- Faster");
+        assert_eq!(release_notes(log, "1"), "- Old");
+    }
+
+    #[test]
     fn this_versions_changes_come_from_the_changelog() {
         let changes = changelog_for(env!("CARGO_PKG_VERSION"));
         assert!(!changes.is_empty(), "the changelog has this version");
-        assert!(!changes.contains("## "), "{changes}");
+        assert!(!changes.lines().any(|line| line.starts_with("## ")), "{changes}");
         assert!(!changes.contains("Full release notes"), "{changes}");
         assert!(!read_notes(&changes).is_empty());
         assert_eq!(changelog_for("0.0.0"), "");

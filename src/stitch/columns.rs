@@ -68,6 +68,7 @@ const VALID_STEP: f64 = 8.0;
 /// How many cuts deep the search goes, and how many pieces it will try.
 const MAX_DEPTH: usize = 7;
 const BUDGET: usize = 600;
+const MAX_RAIL_WORK: usize = 16_000_000;
 /// The same for a ring that would do as one column, its stitches leaning:
 /// there's the ring to fall back on, so less looking for better is worth it.
 const RING_BUDGET: usize = 60;
@@ -120,6 +121,9 @@ enum Found {
 /// has none), its cuts, and what each cut leaves is nearly all the work.
 #[derive(Default)]
 struct Seen {
+    // The piece count alone does not bound work on traced outlines.
+    // Charge each new candidate once across retries and alternate cuts.
+    work: usize,
     columns: std::collections::HashMap<u64, Found>,
     cuts: std::collections::HashMap<u64, std::rc::Rc<Vec<(At, At)>>>,
     /// By piece and which of its cuts.
@@ -631,8 +635,7 @@ impl Piece {
     /// ring) round between its outer outline and its hole.
     /// With `turns`, a column may turn sharp corners (its stitches fanning
     /// round each); without, only straight and curving columns will do.
-    fn column(&self, turns: bool, seen: &mut Seen) -> Option<Rails> {
-        let key = self.key();
+    fn column(&self, key: u64, turns: bool, seen: &mut Seen) -> Option<Rails> {
         let mut how = Ends {
             flats: seen.flats,
             chords: seen.chords,
@@ -826,28 +829,6 @@ impl Piece {
     }
 }
 
-/// Where a ray from `from` along `dir` first meets the line `line`: how far
-/// along the ray, and how far along the line.
-pub(super) fn ray_on_line(from: P, dir: P, line: &[P]) -> Option<(f64, f64)> {
-    let mut best: Option<(f64, f64)> = None;
-    let mut arc = 0.0;
-    for w in line.windows(2) {
-        let e = w[1] - w[0];
-        let len = e.len();
-        let den = cross(dir, e);
-        if den.abs() > 1e-12 {
-            let d = w[0] - from;
-            let s = cross(d, e) / den;
-            let t = cross(d, dir) / den;
-            if s > 1e-6 && (0.0..=1.0).contains(&t) && best.is_none_or(|(bs, _)| s < bs) {
-                best = Some((s, arc + t * len));
-            }
-        }
-        arc += len;
-    }
-    best
-}
-
 /// Rungs for a column that turns sharp corners, so its stitches stay
 /// square to it along the straights and fan only round each corner: at an
 /// inside corner, the places on the far rail square across from it, on the
@@ -856,6 +837,7 @@ pub(super) fn ray_on_line(from: P, dir: P, line: &[P]) -> Option<(f64, f64)> {
 fn corner_rungs(r: &Rails) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::new();
     for (near, far, swap) in [(&r.a, &r.b, false), (&r.b, &r.a, true)] {
+        let far_arc = satin::Arc::new(far);
         let mut arc = 0.0;
         for k in 1..near.len().saturating_sub(1) {
             arc += near[k - 1].dist(near[k]);
@@ -872,25 +854,14 @@ fn corner_rungs(r: &Rails) -> Vec<(f64, f64)> {
             let across = |d: P| -> Option<(P, f64)> {
                 [P::new(-d.y, d.x), P::new(d.y, -d.x)]
                     .into_iter()
-                    .filter_map(|n| ray_on_line(near[k], n, far).map(|(s, t)| (s, n, t)))
+                    .filter_map(|n| far_arc.ray(near[k], n).map(|(s, t)| (s, n, t)))
                     .filter(|(s, _, _)| *s <= AUTO_MAX_WIDTH * 1.2)
                     .min_by(|x, y| x.0.total_cmp(&y.0))
                     .map(|(_, n, t)| (n, t))
             };
             // The far rail's direction a little way along it.
             let far_dir = |t: f64| {
-                let at = |s: f64| -> P {
-                    let mut gone = 0.0;
-                    for w in far.windows(2) {
-                        let d = w[0].dist(w[1]);
-                        if gone + d >= s {
-                            return w[0].lerp(w[1], if d > 0.0 { (s - gone) / d } else { 0.0 });
-                        }
-                        gone += d;
-                    }
-                    *far.last().unwrap()
-                };
-                (at(t + 2.0) - at((t - 2.0).max(0.0))).norm()
+                (far_arc.at(t + 2.0) - far_arc.at((t - 2.0).max(0.0))).norm()
             };
             if let (Some((n1, t1)), Some((_, t2))) = (across(d1), across(d2))
                 && t2 > t1 + 1.0
@@ -940,14 +911,14 @@ fn ray_rungs(r: &Rails) -> Vec<(f64, f64)> {
     let (la, lb) = (polyline_length(&r.a), polyline_length(&r.b));
     let (arc_a, arc_b) = (satin::Arc::new(&r.a), satin::Arc::new(&r.b));
     let mut found: Vec<(f64, f64)> = Vec::new();
-    for (far, swap, len, arc) in [(&r.b, false, la, &arc_a), (&r.a, true, lb, &arc_b)] {
+    for (far, swap, len, arc) in [(&arc_b, false, la, &arc_a), (&arc_a, true, lb, &arc_b)] {
         let mut s = RAY;
         while s < len - RAY {
             let p = arc.at(s);
             let d = (arc.at((s + 1.5).min(len)) - arc.at((s - 1.5).max(0.0))).norm();
             let hit = [d.perp(), -d.perp()]
                 .into_iter()
-                .filter_map(|n| ray_on_line(p, n, far))
+                .filter_map(|n| far.ray(p, n))
                 .filter(|h| h.0 <= AUTO_MAX_WIDTH * 1.2)
                 .min_by(|x, y| x.0.total_cmp(&y.0));
             if let Some((_, t)) = hit {
@@ -1655,17 +1626,31 @@ fn solve(
     turns: bool,
     seen: &mut Seen,
 ) -> Option<Vec<Rails>> {
-    if *budget == 0 {
+    if *budget == 0 || seen.work > MAX_RAIL_WORK {
         return None;
     }
     *budget -= 1;
-    if let Some(rails) = piece.column(turns, seen) {
+    // Each corner and each rung may probe the entire opposite rail.
+    // Stop searching at a deterministic work limit, preserving any valid
+    // solution already found (otherwise the caller reports a fill).
+    let key = piece.key();
+    if !seen.columns.contains_key(&key) {
+        let vertices: usize = piece.rings().map(|r| r.pts.len()).sum();
+        let samples = piece.rings().map(|r| crate::geom::polyline_length(&r.pts)).sum::<f64>()
+            / satin::SQUARE_STEP;
+        let cost = vertices.saturating_mul(vertices.saturating_add(samples as usize));
+        seen.work = seen.work.saturating_add(cost);
+        if seen.work > MAX_RAIL_WORK {
+            *budget = 0;
+            return None;
+        }
+    }
+    if let Some(rails) = piece.column(key, turns, seen) {
         return Some(vec![rails]);
     }
     if depth == 0 {
         return None;
     }
-    let key = piece.key();
     let seen_chords = seen.chords;
     let cuts = seen
         .cuts
@@ -2023,6 +2008,7 @@ fn stitched(r: &Rails) -> Polyline {
         pull: p.satin_pull(f) * 10.0,
         underlay: p.satin_underlay_for(f, w),
         underlay_inset: p.underlay_inset_mm() * 10.0,
+        underlay_spacing: satin::ZIGZAG_UNDERLAY_SPACING,
         run_len: 25.0,
         short_stitches: p.short_stitches_on(),
         split: p.satin_split().map(|m| m * 10.0),
@@ -2371,8 +2357,14 @@ fn split_with(comp: &[Polyline], shared: &Shared, seen: &mut Seen) -> Option<Vec
             if best.as_ref().is_some_and(|(l, _)| *l < SQUARE) {
                 return best.map(|(_, c)| c);
             }
+            if seen.work > MAX_RAIL_WORK {
+                return best.map(|(_, c)| c);
+            }
             let cuts = piece.cuts(chords);
             for &(a, b) in cuts.iter().take(TRIES) {
+                if seen.work > MAX_RAIL_WORK {
+                    break;
+                }
                 let Some(pieces) = piece.cut(a, b) else {
                     continue;
                 };

@@ -61,6 +61,31 @@ pub struct Curl {
     pub program: fn() -> &'static str,
 }
 
+// Conditional asset downloads must also work with servers that return
+// a strong ETag but do not yet enforce If-Match on GET. Only these requests
+// include headers. Suppress proxy handshakes and skip interim responses.
+fn matching_body<'a>(mut reply: &'a [u8], wanted: &str) -> Option<&'a [u8]> {
+    loop {
+        let end = reply.windows(4).position(|w| w == b"\r\n\r\n")?;
+        let mut lines = std::str::from_utf8(&reply[..end]).ok()?.lines();
+        let status = lines
+            .next()?
+            .strip_prefix("HTTP/")?
+            .split_whitespace()
+            .nth(1)?;
+        reply = &reply[end + 4..];
+        if status.starts_with('1') {
+            continue;
+        }
+        let mut tags = lines.filter_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.eq_ignore_ascii_case("etag").then(|| v.trim())
+        });
+        return (status == "200" && tags.next()? == wanted && tags.next().is_none())
+            .then_some(reply);
+    }
+}
+
 impl Transport for Curl {
     fn send(&self, req: &Request) -> Result<(u16, Vec<u8>), String> {
         use std::process::{Command, Stdio};
@@ -91,6 +116,11 @@ impl Transport for Curl {
         };
         let max_time = req.max_time.as_secs().max(1).to_string();
         let mut cmd = Command::new((self.program)());
+        let expected = req.headers.iter()
+            .find(|(k, _)| req.method == "GET" && k.eq_ignore_ascii_case("if-match"));
+        if expected.is_some() {
+            cmd.args(["--include", "--suppress-connect-headers"]);
+        }
         cmd.args(["--silent", "--show-error", "--request", &req.method])
             .args([
                 "--proto",
@@ -140,6 +170,16 @@ impl Transport for Curl {
                     .trim_start_matches("curl: ")
                     .to_string();
                 return Err(if why.is_empty() { tr("no answer").into() } else { why });
+            }
+            if let Some((_, tag)) = expected {
+                if (200..300).contains(&status) {
+                    return Ok(match matching_body(&reply, tag) {
+                        Some(body) => (status, body.to_vec()),
+                        None => (412, Vec::new()),
+                    });
+                }
+                // Use the status when the response also includes HTTP headers.
+                return Ok((status, Vec::new()));
             }
             Ok((status, reply))
         })();
@@ -308,7 +348,23 @@ impl Api {
 
     /// A file's bytes (a design, a picture), or why not.
     pub fn fetch(&self, path: &str) -> Result<Vec<u8>, Refused> {
-        let (status, reply) = self.raw("GET", path, None, &[])?;
+        self.fetch_with_headers(path, &[])
+    }
+
+    /// Download only the saved revision the user selected.
+    pub fn fetch_version(&self, path: &str, etag: &str) -> Result<Vec<u8>, Refused> {
+        if etag.is_empty() || !etag.bytes().all(|b| b.is_ascii_graphic() && b != b'"') {
+            return Err(Refused {
+                status: 412,
+                code: "changed".into(),
+                message: String::new(),
+            });
+        }
+        self.fetch_with_headers(path, &[("If-Match", &format!("\"{etag}\""))])
+    }
+
+    fn fetch_with_headers(&self, path: &str, headers: &[(&str, &str)]) -> Result<Vec<u8>, Refused> {
+        let (status, reply) = self.raw("GET", path, None, headers)?;
         if (200..300).contains(&status) {
             return Ok(reply);
         }
@@ -521,5 +577,14 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "theirs");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn conditional_download_matches_final_strong_etag_only() {
+        let raw = b"HTTP/1.1 103 Early Hints\r\n\r\nHTTP/2 200\r\nETag: \"v1\"\r\n\r\n<svg/>";
+        assert_eq!(matching_body(raw, "\"v1\""), Some(&b"<svg/>"[..]));
+        assert!(matching_body(raw, "\"v2\"").is_none());
+        assert!(matching_body(b"HTTP/2 200\r\n\r\n<svg/>", "\"v1\"").is_none());
+        assert!(matching_body(b"HTTP/2 200\r\nETag: W/\"v1\"\r\n\r\n<svg/>", "\"v1\"").is_none());
     }
 }

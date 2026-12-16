@@ -406,7 +406,7 @@ pub fn tartan(
                     len,
                     inset: 0.0,
                     pull: 0.0,
-                    stagger: 4,
+                    texture: Default::default(),
                     bottom_up: false,
                     min_stitch,
                     // (As the cells are: on the canvas's grid.)

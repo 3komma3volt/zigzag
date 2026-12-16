@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow, bail};
 
 impl Document {
     pub(super) fn require_unguided_outlines(&self, indices: &[usize]) -> Result<()> {
+        self.require_editable_paths(indices.iter().copied())?;
         if indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -40,6 +41,7 @@ impl Document {
     }
 
     pub fn satin_guide_outline(&self, index: usize) -> Result<SatinGuides> {
+        self.require_editable_paths([index])?;
         let (outline, frame) = self.usvg_path(self.parsed()?.as_ref(), index)?;
         if outline.is_empty() || outline.iter().any(|sub| !sub.closed) {
             bail!("guided satin needs closed outlines");
@@ -52,8 +54,9 @@ impl Document {
     /// it (see [`SatinGuides::suggested`]). Quick once it's been planned,
     /// which finds its columns.
     pub fn suggested_satin_guides(&self, index: usize) -> Option<SatinGuides> {
-        let outline = self.satin_guide_outline(index).ok()?;
+        let mut outline = self.satin_guide_outline(index).ok()?;
         let shape = self.shapes.get(index)?;
+        outline.hide_joins = shape.satin_guides.as_ref().is_some_and(|g| g.hide_joins);
         let (columns, filled) = crate::design::satin_columns_found(shape);
         let a = shape.params.fill_angle().to_radians();
         // (Too wide for satin, it's filled: along the fill's rows, as a
@@ -100,6 +103,7 @@ impl Document {
     }
 
     pub fn set_satin_guides(&mut self, index: usize, mut guides: SatinGuides) -> Result<()> {
+        self.require_editable_paths([index])?;
         let outline = self.edit_path(index)?;
         let s = self
             .shapes
@@ -112,7 +116,7 @@ impl Document {
         guides.before_effect = None;
         s.stitches = None;
         s.satin_guides =
-            (guides.unread.is_some() || !guides.angle_lines.is_empty() || !guides.slice_lines.is_empty())
+            (guides.hide_joins || guides.unread.is_some() || !guides.angle_lines.is_empty() || !guides.slice_lines.is_empty())
                 .then_some(guides);
         self.sync()?;
         self.plan_rev = super::next_rev();
@@ -198,6 +202,89 @@ mod tests {
         d.sync().unwrap();
         assert!(d.plan().stitch_count() > 0);
     }
+    /// A band 4 × 20 mm with a small notch in its right side, parted in
+    /// three by the divisions `ys` and `more`, each part with a direction.
+    fn parted(ys: [f64; 2], more: Option<[P; 2]>) -> Document {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4mm" height="20mm" viewBox="0 0 40 200"><path id="band" fill="#123456" d="M0 0H40V100H37V102.9H40V200H0Z"/></svg>"##;
+        let mut d = Document::from_svg(svg, "band", None).unwrap();
+        d.prepare_satin_path(0).unwrap();
+        let mut g = d.shapes[0].satin_guides.clone().unwrap();
+        let at = |x: f64, y: f64| P::new(x - 20.0, y - 100.0);
+        let on = |g: &SatinGuides, p: P| g.nearest(p).unwrap().0;
+        for p in ys.map(|y| [at(0.0, y), at(40.0, y)]).into_iter().chain(more.map(|l| l.map(|p| at(p.x, p.y)))) {
+            let beads = [on(&g, p[0]), on(&g, p[1])];
+            assert!(g.divides(beads));
+            g.add(true, beads);
+        }
+        for (y, tilt) in [(20.0, 8.0), (90.0, -8.0), (180.0, 8.0)] {
+            g.add(false, [at(-5.0, y - tilt), at(45.0, y + tilt)].map(crate::stitch::satin_guides::Bead::free));
+        }
+        d.set_satin_guides(0, g).unwrap();
+        d
+    }
+
+    #[test]
+    fn conflicting_divisions_keep_the_first_warning_and_all_valid_stitches() {
+        let mut d = parted([60., 140.], None);
+        let sewn = |d: &Document| {
+            d.plan()
+                .blocks
+                .into_iter()
+                .flat_map(|b| b.runs.into_iter().map(|r| r.pts))
+                .collect::<Vec<_>>()
+        };
+        let before = sewn(&d);
+        let mut g = d.shapes[0].guides().unwrap().clone();
+        let mut first = None;
+        for x in -16..=16 {
+            let beads = [-100., 100.].map(|y| g.nearest(P::new(x as f64, y)).unwrap().0);
+            first.get_or_insert(g.add(true, beads));
+        }
+        // A direction attached to an ignored division goes with it.
+        use crate::stitch::satin_guides::Bead;
+        let id = first.unwrap();
+        // Both ends must be anchored for the document to save the link.
+        let edge = g.nearest(P::new(20., 10.)).unwrap().0;
+        g.add(false, [Bead::on_slice(id, 0.5), edge]);
+        d.set_satin_guides(0, g).unwrap();
+        let saved = d.shapes[0].guides().unwrap();
+        assert_eq!(saved.angle_lines.last().unwrap().beads[0].slice, Some(id));
+        assert_eq!(design::satin_guide_unused(&d.shapes[0]), Some((true, id)));
+        assert_eq!(sewn(&d), before);
+        assert_eq!(saved.slice_lines.len(), 35);
+    }
+
+    #[test]
+    fn a_division_that_cuts_off_a_sliver_leaves_the_others_in_use() {
+        let sewn = |d: &Document| -> Vec<P> {
+            d.plan().blocks.iter().flat_map(|b| &b.runs).flat_map(|r| r.pts.clone()).collect()
+        };
+        // (Both its ends by one corner.)
+        let sliver = Some([P::new(36.0, 0.0), P::new(40.0, 4.0)]);
+        let d = parted([60.0, 140.0], sliver);
+        let id = d.shapes[0].satin_guides.as_ref().unwrap().slice_lines[2].id;
+        assert_eq!(design::satin_guide_unused(&d.shapes[0]), Some((true, id)), "it's the one shown as the trouble");
+        let plan = d.plan();
+        assert!(plan.notes.iter().any(|(_, n)| n.contains("only cuts off a sliver")), "{:?}", plan.notes);
+        assert_eq!(sewn(&d), sewn(&parted([60.0, 140.0], None)), "sewn as it would be without it");
+        // Moving another one changes the stitches.
+        assert_ne!(sewn(&d), sewn(&parted([70.0, 140.0], sliver)));
+        assert!(parted([60.0, 140.0], None).plan().notes.is_empty());
+    }
+
+    #[test]
+    fn a_division_over_a_notch_parts_the_shape_inside_it() {
+        // From the left side to just past the notch, over a corner of it.
+        let d = parted([60.0, 140.0], Some([P::new(0.0, 112.0), P::new(40.0, 102.95)]));
+        let mut g = d.shapes[0].satin_guides.clone().unwrap();
+        let at = |x: f64, y: f64| P::new(x - 20.0, y - 100.0);
+        g.add(false, [at(-5.0, 125.0), at(45.0, 125.0)].map(crate::stitch::satin_guides::Bead::free));
+        assert_eq!(g.rails().map(|r| r.len()), Ok(4));
+        g.slice_lines[2].beads = [at(0.0, 90.0), at(40.0, 103.0)].map(|p| g.nearest(p).unwrap().0);
+        g.angle_lines[1].beads = [at(-5.0, 75.0), at(45.0, 75.0)].map(crate::stitch::satin_guides::Bead::free);
+        assert_eq!(g.rails().map(|r| r.len()), Ok(4));
+    }
+
     #[test]
     fn satin_guides_loaded_inside_transformed_group() {
         let mut base = prepared();

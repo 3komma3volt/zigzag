@@ -487,6 +487,15 @@ pub struct Found {
     pub info: Info,
 }
 
+/// Milestones the machine actually acknowledges. An upload reports
+/// no byte count between sending the request and receiving its reply.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SendStage {
+    Checking,
+    Sending,
+    Confirming,
+}
+
 /// What came of sending a design.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Receipt {
@@ -643,6 +652,19 @@ impl Wlan {
     /// Send a design file (`name` ends in its format: `.pes`, `.dst`…).
     /// Checks it fits first, and afterwards asks what the machine named it.
     pub fn send(&self, host: &str, name: &str, design: &[u8]) -> Result<Receipt> {
+        self.send_with_progress(host, name, design, &super::SendStop::default(), |_| {})
+    }
+
+    pub fn send_with_progress(
+        &self,
+        host: &str,
+        name: &str,
+        design: &[u8],
+        stop: &super::SendStop,
+        mut progress: impl FnMut(SendStage),
+    ) -> Result<Receipt> {
+        stop.check()?;
+        progress(SendStage::Checking);
         let ext = name
             .rsplit_once('.')
             .map(|(_, e)| e.to_ascii_lowercase())
@@ -659,21 +681,21 @@ impl Wlan {
             );
         }
         let info = self.info(host)?;
+        stop.check()?;
         let before = self.memory(host)?;
         Self::check(&info, &before, design.len() as u64)?;
         let dialect = self.dialect(host).unwrap_or(Dialect::Form);
-        let r = self.http.post(
-            host,
-            SEWING_PATH,
-            &upload_body(dialect, &new_boundary(), name, design),
-            SEND_TIMEOUT,
-        )?;
+        let body = upload_body(dialect, &new_boundary(), name, design);
+        progress(SendStage::Sending);
+        stop.check()?;
+        let r = self.http.post(host, SEWING_PATH, &body, SEND_TIMEOUT)?;
         if !matches!(r.status, 200 | 204) {
             bail!(
                 "the machine didn't take the design (HTTP {}). Check its screen before sending again: it may have it already.",
                 r.status
             );
         }
+        progress(SendStage::Confirming);
         let after = self.memory(host).ok();
         let stored_as = after
             .as_ref()
@@ -1090,10 +1112,36 @@ Content-Type:application/octet-stream\r\n\
                 .unwrap();
             assert_eq!(r.stored_as.as_deref(), Some("32769.PES"), "strict {strict}");
             assert_eq!(sim.received(), vec![b"#PES0001 stitches".to_vec()]);
-            let r = w.send("10.1.2.3", "Rose.pes", b"#PES0001 again").unwrap();
+            let mut steps = Vec::new();
+            let r = w
+                .send_with_progress("10.1.2.3", "Rose.pes", b"#PES0001 again", &crate::machine::SendStop::default(), |stage| {
+                    steps.push(stage)
+                })
+                .unwrap();
+            assert_eq!(
+                steps,
+                [SendStage::Checking, SendStage::Sending, SendStage::Confirming]
+            );
             assert_eq!(r.stored_as.as_deref(), Some("32770.PES"));
             assert_eq!(r.memory.unwrap().free, 4_194_304 - 31);
         }
+    }
+
+    #[test]
+    fn stopping_before_post_sends_nothing_and_after_post_keeps_the_receipt() {
+        let sim = SimMachine::new("10.1.2.3");
+        let w = Wlan::new(Arc::new(sim.clone()));
+        let send = |at| {
+            let stop = crate::machine::SendStop::default();
+            w.send_with_progress("10.1.2.3", "Rose.pes", b"#PES0001", &stop, |stage| {
+                if stage == at { stop.request(); }
+            })
+        };
+        assert!(send(SendStage::Sending).is_err());
+        assert!(sim.received().is_empty());
+        let result = send(SendStage::Confirming).unwrap();
+        assert_eq!(result.stored_as.as_deref(), Some("32769.PES"));
+        assert_eq!(sim.received().len(), 1);
     }
 
     #[test]

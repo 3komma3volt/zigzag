@@ -61,13 +61,17 @@ pub struct GuideEditor {
     /// The direction shown on a satin that has none, by object and revision
     /// and settings (see [`Workspace::suggested_satin_guides`]).
     suggested: std::cell::RefCell<Option<Suggested>>,
+    /// A separate preview so switching modes never creates divisions.
+    divisions: std::cell::RefCell<Option<Suggested>>,
 }
 
 type Suggested = (usize, u64, u64, Option<std::sync::Arc<SatinGuides>>);
 
 impl GuideEditor {
     fn select(&mut self, guide: (usize, bool, u64), extend: bool) {
-        if !extend {
+        // Direct Selection can reach both kinds at once, but each command
+        // edits one kind. Keep the highlight and the command in agreement.
+        if !extend || self.selected.iter().any(|&(uid, slice, _)| (uid, slice) != (guide.0, guide.1)) {
             self.selected.clear();
         }
         if let Some(at) = self.selected.iter().position(|&item| item == guide) {
@@ -131,10 +135,13 @@ fn lines_mut(g: &mut SatinGuides, slice: bool) -> &mut Vec<GuideLine> {
 }
 
 impl GuideDrag {
-    /// Drawn right across from an end of the line shown on a satin with
-    /// none of its own: a new one in its place, not that one squeezed up.
+    /// Drawing all the way across an initial direction replaces it. This
+    /// includes the lines supplied for the two sides of a new division.
     fn drawn_anew(&self) -> bool {
-        let Some(GuideHit::End(id, k)) = self.hit.filter(|_| self.suggested) else { return false };
+        if self.slice || (!self.suggested && self.base.slice_lines.is_empty()) {
+            return false;
+        }
+        let Some(GuideHit::End(id, k)) = self.hit else { return false };
         let Some([a, b]) = self.base.angle_lines.iter().find(|l| l.id == id).and_then(|l| self.base.line(l)) else {
             return false;
         };
@@ -363,6 +370,7 @@ impl Workspace {
         let Some(mut g) = ed.doc.shapes[i].satin_guides.clone() else { return };
         g.angle_lines.clear();
         g.slice_lines.clear();
+        g.hide_joins = false;
         g.unread = None;
         g.invalid = false;
         self.satin_guides.selected.clear();
@@ -442,11 +450,112 @@ impl Workspace {
         kept.as_ref().and_then(|k| k.3.clone())
     }
 
+    /// The two selection arrows can take up a visible division directly.
+    /// Leave the needle points, outline edits and borrowed tools alone.
+    fn selects_divisions(&self, ed: &Editor, i: usize) -> bool {
+        matches!(self.tool, Tool::Select | Tool::Direct)
+            && self.window().edit_direction && !self.shows_shapes()
+            && self.borrowed.is_none() && self.view_tools.stitch_edit.is_none()
+            && self.drag.is_none() && self.path_edit.drag.is_none()
+            && !(self.tool == Tool::Direct && self.path_edit.lines_away)
+            && self.selected_satin_guides(ed) == Some(i)
+            && ed.sel_indices().len() == 1
+            && ed.doc.shapes[i].stitches.is_none()
+            && ed.doc.shapes[i].satin_guides.as_ref().is_none_or(|g| !g.invalid && g.unread.is_none())
+    }
+
+    /// Offer internal column joins as handles, without changing the SVG.
+    /// The same cached guides drive drawing, hit testing and the toolbar.
+    pub fn division_preview(&self, ed: &Editor, i: usize) -> Option<std::sync::Arc<SatinGuides>> {
+        let s = &ed.doc.shapes[i];
+        if !(self.selects_divisions(ed, i) || self.active_satin_guide_tool(ed, i).is_some())
+            || s.stitches.is_some()
+            || s.satin_guides.as_ref().is_some_and(|g| g.invalid || g.unread.is_some() || g.hide_joins || !g.slice_lines.is_empty())
+        {
+            return None;
+        }
+        let mut kept = self.satin_guides.divisions.borrow_mut();
+        let (uid, rev) = (s.uid, ed.doc.rev());
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        s.params.hash_canonical(&mut h);
+        let key = std::hash::Hasher::finish(&h);
+        if let Some((owner, revision, set, guides)) = &*kept
+            && (*owner, *revision, *set) == (uid, rev, key)
+        {
+            return guides.clone();
+        }
+        if ed.dirty || ed.planner.pending {
+            return None;
+        }
+        let mut g = self.suggested_satin_guides(ed, i).as_deref().cloned()
+            .or_else(|| s.satin_guides.clone())
+            .or_else(|| ed.doc.satin_guide_outline(i).ok())?;
+        let (columns, _) = crate::design::satin_columns_found(s);
+        g.suggest_divisions(&columns);
+        let result = (!g.slice_lines.is_empty()).then(|| std::sync::Arc::new(g));
+        *kept = Some((uid, rev, key, result.clone()));
+        result
+    }
+
+    /// Resolve overlaps before starting a gesture. Direct Selection can
+    /// move an anchor under a diamond with Alt, or by touch when there is
+    /// no modifier key. Select can always take up the diamond itself.
+    fn guide_target(
+        &self, ed: &Editor, i: usize, rect: Rect, at: Pos2, slice: bool, anchor_tol: Option<f64>,
+    ) -> bool {
+        if slice && !self.selects_divisions(ed, i) {
+            return false;
+        }
+        let shown = if slice { self.division_preview(ed, i) } else { self.suggested_satin_guides(ed, i) };
+        let Some(g) = shown.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref()) else { return false };
+        let Some(hit) = self.satin_guide_hit(g, rect, at, slice) else { return false };
+        if slice && !self.window().touch {
+            return true;
+        }
+        let q = self.view.to_design(rect, at);
+        let end = match hit {
+            GuideHit::End(id, k) => lines(g, slice).iter().find(|l| l.id == id)
+                .and_then(|l| g.line(l)).map(|p| p[k].dist(q)),
+            GuideHit::Line(_) => None,
+        };
+        if self.window().touch
+            && let Some((_, d)) = self.corner_near(ed, q)
+            && end.is_none_or(|e| d < e)
+        {
+            return false;
+        }
+        if let Some(tol) = anchor_tol
+            && let Some((s, k)) = crate::bezier::hit_anchor(&g.outline, q, tol)
+        {
+            let d = g.outline[s].anchors[k].p.dist(q);
+            return end.is_some_and(|e| if slice { e + 1e-6 < d } else { e <= d });
+        }
+        true
+    }
+
+    /// Enter the editor on press so the gesture that finds the join can
+    /// move it too. Waiting for double-click would open Edit Stitches.
+    pub(super) fn take_up_division(&mut self, ed: &mut Editor, input: &CanvasInput, rect: Rect) {
+        let Some(i) = self.selected_satin_guides(ed) else { return };
+        let press = input.buttons[Button::Primary.at()].pressed || input.drag_started_by(Button::Primary);
+        let Some(at) = (if press { input.press_origin.or(input.interact_pointer_pos()) } else { input.hover_pos() })
+        else { return };
+        if !self.guide_target(ed, i, rect, at, true, None) || self.handle_at(ed, rect, at).is_some() {
+            return;
+        }
+        if press && input.hovered() {
+            self.change_tool(ed, Tool::Angle);
+            self.satin_guides.slice = true;
+            self.satin_guides.selected.clear();
+        } else {
+            self.system_cursor = Some(crate::editor::workspace::SystemCursor::Grab);
+        }
+    }
+
     /// The satin whose stitch directions Direct Selection has to take hold
     /// of, as it has a fill's direction line: not while points of the
     /// outline are picked, with View › Editable Stitch Direction off or in
-    /// the Shapes view (see `Workspace::with_line`). Divisions are the
-    /// Angle tool's alone.
+    /// the Shapes view (see `Workspace::with_line`).
     pub fn direct_satin_guides(&self, ed: &Editor) -> Option<usize> {
         (self.tool == Tool::Direct
             && self.borrowed.is_none()
@@ -456,18 +565,18 @@ impl Workspace {
             .then(|| self.selected_satin_guides(ed))
             .flatten()
             .filter(|&i| {
-                self.satin_guides_visible(ed, i, false)
+                (self.satin_guides_visible(ed, i, false) || self.satin_guides_visible(ed, i, true))
                     && ed.doc.shapes[i].satin_guides.as_ref().is_none_or(|g| !g.invalid)
             })
     }
 
     /// The guides of object `i` picked to act on (its lines, not the
-    /// object): those of the kind the Angle tool is at, or the stitch
-    /// directions with Direct Selection.
+    /// object) in the Angle tool or with Direct Selection.
     pub fn picked_satin_guides(&self, ed: &Editor, i: usize) -> Vec<(bool, u64)> {
         let slice = match self.active_satin_guide_tool(ed, i) {
             Some(slice) => slice,
-            None if self.direct_satin_guides(ed) == Some(i) => false,
+            None if self.direct_satin_guides(ed) == Some(i) => self.satin_guides.selected.iter()
+                .any(|&(uid, division, _)| division && uid == ed.doc.shapes[i].uid),
             None => return Vec::new(),
         };
         let shape = &ed.doc.shapes[i];
@@ -476,7 +585,8 @@ impl Workspace {
         }
         // Resolve a highlighted line against the same set the canvas draws.
         // Merely selecting a suggestion must leave the document alone.
-        let mut picked = match self.suggested_satin_guides(ed, i) {
+        let shown = if slice { self.division_preview(ed, i) } else { self.suggested_satin_guides(ed, i) };
+        let mut picked = match shown {
             Some(g) => self.satin_guides.selected_in(shape.uid, Some(&g)),
             None => self.satin_guides.selected_for(shape),
         };
@@ -485,6 +595,13 @@ impl Workspace {
     }
 
     pub fn satin_guides_visible(&self, ed: &Editor, i: usize, slice: bool) -> bool {
+        if self.view_tools.stitch_edit.is_some() {
+            return false;
+        }
+        if slice && self.selects_divisions(ed, i) {
+            return self.division_preview(ed, i).is_some()
+                || ed.doc.shapes[i].satin_guides.as_ref().is_some_and(|g| !g.slice_lines.is_empty());
+        }
         if self.selected_satin_guides(ed) != Some(i)
             || (ed.doc.shapes[i].satin_guides.is_none()
                 && (slice || self.suggested_satin_guides(ed, i).is_none()))
@@ -567,8 +684,12 @@ impl Workspace {
         if targets.is_empty() {
             return;
         }
-        // As with a drag, commit the suggested set only with the edit.
-        let shown = self.suggested_satin_guides(ed, i);
+        // Resolve the same IDs as hit testing. Editing a direction alone
+        // must never turn the suggested joins into authored divisions.
+        let divisions = targets.iter().any(|&(slice, _)| slice);
+        let preview = if divisions { self.division_preview(ed, i) } else { None };
+        let automatic = preview.is_some();
+        let shown = preview.or_else(|| self.suggested_satin_guides(ed, i));
         let Some(base) = shown.as_deref().or(shape.satin_guides.as_ref()) else {
             return;
         };
@@ -604,12 +725,15 @@ impl Workspace {
                 }
                 GuideAction::Duplicate => {
                     let original = &lines(&g, slice)[at];
-                    let mut beads = original.beads;
+                    // A copy on the same boundary would invalidate the
+                    // whole column. Try both sides before giving up.
+                    let mut beads = (!slice).then_some(original.beads);
                     if let Some([a, b]) = g.line(original) {
                         let d = b - a;
                         if d.len() > 1e-6 {
-                            let delta = P::new(-d.y, d.x)
-                                * (12.0 * 10.0 / self.view.scale.max(1.0) as f64 / d.len());
+                            let offset = 12.0 * 10.0 / self.view.scale.max(1.0) as f64;
+                            let offset = if slice { offset.max(3.0) } else { offset };
+                            let delta = P::new(-d.y, d.x) * (offset / d.len());
                             for sign in [1.0, -1.0] {
                                 let shifted = [a, b].map(|p| {
                                     let q = p + delta * sign;
@@ -623,15 +747,19 @@ impl Workspace {
                                     continue;
                                 };
                                 let shifted = [first, last];
-                                if shifted.iter().zip(original.beads).all(|(x, y)| {
-                                    g.point(*x).unwrap().dist(g.point(y).unwrap()) > 0.6
-                                }) {
-                                    beads = shifted;
+                                if shifted.iter().zip([a, b]).all(|(&x, y)| {
+                                    g.point(x).is_some_and(|p| p.dist(y) > 0.6)
+                                }) && (!slice || g.divides(shifted)) {
+                                    beads = Some(shifted);
                                     break;
                                 }
                             }
                         }
                     }
+                    let Some(beads) = beads else {
+                        self.invalid_division();
+                        return;
+                    };
                     let id = g.add(slice, beads);
                     next_selection.push((uid, slice, id));
                 }
@@ -639,6 +767,20 @@ impl Workspace {
         }
         if base == &g {
             return;
+        }
+        if divisions && g.slice_lines.is_empty() && automatic {
+            // Otherwise deleting the last preview immediately suggests it again.
+            g.hide_joins = true;
+        } else if divisions && !g.slice_lines.is_empty()
+            && (automatic || matches!(action, GuideAction::Duplicate))
+        {
+            let rails: Vec<_> = crate::design::satin_rails(shape).into_iter().flatten().collect();
+            if let Err(why) = g.complete_divisions(&rails)
+                && matches!(action, GuideAction::Duplicate)
+            {
+                self.status = crate::issue_text::shown(&why.message).into_owned();
+                return;
+            }
         }
         self.satin_guides.drag = None;
         match self.structural(ed, |d| d.set_satin_guides(i, g)) {
@@ -669,7 +811,7 @@ impl Workspace {
             self.satin_guides.drag = None;
             return;
         }
-        self.satin_guide_gesture(ed, input, rect, i, false);
+        self.satin_guide_gesture(ed, input, rect, i, self.satin_guides.slice);
     }
 
     /// Direct Selection on the selected satin's stitch directions: an end
@@ -692,38 +834,32 @@ impl Workspace {
             return false;
         }
         let at = input.press_origin.or(input.interact_pointer_pos()).or_else(|| input.hover_pos());
-        let hit = at.and_then(|at| {
-            let suggested = self.suggested_satin_guides(ed, i);
-            let g = suggested.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref())?;
-            let hit = self.satin_guide_hit(g, rect, at, false)?;
-            Some((at, hit, g.clone()))
-        });
-        // (A point of the outline nearer than the line's end is the one
-        // meant: a line often ends where the outline turns.)
-        let hit = hit.filter(|(at, hit, g)| {
-            let q = self.view.to_design(rect, *at);
-            let of_line = match hit {
-                GuideHit::End(id, k) => g.angle_lines.iter().find(|l| l.id == *id).and_then(|l| g.line(l)).map(|p| p[*k]),
-                GuideHit::Line(_) => None,
-            };
-            let Some(path) = self.outline_of(ed, i) else { return true };
-            // (Nor a corner's widget, on a touch screen, where both are
-            // taken hold of from further off.)
-            if self.window().touch
-                && let Some((_, d)) = self.corner_near(ed, q)
-                && of_line.is_none_or(|p| d < p.dist(q))
-            {
+        // Stay with the control we took hold of as it moves away from the pointer.
+        let division = self.satin_guides.drag.as_ref().map_or_else(|| {
+            at.is_some_and(|at| self.guide_target(ed, i, rect, at, true, Some(tol)))
+        }, |drag| drag.slice);
+        if division {
+            if input.mods.alt && self.satin_guides.drag.is_none() {
+                self.satin_guides.hover = None;
+                self.satin_guides.selected.clear();
                 return false;
             }
-            crate::bezier::hit_anchor(&path, q, tol).is_none_or(|(s, k)| {
-                of_line.is_some_and(|p| p.dist(q) <= path[s].anchors[k].p.dist(q))
-            })
-        });
+            if input.double_clicked() {
+                self.satin_guides.drag = None;
+                self.satin_guides.slice = true;
+                self.request_tool(Tool::Angle);
+            } else {
+                self.hint(crate::i18n::tr("Drag a diamond to move the join · Option/Alt-drag to reshape the outline"));
+                self.satin_guide_gesture(ed, input, rect, i, true);
+            }
+            return true;
+        }
+        let hit = at.is_some_and(|at| self.guide_target(ed, i, rect, at, false, Some(tol)));
         let pressing = input.buttons[Button::Primary.at()].pressed
             || input.drag_started_by(Button::Primary)
             || input.clicked()
             || input.secondary_clicked();
-        if self.satin_guides.drag.is_none() && hit.is_none() {
+        if self.satin_guides.drag.is_none() && !hit {
             self.satin_guides.hover = None;
             if pressing {
                 self.satin_guides.selected.clear();
@@ -736,28 +872,31 @@ impl Workspace {
             self.request_tool(Tool::Angle);
             return true;
         }
-        self.satin_guide_gesture(ed, input, rect, i, true);
+        self.satin_guide_gesture(ed, input, rect, i, false);
         true
     }
 
-    /// The pointer on the guides of object `i`. `direct`: with Direct
-    /// Selection, on the stitch directions there are; else the Angle
-    /// tool's, of the kind it's at, drawing new ones too.
+    fn invalid_division(&mut self) {
+        self.status = crate::i18n::tr("A division goes through the shape, from one side to the other.").into();
+    }
+
+    /// Direct Selection moves existing guides of either kind. The Angle
+    /// tool can also draw new ones of the chosen kind.
     fn satin_guide_gesture(
         &mut self,
         ed: &mut Editor,
         input: &CanvasInput,
         rect: Rect,
         i: usize,
-        direct: bool,
+        slice: bool,
     ) {
+        let direct = self.tool == Tool::Direct;
         self.satin_guides.hover = None;
         self.satin_guides.snap = None;
         let uid = ed.doc.shapes[i].uid;
         self.satin_guides
             .selected
             .retain(|&(owner, _, _)| owner == uid);
-        let slice = !direct && self.satin_guides.slice;
         if self
             .satin_guides
             .drag
@@ -766,7 +905,8 @@ impl Workspace {
         {
             self.satin_guides.drag = None;
         }
-        let suggested = self.suggested_satin_guides(ed, i);
+        let suggested = if slice { self.division_preview(ed, i) } else { None }
+            .or_else(|| self.suggested_satin_guides(ed, i));
         let saved = suggested.as_deref().or(ed.doc.shapes[i].satin_guides.as_ref());
         // The same handles and middle work before and after the first edit.
         let empty = saved.is_none() || saved.is_some_and(|g| g.invalid);
@@ -785,7 +925,7 @@ impl Workspace {
         }
         if let Some(at) = input.hover_pos() {
             self.satin_guides.hover = saved.and_then(|g| self.satin_guide_hit(g, rect, at, slice));
-            if slice {
+            if slice && !direct {
                 self.satin_guides.snap = saved
                     .and_then(|g| {
                         g.nearest(self.view.to_design(rect, at))
@@ -794,6 +934,21 @@ impl Workspace {
                     .filter(|(_, (_, d))| *d * self.view.scale as f64 / 10.0 <= OUTLINE_HIT as f64)
                     .and_then(|(g, (bead, _))| g.point(bead));
             }
+        }
+        if !direct && slice && input.hovered() && input.double_clicked() && self.satin_guides.hover.is_none()
+            && let Some(at) = input.interact_pointer_pos()
+        {
+            self.satin_guides.drag = None;
+            let Some(mut g) = saved.cloned().or_else(|| ed.doc.satin_guide_outline(i).ok()) else { return };
+            let rails: Vec<_> = crate::design::satin_rails(&ed.doc.shapes[i]).into_iter().flatten().collect();
+            let q = self.view.to_design(rect, at);
+            if let Some(beads) = g.division_at(&rails, q) {
+                let id = g.add(true, beads);
+                self.commit_division(ed, i, g, id, &rails);
+            } else {
+                self.invalid_division();
+            }
+            return;
         }
         if input.secondary_clicked()
             && let Some(at) = input.interact_pointer_pos().or_else(|| input.hover_pos())
@@ -923,10 +1078,6 @@ impl Workspace {
                 .point(d.start)
                 .zip(preview.point(d.end))
                 .is_some_and(|(a, b)| a.dist(b) > 0.6);
-            if d.slice && d.hit.is_none() && span && !d.base.divides([d.start, d.end]) {
-                self.status = crate::i18n::tr("A division goes through the shape, from one side to the other.").into();
-                return;
-            }
             // (One drawn beside it all is no direction of anything.)
             let beside = !d.slice && d.hit.is_none() && !d.base.over_shape([d.from, d.to]);
             if changed && !beside && (d.hit.is_some() || span) {
@@ -935,11 +1086,42 @@ impl Workspace {
                     .filter(|_| !d.drawn_anew())
                     .map(GuideHit::id)
                     .unwrap_or_else(|| lines(&preview, d.slice).last().unwrap().id);
+                if d.slice {
+                    let rails: Vec<_> = crate::design::satin_rails(&ed.doc.shapes[i]).into_iter().flatten().collect();
+                    self.commit_division(ed, i, preview, id, &rails);
+                    return;
+                }
                 match self.structural(ed, |doc| doc.set_satin_guides(i, preview)) {
                     Ok(()) => self.satin_guides.select((uid, d.slice, id), false),
                     Err(e) => self.status = e.to_string(),
                 }
             }
+        }
+    }
+
+    fn commit_division(
+        &mut self, ed: &mut Editor, i: usize, mut g: SatinGuides, id: u64,
+        rails: &[crate::stitch::satin::Rails],
+    ) {
+        let uid = ed.doc.shapes[i].uid;
+        if !g.slice_lines.iter().any(|l| l.id == id && g.divides(l.beads)) {
+            self.invalid_division();
+            return;
+        }
+        // A double-click can land exactly on the initial yellow line.
+        // That row is now the boundary, so neither side can use it.
+        if let Some([a, b]) = g.slice_lines.iter().find(|l| l.id == id).and_then(|l| g.line(l)) {
+            let along = |p| crate::editor::hit::dist_to_polyline(&[a, b], false, p) < 0.1;
+            let mut angles = std::mem::take(&mut g.angle_lines);
+            angles.retain(|l| g.line(l).is_none_or(|[u, v]| !along(u) || !along(v)));
+            g.angle_lines = angles;
+        }
+        // A freehand division may need a direction from the user. Keep
+        // it editable even when no existing stitch can supply that row.
+        let _ = g.complete_divisions(rails);
+        match self.structural(ed, |doc| doc.set_satin_guides(i, g)) {
+            Ok(()) => self.satin_guides.select((uid, true, id), false),
+            Err(e) => self.status = e.to_string(),
         }
     }
 
@@ -962,13 +1144,17 @@ impl Workspace {
             .as_ref()
             .filter(|d| d.uid == s.uid && d.revision == ed.doc.rev())
             .map(GuideDrag::preview);
-        let suggested = self.suggested_satin_guides(ed, i);
+        if self.view_tools.stitch_edit.is_some() {
+            return;
+        }
+        let automatic = if active_tool == Some(false) { None } else { self.division_preview(ed, i) };
+        let suggested = automatic.clone().or_else(|| self.suggested_satin_guides(ed, i));
         let Some(g) = preview.as_ref().or(suggested.as_deref()).or(s.satin_guides.as_ref()) else {
             return;
         };
         let fault = preview.is_none().then(|| self.satin_guide_fault(ed, i)).flatten();
         for (slice, own) in [(false, &g.angle_lines), (true, &g.slice_lines)] {
-            let editing = active_tool == Some(slice) || (direct && !slice);
+            let editing = active_tool == Some(slice) || (direct && (!slice || self.selects_divisions(ed, i)));
             let peer_hint = active_tool.is_some() && !editing;
             let shown = editing || peer_hint || self.satin_guides_visible(ed, i, slice);
             // (One that's at fault shows with either tool.)
@@ -987,7 +1173,14 @@ impl Workspace {
                 if !shown && !at_fault {
                     continue;
                 }
-                let ink = if at_fault { self.look.error } else { usual };
+                let auto = slice && automatic.as_ref().is_some_and(|g| g.slice_lines.contains(l));
+                let ink = if at_fault {
+                    self.look.error
+                } else if auto {
+                    Color32::from_rgb(200, 120, 255)
+                } else {
+                    usual
+                };
                 let Some(p) = g.line(l) else {
                     continue;
                 };
@@ -998,7 +1191,10 @@ impl Workspace {
                 let hot = selected || hovered;
                 let stroke = Stroke::new(if hot { 2.5 } else { 1.8 }, ink);
                 let halo = Stroke::new(stroke.width + 2.5, self.look.toolbar);
-                if slice {
+                if auto {
+                    overlay.line_segment(p, halo);
+                    overlay.line_segment(p, stroke);
+                } else if slice {
                     overlay.extend(Shape::dashed_line(&p, halo, 7.0, 4.0));
                     overlay.extend(Shape::dashed_line(&p, stroke, 7.0, 4.0));
                 } else {
@@ -1020,14 +1216,16 @@ impl Workspace {
                         overlay.rect_stroke(r, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside);
                     }
                 }
-                if editing && hot && slice {
+                // A purple or magenta line is draggable even before hovering.
+                if slice && (editing || self.selects_divisions(ed, i)) {
                     for (k, p) in p.into_iter().enumerate() {
                         {
+                            let radius = if hot { 8.0 } else { 6.5 };
                             let points = vec![
-                                p + Vec2::new(0.0, -5.0),
-                                p + Vec2::new(5.0, 0.0),
-                                p + Vec2::new(0.0, 5.0),
-                                p + Vec2::new(-5.0, 0.0),
+                                p + Vec2::new(0.0, -radius),
+                                p + Vec2::new(radius, 0.0),
+                                p + Vec2::new(0.0, radius),
+                                p + Vec2::new(-radius, 0.0),
                             ];
                             overlay.add(Shape::convex_polygon(
                                 points,

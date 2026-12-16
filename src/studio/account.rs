@@ -127,7 +127,7 @@ impl AccountUi {
 }
 
 impl Studio {
-    fn account_job(&mut self, job: impl FnOnce(&str) -> Msg + Send + 'static) {
+    pub(crate) fn account_job(&mut self, job: impl FnOnce(&str) -> Msg + Send + 'static) {
         let base = self
             .account
             .base
@@ -294,9 +294,6 @@ impl Studio {
                 let device = a.device.clone();
                 self.account_job(move |base| fetch_me(base, &device));
             }
-            row(ui, tr("Signed in as"), |ui, _| {
-                ui.label(&a.email);
-            });
             // (A server without screen names yet: nothing to show.)
             if let Some(me) = self
                 .account

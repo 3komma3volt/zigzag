@@ -78,6 +78,17 @@
       "tested": true
     },
     {
+      "id": "brother-innov-is-nv880e",
+      "brand": "Brother",
+      "name": "Brother Innov-is NV880E",
+      "hoops": ["160x260", "150x150", "100x100"],
+      "default_hoop": "160x260",
+      "format": "pes",
+      "link": "brother-wifi",
+      "source": "Brother NZ specification sheet, page 2, included frames and Design Database Transfer. Wi-Fi untested in ZigZag. https://www.brother.co.nz/hubfs/Downloads/Brochures/NV880E_Brochure.pdf",
+      "tested": false
+    },
+    {
       "id": "brother-nq1700e",
       "brand": "Brother",
       "name": "Brother Innov-is NQ1700E",
@@ -827,6 +838,55 @@
       "default_hoop": "100x170",
       "format": "vp3",
       "source": "Singer India's SE9185 brochure: the SE9180's sibling (VP3 as the SE9180). Untested from ZigZag.",
+      "tested": false
+    },
+    {
+      "id": "necchi-nch01ax",
+      "brand": "Necchi",
+      "name": "Necchi Logica NCH01AX",
+      "hoops": ["120x180", "50x70"],
+      "default_hoop": "120x180",
+      "source": "Necchi's NCH01AX manual and embroidery guide. USB takes ZHS. Convert a PES with MyPatterns (Share) or EZ Converter, then copy the ZHS to a FAT32 USB stick.",
+      "tested": false
+    },
+    {
+      "id": "necchi-nch05ax",
+      "brand": "Necchi",
+      "name": "Necchi Logica NCH05AX",
+      "hoops": ["120x180", "50x70"],
+      "default_hoop": "120x180",
+      "format": "pes",
+      "source": "Necchi's Logica NCH05AX page and embroidery guide. Import the PES into MyPatterns and send it over Wi-Fi from the app.",
+      "tested": false
+    },
+    {
+      "id": "necchi-c2000",
+      "brand": "Necchi",
+      "name": "Necchi Creator C2000",
+      "hoops": ["160x260", "120x180", "50x70"],
+      "default_hoop": "160x260",
+      "format": "pes",
+      "source": "Necchi's Creator C2000 page and embroidery guide. Use PES on USB or send it through the cloud with Artist Tool or Artist Toolkit.",
+      "tested": false
+    },
+    {
+      "id": "veritas-florence",
+      "brand": "VERITAS",
+      "name": "VERITAS Florence",
+      "hoops": ["120x180", "50x70"],
+      "default_hoop": "120x180",
+      "format": "pes",
+      "source": "VERITAS Florence manual and FAQ. Import the PES into MyPatterns and send it over Wi-Fi from the app.",
+      "tested": false
+    },
+    {
+      "id": "veritas-isabelle",
+      "brand": "VERITAS",
+      "name": "VERITAS Isabelle",
+      "hoops": ["160x260", "120x180", "50x70"],
+      "default_hoop": "160x260",
+      "format": "pes",
+      "source": "VERITAS Isabelle manual, Embroidery frames and Designs from USB. PES is listed for USB import with Artist Toolkit. EZ Creator is the mobile app.",
       "tested": false
     },
     {

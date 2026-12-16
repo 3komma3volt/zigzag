@@ -6,11 +6,12 @@
 //! bottom-up), (3) generate each object's stitches, (4) chain them together,
 //! sewing short gaps straight across and trimming long ones.
 
+use crate::issue_text::say;
 use crate::boolean;
 use crate::geom::{Banded, Bounds, FillRule, P, Polyline, dedupe};
 use crate::params::{Fabric, Kind, Params, defaults, fill_underlay, underlay};
 use crate::route::Zone;
-use crate::stitch::fill::{FillParams, tatami};
+use crate::stitch::fill::{FeatherPosition, FillParams, Texture, tatami};
 use crate::stitch::satin::{self, Rails, SatinParams};
 use crate::stitch::satin_guides::GuideError;
 use crate::stitch::stroke::running;
@@ -571,6 +572,8 @@ pub struct Travel {
 /// where that's said.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LetterMark {
+    /// Logical line in the source text, independent of the text's transform.
+    pub line: usize,
     pub corners: [P; 4],
     pub after: Option<crate::params::Link>,
     /// Its text's Link Letters, where `after` says nothing: a jump or a
@@ -784,7 +787,7 @@ fn rotate_ring(pts: &[P], i: usize) -> Polyline {
 #[derive(Clone)]
 struct ShapeRuns {
     groups: Vec<Vec<Piece>>,
-    /// For fills: the outline, used to keep travel stitches inside.
+    /// For fills: where travel can run, excluding the feathered fringe.
     area: Option<(Vec<Polyline>, FillRule)>,
     /// Group indices that start after a machine stop (appliqué steps).
     stops: Vec<usize>,
@@ -816,9 +819,10 @@ impl ShapeRuns {
 
     /// Work out [`ShapeRuns::islands`] (left empty when the fill is all
     /// one part, or its groups aren't simply underlay and top).
-    fn find_islands(&mut self) {
+    fn find_islands(&mut self, geometry: &Geometry) {
         self.islands.clear();
-        let Some((rings, rule)) = &self.area else {
+        // A feathered neck can divide the solid core of a single island.
+        let Geometry::Fill { rings, rule } = geometry else {
             return;
         };
         if rings.len() < 2
@@ -1588,6 +1592,13 @@ fn satin_rails_with_guide_status(shape: &Shape) -> (Vec<Result<Sewn, (Vec<Polyli
         }
     }
     let mut automatic = automatic_satin_rails(shape);
+    if divided && !g.invalid && let Some(why) = unused.take() {
+        let found: Vec<Rails> = automatic.iter().flatten().map(|(r, _)| r.clone()).collect();
+        match g.usable_rails(why, &found) {
+            Ok((rails, why)) => return (drawn(rails).0, true, Some(why)),
+            Err(why) => unused = Some(why),
+        }
+    }
     if g.invalid {
         return (automatic, false, unused);
     }
@@ -1661,6 +1672,7 @@ fn automatic_satin_rails(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, Stri
     let alone = |r: Rails| Ok((r, satin::NO_LAPS));
     let p = &shape.params;
     let at = p.satin_position_pct() / 100.0;
+    let turn = p.satin_brush_turn.unwrap_or(0.0);
     match &shape.geometry {
         Geometry::Stroke { lines, width } => {
             // (Satin columns sewn as one satin: each its own subpaths',
@@ -1719,7 +1731,7 @@ fn automatic_satin_rails(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, Stri
                 .iter()
                 .map(|(l, c)| {
                     let at = if *c { ring_position(&closed, l, at) } else { at };
-                    satin::rails_from_centerline_at(l, *c, w, at)
+                    satin::brush_rails(l, *c, w, at, p.satin_brush.unwrap_or_default(), turn)
                 })
                 .filter(|r| r.a.len() > 1)
                 .map(alone)
@@ -1733,7 +1745,16 @@ fn automatic_satin_rails(shape: &Shape) -> Vec<Result<Sewn, (Vec<Polyline>, Stri
                     plain.iter().chain(tangles.iter().flat_map(|(_, whole)| whole)).collect();
                 return all
                     .iter()
-                    .map(|r| satin::rails_from_centerline_at(r, true, w, ring_position(&all, r, at)))
+                    .map(|r| {
+                        satin::brush_rails(
+                            r,
+                            true,
+                            w,
+                            ring_position(&all, r, at),
+                            p.satin_brush.unwrap_or_default(),
+                            turn,
+                        )
+                    })
                     .filter(|r| r.a.len() > 1)
                     .map(alone)
                     .collect();
@@ -2466,7 +2487,7 @@ pub fn shape_motif(p: &Params) -> Option<crate::stitch::motif::Motif> {
     m.usable().then_some(m)
 }
 
-/// A drawing as a motif's lines (mm, to a hundredth, from its top-left
+/// A drawing as a motif's lines (mm, to a thousandth, from its top-left
 /// corner): a line's points, a closed ring back to its first. What Use as
 /// Motif keeps of the object it's given.
 pub fn motif_lines(g: &Geometry) -> Vec<Vec<(f64, f64)>> {
@@ -2496,7 +2517,7 @@ pub fn motif_lines(g: &Geometry) -> Vec<Vec<(f64, f64)>> {
     let lo = pts.fold(P::new(f64::INFINITY, f64::INFINITY), |a, q| {
         P::new(a.x.min(q.x), a.y.min(q.y))
     });
-    let round = |v: f64| (v / 10.0 * 100.0).round() / 100.0;
+    let round = |v: f64| (v / 10.0 * 1000.0).round() / 1000.0;
     lines
         .iter()
         .map(|l| {
@@ -2521,7 +2542,7 @@ fn fill_runs(
     shape: &Shape,
     opt: &PlanOptions,
     exit: Option<P>,
-) -> Vec<Vec<Piece>> {
+) -> ShapeRuns {
     let p = &shape.params;
     let f = &opt.fabric;
     // A fill with a direction line drawn across it: its rows follow the
@@ -2536,8 +2557,12 @@ fn fill_runs(
     let fade = p.fill_fade();
     // (A fill that fades has no underlay: see `Params::fill_underlay_on`.)
     let passes = p.fill_underlay_for(f);
+    let texture = p.fill_texture();
+    // Even without underlay the thread may have to travel between
+    // sections. Use the same solid area for both, including after clipping.
+    let (base, base_rule) = texture.core(rings, rule, angle, line.is_some());
     if passes & fill_underlay::WALK != 0 {
-        let inset = boolean::offset(rings, rule, -p.underlay_inset.map_or(5.0, mm));
+        let inset = boolean::offset(&base, base_rule, -p.underlay_inset.map_or(5.0, mm));
         let walk: Vec<Piece> = inset
             .iter()
             .filter(|r| r.len() >= 3 && boolean::ring_area(r) > 100.0)
@@ -2551,11 +2576,11 @@ fn fill_runs(
         let across = std::f64::consts::FRAC_PI_2;
         let under = FillParams {
             angle: angle + across,
-            spacing: mm(f.fill_underlay_spacing),
+            spacing: mm(p.underlay_spacing_mm(f.fill_underlay_spacing)),
             len: mm(3.0),
             inset: mm(p.underlay_inset_mm()),
             pull: 0.0,
-            stagger: 1,
+            texture: Texture { stagger: 1, ..Default::default() },
             bottom_up: opt.hat_order,
             min_stitch: opt.min_stitch,
             origin: shape.origin,
@@ -2567,9 +2592,9 @@ fn fill_runs(
         let under_rows = match &line {
             Some(line) => {
                 let by = FillParams { angle, ..under };
-                crate::stitch::fill::guided_at(rings, rule, &by, line, across)
+                crate::stitch::fill::guided_at(&base, base_rule, &by, line, across)
             }
-            None => tatami(rings, rule, &under),
+            None => tatami(&base, base_rule, &under),
         };
         let u: Vec<Piece> = under_rows.into_iter().map(Piece::reversible).collect();
         if !u.is_empty() {
@@ -2583,7 +2608,7 @@ fn fill_runs(
         len: mm(p.fill_len(f)),
         inset: 0.0,
         pull: mm(p.fill_pull(f)),
-        stagger: 4,
+        texture,
         bottom_up: opt.hat_order,
         min_stitch: opt.min_stitch,
         origin: shape.origin,
@@ -2609,7 +2634,7 @@ fn fill_runs(
             })
             .collect(),
     );
-    groups
+    ShapeRuns::new(groups, (!base.is_empty()).then_some((base, base_rule)))
 }
 
 /// The direction line laid across a fill, if it has one (see
@@ -2764,6 +2789,7 @@ fn satin_pieces_strip(
                     pull: mm(p.satin_pull(f)),
                     underlay: p.satin_underlay_for(f, w / 10.0),
                     underlay_inset: mm(p.underlay_inset_mm()),
+                    underlay_spacing: mm(p.underlay_spacing_mm(crate::params::defaults::ZIGZAG_SPACING_MM)),
                     run_len: mm(2.5),
                     short_stitches: p.short_stitches_on(),
                     split: p.satin_split().map(mm),
@@ -2800,7 +2826,8 @@ fn satin_pieces_strip(
                     s.params.angle = Some(a);
                     s
                 });
-                fallback.extend(fill_runs(comp, FillRule::EvenOdd, along.as_ref().unwrap_or(shape), opt, None));
+                let fill = fill_runs(comp, FillRule::EvenOdd, along.as_ref().unwrap_or(shape), opt, None);
+                fallback.extend(fill.groups);
                 tops.push(fallback.len() - 1);
             }
         }
@@ -3064,18 +3091,28 @@ fn blanket_pieces(shape: &Shape, geometry: &Geometry) -> Vec<Piece> {
 /// fill it) a group of its own, sewn the way it was
 /// drawn, as its triangles point that way. The machine stops before each:
 /// the yarn is threaded through the foot and laid at the line's start.
-fn couching_runs(shape: &Shape, geometry: &Geometry) -> ShapeRuns {
+fn couching_runs(shape: &Shape, geometry: &Geometry, notes: &mut Vec<String>) -> ShapeRuns {
     let p = &shape.params;
-    let pitch = mm(p.spacing_set().unwrap_or(defaults::COUCHING_SPACING));
-    let w = mm(p.width.unwrap_or(defaults::COUCHING_WIDTH));
+    let pitch = mm(p.couching_spacing());
+    let w = mm(p.couching_width());
     let lines: Vec<(Polyline, bool)> = match geometry {
         // Filled: rows of yarn round and round inward, a triangle's width
         // apart, so the triangles of one row meet the next's.
         Geometry::Fill { rings, rule } if p.couching_fills() => {
-            crate::stitch::couching::fill_lines(rings, *rule, w.max(mm(1.0)))
-                .into_iter()
-                .map(|l| (l, false))
-                .collect()
+            let (rows, narrow) = crate::stitch::couching::fill_lines(rings, *rule, w.max(mm(1.0)));
+            let mut lines: Vec<(Polyline, bool)> = rows.into_iter().map(|l| (l, false)).collect();
+            for (part, alone) in narrow {
+                // (An end of a wider part that a row came short of is
+                // only worth a line of its own if it's an arm.)
+                let least = if alone { w } else { 3.0 * w };
+                let found = narrow_lines(part, least);
+                if found.is_empty() && alone {
+                    notes.push(say!(COUCHING_SMALL));
+                }
+                lines.extend(found);
+            }
+            notes.dedup();
+            lines
         }
         Geometry::Fill { rings, .. } => rings.iter().filter(|r| r.len() >= 3).map(|r| (r.clone(), true)).collect(),
         Geometry::Stroke { lines, .. } => lines.iter().map(|(l, c)| (l.clone(), *c)).collect(),
@@ -3089,6 +3126,23 @@ fn couching_runs(shape: &Shape, geometry: &Geometry) -> ShapeRuns {
     let mut sr = ShapeRuns::new(groups, None);
     sr.stops = (0..sr.groups.len()).collect();
     sr
+}
+
+/// The lines down the middle of a part too narrow for rows of yarn beside
+/// each other, one for each of its strokes (as a satin's columns are
+/// found), none shorter than `least`.
+fn narrow_lines(part: Vec<Polyline>, least: f64) -> Vec<(Polyline, bool)> {
+    component_columns(part, Strokes::of(&Params::default()))
+        .into_iter()
+        .filter_map(|column| match column {
+            Ok((rails, _)) => {
+                let middle = satin::pairs(&rails, 2.0).into_iter().map(|(a, b)| a.lerp(b, 0.5)).collect();
+                Some((middle, rails.closed))
+            }
+            Err((comp, _)) => Some((crate::stitch::turning::middle_line(&comp)?, false)),
+        })
+        .filter(|(line, _): &(Polyline, bool)| crate::geom::polyline_length(line) >= least)
+        .collect()
 }
 
 /// Appliqué: placement line, stop, tack-down, stop, satin cover.
@@ -3105,6 +3159,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         pull: 0.0,
         underlay: 0,
         underlay_inset: satin::UNDERLAY_INSET,
+        underlay_spacing: satin::ZIGZAG_UNDERLAY_SPACING,
         run_len: 25.0,
         short_stitches: false,
         split: None,
@@ -3128,6 +3183,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         pull: mm(p.satin_pull(f)),
         underlay: if p.underlay_on() { underlay::CENTER } else { 0 },
         underlay_inset: satin::UNDERLAY_INSET,
+        underlay_spacing: satin::ZIGZAG_UNDERLAY_SPACING,
         run_len: mm(2.5),
         short_stitches: p.short_stitches_on(),
         split: None,
@@ -3249,7 +3305,7 @@ fn pattern_runs(
 fn manual_pieces(geometry: &Geometry) -> Vec<Vec<Piece>> {
     let closed_loop = |l: &Polyline| {
         let mut v = l.clone();
-        if v.len() > 2 {
+        if v.len() >= 2 {
             v.push(v[0]);
         }
         v
@@ -3321,8 +3377,8 @@ fn shape_runs_guarded(
             for g in &mut sr.groups {
                 g.retain(|p| !p.pts.is_empty());
             }
-            if shape.params.kind.unwrap_or(Kind::Fill) == Kind::Fill {
-                sr.find_islands();
+            if sr.area.is_some() && shape.params.kind.unwrap_or(Kind::Fill) == Kind::Fill {
+                sr.find_islands(geometry);
             }
             (sr, computed_satin)
         }
@@ -3332,10 +3388,7 @@ fn shape_runs_guarded(
                 .cloned()
                 .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
                 .unwrap_or_else(|| "unknown error".into());
-            notes.push(format!(
-                "Couldn't work out this object's stitches ({what}); it's left out. \
-                 Try another stitch type, Object › Path › Clean Up, or Simplify."
-            ));
+            notes.push(say!(NOT_SEWN, error = what));
             (ShapeRuns::new(Vec::new(), None), None)
         }
     }
@@ -3377,34 +3430,31 @@ fn shape_runs(
         (_, Kind::Skip) => ShapeRuns::new(Vec::new(), None),
         (_, Kind::Manual) => ShapeRuns::new(manual_pieces(geometry), None),
         (_, Kind::Blanket) => ShapeRuns::new(vec![blanket_pieces(shape, geometry)], None),
-        (_, Kind::Couching) => couching_runs(shape, geometry),
+        (_, Kind::Couching) => couching_runs(shape, geometry, notes),
         (Geometry::Fill { rings, rule }, Kind::Fill) => {
             if let Some(m) = shape_motif(p) {
+                if !m.fits(rings, shape.origin, Some((p.fill_angle().to_radians(), mm(p.fill_spacing(f))))) {
+                    notes.push(say!(MOTIF_LIMIT));
+                }
                 notes.extend(crate::stitch::motif::problems(
                     &m,
                     true,
                     p.fill_angle().to_radians(),
                 ));
             }
-            ShapeRuns::new(
-                fill_runs(rings, *rule, shape, opt, end_point(shape)),
-                Some((rings.clone(), *rule)),
-            )
+            fill_runs(rings, *rule, shape, opt, end_point(shape))
         }
         (Geometry::Fill { rings, rule }, Kind::Motif) => {
             let Some(m) = shape_motif(p) else {
                 // (Filled as usual: an artwork's group called "motif" is
                 // read as asking for one, and should still sew.)
-                notes.push(
-                    "A motif fill with no motif is filled instead: draw one and \
-                     use Use as Motif."
-                        .to_string(),
-                );
-                return ShapeRuns::new(
-                    fill_runs(rings, *rule, shape, opt, end_point(shape)),
-                    Some((rings.clone(), *rule)),
-                );
+                notes.push(say!(NO_MOTIF));
+                return fill_runs(rings, *rule, shape, opt, end_point(shape));
             };
+            if !m.fits(rings, shape.origin, None) {
+                notes.push(say!(MOTIF_LIMIT));
+                return ShapeRuns::new(Vec::new(), None);
+            }
             notes.extend(crate::stitch::motif::problems(&m, false, 0.0));
             let rows = crate::stitch::motif::motif_fill(
                 rings,
@@ -3424,15 +3474,8 @@ fn shape_runs(
                 // (A frame whose picture is missing: shared without its
                 // images, say. Filled meanwhile. Artwork only called
                 // "photo" never gets here: a document gives it no kind.)
-                notes.push(
-                    "This photo's picture isn't in the design, so it's filled instead: \
-                     bring the picture back in with Trace Image."
-                        .to_string(),
-                );
-                return ShapeRuns::new(
-                    fill_runs(rings, *rule, shape, opt, end_point(shape)),
-                    Some((rings.clone(), *rule)),
-                );
+                notes.push(say!(NO_PICTURE));
+                return fill_runs(rings, *rule, shape, opt, end_point(shape));
             };
             // Its rows, sewn anew over its frame as that is now: each
             // line of them in its order, as manual stitches are.
@@ -3447,7 +3490,7 @@ fn shape_runs(
                     sr
                 }
                 Err(why) => {
-                    notes.push(format!("This photo isn't sewn: {why}."));
+                    notes.push(say!(PHOTO, why = why));
                     ShapeRuns::new(Vec::new(), None)
                 }
             }
@@ -3475,7 +3518,7 @@ fn shape_runs(
                 }
             };
             if let Some(why) = &kept_satin.guide_error {
-                notes.push(format!("{}: {}", crate::checks::SAID_SATIN_GUIDES, why.message));
+                notes.push(say!(GUIDES, why = why.message));
             }
             let area = if kept_satin.guided {
                 Some((kept_satin.columns.iter().flatten().cloned().collect(), FillRule::NonZero))
@@ -3558,6 +3601,19 @@ fn shape_runs(
     }
 }
 
+/// Both overlap caches must notice a change to the area the fill hides.
+fn hash_fill_cover(p: &crate::params::Params, h: &mut impl std::hash::Hasher) {
+    use std::hash::Hash;
+    (p.fill_fade() != 0.0).hash(h);
+    let t = p.fill_texture();
+    if t.feathers_inside() {
+        t.feather_mm.to_bits().hash(h);
+        t.side.hash(h);
+        p.fill_angle().to_bits().hash(h);
+        p.guide.is_some().hash(h);
+    }
+}
+
 /// Area a shape's stitches will cover, for overlap removal (None for runs,
 /// and for a fill that fades: what's under it shows through, so nothing
 /// is cut away for it or hidden by it).
@@ -3566,7 +3622,13 @@ pub fn coverage(shape: &Shape) -> Option<(Vec<Polyline>, FillRule)> {
         return None;
     }
     match (shape.params.kind.unwrap_or(Kind::Fill), &shape.geometry) {
-        (Kind::Fill | Kind::Contour | Kind::Applique, Geometry::Fill { rings, rule }) => {
+        (Kind::Fill, Geometry::Fill { rings, rule }) => {
+            // Keep the thread underneath just where the gaps can show.
+            let p = &shape.params;
+            let core = p.fill_texture().core(rings, *rule, p.fill_angle().to_radians(), p.guide.is_some());
+            (!core.0.is_empty()).then_some(core)
+        }
+        (Kind::Contour | Kind::Applique, Geometry::Fill { rings, rule }) => {
             Some((rings.clone(), *rule))
         }
         (Kind::Satin, _) => Some((
@@ -3965,7 +4027,7 @@ pub fn line_reach(s: &Shape) -> f64 {
                 let bw = p.width.map(mm).unwrap_or(mm(defaults::BLANKET_WIDTH));
                 (*width / 2.0).max(bw)
             } else if p.kind == Some(Kind::Couching) {
-                let cw = p.width.map(mm).unwrap_or(mm(defaults::COUCHING_WIDTH));
+                let cw = mm(p.couching_width());
                 (*width / 2.0).max(cw / 2.0)
             } else {
                 let w = if p.kind == Some(Kind::Satin) {
@@ -3983,6 +4045,16 @@ pub fn line_reach(s: &Shape) -> f64 {
         Geometry::Fill { .. } if p.kind == Some(Kind::Applique) => {
             let w = p.width.map(mm).unwrap_or(mm(defaults::APPLIQUE_WIDTH));
             w / 2.0 + w * (p.applique_position_pct() / 100.0 - 0.5).abs()
+        }
+        // Outside tips can overlap another color even if the outlines
+        // don't touch. Keep their sewing order without cutting away the
+        // color underneath the fringe.
+        Geometry::Fill { .. } if p.feather_position == Some(FeatherPosition::Outside) => {
+            mm(p.fill_texture().feather_mm)
+        }
+        // (Couched along its outline, half of each triangle is outside.)
+        Geometry::Fill { .. } if p.kind == Some(Kind::Couching) && !p.couching_fills() => {
+            mm(p.couching_width()) / 2.0
         }
         // (A Blanket round a shape points its prongs in: nothing outside.)
         Geometry::Fill { .. } => 0.0,
@@ -4468,6 +4540,8 @@ fn shorten_travel(shapes: &[Shape], order: &mut [usize]) {
         p.kind != Some(Kind::Skip)
             && p.kind != Some(Kind::Tartan)
             && !(p.kind == Some(Kind::Applique) && p.step.is_none())
+            // (The machine stops before and after couched yarn.)
+            && p.kind != Some(Kind::Couching)
             && p.start.is_none()
             && p.end.is_none()
             && p.trim != Some(true)
@@ -4818,7 +4892,7 @@ fn effective_geometry_for(
             k.hash(&mut h);
             let kind = s.params.kind.unwrap_or(Kind::Fill);
             kind.hash(&mut h);
-            (s.params.fill_fade() != 0.0).hash(&mut h);
+            hash_fill_cover(&s.params, &mut h);
             if kind == Kind::Satin {
                 s.params.hash_canonical(&mut h);
                 (s.outline, s.part, &s.joined).hash(&mut h);
@@ -5086,7 +5160,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             let kind = s.params.kind.unwrap_or(Kind::Fill);
             kind.hash(&mut h);
             if kind == Kind::Fill {
-                (s.params.fill_fade() != 0.0).hash(&mut h);
+                hash_fill_cover(&s.params, &mut h);
             }
             if kind == Kind::Satin {
                 s.params.hash_canonical(&mut h);
@@ -5346,16 +5420,32 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         // end is inside it, not on its edge (judged on the edge, a line
         // from one goes in or out by where its samples happen to fall,
         // which changes when the shape is moved).
+        let feathered = shape.params.fill_texture().feather_mm > 0.0;
         let row_past = if shape.params.kind == Some(Kind::Fill) {
             mm(shape.params.fill_pull(&opt.fabric)).max(0.0)
         } else {
             0.0
         };
         let grown = |(rings, rule): &(Vec<Polyline>, FillRule)| -> Arc<Banded> {
-            kept.grown(rings, *rule, if row_past > 0.0 { row_past + 1.0 } else { 0.0 })
+            // At a feathered edge allow just enough for rounding at the
+            // end of a compensated row.
+            let margin = if feathered {
+                row_past + 0.01
+            } else if row_past > 0.0 {
+                row_past + 1.0
+            } else {
+                0.0
+            };
+            kept.grown(rings, *rule, margin)
         };
         let covered: std::cell::OnceCell<Option<Arc<Banded>>> = std::cell::OnceCell::new();
         let (sr, notes) = cache.runs[&key].clone();
+        let travel_area = || covered.get_or_init(|| sr.area.as_ref().map(grown)).as_deref();
+        // A hop to the inset ring can itself draw a hook across the
+        // fringe. Only attach automatic travel at solid row ends.
+        let solid_ends = |a: P, b: P| {
+            !feathered || travel_area().is_some_and(|g| g.inside(a) && g.inside(b))
+        };
         design.notes.extend(notes.into_iter().map(|n| (si, n)));
         if sr.groups.iter().all(|g| g.is_empty()) {
             continue;
@@ -5547,15 +5637,11 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             |prev: P, start: P, force_trim: bool, same_shape: bool| -> (Option<Vec<P>>, bool) {
                 let gap = prev.dist(start);
                 how.set(TravelHow::Across);
-                let inside = covered
-                    .get_or_init(|| sr.area.as_ref().map(grown))
-                    .as_ref()
-                    .is_some_and(|g| {
-                        gap <= opt.travel_inside
-                            && g.segment_inside(prev, start, 2.0)
-                            && (opt.over_sewn
-                                || crossings(&[prev, start], &fill_sewn.borrow()) <= FEW_ROWS)
-                    });
+                let solid = solid_ends(prev, start);
+                let inside = solid
+                    && gap <= opt.travel_inside
+                    && travel_area().is_some_and(|g| g.segment_inside(prev, start, 2.0))
+                    && (opt.over_sewn || crossings(&[prev, start], &fill_sewn.borrow()) <= FEW_ROWS);
                 let straight = || -> Vec<P> {
                     let n = (gap / 30.0).ceil() as usize;
                     (1..n)
@@ -5566,7 +5652,8 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     // Cut here, whatever's near.
                     return (None, false);
                 }
-                if (gap <= opt.max_jump_no_trim || inside) && (!same_shape || clear_of_gap(prev, start)) {
+                let short = gap <= opt.max_jump_no_trim && (!feathered || gap <= opt.min_stitch);
+                if (short || inside) && (!same_shape || clear_of_gap(prev, start)) {
                     // Too short to matter, or straight across the fill.
                     return (Some(straight()), false);
                 }
@@ -5574,6 +5661,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 // Within a fill: round the inside of its outline
                 // (Ink/Stitch's underpath).
                 if same_shape
+                    && solid
                     && opt.travel_route > 0.0
                     && let Some((rings, rule)) = sr.area.as_ref()
                 {
@@ -5888,7 +5976,43 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
         let mut queue: std::collections::VecDeque<(usize, Vec<Piece>)> =
             std::collections::VecDeque::new();
         let mut parts: Vec<Vec<(usize, Vec<Piece>)>> = Vec::new();
-        if !sr.islands.is_empty() && start_at.is_none() && end_at.is_none() {
+        // The lines of a text still to sew, each in its parts.
+        let mut lines: std::collections::VecDeque<Vec<Vec<(usize, Vec<Piece>)>>> =
+            std::collections::VecDeque::new();
+        let mut lines_begun = 0;
+        // Plan all the groups of one line (including its underlay) before
+        // starting the next. Keep the original group indices and column ids
+        // so directional stitching and travel still work within each line.
+        if let Some(marks) = letter_marks.filter(|m| m.iter().any(|g| g.line != m[0].line))
+            && sr.colors.is_empty() && sr.stops.is_empty()
+        {
+            let mut by_line = std::collections::BTreeMap::new();
+            for (gi, group) in sr.groups.into_iter().enumerate() {
+                for (i, mut piece) in group.into_iter().enumerate() {
+                    let k = letter_at(marks, middle(&piece.pts)).unwrap_or(0);
+                    piece.glyph = Some(k);
+                    let island = sr.islands.get(gi).map_or(0, |of| of[i]);
+                    by_line.entry(marks[k].line).or_insert_with(Vec::new).push((gi, island, piece));
+                }
+            }
+            // As for a fill in parts below: each part's underlay and top
+            // together, but for a line sewn from the start point or to
+            // the end point.
+            let last = by_line.len() - 1;
+            for (n, pieces) in by_line.into_values().enumerate() {
+                let whole = (n == 0 && start_at.is_some()) || (n == last && end_at.is_some());
+                let mut islands: std::collections::BTreeMap<usize, Vec<(usize, Vec<Piece>)>> =
+                    std::collections::BTreeMap::new();
+                for (gi, island, piece) in pieces {
+                    let part = islands.entry(if whole { 0 } else { island }).or_default();
+                    match part.last_mut() {
+                        Some((g, pieces)) if *g == gi => pieces.push(piece),
+                        _ => part.push((gi, vec![piece])),
+                    }
+                }
+                lines.push_back(islands.into_values().collect());
+            }
+        } else if !sr.islands.is_empty() && start_at.is_none() && end_at.is_none() {
             for (gi, (group, of)) in sr.groups.into_iter().zip(&sr.islands).enumerate() {
                 for (piece, &k) in group.into_iter().zip(of) {
                     if parts.len() <= k {
@@ -5905,6 +6029,16 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             queue.extend(sr.groups.into_iter().enumerate());
         }
         loop {
+            if queue.is_empty() && parts.is_empty()
+                && let Some(line) = lines.pop_front()
+            {
+                parts = line;
+                lines_begun += 1;
+            }
+            // (Of a text's lines, the first begins at the start point, and
+            // the last finishes at the end point.)
+            let start_at = start_at.filter(|_| lines_begun <= 1);
+            let end_at = end_at.filter(|_| lines.is_empty());
             if queue.is_empty() && !parts.is_empty() {
                 let next = cursor.map_or(0, |here| {
                     // How near a part comes, and where.
@@ -6050,8 +6184,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
             {
                 let ks = satin_data.get_or_init(|| kept.satin(shape));
                 let from = cursor.filter(|_| !block.runs.is_empty() && !force_trim);
-                let reach = next_reach
-                    .is_some()
+                let reach = (next_reach.is_some() && lines.is_empty())
                     .then_some(&reaches_next as &dyn Fn(P) -> bool);
                 let drawn = joined.is_some() || ks.guided;
                 // (A linked text's letters: the glyph each piece is of, by
@@ -6361,13 +6494,14 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 } else {
                     start_at.is_none()
                 }
-                && let Some(area) = covered.get_or_init(|| sr.area.as_ref().map(grown)).as_ref()
+                && let Some(area) = travel_area()
                 && let Some(order) = section_order(
                     &group,
                     entry,
                     gi == 0 && start_at.is_some(),
                     end_at,
                     area,
+                    &solid_ends,
                     travel.get_or_init(|| {
                         let (rings, rule) = sr.area.as_ref().unwrap();
                         kept.travel_ring(rings, *rule)
@@ -6601,7 +6735,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     && !piece.ring
                     && ender.is_none()
                     && !from_start
-                    && (!parts.is_empty() || next_reach.is_some())
+                    && (!parts.is_empty() || (next_reach.is_some() && lines.is_empty()))
                     && let Some(alt) = piece.alt.as_ref()
                     && let (Some(&a0), Some(&a1)) = (piece.pts.first(), piece.pts.last())
                     && let (Some(&b0), Some(&b1)) = (alt.first(), alt.last())
@@ -6721,7 +6855,8 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                 // end).
                 if from_start
                     && let Some(st) = start_at
-                    && let Some(g) = covered.get_or_init(|| sr.area.as_ref().map(grown)).as_ref()
+                    && solid_ends(st, pts[0])
+                    && let Some(g) = travel_area()
                     && st.dist(pts[0]) > opt.min_stitch
                 {
                     let lead: Option<Vec<P>> = if g.segment_inside(st, pts[0], 2.0) {
@@ -6748,6 +6883,7 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                     && gi == last_group
                     && let Some(e) = end_at
                     && let Some(&q) = pts.last()
+                    && solid_ends(q, e)
                     && q.dist(e) > opt.min_stitch
                 {
                     let over = |way: &[P]| {
@@ -6755,13 +6891,15 @@ fn plan_shown(name: &str, shapes: &[Shape], opt: &PlanOptions, cache: &mut PlanC
                         crossings(way, &sewn)
                             + fill_sewing.as_ref().map_or(0, |rows| crossings(way, rows))
                     };
-                    let way = if is_tatami && over(&[q, e]) > FEW_ROWS {
+                    let leaves_core = feathered && !travel_area().is_some_and(|g| g.segment_inside(q, e, 2.0));
+                    let way = if leaves_core || (is_tatami && over(&[q, e]) > FEW_ROWS) {
                         round(q, e)
                     } else {
                         None
                     };
                     match way {
                         Some(way) => pts.extend(way),
+                        None if leaves_core => {}
                         None => {
                             let n = (q.dist(e) / 30.0).ceil() as usize;
                             for k in 1..=n {
@@ -9010,6 +9148,7 @@ fn section_order(
     from_start: bool,
     exit: Option<P>,
     area: &Banded,
+    solid_ends: &dyn Fn(P, P) -> bool,
     ring: &[TravelRing],
     zone: &dyn Fn() -> Option<Arc<crate::route::Zone>>,
     opt: &PlanOptions,
@@ -9063,6 +9202,9 @@ fn section_order(
     let zone_once: std::cell::OnceCell<Option<Arc<crate::route::Zone>>> = Default::default();
     let ways = |a: P, b: P| -> Vec<Way> {
         let gap = a.dist(b);
+        if gap > opt.min_stitch && !solid_ends(a, b) {
+            return Vec::new();
+        }
         if gap <= opt.max_jump_no_trim {
             return vec![(gap, vec![0; n], false)];
         }
@@ -9141,7 +9283,7 @@ fn section_order(
         };
         let to = ends(t / 2, t % 2 == 1).0;
         let gap = f.dist(to);
-        if !from_start || gap <= opt.min_stitch || area.segment_inside(f, to, 2.0) {
+        if !from_start || gap <= opt.min_stitch || (solid_ends(f, to) && area.segment_inside(f, to, 2.0)) {
             return (0, 0, gap);
         }
         ways(f, to)
@@ -9849,6 +9991,25 @@ mod tests {
     }
 
     #[test]
+    fn underlay_spacing_changes_fill_rows_without_changing_top_rows() {
+        let rings = vec![rect(0., 0., 400., 400.)];
+        let opt = PlanOptions::default();
+        let counts = |spacing| {
+            let mut sh = shape(fill(rings[0].clone()), Kind::Fill, [0; 3]);
+            sh.params.underlay = Some(true);
+            sh.params.fill_underlay = Some(crate::params::fill_underlay::ROWS);
+            sh.params.underlay_spacing = spacing;
+            let groups = fill_runs(&rings, FillRule::NonZero, &sh, &opt, None).groups;
+            groups.iter().map(|g| g.iter().map(|pc| pc.pts.len()).sum::<usize>()).collect::<Vec<_>>()
+        };
+        let dense = counts(Some(0.8));
+        let open = counts(Some(3.));
+        assert!(dense.len() >= 2 && dense[0] > open[0]);
+        assert_eq!(dense[1..], open[1..]);
+        assert_eq!(counts(None), counts(Some(opt.fabric.fill_underlay_spacing)));
+    }
+
+    #[test]
     fn a_fills_underlay_inset_moves_its_edge_walk_and_rows_and_none_is_as_it_was() {
         use crate::params::fill_underlay;
         let rings = vec![rect(0.0, 0.0, 100.0, 400.0)];
@@ -9860,7 +10021,7 @@ mod tests {
             sh.params.underlay = Some(true);
             sh.params.fill_underlay = Some(passes);
             sh.params.underlay_inset = inset;
-            let groups = fill_runs(&rings, FillRule::NonZero, &sh, &opt, None);
+            let groups = fill_runs(&rings, FillRule::NonZero, &sh, &opt, None).groups;
             groups[0]
                 .iter()
                 .flat_map(|pc| pc.pts.iter().map(|q| if passes == fill_underlay::WALK { q.x } else { q.y }))
@@ -11325,6 +11486,7 @@ mod tests {
         // (as a t's bar reaches back over an x): where the second begins
         // is in the first's space, and it's still the second letter.
         let space = |x0: f64, x1: f64, after| LetterMark {
+            line: 0,
             link: None,
             corners: [P::new(x0, -10.0), P::new(x1, -10.0), P::new(x1, 110.0), P::new(x0, 110.0)],
             after,
@@ -11568,6 +11730,75 @@ mod tests {
             kind,
             [0, 0, 0],
         )
+    }
+
+    #[test]
+    fn couching_keeps_its_own_spacing_and_width() {
+        // A fill's 0.4 mm rows and a satin's 6 mm column, kept when the
+        // object is made couching, are sewn at couching's closest and
+        // widest: a triangle every 1.5 mm, 4 mm across.
+        let mut yarn = stroke(&[(0.0, 0.0), (300.0, 0.0)], 5.0, Kind::Couching);
+        yarn.params.spacing = Some(0.4);
+        yarn.params.width = Some(6.0);
+        let d = plan("t", &[yarn], &PlanOptions::default());
+        let pts: Vec<P> = d.blocks.iter().flat_map(|b| b.runs.iter().flat_map(|r| r.pts.iter().copied())).collect();
+        let bases = pts.windows(2).filter(|w| w[0].y.abs() > 15.0 && w[1].y.abs() > 15.0).count();
+        assert_eq!(bases, 20);
+        assert!(pts.iter().all(|p| p.y.abs() <= 20.0 + 1e-6));
+    }
+
+    #[test]
+    fn couching_is_sewn_where_its_listed_and_reaches_past_an_outline() {
+        let line = |y: f64, k: Kind| stroke(&[(0.0, y), (250.0, y)], 5.0, k);
+        let mut shapes = vec![
+            line(0.0, Kind::Couching),
+            line(450.0, Kind::Run),
+            line(50.0, Kind::Couching),
+            line(500.0, Kind::Run),
+            line(100.0, Kind::Couching),
+        ];
+        for (i, s) in shapes.iter_mut().enumerate() {
+            s.uid = i;
+        }
+        let d = plan("t", &shapes, &PlanOptions::default());
+        let ys: Vec<f64> = d.blocks.iter().map(|b| (b.runs[0].pts[0].y / 50.0).round() * 50.0).collect();
+        assert_eq!(ys, [0.0, 450.0, 50.0, 500.0, 100.0]);
+        let mut ring = shape(fill(sq(0.0, 0.0, 300.0)), Kind::Couching, [0; 3]);
+        ring.params.width = Some(3.0);
+        assert_eq!(line_reach(&ring), 15.0);
+        ring.params.border = Some(false);
+        assert_eq!(line_reach(&ring), 0.0);
+    }
+
+    #[test]
+    fn narrow_parts_filled_with_yarn_get_a_line_down_the_middle() {
+        let sewn = |ring: Polyline| {
+            let mut s = shape(fill(ring), Kind::Couching, [0; 3]);
+            s.params.border = Some(false);
+            let d = plan("t", &[s], &PlanOptions::default());
+            let pts: Vec<P> = d.blocks.iter().flat_map(|b| &b.runs).flat_map(|r| r.pts.clone()).collect();
+            (pts, d.blocks.len(), d.notes.len())
+        };
+        let bar = |x: f64, y: f64, w: f64, h: f64| -> Polyline {
+            vec![P::new(x, y), P::new(x + w, y), P::new(x + w, y + h), P::new(x, y + h)]
+        };
+        for (w, h) in [(300.0, 15.0), (140.0, 20.0), (140.0, 8.0)] {
+            let (pts, lines, notes) = sewn(bar(0.0, 0.0, w, h));
+            assert_eq!((lines, notes), (1, 0), "{w} x {h}");
+            assert!(pts.iter().all(|p| (p.y - h / 2.0).abs() <= 9.5), "down the middle");
+            let reach = pts.iter().fold((w, 0.0f64), |(a, b), p| (a.min(p.x), b.max(p.x)));
+            assert!(reach.0 < 12.0 && reach.1 > w - 12.0, "end to end: {reach:?}");
+        }
+        // A block with a thin arm: the block's rows, and a line for the arm.
+        let arm = [(0., 0.), (100., 0.), (100., 45.), (300., 45.), (300., 57.), (100., 57.), (100., 100.), (0., 100.)];
+        let (pts, lines, notes) = sewn(arm.iter().map(|&(x, y)| P::new(x, y)).collect());
+        assert_eq!((lines, notes), (2, 0));
+        assert!(pts.iter().any(|p| p.x > 288.0));
+        // A wide shape has only its rows: no bits for its corners.
+        assert_eq!(sewn(bar(0.0, 0.0, 200.0, 200.0)).1, 1);
+        // A speck can't hold yarn: it's said.
+        let (pts, _, notes) = sewn(bar(0.0, 0.0, 10.0, 10.0));
+        assert_eq!((pts.len(), notes), (0, 1));
     }
 
     #[test]
@@ -14273,6 +14504,91 @@ mod tests {
     }
 
     #[test]
+    fn feather_preserves_the_base_at_the_selected_edge_and_keeps_underlay_inside() {
+        use crate::stitch::fill::FeatherSide;
+        let under = shape(fill(sq(71.0, 41.0, 18.0)), Kind::Fill, [200, 0, 0]);
+        let mut over = shape(fill(sq(0.0, 0.0, 100.0)), Kind::Fill, [0, 0, 200]);
+        over.params.angle = Some(0.0);
+        over.params.underlay = Some(true);
+        over.params.fill_underlay = Some(fill_underlay::WALK | fill_underlay::ROWS);
+        let opt = PlanOptions::default();
+        let mut cache = PlanCache::default();
+        for (depth, side, hidden) in [
+            (0.0, FeatherSide::Both, true),
+            (3.0, FeatherSide::End, false),
+            (3.0, FeatherSide::Start, true),
+            (0.5, FeatherSide::End, true),
+            (3.0, FeatherSide::Both, false),
+        ] {
+            over.params.feather = Some(depth);
+            over.params.feather_side = Some(side);
+            let pair = [under.clone(), over.clone()];
+            let d = plan_cached("t", &pair, &opt, &mut cache);
+            assert_eq!(d.covered[0], hidden, "{depth} {side:?}");
+            assert_eq!(d.per_shape, plan("t", &pair, &opt).per_shape);
+        }
+        let groups = fill_runs(&[sq(0.0, 0.0, 100.0)], FillRule::NonZero, &over, &opt, None).groups;
+        assert_eq!(groups.len(), 3);
+        for piece in groups[..2].iter().flatten() {
+            assert!(piece.pts.iter().all(|q| (29.99..=70.01).contains(&q.x)));
+        }
+        // Moving just the tips outside restores the entire solid body.
+        over.params.feather_position = Some(FeatherPosition::Outside);
+        let pair = [under, over.clone()];
+        let d = plan_cached("t", &pair, &opt, &mut cache);
+        assert!(d.covered[0]);
+        assert!(same_stitches(&d, &plan("t", &pair, &opt)));
+        let groups = fill_runs(&[sq(0.0, 0.0, 100.0)], FillRule::NonZero, &over, &opt, None).groups;
+        for piece in groups[..2].iter().flatten() {
+            assert!(piece.pts.iter().all(|q| (0.0..=100.0).contains(&q.x)));
+        }
+        assert!(groups[2].iter().flat_map(|p| &p.pts).any(|q| q.x > 110.0));
+    }
+
+    #[test]
+    fn a_feathered_fill_routes_connectors_under_the_solid_rows() {
+        // The curved lower edge was an attractive shortcut between
+        // sections, visible as a line underneath the thread tips.
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="44.8mm" height="31.36mm" viewBox="0 0 1600 1120">
+            <path id="fold_fill_a=48_s=0.25_l=3_pc=0.20_stagger=7_random=96_feather=5_featherside=end"
+                d="M260 355 Q480 346 846 27 Q1040 300 1316 429 Q1226 683 880 677
+                   Q700 834 524 578 Q280 553 260 355Z"/></svg>"#;
+        let mut doc = crate::document::Document::from_svg(svg, "fold", None).unwrap();
+        let fold = &mut doc.shapes[0];
+        fold.origin = P::new(2.0, 9.0);
+        let opt = PlanOptions::default();
+        for position in [FeatherPosition::Inside, FeatherPosition::Outside] {
+            fold.params.feather_position = Some(position);
+            let (core, rule) = coverage(fold).unwrap();
+            // Allow the normal 0.2 mm pull at the unfeathered ends.
+            let solid = Banded::new(&boolean::offset(&core, rule, 2.1), FillRule::EvenOdd);
+            for underlay in [true, false] {
+                fold.params.underlay = Some(underlay);
+                let d = plan("fold", std::slice::from_ref(fold), &opt);
+                assert!(d.per_shape[0] > 400);
+                if underlay {
+                    assert!(!d.travels.is_empty(), "keep a covered connection where possible");
+                }
+                for travel in &d.travels {
+                    let pts = &d.blocks[travel.block].runs[travel.run].pts[travel.from..=travel.to];
+                    assert!(pts.iter().all(|&q| solid.inside(q)), "{position:?} {travel:?}");
+                    assert!(pts.windows(2).all(|w| solid.segment_inside(w[0], w[1], 1.0)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn outside_feather_preserves_the_layer_order_beyond_the_outline() {
+        let first = shape(fill(sq(0.0, 0.0, 100.0)), Kind::Fill, [200, 0, 0]);
+        let base = shape(fill(sq(50.0, 50.0, 100.0)), Kind::Fill, [0, 0, 200]);
+        let mut top = shape(fill(sq(170.0, 50.0, 100.0)), Kind::Fill, first.color);
+        top.params = Params::parse("fill a=0 feather=4 featherside=start featherposition=outside");
+        let pair = [first, base, top];
+        assert_eq!(grouped_by_color(&pair), vec![0, 1, 2]);
+    }
+
+    #[test]
     fn toggling_fill_fade_invalidates_plan_cache_overlaps() {
         let under = shape(fill(sq(20.0, 20.0, 60.0)), Kind::Fill, [200, 0, 0]);
         let mut over = shape(fill(sq(0.0, 0.0, 100.0)), Kind::Fill, [0, 0, 200]);
@@ -14675,4 +14991,3 @@ mod concave_fill_tests {
         assert!(d.travels.iter().all(|t| t.block < d.blocks.len()), "{:?}", d.travels);
     }
 }
-

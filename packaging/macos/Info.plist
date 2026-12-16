@@ -28,6 +28,9 @@
 		<string>ja</string>
 		<string>zh-Hans</string>
 		<string>ko</string>
+		<string>vi</string>
+		<string>hi</string>
+		<string>bn</string>
 	</array>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
@@ -101,6 +104,18 @@
 			<key>LSItemContentTypes</key>
 			<array>
 				<string>dev.zigzag.exp</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Zeng Hsing ZHS embroidery</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>dev.zigzag.zhs</string>
 			</array>
 		</dict>
 		<dict>
@@ -246,6 +261,23 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>vp3</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>dev.zigzag.zhs</string>
+			<key>UTTypeDescription</key>
+			<string>Zeng Hsing ZHS embroidery</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>zhs</string>
 				</array>
 			</dict>
 		</dict>

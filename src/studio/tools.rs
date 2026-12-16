@@ -27,7 +27,7 @@ Groups are how the person selects and moves a part of the design as one thing (a
 An object is named for its id without the settings (id=\"Face_mask_fill\" is \"Face mask\"); name it to a tool by that name, by the id, or by its index. \
 list_machines and set_document's machine set a document up for a machine: its hoop, the file it reads, its shortest stitch and its lock stitches. \
 Hat designs are small (about 50 × 50 mm on the front of a cap): keep satin columns under 7 mm wide, letters at least 5 mm tall, and details at least 1.5 mm. \
-open_file also opens machine files (pes, pec, dst, exp, jef, vp3) as manual stitches; place_file adds one to the open design instead, at its real size, as one group named after the file. \
+open_file also opens machine files (pes, pec, dst, exp, jef, vp3, zhs, cse) as manual stitches; place_file adds one to the open design instead, at its real size, as one group named after the file. \
 trace_image turns a logo (PNG, JPEG, WebP, GIF, BMP or TIFF) into shapes (snap colors to Brother or Janome threads with `threads`). simplify_design makes the whole design quicker to sew (fewer threads, no details too small to sew, fewer trims; try it with dry_run first to see what it comes to). add_outline gives a filled shape an outline (a running stitch, or satin) that is an object of its own, named \"<shape> (outline)\", with its own thread and stitch type. round_corners softens sharp corners, which stitch more cleanly; simplify takes extra points out of outlines (traced ones especially) and clean_up removes stray points, objects too small to sew and extra points across the design. \
 A fill's rows can follow a line instead of one angle (set_object direction_mm: your own points across it, or \"follow\" for the middle of the shape), which shades a leaf, a petal or a ribbon the way it bends. A stroke wider than satin goes (8 mm) is sewn in turning rows; narrow_to_satin draws it in to one satin stitch. duplicate_objects with order front or back lays a copy exactly over or under its original (an outline over a shape, an appliqué's layers). distort is Illustrator's Distort & Transform (roughen, zig-zag, twist, pucker-bloat, tweak, free-distort, transform with copies), kept live so it can be changed or taken off again. get_stitches and edit_stitches read and move single needle points (a stitch that lands badly), after which that object is sewn exactly as edited until its shape or a stitch setting changes: get_design marks it stitches_edited_by_hand, and the person may have edited it that way themselves, so ask before changing such an object's shape or settings. \
 To make satin stitching cleaner: measure_stitching counts what shows (stitches outside the shape, bare cloth, crowded needle points, seams, piled satin, travel in sight, trims); change one thing (a letter's corners with set_object cut or mitred, its zigzag with even, its lean, underlay or pull; or break_into_columns and then move_object to reorder the columns and edit_path to move a rail's points or add, move or delete a rung, reading them first with get_path); measure again passing the first result's measures as `before`, keep the change if the verdict is better and undo it if it's worse; and look at render_preview, which sees what the numbers don't. Text is made shapes with create_outlines before its columns or points can be changed. Before breaking a shape into columns, duplicate it and set the copy's kind to skip, to pass as measure_stitching's `within` (the outline the columns are held to); delete the copy when done. \
@@ -254,6 +254,7 @@ pub fn remote_tool(scope: Scope, name: &str) -> bool {
             | "break_into_columns"
             | "break_apart_applique"
             | "create_outlines"
+            | "convert_trace"
             | "edit_path"
             | "narrow_to_satin"
             | "distort"
@@ -412,7 +413,7 @@ pub fn tool_specs() -> Value {
                     "underlay": { "type": ["boolean", "null"] },
                     "satin_underlay": { "description": "Satin underlay passes, or \"auto\".", "oneOf": [{ "type": "array", "items": { "type": "string", "enum": ["center", "contour", "zigzag"] } }, { "type": "string", "enum": ["auto"] }] },
                     "short_stitches": { "type": ["boolean", "null"] },
-                    "repeats": { "type": ["integer", "null"], "description": "Running stitch passes over the line, 1 to 9: 1 is a single run, 3 a triple run (bolder). An even number ends back where it started." },
+                    "repeats": { "type": ["integer", "null"], "description": "Running stitch passes over the line, 1 to 9: 1 is a single run, 2 a double run (out and back), 3 a triple run (bolder). An even number ends back where it started." },
                     "color": { "type": ["string", "null"], "description": "Thread color #rrggbb, or null for the SVG's color." },
                     "start": { "type": ["number", "null"], "description": "Where sewing starts: 0–1 along the object's outline (fills: the outer ring from its first point; lines: from their start). Null: the planner chooses." },
                     "end": { "type": ["number", "null"], "description": "Where sewing ends, 0–1 along the outline (the thread goes on from there to the next object)." },
@@ -544,7 +545,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "open_file",
-            "description": "Open a file in a new tab (or the empty tab in front), which becomes the document the other tools work on: an SVG, or a machine file (pes, pec, dst, exp, jef, vp3) which opens as manual stitches you can move, scale and recolor. A file that's already open comes to the front instead, keeping its unsaved changes.",
+            "description": "Open a file in a new tab (or the empty tab in front), which becomes the document the other tools work on: an SVG, or a machine file (pes, pec, dst, exp, jef, vp3, zhs, cse) which opens as manual stitches you can move, scale and recolor. A file that's already open comes to the front instead, keeping its unsaved changes.",
             "inputSchema": { "type": "object", "properties": { "path": { "type": "string", "description": "Absolute path." } }, "required": ["path"] }
         }),
         json!({
@@ -595,7 +596,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "list_machines",
-            "description": "The machines a document can be set up for (set_document's machine): ZigZag's and the user's own. Each has its hoops (width by height in mm), the hoop a new design starts in, the file format it reads if known, the shortest stitch and locks it asks for if any, its link if ZigZag sends designs straight to it (skitch: Bluetooth, brother-wlan: Wi-Fi, both with send_to_machine; the rest take an exported file), whether it has been sewn on from ZigZag, whether it's one of the user's machines (yours: added from ZigZag's or made_by_you), and whether the user made or changed it. Also the document's machine and the one new documents start with.",
+            "description": "The machines a document can be set up for (set_document's machine): ZigZag's and the user's own. Each has its hoops (width by height in mm), the hoop a new design starts in, the file format it reads if known, the shortest stitch and locks it asks for if any, its link if ZigZag sends designs straight to it (skitch: Bluetooth, brother-wlan: Wi-Fi and cable, brother-wifi: Wi-Fi, both with send_to_machine; the rest take an exported file), whether it has been sewn on from ZigZag, whether it's one of the user's machines (yours: added from ZigZag's or made_by_you), and whether the user made or changed it. Also the document's machine and the one new documents start with.",
             "inputSchema": { "type": "object", "properties": {} },
             "annotations": { "readOnlyHint": true }
         }),
@@ -866,7 +867,7 @@ pub fn tool_specs() -> Value {
                     "lines": { "type": "boolean", "description": "Trace thin lines as single lines (run/satin) instead of thin fills. Default false." },
                     "line_width_mm": { "type": "number", "description": "With lines: the widest line traced as a line. Default 1.5." },
                     "detail": { "type": "number", "description": "0–100, how closely outlines follow the pixels. Default 60." },
-                    "speckle_mm": { "type": "number", "description": "Drop areas smaller than this across. Default 1." },
+                    "speckle_mm": { "type": "number", "description": "Drop areas smaller than this across. Default 0.5." },
                     "replace": { "type": "boolean", "description": "Start a new document with only the trace, keeping the document settings (fabric, hoop, machine, preview color). Default false." }
                 },
                 "required": ["path"]
@@ -899,7 +900,7 @@ pub fn tool_specs() -> Value {
         }),
         json!({
             "name": "break_apart_applique",
-            "description": "Break appliqués into their three steps, each an object of its own (Object › Break Apart Appliqué): the placement line, the tack-down and the satin cover, sewn as before with the machine stopping after the first two, so each step can have its own thread and place in the order. With `together` and more than one appliqué (or steps broken apart before), sew like steps of all of them one after another instead (Object › Sew Appliqué Steps Together): every placement line, one stop, every tack-down, one stop, every cover, so the hoop comes off twice for all of them. With `one_piece_at_a_time` as well, a stop after each tack-down instead of after the last (Sew Appliqué Steps Together › One Piece at a Time), for fabric laid down and tacked a piece at a time; sewing steps together again switches between the two. Not for appliqués whose stitches were edited by hand.",
+            "description": "Break appliqués into their three steps, each an object of its own (Object › Break Apart Appliqué): the placement line, the tack-down and the satin cover, sewn as before with the machine stopping after the first two, so each step can have its own thread and place in the order. With `together` and more than one appliqué (or steps broken apart before), sew like steps of all of them one after another instead (Object › Sew Appliqué Steps Together): every placement line, one stop, every tack-down, one stop, every cover, so the hoop comes off twice for all of them. With `one_piece_at_a_time` as well, a stop after each tack-down instead of after the last (Sew Appliqué Steps Together › One Piece at a Time), for fabric laid down and tacked a piece at a time; sewing steps together again switches between the two. Lettering set to appliqué works too: it becomes outlines, with `together` a shape for each letter, each letter a piece of its own. Not for appliqués whose stitches were edited by hand.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -930,6 +931,17 @@ pub fn tool_specs() -> Value {
                 "type": "object",
                 "properties": {
                     "objects": { "description": "The text objects: one (index or name) or a list of them.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] }
+                },
+                "required": ["objects"]
+            }
+        }),
+        json!({
+            "name": "convert_trace",
+            "description": "Make a live trace ordinary objects (Convert to Stitches). An image traced or placed as a photo in Trace Image stays live, so the person can reopen the picture and trace it again: its objects say `live_trace`, and of a traced path only the thread can be set. Converted, its paths are edited like any others, and a photo becomes stitches to edit one by one (edit_stitches); the picture and the trace's settings go, and it can't be traced again. So convert only when what's asked for needs it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "objects": { "description": "Any object of each trace: one (index or name) or a list of them. The whole trace is converted.", "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] } }] }
                 },
                 "required": ["objects"]
             }
@@ -1166,7 +1178,7 @@ pub fn tool_specs() -> Value {
     }));
     tools.push(json!({
         "name": "send_to_machine",
-        "description": "Send the design straight to the document's machine, however ZigZag reaches it: a Brother Skitch over Bluetooth (as send_to_skitch); a Brother or Baby Lock machine with Wireless LAN over the network (link brother-wlan in list_machines), which gets the file in its Wi-Fi pocket; or a Brother or Baby Lock machine plugged into the computer by its USB cable (link brother-usb, and brother-wlan machines too), where it shows up as a drive and gets the file in its format. (A USB stick isn't sent to: use export.) The studio's Send to Machine window finds the machines and drives; pass `host` or `drive` to pick one (machine_status lists them), else the one chosen or the only one there. Check the design and get the person's go-ahead first.",
+        "description": "Send the design straight to the document's machine, however ZigZag reaches it: a Brother Skitch over Bluetooth (as send_to_skitch); a Brother or Baby Lock machine with Wireless LAN over the network (link brother-wlan or brother-wifi in list_machines), which gets the file in its Wi-Fi pocket; or a Brother or Baby Lock machine plugged into the computer by its USB cable (link brother-usb, and brother-wlan machines too), where it shows up as a drive and gets the file in its format. (A USB stick isn't sent to: use export.) The studio's Send to Machine window finds the machines and drives; pass `host` or `drive` to pick one (machine_status lists them), else the one chosen or the only one there. Check the design and get the person's go-ahead first.",
         "inputSchema": { "type": "object", "properties": {
             "host": { "type": "string", "description": "A machine on the network: its address, as machine_status lists it." },
             "drive": { "type": "string", "description": "A machine on its USB cable: its drive's name or path, as machine_status lists it." }
@@ -1626,6 +1638,7 @@ impl Studio {
             "machines": machines,
             "drives": drives,
             "sending": s.sending,
+            "ejecting": s.ejecting,
             "last_send": last,
         })
     }
@@ -1742,6 +1755,7 @@ impl Studio {
     }
 
     /// `Workspace::use_as_motif` (in `zigzag::editor::tools::agent`), with the window told and answered.
+    #[cfg(test)]
     pub(crate) fn use_as_motif(&mut self) {
         self.tell_ws();
         self.ws.use_as_motif(&mut self.ed);
@@ -4253,6 +4267,12 @@ mod tests {
         assert_eq!(s.ed.doc.shapes[0].params.underlay_inset, Some(3.0));
         ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_inset_mm": null })));
         assert_eq!(s.ed.doc.shapes[0].params.underlay_inset, None);
+        let gap = s.ed.doc.settings.fabric().fill_underlay_spacing;
+        for (value, expected) in [(json!(1.8), 1.8), (json!(0), 0.5), (json!(null), gap)] {
+            ok(s.run_tool("set_object", &json!({ "object": 0, "underlay_spacing_mm": value })));
+            assert_eq!(s.object_json(0)["settings"]["underlay_spacing_mm"], json!(expected));
+        }
+        assert_eq!(s.ed.doc.shapes[0].params.underlay_spacing, None);
     }
 
     #[test]
@@ -5515,7 +5535,7 @@ mod tests {
         };
         let read = names(&remote_specs(&all, Scope::Read));
         let edit = names(&remote_specs(&all, Scope::Edit));
-        assert_eq!((read.len(), edit.len()), (15, 52), "{read:?} {edit:?}");
+        assert_eq!((read.len(), edit.len()), (15, 53), "{read:?} {edit:?}");
         assert!(read.iter().all(|n| edit.contains(n)));
         for n in [
             "open_file", "save", "export", "export_names", "place_file", "trace_image",

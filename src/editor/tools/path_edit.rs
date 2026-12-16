@@ -21,8 +21,18 @@ use crate::editor::input::Button;
 use crate::editor::input::CanvasInput;
 use crate::editor::workspace::SystemCursor;
 
+// Cache only the geometric search. Selected handles, connection points
+// and the active tool can change without the pointer or outline moving.
+struct SegmentHover {
+    path: std::sync::Weak<BezPath>,
+    point: P,
+    tolerance: f64,
+    hit: Option<(usize, usize, f64)>,
+}
+
 #[derive(Default)]
 pub struct PathEdit {
+    segment_hover: Option<SegmentHover>,
     /// Outlines read from the document, by object uid: (the document
     /// revision read at, the path, or None when it can't be edited point by
     /// point). Reading one re-parses the SVG, so it's done once per change.
@@ -255,6 +265,22 @@ pub enum Hit {
     Segment(usize, usize, f64),
     Object(usize),
     Nothing,
+}
+
+/// Whether dragging this segment bends it without Option held.
+fn bends(sp: &SubPath, a: usize) -> bool {
+    let c = sp.cubic(a, (a + 1) % sp.anchors.len());
+    c[1] != c[0] || c[2] != c[3]
+}
+
+fn direct_cursor(path: &BezPath, hit: Hit, selected: bool, alt: bool) -> Glyph {
+    match hit {
+        Hit::Anchor(_) if selected => Glyph::DirectAnchorSelected,
+        Hit::Anchor(_) => Glyph::Hollow(true),
+        Hit::Corner(_) => Glyph::CornerRadius,
+        Hit::Segment(s, a, _) if alt || bends(&path[s], a) => Glyph::Reshape,
+        _ => Glyph::Hollow(false),
+    }
 }
 
 pub const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
@@ -523,6 +549,10 @@ impl Workspace {
         self.path_edit.line = LineSlot::None;
         self.path_edit.route = None;
         self.path_edit.middle = None;
+        // (A live trace has neither: what they'd change is put back.)
+        if ed.doc.traced_path(i) {
+            return if alone { None } else { outline };
+        }
         // (The outline's own points picked with Direct Selection: it's the
         // outline being edited, and the line and the connection that
         // cross it would only be caught by mistake. They're back when the
@@ -954,59 +984,94 @@ impl Workspace {
         }
     }
 
-    /// Whether one of `path`'s points is under `q`: a corner widget, a
-    /// handle's end or an anchor. It is what [`Studio::direct_hit`] finds
-    /// before it looks along the segments and through the document's
-    /// objects, which a pointer only passing over needn't wait for.
+    /// Hover and press use the same priority when targets overlap.
+    fn point_hit(&self, ed: &Editor, path: &BezPath, q: P, tol: f64) -> Hit {
+        let anchor = bezier::hit_anchor(path, q, tol);
+        // (A finger reaches further, to a point and the handles close
+        // by it at once: the point, where it's the nearer.)
+        let nearer = anchor.filter(|_| self.window().touch).map(|(s, k)| (path[s].anchors[k].p - q).len());
+        if let Some((at, d)) = self.corner_near(ed, q)
+            && nearer.is_none_or(|n| d <= n)
+        {
+            return Hit::Corner(at);
+        }
+        for (a, out) in self.shown_handles(path) {
+            let d = (handle_pos(path, a, out) - q).len();
+            if d <= tol && nearer.is_none_or(|n| d <= n) {
+                return Hit::Handle(a, out);
+            }
+        }
+        if let Some(a) = anchor {
+            return Hit::Anchor(a);
+        }
+        Hit::Nothing
+    }
+
     pub fn over_point(&self, ed: &Editor, path: Option<&BezPath>, q: P, tol: f64) -> bool {
-        let Some(path) = path else {
-            return false;
-        };
-        self.corner_at(ed, q).is_some()
-            || self
-                .shown_handles(path)
-                .into_iter()
-                .any(|(a, out)| (handle_pos(path, a, out) - q).len() <= tol)
-            || bezier::hit_anchor(path, q, tol).is_some()
+        path.is_some_and(|p| self.point_hit(ed, p, q, tol) != Hit::Nothing)
+    }
+
+    fn path_hit(&self, ed: &Editor, path: &BezPath, q: P, tol: f64) -> Hit {
+        self.point_or_middle(ed, path, q, tol)
+            .unwrap_or_else(|| self.segment_hit(bezier::hit_segment(path, q, tol)))
+    }
+
+    fn hover_path_hit(&mut self, ed: &Editor, path: &Arc<BezPath>, q: P, tol: f64) -> Hit {
+        if let Some(hit) = self.point_or_middle(ed, path, q, tol) {
+            return hit;
+        }
+        if let Some(last) = &self.path_edit.segment_hover
+            && last.point == q
+            && last.tolerance == tol
+            && std::ptr::eq(last.path.as_ptr(), Arc::as_ptr(path))
+        {
+            return self.segment_hit(last.hit);
+        }
+        let hit = bezier::hit_segment(path, q, tol);
+        self.path_edit.segment_hover = Some(SegmentHover {
+            path: Arc::downgrade(path),
+            point: q,
+            tolerance: tol,
+            hit,
+        });
+        self.segment_hit(hit)
+    }
+
+    fn point_or_middle(&self, ed: &Editor, path: &BezPath, q: P, tol: f64) -> Option<Hit> {
+        let point = self.point_hit(ed, path, q, tol);
+        if point != Hit::Nothing {
+            return Some(point);
+        }
+        // (The middle of a connection's straight stretch: a point
+        // pulled out of it there.)
+        if let Some(n) = self.path_edit.route.as_ref().map(|r| r.at)
+            && let Some(sp) = path.get(n)
+            && let Some(a) = self.route_middle_at(sp, q, tol)
+        {
+            return Some(Hit::Segment(n, a, 0.5));
+        }
+        None
+    }
+
+    fn segment_hit(&self, segment: Option<(usize, usize, f64)>) -> Hit {
+        if let Some((s, a, t)) = segment
+            // (The straight line of a fill that has just an angle is
+            // held by its points alone: between them, the fill is
+            // the fill, to pick up and move as ever.)
+            && !(self.path_edit.middle.is_some()
+                && !self.path_edit.line_only
+                && self.path_edit.line == LineSlot::At(s))
+        {
+            return Hit::Segment(s, a, t);
+        }
+        Hit::Nothing
     }
 
     pub fn direct_hit(&self, ed: &Editor, path: Option<&BezPath>, q: P, tol: f64) -> Hit {
         if let Some(path) = path {
-            let anchor = bezier::hit_anchor(path, q, tol);
-            // (A finger reaches further, to a point and the handles close
-            // by it at once: the point, where it's the nearer.)
-            let nearer = anchor.filter(|_| self.window().touch).map(|(s, k)| (path[s].anchors[k].p - q).len());
-            if let Some((at, d)) = self.corner_near(ed, q)
-                && nearer.is_none_or(|n| d <= n)
-            {
-                return Hit::Corner(at);
-            }
-            for (a, out) in self.shown_handles(path) {
-                let d = (handle_pos(path, a, out) - q).len();
-                if d <= tol && nearer.is_none_or(|n| d <= n) {
-                    return Hit::Handle(a, out);
-                }
-            }
-            if let Some(a) = anchor {
-                return Hit::Anchor(a);
-            }
-            // (The middle of a connection's straight stretch: a point
-            // pulled out of it there.)
-            if let Some(n) = self.path_edit.route.as_ref().map(|r| r.at)
-                && let Some(sp) = path.get(n)
-                && let Some(a) = self.route_middle_at(sp, q, tol)
-            {
-                return Hit::Segment(n, a, 0.5);
-            }
-            if let Some((s, a, t)) = bezier::hit_segment(path, q, tol)
-                // (The straight line of a fill that has just an angle is
-                // held by its points alone: between them, the fill is
-                // the fill, to pick up and move as ever.)
-                && !(self.path_edit.middle.is_some()
-                    && !self.path_edit.line_only
-                    && self.path_edit.line == LineSlot::At(s))
-            {
-                return Hit::Segment(s, a, t);
+            let hit = self.path_hit(ed, path, q, tol);
+            if hit != Hit::Nothing {
+                return hit;
             }
         }
         // (While an object's stitches are edited, nothing else is there
@@ -1654,6 +1719,7 @@ impl Workspace {
         &mut self,
         ed: &mut Editor,
         input: &CanvasInput,
+        overlay: &mut Overlay,
         rect: Rect,
         tol: f64,
         mods: DragMods,
@@ -1874,13 +1940,60 @@ impl Workspace {
                 self.enter_stitch_edit(ed);
             }
         }
-        // The hollow arrow; a square beside it over a point or handle.
-        let on_point = input.hover_pos().is_some_and(|h| {
-            self.path_edit.drag.is_none()
-                && self.drag.is_none()
-                && self.over_point(ed, path.as_deref(), self.view.to_design(rect, h), tol)
-        });
-        self.want_cursor(Glyph::Hollow(on_point));
+        let cursor = if let Some(drag) = &self.path_edit.drag {
+            match drag.grab {
+                Grab::Segment { .. } => Glyph::Reshape,
+                Grab::Corner => Glyph::CornerRadius,
+                _ => Glyph::Hollow(false),
+            }
+        } else if let Some(h) = input.hover_pos().filter(|_| self.drag.is_none() && !self.panning) {
+            let q = self.view.to_design(rect, h);
+            let stitches = self.stitch_edit_index(ed).is_some();
+            let hit = path.as_ref().map_or(Hit::Nothing, |p| {
+                // Needle points have no bendable segments.
+                if stitches {
+                    self.point_hit(ed, p, q, tol)
+                } else {
+                    self.hover_path_hit(ed, p, q, tol)
+                }
+            });
+            if let Some(path) = path.as_ref().filter(|_| hit != Hit::Nothing) {
+                self.highlight_point(overlay, rect, path, hit);
+                direct_cursor(path, hit, true, mods.alt)
+            } else if !stitches && !mods.shift
+                && let Some(i) = self.hovered.filter(|&i| ed.sel_index() != Some(i))
+                && let Some((other, hit)) = self.outline_hit(ed, i, q, tol)
+            {
+                // The canvas already picked the frontmost object for this frame.
+                self.highlight_point(overlay, rect, &other, hit);
+                direct_cursor(&other, hit, ed.sel_indices().contains(&i), mods.alt)
+            } else {
+                Glyph::Hollow(false)
+            }
+        } else {
+            Glyph::Hollow(false)
+        };
+        self.want_cursor(cursor);
+    }
+
+    /// Leave the point's selection visible inside a high-contrast outline.
+    fn highlight_point(&self, overlay: &mut Overlay, rect: Rect, path: &BezPath, hit: Hit) {
+        let halo = Stroke::new(4.0, Color32::WHITE);
+        let ink = Stroke::new(2.0, BLUE);
+        match hit {
+            Hit::Anchor((s, k)) => {
+                let c = self.view.to_screen(rect, path[s].anchors[k].p);
+                let r = Rect::from_center_size(c, Vec2::splat(11.0));
+                overlay.rect_stroke(r, 0.0, halo, StrokeKind::Middle);
+                overlay.rect_stroke(r, 0.0, ink, StrokeKind::Middle);
+            }
+            Hit::Handle(a, out) => {
+                let c = self.view.to_screen(rect, handle_pos(path, a, out));
+                overlay.circle_stroke(c, 6.0, halo);
+                overlay.circle_stroke(c, 6.0, ink);
+            }
+            _ => {}
+        }
     }
 
     /// Canvas input for the Fill Angle tool on the line across the
@@ -2004,9 +2117,7 @@ impl Workspace {
         mods: DragMods,
     ) {
         let b = (a + 1) % path[s].anchors.len();
-        let c = path[s].cubic(a, b);
-        let curved = c[1] != c[0] || c[2] != c[3];
-        if curved || mods.alt {
+        if bends(&path[s], a) || mods.alt {
             self.path_edit.selected.clear();
             self.begin_point_drag(ed, path, q, Grab::Segment { s, a, t }, None);
         } else if self.path_edit.route.as_ref().is_some_and(|r| r.at == s) {
@@ -2049,6 +2160,7 @@ impl Workspace {
         &mut self,
         ed: &mut Editor,
         input: &CanvasInput,
+        overlay: &mut Overlay,
         rect: Rect,
         tol: f64,
         mods: DragMods,
@@ -2153,7 +2265,17 @@ impl Workspace {
                 Hit::Segment(..) | Hit::Corner(_) => {}
             }
         }
-        self.want_cursor(Glyph::Convert);
+        let mut cursor = Glyph::Convert;
+        if self.path_edit.drag.is_none() && !self.panning
+            && let (Some(h), Some(path)) = (input.hover_pos(), path.as_deref())
+        {
+            let hit = self.path_hit(ed, path, self.view.to_design(rect, h), tol);
+            self.highlight_point(overlay, rect, path, hit);
+            if matches!(hit, Hit::Segment(..)) {
+                cursor = Glyph::Reshape;
+            }
+        }
+        self.want_cursor(cursor);
     }
 
     /// Add Anchor Point (+) and Delete Anchor Point (-): click a path's
@@ -2164,12 +2286,26 @@ impl Workspace {
         &mut self,
         ed: &mut Editor,
         input: &CanvasInput,
+        overlay: &mut Overlay,
         rect: Rect,
         tol: f64,
         alt: bool,
     ) {
         let add = (self.tool == Tool::AddAnchor) != alt;
         self.want_cursor(Glyph::Pen(if add { "+" } else { "-" }));
+        if !add && !self.panning && !input.clicked()
+            && let Some(h) = input.hover_pos()
+        {
+            let q = self.view.to_design(rect, h);
+            let anchor = |path: Arc<BezPath>| bezier::hit_anchor(&path, q, tol).map(|a| (path, a));
+            let target = self.editable_path(ed).and_then(anchor).or_else(|| {
+                let i = self.hovered.filter(|&i| ed.sel_index() != Some(i))?;
+                self.outline_of(ed, i).and_then(anchor)
+            });
+            if let Some((path, a)) = target {
+                self.highlight_point(overlay, rect, &path, Hit::Anchor(a));
+            }
+        }
         if input.drag_started_by(Button::Primary) {
             self.panning = true;
         }
@@ -2522,6 +2658,27 @@ impl Workspace {
                 self.status = locked_end();
             }
             return had;
+        }
+        // A partial selection must not silently take the rest of a contour
+        // with it. Direction lines, connections and stitches have their own
+        // rules for short runs. A fully selected contour can still go.
+        if self.stitch_edit_index(ed).is_none() {
+            let mut removed = vec![0; path.len()];
+            for &(s, _) in &self.path_edit.selected {
+                removed[s] += 1;
+            }
+            for (s, sp) in path.iter().enumerate() {
+                if removed[s] == 0 || self.path_edit.line == LineSlot::At(s)
+                    || self.path_edit.route.as_ref().is_some_and(|r| r.at == s)
+                {
+                    continue;
+                }
+                let left = sp.anchors.len().saturating_sub(removed[s]);
+                if left > 0 && left < sp.min_anchors() {
+                    self.status = tr("Select fewer points. An open path needs two points and a closed path needs three.").into();
+                    return true;
+                }
+            }
         }
         let gone = std::mem::take(&mut self.path_edit.selected);
         self.delete_points(&mut path, &gone);

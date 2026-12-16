@@ -479,7 +479,7 @@ impl Studio {
             // Find a thread by name or number, in the chooser's place: right
             // beside it.
             if let Some(hint) = search_hint {
-                let r = crate::theme::icon_button(ui, Icon::Search, hint, searching, ICON)
+                let r = crate::theme::icon_control(ui, Icon::Search, hint, searching, ICON)
                     .on_hover_text(tr("Find a thread by its name or number"));
                 if r.clicked() {
                     self.palettes.searching = !searching;
@@ -497,7 +497,7 @@ impl Studio {
                 (true, Icon::SwatchList, zigzag::i18n::trc("palette view", "List")),
             ] {
                 let on = self.palettes.as_list == list;
-                if crate::theme::icon_button(ui, icon, name, on, ICON).on_hover_text(name).clicked() && !on {
+                if crate::theme::icon_control(ui, icon, name, on, ICON).on_hover_text(name).clicked() && !on {
                     self.palettes.as_list = list;
                     self.palettes.save();
                 }

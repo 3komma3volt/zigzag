@@ -96,7 +96,8 @@ impl Studio {
                         self.ws.view.center = self.ws.view.center
                             - P::new(d.x as f64, d.y as f64) * (10.0 / self.ws.view.scale as f64);
                         if was_apart > 1.0 && apart > 1.0 {
-                            self.ws.view.zoom_at(resp.rect, to, apart / was_apart);
+                            let canvas = self.ruler_canvas(resp.rect);
+                            self.ws.view.zoom_at(canvas, to, apart / was_apart);
                         }
                     }
                 }

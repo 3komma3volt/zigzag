@@ -6,6 +6,7 @@ use crate::widgets::*;
 use eframe::egui::{self, Color32, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use zigzag::editor::objects::offered_as;
 use zigzag::checks::Level;
 use zigzag::design::{self, Design};
 use zigzag::document::Document;
@@ -32,6 +33,9 @@ pub struct Studio {
     /// The view, the tool in hand and what the tools are part way
     /// through, the status line (see `zigzag::editor::workspace`).
     pub ws: zigzag::editor::workspace::Workspace,
+    pub(crate) pattern_editor: Option<crate::patterns::PatternEditor>,
+    pub(crate) pattern_tabs: std::collections::HashMap<u32, crate::patterns::PatternTab>,
+    pub(crate) rulers: crate::rulers::Rulers,
 
     /// The fingers on a touch screen, and whether two of them are moving
     /// the view (see `touch`).
@@ -167,6 +171,7 @@ pub struct Studio {
     pub machine: crate::machine::Machine,
     /// Sending over Wi-Fi to a machine on the network.
     pub wlan: crate::wlan::WlanSend,
+    pub(crate) rehearsal: crate::rehearse::Rehearsal,
     /// File › Export Names…, while it's open.
     pub(crate) names_window: Option<crate::personalise::NamesWindow>,
     /// The stitches as the machine is sewing them, tessellated.
@@ -287,6 +292,15 @@ impl Studio {
                 Ok("settings") => s.open_settings(Section::Machines),
                 Ok("settings-general") => s.open_settings(Section::General),
                 Ok("settings-agent") => s.open_settings(Section::Agent),
+                Ok("settings-connect") => s.open_settings(Section::Connect),
+                Ok(w @ ("send-machine" | "send-connect")) => {
+                    s.choose_machine(Some("brother-4x4"));
+                    s.wlan.open = true;
+                    if w == "send-connect" {
+                        s.wlan.page = crate::wlan::Page::Connect;
+                        s.wlan.shown_page = crate::wlan::Page::Connect;
+                    }
+                }
                 Ok("settings-account") => s.open_settings(Section::Account),
                 // Changing the screen name.
                 Ok("settings-account-name") => {
@@ -756,6 +770,9 @@ impl Studio {
         }));
         let doc = Document::empty();
         let mut s = Studio {
+            pattern_editor: None,
+            pattern_tabs: Default::default(),
+            rulers: Default::default(),
             ws: {
                 let mut ws = zigzag::editor::workspace::Workspace::default();
                 ws.status = tr("Open an SVG (or drop one on the window).").into();
@@ -832,6 +849,7 @@ impl Studio {
             egui_ctx: None,
             machine: Default::default(),
             wlan: Default::default(),
+            rehearsal: Default::default(),
             names_window: None,
             sew_mesh: Default::default(),
             limited_mesh: Default::default(),
@@ -926,19 +944,30 @@ impl Studio {
             self.open_image(path, crate::trace_ui::Target::Open);
             return;
         }
-        // Open in another tab already: that one comes forward.
-        if let Some(i) = self.tab_with_path(path)
-            && i != self.active_tab()
-        {
+        let existing = self.tab_with_path(path);
+        if self.show_open_tab(path, existing) {
+            return;
+        }
+        self.finish_open(path, Document::open(path), existing);
+    }
+
+    pub(crate) fn show_open_tab(&mut self, path: &Path, existing: Option<usize>) -> bool {
+        if let Some(i) = existing && i != self.active_tab() {
             self.switch_tab(i);
             self.recent.note(path);
             self.ws.status = tr!("{file} is open in this tab.", file = path.display());
-            return;
+            return true;
         }
-        match Document::open(path) {
+        false
+    }
+
+    pub(crate) fn finish_open(
+        &mut self, path: &Path, result: anyhow::Result<Document>, existing: Option<usize>,
+    ) {
+        match result {
             Ok(doc) => {
                 let n = doc.shapes.len();
-                if !self.open_document(doc) {
+                if !self.open_document_at(doc, existing) {
                     self.ws.status = tr!(
                         "{file} is already open, with unsaved changes (kept).",
                         file = path.display()
@@ -972,6 +1001,9 @@ impl Studio {
 
     /// Replace the whole document (open, new). Clears history.
     pub fn set_document(&mut self, doc: Document) {
+        self.rulers = Default::default();
+        self.pattern_editor = None;
+        self.detach_pattern_tabs(self.session.rec);
         // (Another design in a lesson's place: the lesson is over, unless
         // opening it was a step of the lesson.)
         self.teach_replaced();
@@ -995,6 +1027,7 @@ impl Studio {
         self.dock_ui.fix_tried.retain(|t| t.tab != here);
         self.dock_ui.auto_fixing = None;
         self.ed.replace(doc);
+        self.hoop_to_fit();
         // Which groups are open in Layers was the last document's.
         self.layout.expanded.clear();
         self.layout.open_runs.clear();
@@ -1012,6 +1045,24 @@ impl Studio {
         }
         // Lettering in fonts that aren't here: downloaded, or said so.
         self.check_document_fonts();
+    }
+
+    /// A machine file just opened goes in the smallest hoop it fits (see
+    /// `Document::hoop_to_fit`). Not an edit: nothing to undo or save.
+    fn hoop_to_fit(&mut self) {
+        if !std::mem::take(&mut self.ed.doc.hoop_to_fit) {
+            return;
+        }
+        self.ed.stable.hoop_to_fit = false;
+        let all: Vec<usize> = (0..self.ed.doc.shapes.len()).collect();
+        let b = self.art_bounds(&all);
+        if b.is_empty() {
+            return;
+        }
+        if let Some(hoop) = self.ws.hoop_for_size((b.width() / 10.0, b.height() / 10.0)) {
+            self.ed.doc.settings.hoop = hoop;
+            self.ed.stable.settings.hoop = hoop;
+        }
     }
 
     pub(crate) fn has_photo(&self) -> bool {
@@ -1292,9 +1343,14 @@ impl Studio {
         self.ws.cancel_drag(&mut self.ed);
         self.cancel_point_drag();
         self.finish_document_input();
+        if path.is_none() && self.is_pattern_tab() {
+            return self.save_pattern_tab();
+        }
         let before = self.ed.doc.clone();
         match self.ed.doc.save(path) {
             Ok(p) => {
+                // Save As gives a pattern canvas its own independent file.
+                self.pattern_tabs.remove(&self.session.rec);
                 self.recent.note(&p);
                 self.ed.stable = self.ed.doc.clone();
                 self.ed.modified = false;
@@ -1427,7 +1483,11 @@ impl Studio {
             .copied()
             .filter(|&i| {
                 let s = &self.ed.doc.shapes[i];
-                s.params.kind != Some(kind) && allowed_kinds(s).contains(&kind)
+                (self.ed.doc.trace_id(i).is_none() || (s.photo.is_some() && kind == Kind::Manual))
+                    && s.params.stitch_style() != kind && zigzag::editor::objects::takes_kind(s, kind)
+                    // (Open contour is Contour already: its Coverage
+                    // makes it solid.)
+                    && !(kind == Kind::Contour && s.params.stitch_style() == Kind::Ripple)
             })
             .collect();
         if idx.is_empty() {
@@ -1453,7 +1513,15 @@ impl Studio {
         let done = self.structural(|d| {
             for i in idx {
                 if !photos.contains(&d.shapes[i].uid) {
-                    d.shapes[i].params.kind = Some(kind);
+                    let p = &mut d.shapes[i].params;
+                    p.kind = Some(kind);
+                    if kind == Kind::Fill {
+                        p.clear_pattern();
+                    } else if kind == Kind::Motif && p.motif.is_none() {
+                        let pattern = d.settings.patterns.last()
+                            .unwrap_or(&zigzag::document::patterns::STARTERS[0]);
+                        pattern.apply(p, false);
+                    }
                     if kind != Kind::Satin && kind != Kind::Skip {
                         d.shapes[i].satin_guides = None;
                     }
@@ -1480,6 +1548,32 @@ impl Studio {
             self.ws.satin_guides=Default::default();
             if self.ws.tool==Tool::Angle {self.set_tool(Tool::Select);}
         }
+    }
+
+    /// The Coverage of those of the objects `of` sewn as Contour: open rows
+    /// (Ripple, in the file) or solid ones. Each starts at its own usual
+    /// spacing: a solid fill's rows aren't open, nor an open one's solid.
+    pub(crate) fn set_coverage(&mut self, of: &[usize], open: bool) {
+        let kind = if open { Kind::Ripple } else { Kind::Contour };
+        let idx: Vec<usize> = of
+            .iter()
+            .copied()
+            .filter(|&i| {
+                let now = self.ed.doc.shapes[i].params.stitch_style();
+                self.ed.doc.trace_id(i).is_none() && now != kind && offered_as(now) == Kind::Contour
+            })
+            .collect();
+        if idx.is_empty() {
+            return;
+        }
+        let _ = self.structural(|d| {
+            for i in idx {
+                let p = &mut d.shapes[i].params;
+                p.kind = Some(kind);
+                p.spacing = None;
+            }
+            Ok(())
+        });
     }
 
     pub(crate) fn sewn_alike(&self, i: usize) -> Vec<usize> {
@@ -1517,9 +1611,9 @@ impl Studio {
     /// Edit › Select Same Stitch Type.
     pub fn select_same_kind(&mut self) {
         let Some(i) = self.sel_index() else { return };
-        let kind = self.ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill);
+        let kind = offered_as(self.ed.doc.shapes[i].params.stitch_style());
         let same: Vec<usize> = (0..self.ed.doc.shapes.len())
-            .filter(|&j| self.ed.doc.shapes[j].params.kind.unwrap_or(Kind::Fill) == kind)
+            .filter(|&j| offered_as(self.ed.doc.shapes[j].params.stitch_style()) == kind)
             .collect();
         let n = same.len();
         self.set_selection(&same);
@@ -1726,7 +1820,7 @@ impl Studio {
             return;
         }
         if zigzag::formats::READABLE_FORMATS.contains(&ext.as_str()) {
-            self.place_stitches(path, &ext);
+            self.place_stitches(path);
             return;
         }
         let text = match std::fs::read_to_string(path) {
@@ -1780,22 +1874,10 @@ impl Studio {
     /// Place a machine file: its stitches come in as manual stitches at the
     /// size they were digitized (scaled, they'd be longer or shorter than
     /// they were made to be), in one group named after the file, selected.
-    fn place_stitches(&mut self, path: &Path, ext: &str) {
-        let bytes = match std::fs::read(path) {
-            Ok(b) => b,
-            Err(e) => {
-                self.ws.status = tr!("Couldn't read {file}: {error}", file = path.display(), error = e);
-                return;
-            }
-        };
-        let name = path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
+    fn place_stitches(&mut self, path: &Path) {
         let mut added = Vec::new();
         match self.structural(|d| {
-            added =
-                d.place_stitch_file(&bytes, ext, &name, zigzag::document::Placement::default())?;
+            added = d.place_file(path, zigzag::document::Placement::default())?;
             Ok(())
         }) {
             Ok(()) => {
@@ -2461,7 +2543,6 @@ impl Studio {
 
         self.flush_system_clipboard(&ctx);
         self.shortcuts(&ctx);
-        self.paste_tick(&ctx);
         self.apply_tab_op(&ctx);
         self.tidy_isolation();
         self.tidy_stitch_edit();
@@ -2651,12 +2732,15 @@ impl Studio {
         self.design_window(&ctx);
         self.names_window(&ctx);
         self.machine_window(&ctx);
-        self.wlan_window(&ctx);
+        self.rehearsal_window(&ctx);
         self.cleanup_window(&ctx);
         self.swatch_window(&ctx);
         self.share_window(&ctx);
         self.library_window(&ctx);
+        self.wlan_window(&ctx);
         self.shape_window(&ctx);
+        self.guide_window(&ctx);
+        self.pattern_window(&ctx);
         self.rotate_window(&ctx);
         self.trace_window(&ctx);
         self.close_prompt(&ctx);
@@ -2728,7 +2812,7 @@ impl Studio {
     /// dialog with a live preview, or Export Names. (Like the native menu,
     /// which is shut behind them too.)
     fn modal_open(&self) -> bool {
-        self.previewing() || self.names_window.is_some()
+        self.pattern_editor.is_some() || self.previewing() || self.names_window.is_some() || self.guide_window_open()
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -2759,7 +2843,7 @@ impl Studio {
             return;
         }
         // A modal dialog takes no other commands.
-        if self.modal_open() {
+        if self.modal_open() || self.library.open {
             return;
         }
         // Typing with the Type tool: every key is text (Escape ends it in
@@ -2850,15 +2934,15 @@ impl Studio {
 // ---------------------------------------------------------------- canvas
 
 impl Studio {
-    /// Open or close the window that sends to the document's machine
-    /// (File › Send to Machine, and the toolbar's Send button): Send to
-    /// Machine for one on the network or that reads a USB drive, else the
-    /// Skitch window, connecting when it opens.
+    /// Send with the selected machine's connection or save its transfer file.
     pub fn send_action(&mut self) {
-        if self.sends_by_window() {
-            self.toggle_wlan_window();
-        } else {
-            self.toggle_machine_window();
+        use crate::machines::SendTarget;
+        match self.send_target() {
+            Some(SendTarget::Skitch) => self.toggle_machine_window(),
+            Some(SendTarget::Transfer) => self.toggle_wlan_window(),
+            Some(SendTarget::MyPatterns(_)) => self.toggle_rehearsal(),
+            Some(SendTarget::PesToUsb | SendTarget::PesToApp) => self.export_dialog("pes"),
+            None => {}
         }
     }
 
@@ -3216,12 +3300,18 @@ impl Studio {
         // none of it.)
         self.touch_navigate(ui.ctx(), &mut resp);
         // What the tools go by: the pointer on the canvas this frame.
-        let input = crate::canvas_input::read(&resp, ui.ctx());
+        let mut input = crate::canvas_input::read(&resp, ui.ctx());
+        let outer = resp.rect;
+        let rect = self.ruler_canvas(outer);
+        input.rect = rect;
+        let ruler_pointer = input.hover.or(input.interact);
+        self.ruler_input(&resp, &mut input, rect);
+        let outer_painter = painter;
+        let painter = outer_painter.with_clip_rect(rect);
         // How things look, for what the tools draw; and no hint till one
         // asks for it.
         self.ws.look = canvas::look(ui.ctx());
         self.ws.take_hint();
-        let rect = resp.rect;
         // Working on the canvas puts a floating Agent panel away, if that's
         // asked for (not while pinning notes for it).
         if !self.review.annotating && (input.clicked() || input.drag_started()) {
@@ -3546,7 +3636,9 @@ impl Studio {
         if self.ws.tool == Tool::Direct {
             // (Its guides are drawn with the point editing.)
             // Lettering can't be edited point by point: say so (no hint otherwise).
-            if self.sel_index().is_some() && !self.has_editable_path() {
+            if self.sel_index().is_some_and(|i| self.ed.doc.traced_path(i)) {
+                self.hud(&painter, rect, live_trace_hint());
+            } else if self.sel_index().is_some() && !self.has_editable_path() {
                 self.hud(
                     &painter,
                     rect,
@@ -3556,7 +3648,7 @@ impl Studio {
                 self.hud(&painter, rect, &satin_guides_unused(why));
             }
         }
-        if self.ws.view_tools.grid {
+        if self.ws.view_tools.grid && outer == rect {
             crate::view_tools::draw_grid_labels(&painter, rect, &self.ws.view);
         }
         self.view_tools_canvas(ui, &input, &painter, rect);
@@ -3570,6 +3662,7 @@ impl Studio {
         self.draw_path_brackets(&painter, rect);
         self.draw_markers(&painter, rect);
         self.draw_issue_spot(&ctx, &painter, rect);
+        self.draw_rulers(&outer_painter, outer, rect, ruler_pointer);
         self.draw_snap(&painter, rect);
         self.isolation_bar(&ctx, ui.make_persistent_id("isolation-bar"), rect);
         self.task_bar(&ctx, ui.make_persistent_id("task-bar"), rect);
@@ -3590,7 +3683,7 @@ impl Studio {
                     unused = satin_guides_unused(why);
                     unused.as_str()
                 } else if self.ws.satin_guides.slice {
-                    tr("Drag near the outline to add a line. Drag its handles to edit.")
+                    tr("Drag a purple join to adjust it · Double-click inside or drag edge to edge to add a division")
                 } else {
                     tr("Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish")
                 }
@@ -3618,7 +3711,7 @@ impl Studio {
             resp.on_hover_text_at_pointer(format!(
                 "{} · {}",
                 self.ed.names.get(i).cloned().unwrap_or_default(),
-                kind_name(shape.params.kind.unwrap_or(Kind::Fill))
+                kind_name(offered_as(shape.params.stitch_style()))
             ));
         }
     }
@@ -3669,13 +3762,20 @@ pub(crate) enum Setting {
     Sett,
     Cell,
     Fade,
+    Stagger,
+    Randomness,
+    Feather,
+    FeatherSide,
+    FeatherPosition,
     Underlay,
     UnderlayInset,
+    UnderlaySpacing,
     Border,
     Overlap,
     Corners,
     Width,
     Position,
+    Brush,
     Motif,
     Tile,
     Layout,
@@ -3686,7 +3786,7 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 29] = [
+    pub(crate) const ALL: [Setting; 36] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -3702,13 +3802,20 @@ impl Setting {
         Setting::Sett,
         Setting::Cell,
         Setting::Fade,
+        Setting::Stagger,
+        Setting::Randomness,
+        Setting::Feather,
+        Setting::FeatherSide,
+        Setting::FeatherPosition,
         Setting::Underlay,
         Setting::UnderlayInset,
+        Setting::UnderlaySpacing,
         Setting::Border,
         Setting::Overlap,
         Setting::Corners,
         Setting::Width,
         Setting::Position,
+        Setting::Brush,
         Setting::Motif,
         Setting::Tile,
         Setting::Layout,
@@ -3732,7 +3839,6 @@ impl Setting {
             Kind::Fill | Kind::Tartan => Some(f.fill_spacing),
             Kind::Contour => Some(defaults::CONTOUR_SPACING),
             Kind::Blanket => Some(defaults::BLANKET_SPACING),
-            Kind::Couching => Some(defaults::COUCHING_SPACING),
             Kind::Meander => Some(defaults::MEANDER_SPACING),
             Kind::Ripple => Some(defaults::RIPPLE_SPACING),
             Kind::Photo => Some(zigzag::photo::FlashOptions::default().spacing_mm),
@@ -3743,7 +3849,6 @@ impl Setting {
         let width = |s: &Shape| {
             s.params.width.unwrap_or(match kind {
                 Kind::Blanket => defaults::BLANKET_WIDTH,
-                Kind::Couching => defaults::COUCHING_WIDTH,
                 Kind::Applique => defaults::APPLIQUE_WIDTH,
                 _ => design::default_satin_width(s),
             })
@@ -3762,6 +3867,12 @@ impl Setting {
         };
         match self {
             Setting::Angle => p.fill_angle() != q.fill_angle(),
+            // (Couching's, as it's sewn, whatever another stitch type left.)
+            Setting::Spacing if kind == Kind::Couching => p.couching_spacing() != q.couching_spacing(),
+            Setting::Width if kind == Kind::Couching => p.couching_width() != q.couching_width(),
+            Setting::Border if kind == Kind::Couching => {
+                both(&filled) && p.couching_fills() != q.couching_fills()
+            }
             Setting::Spacing => p.spacing.or(spacing) != q.spacing.or(spacing),
             Setting::Len => p.len.unwrap_or(len) != q.len.unwrap_or(len),
             Setting::Pull => p.pull.unwrap_or(pull) != q.pull.unwrap_or(pull),
@@ -3781,7 +3892,16 @@ impl Setting {
                 p.cell.unwrap_or(cell) != q.cell.unwrap_or(cell)
             }
             Setting::Fade => p.fill_fade() != q.fill_fade(),
+            Setting::Stagger => p.fill_texture().stagger != q.fill_texture().stagger,
+            Setting::Randomness => p.fill_texture().randomness != q.fill_texture().randomness,
+            Setting::Feather => p.fill_texture().feather_mm != q.fill_texture().feather_mm,
+            Setting::FeatherSide => p.fill_texture().side != q.fill_texture().side,
+            Setting::FeatherPosition => p.fill_texture().position != q.fill_texture().position,
             Setting::Underlay => underlay(p) != underlay(q),
+            Setting::UnderlaySpacing => {
+                let default = if kind == Kind::Satin { defaults::ZIGZAG_SPACING_MM } else { f.fill_underlay_spacing };
+                p.underlay_spacing_mm(default) != q.underlay_spacing_mm(default)
+            }
             Setting::UnderlayInset => p.underlay_inset_mm() != q.underlay_inset_mm(),
             Setting::Border => both(&filled) && p.is_border() != q.is_border(),
             Setting::Overlap => both(&filled) && p.satin_overlap() != q.satin_overlap(),
@@ -3798,6 +3918,10 @@ impl Setting {
             Setting::Position => {
                 (kind == Kind::Applique || kind == Kind::Satin && both(&satin_on_its_line))
                     && p.satin_position_pct() != q.satin_position_pct()
+            }
+            Setting::Brush => {
+                kind == Kind::Satin && both(&satin_on_its_line)
+                    && p.satin_brush.unwrap_or_default() != q.satin_brush.unwrap_or_default()
             }
             Setting::Motif => p.motif != q.motif,
             Setting::Tile => both(&|s| s.params.motif.is_some()) && p.tile != q.tile,
@@ -3915,6 +4039,7 @@ pub(crate) fn share_changes_with(
 ) {
     let filled = matches!(shape.geometry, Geometry::Fill { .. });
     let satin = shape.params.kind == Some(Kind::Satin);
+    let can_brush = satin && satin_on_its_line(shape);
     let p = &mut shape.params;
     macro_rules! share {
         ($($field:ident: $setting:ident),+) => {
@@ -3924,9 +4049,12 @@ pub(crate) fn share_changes_with(
         };
     }
     share!(
-        angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset, repeats: Repeats,
+        angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset,
+        underlay_spacing: UnderlaySpacing, repeats: Repeats,
         short_stitches: ShortStitches, split: Split, lean: Lean, even: Even, spiral: Spiral,
         style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade,
+        stagger: Stagger, randomness: Randomness, feather: Feather, feather_side: FeatherSide,
+        feather_position: FeatherPosition,
         contrast: Contrast, dark: Sews, no_background: Background, tolerance: Tolerance
     );
     // (A line drawn across it for its rows to follow is each one's own;
@@ -3960,10 +4088,11 @@ pub(crate) fn share_changes_with(
     if !satin || !filled || p.is_border() {
         share!(width: Width, satin_position: Position);
     }
+    if can_brush {
+        share!(satin_brush: Brush);
+    }
     if now.motif.is_none() && (was.motif.is_some() || set == Some(Setting::Motif)) {
-        p.motif = None;
-        p.tile = None;
-        p.layout = None;
+        p.clear_pattern();
     } else if now.motif != was.motif {
         // Sized, its lines and tile with it: the same motif is, and
         // another's own lines are left as they were drawn.
@@ -5777,7 +5906,7 @@ pub(crate) mod tests {
         h
     }
 
-    fn screen_center(h: &Harness<'_, Studio>, i: usize) -> Pos2 {
+    pub(crate) fn screen_center(h: &Harness<'_, Studio>, i: usize) -> Pos2 {
         h.state().ws.view.to_screen(
             h.state().ws.canvas_rect,
             shape_bounds(&h.state().ed.doc.shapes[i]).center(),
@@ -5797,7 +5926,7 @@ pub(crate) mod tests {
         h.run_steps(3);
     }
 
-    fn double_click(h: &mut Harness<'_, Studio>, at: Pos2) {
+    pub(crate) fn double_click(h: &mut Harness<'_, Studio>, at: Pos2) {
         h.hover_at(at);
         // Long enough after any earlier click not to make a triple-click.
         h.run_steps(30);
@@ -6413,6 +6542,16 @@ pub(crate) mod tests {
             (S::Len, &fill, Params { len: Some(2.2), ..fill.clone() }),
             (S::Pull, &fill, Params { pull: Some(0.55), ..fill.clone() }),
             (S::Fade, &fill, Params { fade: Some(50.0), ..fill.clone() }),
+            (S::Stagger, &fill, Params { stagger: Some(6), ..fill.clone() }),
+            (S::Randomness, &fill, Params { randomness: Some(55.0), ..fill.clone() }),
+            (S::Feather, &fill, Params { feather: Some(1.5), ..fill.clone() }),
+            (S::FeatherSide, &fill, Params {
+                feather_side: Some(zigzag::stitch::fill::FeatherSide::End), ..fill.clone()
+            }),
+            (S::FeatherPosition, &fill, Params {
+                feather_position: Some(zigzag::stitch::fill::FeatherPosition::Outside), ..fill.clone()
+            }),
+            (S::UnderlaySpacing, &fill, Params { underlay_spacing: Some(3.5), ..fill.clone() }),
             (S::Underlay, &fill, Params { underlay: Some(false), ..fill.clone() }),
             (S::Underlay, &fill, Params { fill_underlay: Some(1), ..fill.clone() }),
             (S::Underlay, &fill, Params { fill_underlay: Some(0), ..fill.clone() }),
@@ -6422,6 +6561,9 @@ pub(crate) mod tests {
             (S::Tile, &motif, Params { tile: Some((5.0, 5.0)), ..motif.clone() }),
             (S::Border, &satin, border.clone()),
             (S::Width, &border, Params { width: Some(5.5), ..border.clone() }),
+            (S::Brush, &border, Params {
+                satin_brush: Some(zigzag::stitch::satin::SatinBrush::Oval), ..border.clone()
+            }),
             (S::Overlap, &satin, Params { overlap: Some(true), ..satin.clone() }),
             (S::Corners, &satin, Params { cut: Some(false), ..satin.clone() }),
             (S::Split, &satin, Params { split: Some(0.0), ..satin.clone() }),
@@ -6494,6 +6636,11 @@ pub(crate) mod tests {
         assert_eq!(normalize_angle(1e300).abs() <= 90.0, true);
         assert_eq!(normalize_angle(360.0 + 30.0), 30.0);
     }
+}
+
+/// Why a trace is selected whole, and what to do to have its parts.
+pub(crate) fn live_trace_hint() -> &'static str {
+    tr("This artwork is still linked to its picture. Convert it to stitches to select and edit each part.")
 }
 
 /// Whether `path` is a file kept in the cloud whose contents aren't on

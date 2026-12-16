@@ -186,6 +186,9 @@ pub struct Editor {
     /// How many times the stitches were planned (tests check gestures
     /// don't re-plan every frame).
     pub replans: u64,
+    /// The last completed stitch plan, kept with its tab. Switching tabs
+    /// invalidates rendering caches but does not change the file we sent.
+    pub plan_generation: u64,
     /// The plan on show has had the stitches of objects that went (or are
     /// hidden) taken out of it (`drop_planned`): good to look at until the
     /// next plan, not to sew.
@@ -254,6 +257,7 @@ impl Editor {
             images: Vec::new(),
             isolated: Vec::new(),
             replans: 0,
+            plan_generation: 0,
             plan_cut: false,
             plan_cache: Default::default(),
             batching: false,

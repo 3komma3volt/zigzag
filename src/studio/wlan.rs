@@ -10,9 +10,12 @@
 //! sleeping machine answers slowly, a drive can be slow to write); the
 //! window reads the latest [`Snap`].
 
+mod connect;
+mod queue;
+
 use crate::app::Studio;
 use crate::icons::Icon;
-use crate::sew::{card, n, numbered, title};
+use crate::sew::{card, n, numbered};
 use crate::theme::{caption, pal_ui, space};
 use eframe::egui::{self, Color32, Pos2, RichText, Vec2};
 use std::path::PathBuf;
@@ -21,6 +24,7 @@ use std::time::{Duration, Instant};
 #[cfg(any(test, debug_assertions))]
 use zigzag::machine::usb::SimDrives;
 use zigzag::machine::usb::{self, Drive, Drives};
+use zigzag::machine::SendStop;
 #[cfg(any(test, debug_assertions))]
 use zigzag::machine::wlan::SimMachine;
 use zigzag::machine::wlan::{self, Found, Memory, Receipt, Wlan};
@@ -52,11 +56,14 @@ pub enum Dest {
     Wifi(String),
     /// A USB drive, by where it's mounted.
     Drive(PathBuf),
+    /// A paired ZigZag Connect stick, by its server ID.
+    Stick(String),
 }
 
 /// The last send.
 #[derive(Clone, Debug)]
 pub struct Sent {
+    finished: Instant,
     pub to: Dest,
     /// What it was sent to, by name.
     pub label: String,
@@ -105,6 +112,11 @@ pub struct Snap {
     pub lookup_problem: Option<String>,
     /// Sending (the file's name).
     pub sending: Option<String>,
+    stop: SendStop,
+    /// Only this stick owns the progress button, even if USB also appears.
+    sending_stick: Option<String>,
+    checking_receipt: bool,
+    connect_batch: Option<Arc<connect::Batch>>,
     /// The last send.
     pub sent: Option<Sent>,
     /// The USB drives plugged in, as last looked.
@@ -120,6 +132,23 @@ pub struct Snap {
 }
 
 impl Snap {
+    fn begin_send(&mut self, name: String, shown: bool) -> Result<SendStop, String> {
+        if self.ejecting {
+            return Err(said!(shown, tr("Ejecting…"), "Ejecting…"));
+        }
+        if self.sending.is_some() {
+            return Err(said!(shown, tr("It's sending already."), "It's sending already."));
+        }
+        self.stop = SendStop::default();
+        self.sending_stick = None;
+        self.checking_receipt = false;
+        self.connect_batch = None;
+        self.sending = Some(name);
+        self.sent = None;
+        self.ejected = None;
+        Ok(self.stop.clone())
+    }
+
     pub fn memory_of(&self, host: &str) -> Option<&Result<Memory, String>> {
         self.memory.iter().find(|m| m.0 == host).map(|m| &m.1)
     }
@@ -145,6 +174,7 @@ impl Snap {
     /// The last send went wrong.
     pub fn failed(&self) -> bool {
         self.sent.as_ref().is_some_and(|x| x.result.is_err())
+            || self.connect_batch.as_ref().is_some_and(|b| b.failed())
     }
 }
 
@@ -158,6 +188,7 @@ pub enum Page {
     Help,
     /// Where macOS's Local Network switch is.
     Permission,
+    Connect,
 }
 
 impl Page {
@@ -166,6 +197,7 @@ impl Page {
             Page::Main => tr("Send to Machine"),
             Page::Help => tr("Instructions"),
             Page::Permission => tr("Local Network Permission"),
+            Page::Connect => connect::NAME,
         }
     }
 }
@@ -210,6 +242,7 @@ struct ThumbJob {
 
 pub struct WlanSend {
     pub open: bool,
+    queue: Option<queue::Queue>,
     pub shared: Arc<Mutex<Snap>>,
     /// The simulated machine, when that's what's in use (tests and
     /// development builds only).
@@ -244,7 +277,9 @@ pub struct WlanSend {
     pub shown_page: Page,
     pub slide: Option<(Page, f64)>,
     /// How tall each page was when last drawn.
-    pub heights: [f32; 3],
+    pub heights: [f32; 4],
+    connect: connect::Panel,
+    setup: connect::Flow,
     /// The address field.
     pub address: String,
     /// The machines connected to before, kept between runs: listed
@@ -273,6 +308,7 @@ impl Default for WlanSend {
             saved,
             hidden,
             open: false,
+            queue: Default::default(),
             shared: Default::default(),
             #[cfg(any(test, debug_assertions))]
             sim: None,
@@ -288,7 +324,9 @@ impl Default for WlanSend {
             page: Page::Main,
             shown_page: Page::Main,
             slide: None,
-            heights: [0.0; 3],
+            heights: [0.0; 4],
+            connect: Default::default(),
+            setup: Default::default(),
             address: String::new(),
             thumb: Default::default(),
             thumb_drawing: Default::default(),
@@ -467,19 +505,15 @@ impl WlanSend {
         }
         let since = *self.looking_since.get_or_insert_with(Instant::now);
         let Some(at) = s.searched_at else { return };
-        if s.searching.is_some() || s.looking_again || since.elapsed() > KEEP_LOOKING {
-            return;
-        }
-        match LOOK_AGAIN_EVERY.checked_sub(at.elapsed()) {
-            None => self.look(ctx, true),
-            Some(left) => ctx.request_repaint_after(left),
+        if s.searching.is_none() && !s.looking_again && retry_due(ctx, since, at) {
+            self.look(ctx, true);
         }
     }
 
     /// The window is still looking by itself (see [`Self::keep_looking`]),
     /// which it says, as its looks don't show.
     pub fn still_looking(&self) -> bool {
-        self.looking_since.is_some_and(|t| t.elapsed() <= KEEP_LOOKING)
+        self.looking_since.is_some_and(still_looking)
     }
 
     /// Look for USB drives now, waiting for the answer (for agents).
@@ -518,21 +552,13 @@ impl WlanSend {
             .map(|d| d.name.clone())
             .unwrap_or_else(|| path.display().to_string());
         let name = format!("{}.{}", usb::machine_name(&stem), files[0].0);
-        {
-            let mut s = self.shared.lock().unwrap();
-            if s.sending.is_some() {
-                return Err(said!(shown, tr("It's sending already."), "It's sending already."));
-            }
-            s.sending = Some(name.clone());
-            s.sent = None;
-            s.ejected = None;
-        }
+        let stop = self.shared.lock().unwrap().begin_send(name.clone(), shown)?;
         let shared = self.shared.clone();
         let ctx = ctx.clone();
-        let _ = std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name("usb".into())
             .spawn(move || {
-                let r = usb::send(&path, &stem, &files)
+                let r = usb::send_cancellable(&path, &stem, &files, &stop)
                     .map(|w| {
                         w.files
                             .first()
@@ -543,6 +569,7 @@ impl WlanSend {
                 let mut s = shared.lock().unwrap();
                 s.sending = None;
                 s.sent = Some(Sent {
+                    finished: Instant::now(),
                     to: Dest::Drive(path),
                     label,
                     name,
@@ -550,16 +577,25 @@ impl WlanSend {
                 });
                 ctx.request_repaint();
             });
+        if let Err(e) = started {
+            self.shared.lock().unwrap().sending = None;
+            return Err(e.to_string());
+        }
         Ok(())
     }
 
     /// Eject the drive last sent to.
     pub fn eject(&mut self, path: PathBuf, ctx: &egui::Context) {
-        self.shared.lock().unwrap().ejecting = true;
+        {
+            let mut s = self.shared.lock().unwrap();
+            if s.ejecting || s.sending.is_some() { return; }
+            s.ejecting = true;
+            s.ejected = None;
+        }
         let drives = self.drives();
         let shared = self.shared.clone();
         let ctx = ctx.clone();
-        let _ = std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name("usb".into())
             .spawn(move || {
                 let r = drives.eject(&path).map_err(|e| format!("{e:#}"));
@@ -575,6 +611,11 @@ impl WlanSend {
                 s.drives_gen += 1;
                 ctx.request_repaint();
             });
+        if let Err(e) = started {
+            let mut s = self.shared.lock().unwrap();
+            s.ejecting = false;
+            s.ejected = Some(Err(e.to_string()));
+        }
     }
 
     /// Talking to the simulated machine (never, in a release build).
@@ -590,11 +631,11 @@ impl WlanSend {
         &self,
         ctx: &egui::Context,
         f: impl FnOnce(Wlan, &(dyn Fn(&mut dyn FnMut(&mut Snap)) + Sync)) + Send + 'static,
-    ) {
+    ) -> std::io::Result<()> {
         let shared = self.shared.clone();
         let ctx = ctx.clone();
         let w = self.link();
-        let _ = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name("wlan".into())
             .spawn(move || {
                 let update = |g: &mut dyn FnMut(&mut Snap)| {
@@ -602,7 +643,8 @@ impl WlanSend {
                     ctx.request_repaint();
                 };
                 f(w, &update);
-            });
+            })
+            .map(|_| ())
     }
 
     /// Search the network (and ask the machine last used, which may be
@@ -644,7 +686,7 @@ impl WlanSend {
         let known: Vec<Found> = self.saved.iter().map(Saved::found).collect();
         let hidden = self.hidden.clone();
         let typed = self.shared.lock().unwrap().typed.clone();
-        self.spawn(ctx, move |w, update| {
+        let _ = self.spawn(ctx, move |w, update| {
             // The one last used and those typed in may be on a network the
             // search doesn't cover: asked themselves, once each, while the
             // search goes on (one that's off takes its whole time to say
@@ -799,7 +841,7 @@ impl WlanSend {
         }
         self.chosen = Some(host.clone());
         self.drive = None;
-        self.spawn(ctx, move |w, update| {
+        let _ = self.spawn(ctx, move |w, update| {
             let r = w.info(&host).map_err(|e| format!("{e:#}"));
             let memory = r
                 .as_ref()
@@ -855,19 +897,13 @@ impl WlanSend {
                 "Pick the machine to send to first."
             )
         })?;
-        {
-            let mut s = self.shared.lock().unwrap();
-            if s.sending.is_some() {
-                return Err(said!(shown, tr("It's sending already."), "It's sending already."));
-            }
-            s.sending = Some(name.clone());
-            s.sent = None;
-        }
+        let stop = self.shared.lock().unwrap().begin_send(name.clone(), shown)?;
         if !self.simulated() {
             remember(&host);
         }
-        self.spawn(ctx, move |w, update| {
-            let r = w.send(&host, &name, &bytes).map_err(|e| format!("{e:#}"));
+        let started = self.spawn(ctx, move |w, update| {
+            let r = w.send_with_progress(&host, &name, &bytes, &stop, |_| {})
+                .map_err(|e| format!("{e:#}"));
             update(&mut |s| {
                 s.sending = None;
                 if let Ok(Receipt {
@@ -883,6 +919,7 @@ impl WlanSend {
                     .map(|f| f.info.label())
                     .unwrap_or(host.clone());
                 s.sent = Some(Sent {
+                    finished: Instant::now(),
                     to: Dest::Wifi(host.clone()),
                     label,
                     name: name.clone(),
@@ -890,6 +927,10 @@ impl WlanSend {
                 });
             });
         });
+        if let Err(e) = started {
+            self.shared.lock().unwrap().sending = None;
+            return Err(e.to_string());
+        }
         Ok(())
     }
 
@@ -924,6 +965,15 @@ fn couldnt_write(shown: bool, e: &impl std::fmt::Display) -> String {
     )
 }
 
+/// Where the needle goes down in `cmds`, tie-ins and tie-offs included.
+fn sewn_bounds(cmds: &[zigzag::formats::Cmd]) -> zigzag::geom::Bounds {
+    let mut b = zigzag::geom::Bounds::empty();
+    for c in cmds.iter().filter(|c| c.op == zigzag::formats::Op::Stitch) {
+        b.add(zigzag::geom::P::new(c.x, c.y));
+    }
+    b
+}
+
 /// The format to send: the machine profile's, if these machines read it
 /// and ZigZag writes it, else PES.
 fn format_for(profile_format: Option<&str>) -> &'static str {
@@ -938,15 +988,20 @@ impl Studio {
     /// network (for a machine on Wi-Fi) and looks for USB drives.
     pub fn toggle_wlan_window(&mut self) {
         if self.wlan.open {
+            self.close_file_send();
             self.wlan.open = false;
             return;
         }
         self.wlan.open = true;
+        self.find_send_devices(false);
+    }
+
+    fn find_send_devices(&mut self, refresh: bool) {
         // (Opened again, it looks again for a while.)
         self.wlan.looking_since = None;
         let ctx = self.egui_ctx.clone().unwrap_or_default();
         let s = self.wlan.snapshot();
-        if self.sends_wifi() && !s.searched && s.searching.is_none() {
+        if self.sends_wifi() && (refresh || !s.searched) && s.searching.is_none() {
             self.wlan.search(&ctx);
         }
         if self.usb_format().is_some() {
@@ -956,7 +1011,7 @@ impl Studio {
 
     /// The document's machine takes designs over Wi-Fi.
     pub(crate) fn sends_wifi(&self) -> bool {
-        self.direct_link() == Some("brother-wlan")
+        matches!(self.direct_link(), Some("brother-wlan" | "brother-wifi"))
     }
 
     /// Where Send sends: the drive chosen if it's still plugged in, else
@@ -985,8 +1040,13 @@ impl Studio {
     }
 
     /// The file for the machine on Wi-Fi: its name and bytes (why not,
-    /// in the language in use when `shown`).
-    pub(crate) fn wlan_file(&mut self, shown: bool) -> Result<(String, Vec<u8>), String> {
+    /// in the language in use when `shown`). `field`: the most the machine
+    /// sews, in mm.
+    pub(crate) fn wlan_file(
+        &mut self,
+        field: Option<(f64, f64)>,
+        shown: bool,
+    ) -> Result<(String, Vec<u8>), String> {
         self.require_plan().map_err(|e| couldnt_write(shown, &e))?;
         let profile_format = self
             .ed.doc
@@ -996,13 +1056,58 @@ impl Studio {
             .and_then(|id| self.ws.machines.find(id))
             .and_then(|p| p.format);
         let ext = format_for(profile_format);
-        let bytes = zigzag::formats::write_format_with(
+        let bytes = self.fitting_file(ext, field, shown)?;
+        Ok((format!("{}.{ext}", self.file_stem()), bytes))
+    }
+
+    /// The design as an `ext` file, if its stitches fit as they're written:
+    /// the plan is checked before ([`Studio::wlan_problem_in`]), but tie-ins
+    /// and tie-offs can reach past it.
+    fn fitting_file(
+        &self,
+        ext: &str,
+        field: Option<(f64, f64)>,
+        shown: bool,
+    ) -> Result<Vec<u8>, String> {
+        let mut problem = None;
+        zigzag::formats::write_format_checked(
             &self.ed.design,
             ext,
             &self.ed.doc.settings.export_options(),
+            |cmds| {
+                problem = self.too_big(sewn_bounds(cmds), field, 0.0, shown);
+                anyhow::ensure!(problem.is_none(), "too big");
+                Ok(())
+            },
         )
-        .map_err(|e| couldnt_write(shown, &e))?;
-        Ok((format!("{}.{ext}", self.file_stem()), bytes))
+        .map_err(|e| problem.take().unwrap_or_else(|| couldnt_write(shown, &e)))
+    }
+
+    /// Why stitches this big can't be sewn, if they can't: past the
+    /// machine's `field` by more than `over` mm, or past the hoop.
+    fn too_big(
+        &self,
+        b: zigzag::geom::Bounds,
+        field: Option<(f64, f64)>,
+        over: f64,
+        shown: bool,
+    ) -> Option<String> {
+        // (A millionth of a mm of arithmetic isn't too big.)
+        let past = |(w, h): (f64, f64), over: f64| {
+            b.width() > (w + over) * 10.0 + 0.001 || b.height() > (h + over) * 10.0 + 0.001
+        };
+        if let Some((mw, mh)) = field
+            && past((mw, mh), over)
+        {
+            let size = crate::units::fmt_size(mw * 10.0, mh * 10.0);
+            return Some(said!(
+                shown,
+                tr!("Too big for this machine: it sews up to {size}.", size = size),
+                format!("Too big for this machine: it sews up to {size}.")
+            ));
+        }
+        past(self.hoop_dims(), 0.0)
+            .then(|| said!(shown, tr("Too big for the hoop."), "Too big for the hoop."))
     }
 
     /// The files for a USB drive, in the machine's format, with what goes
@@ -1016,12 +1121,7 @@ impl Studio {
                 "This machine's file isn't known: set it in Settings › Machines."
             )
         })?;
-        let bytes = zigzag::formats::write_format_with(
-            &self.ed.design,
-            ext,
-            &self.ed.doc.settings.export_options(),
-        )
-        .map_err(|e| couldnt_write(shown, &e))?;
+        let bytes = self.fitting_file(ext, None, shown)?;
         let mut v = vec![(ext, bytes)];
         v.extend(zigzag::formats::companions(&self.ed.design, ext));
         Ok(v)
@@ -1035,6 +1135,10 @@ impl Studio {
 
     /// [`Studio::wlan_problem`] in the language in use, for the window.
     pub(crate) fn wlan_problem_shown(&self, found: Option<&Found>) -> Option<String> {
+        // Saved files are checked individually by the transfer worker.
+        if self.browse_send_open() {
+            return None;
+        }
         self.wlan_problem_in(found, true)
     }
 
@@ -1046,22 +1150,9 @@ impl Studio {
                 "There's nothing to sew yet."
             ));
         }
-        let b = self.design_bounds();
-        let (w, h) = (b.width() / 10.0, b.height() / 10.0);
-        if let Some((mw, mh)) = found.and_then(|f| f.info.field_mm)
-            && (w > mw + 0.05 || h > mh + 0.05)
-        {
-            let size = crate::units::fmt_size(mw * 10.0, mh * 10.0);
-            return Some(said!(
-                shown,
-                tr!("Too big for this machine: it sews up to {size}.", size = size),
-                format!("Too big for this machine: it sews up to {size}.")
-            ));
-        }
-        if self.design_over_hoop() {
-            return Some(said!(shown, tr("Too big for the hoop."), "Too big for the hoop."));
-        }
-        None
+        let field = found.and_then(|f| f.info.field_mm);
+        // (Half a step over the field may be an exact fit once rounded.)
+        self.too_big(self.design_bounds(), field, 0.05, shown)
     }
 
     /// Send to where's chosen, for agents (why not, in English).
@@ -1096,10 +1187,11 @@ impl Studio {
                 if let Some(why) = self.wlan_problem_in(s.machine(&h), shown) {
                     return Err(why);
                 }
-                let (name, bytes) = self.wlan_file(shown)?;
+                let field = s.machine(&h).and_then(|f| f.info.field_mm);
+                let (name, bytes) = self.wlan_file(field, shown)?;
                 self.wlan.send(name, bytes, &ctx, shown)
             }
-            None => Err(said!(
+            Some(Dest::Stick(_)) | None => Err(said!(
                 shown,
                 tr("Pick where to send it first."),
                 "Pick where to send it first."
@@ -1112,17 +1204,19 @@ impl Studio {
     /// colors. Click to find the machine (the first time) or to show and
     /// hide the window.
     pub fn wlan_chip(&mut self, ui: &mut egui::Ui) {
+        let wifi = self.sends_wifi();
         let s = self.wlan.snapshot();
         let p = pal_ui(ui);
         let t = ui.input(|i| i.time) as f32;
-        let connected = self
+        let connected = (wifi && self
             .wlan
             .chosen
             .as_deref()
             .and_then(|h| s.machine(h))
-            .is_some();
-        let none = s.searched && s.searching.is_none() && s.none_live();
-        let failed = s.failed();
+            .is_some()) || (self.usb_format().is_some() && !s.drives.is_empty() && self.wlan.open);
+        let none = wifi && s.searched && s.searching.is_none() && s.none_live();
+        let failed = s.failed() && s.connect_batch.as_ref().is_none_or(|b| self.connect_source_matches(b));
+        let unconfirmed = failed && s.connect_batch.as_ref().is_some_and(|b| b.checking());
         enum Mark {
             Still,
             Trace,
@@ -1134,10 +1228,12 @@ impl Studio {
         // tooltip.
         let (ink, state, mark) = if s.sending.is_some() {
             (p.accent, tr("sending"), Mark::Needle)
-        } else if s.searching.is_some() {
-            (p.secondary, tr("connecting"), Mark::Trace)
+        } else if unconfirmed {
+            (p.warning, tr("Delivery unconfirmed. Check the stick before sending again."), Mark::Still)
         } else if failed {
             (p.error, tr("the last design didn't send"), Mark::Still)
+        } else if wifi && s.searching.is_some() {
+            (p.secondary, tr("connecting"), Mark::Trace)
         } else if connected {
             (crate::sew::GOOD, tr("connected"), Mark::Still)
         } else if none {
@@ -1148,7 +1244,7 @@ impl Studio {
         };
         let (r, resp) = ui.allocate_exact_size(Vec2::new(26.0, 22.0), egui::Sense::click());
         resp.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::Role::Button, true, tr("Wi-Fi machine status"))
+            egui::WidgetInfo::labeled(egui::Role::Button, true, if wifi { tr("Wi-Fi machine status") } else { tr("USB machine status") })
         });
         let lit = resp.hovered() || self.wlan.open;
         if lit {
@@ -1183,7 +1279,13 @@ impl Studio {
             .map(|f| format!(" ({})", f.info.label()))
             .filter(|_| connected)
             .unwrap_or_default();
-        let tip = if !s.searched && s.searching.is_none() {
+        let tip = if failed && s.connect_batch.is_some() {
+            format!("ZigZag Connect · {state}")
+        } else if !wifi {
+            format!("{} · ZigZag Connect", tr("Send to Machine"))
+        } else if self.wlan.drive.is_some() && connected {
+            tr("Send to Machine").to_owned()
+        } else if !s.searched && s.searching.is_none() {
             tr("Wi-Fi machine: not connected. Click to find it on this network.").to_string()
         } else if self.wlan.open {
             tr!(
@@ -1203,28 +1305,51 @@ impl Studio {
         }
     }
 
-    pub fn wlan_window(&mut self, ctx: &egui::Context) {
-        if !self.wlan.open {
-            return;
-        }
-        // Only for a machine it sends to: choosing another (or a tab set
-        // up for one) closes it.
-        if !self.sends_by_window() {
-            self.wlan.open = false;
-            return;
-        }
+    fn watch_send_devices(&mut self, ctx: &egui::Context) {
         // (A drive may be plugged in or pulled out: look every few seconds.
         // Not oftener: each look asks the system about every drive.)
         if self.usb_format().is_some() {
             self.wlan.look_for_drives(ctx);
-        }
-        if self.usb_format().is_some() {
             ctx.request_repaint_after(DRIVES_EVERY);
         }
         if self.sends_wifi() {
             self.wlan.keep_looking(ctx);
         }
-        let s = self.wlan.snapshot();
+    }
+
+    pub fn wlan_window(&mut self, ctx: &egui::Context) {
+        let machine_settings = self.settings_ui.open
+            && matches!(self.settings_ui.section, crate::settings::Section::Connect | crate::settings::Section::Machines);
+        if !machine_settings && !self.wlan.open {
+            self.wlan.connect.dismiss();
+        }
+        if !self.wlan.open || !(self.sends_by_window() || self.offers_connect()) {
+            self.wlan.page = Page::Main;
+            self.close_file_send();
+            self.wlan.open = false;
+            return;
+        }
+        if self.wlan.page == Page::Connect && self.offers_connect() {
+            self.connect_setup(ctx);
+            return;
+        }
+        if self.offers_connect() && !self.settings_ui.open {
+            self.update_connect(ctx, false);
+        }
+        self.watch_send_devices(ctx);
+        let mut s = self.wlan.snapshot();
+        let from_files = self.browse_send_open();
+        if let Some(batch) = &s.connect_batch && !self.connect_source_matches(batch) {
+            s.sent = None;
+            s.connect_batch = None;
+        }
+        if let Some(q) = &self.wlan.queue
+            && q.progress.lock().unwrap().done.is_empty()
+        {
+            // A previous Send from the editor doesn't describe this selection.
+            s.sent = None;
+            s.connect_batch = None;
+        }
         // With nothing chosen that's there: the one machine found, else the
         // one drive.
         // (Not while the one asked for is being looked up: it's chosen.)
@@ -1267,10 +1392,30 @@ impl Studio {
         }
         let mut open = true;
         let screen = ctx.content_rect();
-        let shown = egui::Window::new(page.title())
-            .id(egui::Id::unique("wlan-window"))
-            .title_frame(crate::theme::title_frame(ctx))
-            .open(&mut open)
+        let id = egui::Id::unique("wlan-window");
+        let mut window = egui::Window::new(page.title()).id(id);
+        let busy = s.sending.is_some() || s.ejecting;
+        if from_files {
+            // Browse is modal. Put this same window above it until closed.
+            let layer = egui::LayerId::new(egui::Order::Foreground, id);
+            window = window.order(layer.order);
+            if !self.settings_ui.open {
+                ctx.memory_mut(|m| m.set_modal_layer(layer));
+                if !busy
+                    && !egui::Popup::is_any_open(ctx)
+                    && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+                {
+                    open = false;
+                }
+            }
+        }
+        let closable = !from_files || !busy;
+        if closable {
+            window = window.open(&mut open);
+        }
+        let title_frame = crate::theme::title_frame(ctx);
+        let shown = window
+            .title_frame(title_frame)
             .collapsible(false)
             .resizable(false)
             .default_width(WIDTH)
@@ -1353,9 +1498,9 @@ impl Studio {
         }
         // Refresh and Advanced Options, at the title bar's right (before
         // its close button), on the window itself.
-        if let (Some(w), true) = (&shown, page == Page::Main) {
+        if let (Some(w), true) = (&shown, page == Page::Main && self.sends_by_window()) {
             let (wifi, usb) = (self.sends_wifi(), self.usb_format().is_some());
-            let bar = w.response.rect;
+            let bar = w.response.rect.shrink(title_frame.stroke.width) - title_frame.inner_margin;
             // (As the close button: a square the heading's height, the
             // title bar's margin in from the edge; these to its left, the
             // same squares, so the three sit level and evenly apart.)
@@ -1364,11 +1509,12 @@ impl Studio {
             let cell = ctx.fonts_mut(|f| f.row_height(&heading));
             // (With nowhere to send, Refresh is on the No machine found
             // row instead.)
-            let none = s.searching.is_none()
+            let none = !self.has_connect_stick() && s.searching.is_none()
                 && (!wifi || (s.searched && s.none_live()))
                 && (!usb || (s.drives.is_empty() && (wifi || s.drives_listed)));
             let n = f32::from(u8::from(wifi) + u8::from(!none));
             let gap = space::XS;
+            let close_width = if closable { cell + gap } else { 0. };
             let ink = ctx.global_style().visuals.widgets.inactive.fg_stroke.color;
             let bar_icon = |ui: &mut egui::Ui, icon: Icon, label: &str| {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::splat(cell), egui::Sense::click());
@@ -1392,11 +1538,10 @@ impl Studio {
             };
             let (again, advanced) = egui::Area::new(egui::Id::unique("wlan-corner"))
                 .order(egui::Order::Foreground)
-                .fixed_pos(
-                    bar.right_top()
-                        + Vec2::new(-(space::M + cell + n * (cell + gap)), 6.0),
-                )
+                .fixed_pos(bar.right_top() - Vec2::new(close_width + n * (cell + gap) - gap, 0.))
                 .show(ctx, |ui| {
+                    // A default horizontal row is taller than a heading cell.
+                    ui.spacing_mut().interact_size.y = cell;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
                         let advanced = wifi
@@ -1426,6 +1571,8 @@ impl Studio {
                 self.open_connections();
             }
             if again {
+                self.wlan.connect.refresh = None;
+                self.wlan.connect.error = None;
                 if wifi {
                     self.wlan.search(ctx);
                 }
@@ -1435,6 +1582,7 @@ impl Studio {
             }
         }
         if !open {
+            self.close_file_send();
             self.wlan.open = false;
             self.wlan.page = Page::Main;
         }
@@ -1451,20 +1599,82 @@ impl Studio {
                 ui.set_width(WIDTH + 2.0 * pad.left as f32 - 2.0 * PAGE_PAD);
                 match page {
                     Page::Permission => permission_mock(ui),
+                    Page::Connect => {},
                     _ => self.wlan_help(ui),
                 }
             });
             return;
         }
-        // What goes: how the last send went (at the top, when there's
-        // news), then the design and its threads.
+        // Connect feedback belongs to the specific stick in the machine list.
         egui::Frame::new().inner_margin(pad).show(ui, |ui| {
             ui.set_width(WIDTH);
             ui.spacing_mut().item_spacing.y = BOX_PAD;
-            if s.sending.is_some() || s.sent.is_some() {
+            if s.sending.is_none() && s.sent.as_ref().is_some_and(|s| !matches!(s.to, Dest::Stick(_))) {
                 self.wlan_send(ui, s);
             }
-            self.wlan_design_line(ui);
+            if let Some(q) = &self.wlan.queue {
+                let files = q.files.clone();
+                let progress = q.progress.clone();
+                if let Some(error) = &q.error {
+                    crate::theme::callout(ui, p.error, Icon::Warning, error);
+                }
+                if files.len() > 1 {
+                    caption(ui, trn!("{n} design", "{n} designs", n = files.len()));
+                }
+                const ROWS: usize = 4;
+                let stride = PREVIEW + BOX_PAD;
+                let mut list = egui::ScrollArea::vertical()
+                    .id_salt("send-designs")
+                    .max_height(ROWS as f32 * stride - BOX_PAD);
+                // Keep the active group visible, with a look ahead when
+                // possible. Only move when the target row changes.
+                let first = if let Some(previous) = q.follow {
+                    let p = progress.lock().unwrap();
+                    let first = if p.active.is_empty() && !p.done.is_empty() {
+                        previous.min(files.len().saturating_sub(ROWS))
+                    } else {
+                        let end = p.done.len() + p.active.len();
+                        let ahead = usize::from(p.active.len() < ROWS);
+                        (end + ahead).min(files.len()).saturating_sub(ROWS)
+                    };
+                    if first != previous {
+                        list = list.vertical_scroll_offset(first as f32 * stride);
+                    }
+                    Some(first)
+                } else {
+                    None
+                };
+                let shown = list.show_rows(ui, PREVIEW, files.len(), |ui, range| {
+                    let visible = &files[range.clone()];
+                    if matches!(visible.first(), Some(queue::Source::Cloud(_))) {
+                        let items = self.library.items.as_deref().unwrap_or_default();
+                        let places: Vec<_> = visible.iter().filter_map(|source| match source {
+                            queue::Source::Cloud(item) => items.iter().position(|i| i.id == item.id && i.etag == item.etag),
+                            _ => None,
+                        }).collect();
+                        self.want_library_pictures(&places);
+                    } else {
+                        self.want_browse_pictures(visible.iter().filter_map(|source| match source {
+                            queue::Source::Local(file) => Some(file),
+                            _ => None,
+                        }));
+                    }
+                    let progress = progress.lock().unwrap();
+                    for i in range {
+                        self.wlan_design_line(ui, Some((&files[i], progress.state(i))));
+                    }
+                });
+                if let Some(q) = &mut self.wlan.queue
+                    && let Some(first) = first
+                {
+                    // Wheel, trackpad, keyboard and scrollbar drags all
+                    // change the actual offset. Once moved, leave it alone.
+                    let moved = (shown.state.unclamped_offset().y - first as f32 * stride).abs() > 0.5;
+                    q.follow = (!moved).then_some(first);
+                }
+            } else {
+                self.wlan_design_line(ui, None);
+            }
         });
         // Where: the machine, with Send at its right, on a light grey band
         // the window's width, under a slightly darker line.
@@ -1481,8 +1691,20 @@ impl Studio {
             .show(ui, |ui| {
                 ui.set_width(WIDTH);
                 ui.spacing_mut().item_spacing.y = space::S;
-                self.wlan_machines(ui, s);
-                self.wlan_notes(ui, s);
+                if self.sends_by_window() {
+                    self.wlan_machines(ui, s);
+                } else if !self.has_connect_stick() && let Some(profile) = self.send_profile() {
+                    ui.strong(&profile.name);
+                    if self.use_connect_link(ui) {
+                        self.start_connect_setup();
+                    }
+                }
+                if self.offers_connect() {
+                    self.connect_destinations(ui, s);
+                }
+                if self.sends_by_window() {
+                    self.wlan_notes(ui, s);
+                }
             });
         let r = band.response.rect;
         ui.painter()
@@ -1522,35 +1744,40 @@ impl Studio {
     }
 
     /// The design: its name, then its size, stitches and threads.
-    fn wlan_design_line(&self, ui: &mut egui::Ui) {
+    fn wlan_design_line(
+        &self,
+        ui: &mut egui::Ui,
+        saved: Option<(&queue::Source, queue::FileState<'_>)>,
+    ) {
         let p = pal_ui(ui);
-        let b = self.design_bounds();
-        // The threads, each color once (in the order first sewn) however
-        // many times it's threaded: (color, stitches, times sewn).
-        let mut colors: Vec<([u8; 3], usize, usize)> = Vec::new();
-        for blk in self.ed.design.blocks.iter().filter(|k| !k.runs.is_empty()) {
-            let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
-            match colors.iter_mut().find(|c| c.0 == blk.color) {
-                Some(c) => {
-                    c.1 += count;
-                    c.2 += 1;
-                }
-                None => colors.push((blk.color, count, 1)),
-            }
-        }
+        let b = if saved.is_none() {
+            self.design_bounds()
+        } else {
+            zigzag::geom::Bounds::empty()
+        };
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = ROW_GAP;
             // A picture of the stitches, on the cloth.
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(PREVIEW), egui::Sense::hover());
             let painter = ui.painter_at(rect);
-            painter.rect_filled(rect, 6.0, crate::canvas::color32(self.ed.doc.settings.cloth));
+            let cloth = if saved.is_some() {
+                crate::browse::FABRIC
+            } else {
+                crate::canvas::color32(self.ed.doc.settings.cloth)
+            };
+            painter.rect_filled(rect, 6.0, cloth);
             painter.rect_stroke(
                 rect,
                 6.0,
                 egui::Stroke::new(1.0, p.separator),
                 egui::StrokeKind::Inside,
             );
-            if !b.is_empty() {
+            if let Some((file, _)) = &saved {
+                match file {
+                    queue::Source::Local(file) => self.browse_preview(&painter, file, rect.shrink(4.)),
+                    queue::Source::Cloud(item) => self.paint_thumb(&painter, item, rect.shrink(4.)),
+                }
+            } else if !b.is_empty() {
                 // The stitches as the picture renderer draws them (threads
                 // their real width, smoothed), not the canvas's mesh: at
                 // this size its lines, never thinner than a pixel, ran
@@ -1694,28 +1921,92 @@ impl Studio {
             two_line_block(
                 ui,
                 |ui| {
-                    let name = self.ed.doc.name.trim();
-                    ui.label(
-                        RichText::new(if name.is_empty() { tr("Untitled") } else { name })
-                            .size(13.0)
-                            .strong(),
-                    );
+                    let name = saved
+                        .as_ref()
+                        .map_or_else(|| self.ed.doc.name.trim(), |(f, _)| f.name());
+                    let name = if name.is_empty() { tr("Untitled") } else { name };
+                    let format = self.connect_format().map(str::to_ascii_uppercase);
+                    // Reserve the output format even when the design name is long.
+                    let room = (ui.available_width() - if format.is_some() { 48. } else { 0. }).max(1.);
+                    ui.scope(|ui| {
+                        ui.set_max_width(room);
+                        ui.add(egui::Label::new(RichText::new(name).size(13.).strong()).truncate());
+                    });
+                    if let Some(format) = format {
+                        ui.label(RichText::new(format).size(11.).color(p.secondary));
+                    }
                 },
                 // Its size, stitches and colors, and the colors in the
                 // order first sewn as round swatches (each named on hover):
                 // as many as fit the line, then how many more.
                 |ui| {
                     ui.spacing_mut().item_spacing.x = space::XS;
-                    let total = self.ed.design.stitch_count();
-                    let count = n(total);
-                    caption(
-                        ui,
+                    let measurements = |w, h, total, colors| {
                         format!(
                             "{} · {} · {}",
-                            crate::units::fmt_size(b.width(), b.height()),
-                            trn!("{count} stitch", "{count} stitches", n = total, count = count),
-                            trn!("{n} color", "{n} colors", n = colors.len())
-                        ),
+                            crate::units::fmt_size(w, h),
+                            trn!("{count} stitch", "{count} stitches", n = total, count = n(total)),
+                            trn!("{n} color", "{n} colors", n = colors)
+                        )
+                    };
+                    if let Some((file, result)) = saved {
+                        let (text, color) = match result {
+                            queue::FileState::Active(stage) => {
+                                // Milestones, not an estimate of bytes or time left.
+                                let (value, label) = match stage {
+                                    wlan::SendStage::Checking => (0.25, tr("Checking…")),
+                                    wlan::SendStage::Sending => (0.5, tr("Sending…")),
+                                    wlan::SendStage::Confirming => (0.75, tr("Saving…")),
+                                };
+                                ui.label(RichText::new(label).size(11.5).color(p.secondary));
+                                ui.add(
+                                    egui::ProgressBar::new(value)
+                                        .desired_width((ui.available_width() - space::M).max(20.))
+                                        .desired_height(5.)
+                                        .corner_radius(3)
+                                        .fill(p.accent)
+                                        .animate(true),
+                                );
+                                return;
+                            }
+                            queue::FileState::Finished(Ok(name)) => {
+                                (format!("{} · {name}", tr("Sent")), crate::sew::GOOD)
+                            }
+                            queue::FileState::Finished(Err(e)) => (e.clone(), p.error),
+                            queue::FileState::Waiting => (match file {
+                                queue::Source::Cloud(_) => tr("Cloud Designs").to_owned(),
+                                queue::Source::Local(file) => self.browse_info(file).map_or_else(
+                                    || file.ext.to_uppercase(),
+                                    |i| {
+                                        measurements(
+                                            i.w_mm as f64 * 10.,
+                                            i.h_mm as f64 * 10.,
+                                            i.stitches as usize,
+                                            i.colors as usize,
+                                        )
+                                    },
+                                ),
+                            }, p.secondary),
+                        };
+                        ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).truncate());
+                        return;
+                    }
+                    // The threads, each color once (in the order first sewn) however
+                    // many times it's threaded: (color, stitches, times sewn).
+                    let mut colors: Vec<([u8; 3], usize, usize)> = Vec::new();
+                    for blk in self.ed.design.blocks.iter().filter(|k| !k.runs.is_empty()) {
+                        let count: usize = blk.runs.iter().map(|r| r.pts.len()).sum();
+                        match colors.iter_mut().find(|c| c.0 == blk.color) {
+                            Some(c) => {
+                                c.1 += count;
+                                c.2 += 1;
+                            }
+                            None => colors.push((blk.color, count, 1)),
+                        }
+                    }
+                    caption(
+                        ui,
+                        measurements(b.width(), b.height(), self.ed.design.stitch_count(), colors.len()),
                     );
                     ui.add_space(space::XS);
                     let said = |c: &([u8; 3], usize, usize)| {
@@ -1752,17 +2043,24 @@ impl Studio {
         let wifi = self.sends_wifi();
         let still = wifi && self.wlan.still_looking();
         let usb = self.usb_format().is_some();
+        // A paired stick replaces the empty discovery row. Still list any
+        // actual Wi-Fi machines and cable drives alongside it.
+        let has_stick = self.has_connect_stick();
+        if has_stick && !(wifi && !s.found.is_empty() || usb && !s.drives.is_empty()) {
+            return;
+        }
         let dest = self.wlan_dest(s);
         // Nowhere to send: no machine answered and none's plugged in.
-        let none = s.searching.is_none()
+        let none = !has_stick && s.searching.is_none()
             && (!wifi || (s.searched && s.none_live()))
             && (!usb || (s.drives.is_empty() && (wifi || s.drives_listed)));
         let mut help_toggle = false;
+        let mut setup = false;
         let mut permission = false;
         let mut again = false;
         // The machine the window's for (the one designs are set up for),
         // and another chosen in its place, or Settings asked for.
-        let here = self.ed.doc.settings.machine.clone().or(self.ws.machines.current.clone());
+        let here = self.send_profile().map(|p| p.id.clone());
         let name = here
             .as_deref()
             .and_then(|id| self.ws.machines.find(id))
@@ -1773,9 +2071,22 @@ impl Studio {
         let mut connect: Option<String> = None;
         // A row's Send: sending or sent there, ready, or why not.
         let send_state = |me: &Studio, to: &Dest, f: Option<&Found>| -> (SendState, String) {
+            if s.ejecting {
+                return (SendState::Off, tr("Ejecting…").into());
+            }
             if s.sending.is_some() {
-                return if dest.as_ref() == Some(to) {
-                    (SendState::Sending, tr("Sending…").into())
+                return if s.sending_stick.is_none() && dest.as_ref() == Some(to) {
+                    if s.stop.requested() {
+                        (SendState::Stopping, tr("Stopping…").into())
+                    } else {
+                        let progress = me
+                            .wlan
+                            .queue
+                            .as_ref()
+                            .filter(|q| q.files.len() > 1)
+                            .map(|q| q.progress.lock().unwrap().sending_label(q.files.len()));
+                        (SendState::Sending(progress), tr("Stop").into())
+                    }
                 } else {
                     (SendState::Off, tr("Sending to another machine…").into())
                 };
@@ -1783,7 +2094,9 @@ impl Studio {
             if let Some(why) = me.wlan_problem_shown(f) {
                 return (SendState::Off, why);
             }
-            if s.sent.as_ref().is_some_and(|x| x.result.is_ok() && x.to == *to) {
+            if s.sent.as_ref().is_some_and(|x| x.result.is_ok() && x.to == *to)
+                && me.wlan.queue.as_ref().is_none_or(|q| q.all_sent())
+            {
                 (SendState::Sent, tr("Sent. Click to send it again").into())
             } else {
                 (SendState::Ready, tr("Send the design to this machine").into())
@@ -1894,29 +2207,36 @@ impl Studio {
                                 });
                         },
                         |ui| {
-                            ui.spacing_mut().item_spacing.x = space::M;
-                            // (And how far it looked: a search that's over
-                            // at once still went to every address.)
-                            let none = if wifi && s.looked > 0 {
-                                tr!("0 of {n} found", n = s.looked)
-                            } else {
-                                tr("Not found").to_string()
-                            };
-                            ui.label(RichText::new(none).size(11.5).color(p.secondary))
-                                .on_hover_text(tr("Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."));
-                            help_toggle = underlined_on(ui, tr("Instructions"), 0.0);
-                            if wifi
-                                && cfg!(target_os = "macos")
-                                && underlined_on(ui, tr("Local Network Permission"), 0.0)
-                            {
-                                // (Privacy & Security: macOS has no address
-                                // for its Local Network page, tried on macOS
-                                // 26; one that takes this one lands on it.)
-                                let _ = std::process::Command::new(crate::teach::rehearse::program("open"))
-                                    .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
-                                    .spawn();
-                                permission = true;
-                            }
+                            // Keep the links together and leave space for Refresh.
+                            // Longer translations and macOS permissions can wrap.
+                            let size = Vec2::new(ui.available_width() - SEND_W - ROW_GAP, 15.0);
+                            let layout = egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true);
+                            ui.allocate_ui_with_layout(size, layout, |ui| {
+                                ui.spacing_mut().item_spacing.x = space::M;
+                                // (And how far it looked: a search that's over
+                                // at once still went to every address.)
+                                let none = if wifi && s.looked > 0 {
+                                    tr!("0 of {n} found", n = s.looked)
+                                } else {
+                                    tr("Not found").to_string()
+                                };
+                                ui.add(egui::Label::new(RichText::new(none).size(11.5).color(p.secondary)).truncate())
+                                    .on_hover_text(tr("Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."));
+                                help_toggle = underlined_on(ui, tr("Instructions"), 0.0);
+                                setup = self.use_connect_link(ui);
+                                if wifi
+                                    && cfg!(target_os = "macos")
+                                    && underlined_on(ui, tr("Local Network Permission"), 0.0)
+                                {
+                                    // (Privacy & Security: macOS has no address
+                                    // for its Local Network page, tried on macOS
+                                    // 26; one that takes this one lands on it.)
+                                    let _ = std::process::Command::new(crate::teach::rehearse::program("open"))
+                                        .arg("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
+                                        .spawn();
+                                    permission = true;
+                                }
+                            });
                         },
                         still.then(|| tr("Still looking…")),
                     );
@@ -1937,6 +2257,7 @@ impl Studio {
                     divide(ui);
                     match machine_row(ui, f, s.memory_of(&f.host), state, across.max) {
                         Click::Send => send_to = Some(Dest::Wifi(f.host.clone())),
+                        Click::Stop => s.stop.request(),
                         Click::Connect => connect = Some(f.host.clone()),
                         Click::None => {}
                     }
@@ -1946,8 +2267,10 @@ impl Studio {
                 for d in &s.drives {
                     let (state, tip) = send_state(self, &Dest::Drive(d.path.clone()), None);
                     divide(ui);
-                    if drive_row(ui, d, Row::Live(state, tip), across.max) == Click::Send {
-                        send_to = Some(Dest::Drive(d.path.clone()));
+                    match drive_row(ui, d, Row::Live(state, tip), across.max) {
+                        Click::Send => send_to = Some(Dest::Drive(d.path.clone())),
+                        Click::Stop => s.stop.request(),
+                        _ => {}
                     }
                 }
             }
@@ -1955,14 +2278,17 @@ impl Studio {
             );
           });
         });
-        let send_clicked = send_to.is_some();
-        match send_to {
+        // Searching and connected rows have no Instructions link.
+        if setup || (!none && self.use_connect_link(ui)) {
+            self.start_connect_setup();
+        }
+        match &send_to {
             Some(Dest::Wifi(h)) => {
-                self.wlan.chosen = Some(h);
+                self.wlan.chosen = Some(h.clone());
                 self.wlan.drive = None;
             }
-            Some(Dest::Drive(d)) => self.wlan.drive = Some(d),
-            None => {}
+            Some(Dest::Drive(d)) => self.wlan.drive = Some(d.clone()),
+            Some(Dest::Stick(_)) | None => {}
         }
         if let Some(h) = connect {
             self.wlan.look_up(h, &ctx);
@@ -1978,7 +2304,11 @@ impl Studio {
         if let Some(id) = choose {
             // Another machine: set up for it, and looked for as when the
             // window opens (the last may not have been on Wi-Fi).
-            self.choose_machine(Some(&id));
+            if let Some(q) = &mut self.wlan.queue {
+                q.machine = Some(id);
+            } else {
+                self.choose_machine(Some(&id));
+            }
             // (One sent to another way, the Skitch by Bluetooth: its own
             // window, in this one's place.)
             if !self.sends_by_window() && self.sends_direct() {
@@ -2004,8 +2334,16 @@ impl Studio {
         if permission {
             self.wlan.page = Page::Permission;
         }
-        if send_clicked && let Err(e) = self.wlan_send_design_in(true) {
-            self.ws.status = e;
+        if let Some(dest) = send_to {
+            if self.browse_send_open() {
+                if let Err(e) = self.start_queue(&ctx, dest)
+                    && let Some(q) = &mut self.wlan.queue
+                {
+                    q.error = Some(e);
+                }
+            } else if let Err(e) = self.wlan_send_design_in(true) {
+                self.ws.status = e;
+            }
         }
     }
 
@@ -2148,41 +2486,58 @@ impl Studio {
         }
     }
 
-    /// At the top, as a toast: sending, or how the last send went.
+    /// Show the receipt once the whole transfer has finished. During
+    /// a send the design rows and the machine button show progress.
     fn wlan_send(&mut self, ui: &mut egui::Ui, s: &Snap) {
         let p = pal_ui(ui);
         let ctx = ui.ctx().clone();
-        let dest = self.wlan_dest(s);
         let mut eject = None;
-        if let Some(name) = &s.sending {
-            card(ui, None, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    title(ui, &tr!("Sending {file}…", file = name));
-                });
-                if matches!(dest, Some(Dest::Wifi(_))) {
-                    caption(ui, tr("A machine asleep can take a little while to answer."));
-                }
-            });
-        } else if let Some(sent) = &s.sent {
+        if let Some(sent) = &s.sent {
             match &sent.result {
                 Ok(stored) => {
-                    let file = stored.clone().unwrap_or(sent.name.clone());
+                    let file = stored.as_ref().unwrap_or(&sent.name);
+                    let mut detail = file.clone();
+                    let mut complete = true;
+                    if let Some(q) = &self.wlan.queue {
+                        let progress = q.progress.lock().unwrap();
+                        let count = progress.done.iter().filter(|r| r.is_ok()).count();
+                        complete = count == q.files.len();
+                        if q.files.len() > 1 {
+                            detail = format!("{count}/{}", q.files.len());
+                        }
+                    }
                     let drive = match &sent.to {
                         Dest::Drive(d) => Some(d.clone()),
                         Dest::Wifi(_) => None,
+                        Dest::Stick(_) => return,
                     };
-                    card(ui, Some(crate::sew::GOOD), |ui| {
+                    if complete && drive.is_none() && self.wlan.queue.is_some()
+                        && !self.prefs.fold_open(FOLD_INSTRUCTIONS, false)
+                    {
+                        let left = Duration::from_secs(5).saturating_sub(sent.finished.elapsed());
+                        if left.is_zero() {
+                            return;
+                        }
+                        ctx.request_repaint_after(left);
+                    }
+                    let tint = if complete { crate::sew::GOOD } else { p.warning };
+                    card(ui, Some(tint), |ui| {
                         // One line: what happened and the file, with how
                         // to sew it at the right, for whoever needs telling.
                         let (title, toggle) = status_line(
                             ui,
-                            Icon::Check,
-                            crate::sew::GOOD,
+                            if tint == p.warning {
+                                Icon::Warning
+                            } else {
+                                Icon::Check
+                            },
+                            tint,
                             &tr!("Sent to {machine}", machine = sent.label),
-                            Some(&file),
+                            Some(&detail),
                         );
-                        title.on_hover_text(if drive.is_some() {
+                        title.on_hover_text(if self.wlan.queue.as_ref().is_some_and(|q| q.files.len() > 1) {
+                            detail
+                        } else if drive.is_some() {
                             tr!("On the machine (by its USB cable) as {file}", file = file)
                         } else {
                             tr!(
@@ -2247,6 +2602,12 @@ impl Studio {
                             });
                         }
                     });
+                }
+                Err(e) if s.stop.requested() && e == tr("Stopped") => {
+                    caption(ui, tr("Stopped"));
+                }
+                Err(e) if matches!(sent.to, Dest::Stick(_)) => {
+                    crate::theme::callout(ui, p.error, Icon::Warning, e);
                 }
                 Err(e) => {
                     crate::theme::callout(ui, p.error, Icon::Warning, &tr!("Didn't send: {error}", error = e));
@@ -2608,6 +2969,25 @@ const DRIVES_EVERY_ASKING: Duration = Duration::from_secs(20);
 const LOOK_AGAIN_EVERY: Duration = Duration::from_secs(20);
 const KEEP_LOOKING: Duration = Duration::from_secs(10 * 60);
 
+pub(crate) fn still_looking(since: Instant) -> bool {
+    since.elapsed() <= KEEP_LOOKING
+}
+
+/// Both send windows allow time for a newly powered machine to join Wi-Fi.
+/// Each caller retains its own protocol, cancellation and device selection.
+pub(crate) fn retry_due(ctx: &egui::Context, since: Instant, last: Instant) -> bool {
+    if !still_looking(since) {
+        return false;
+    }
+    match LOOK_AGAIN_EVERY.checked_sub(last.elapsed()) {
+        None => true,
+        Some(left) => {
+            ctx.request_repaint_after(left);
+            false
+        }
+    }
+}
+
 /// How long a machine asked by its address alongside a search has to
 /// answer (as long as the search gives one it finds).
 const ASK_WITHIN: Duration = Duration::from_secs(6);
@@ -2652,39 +3032,151 @@ const SEND_SIZE: f32 = CORNER_ICON;
 const SEND_W: f32 = 76.0;
 
 /// Where the send button is.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum SendState {
     /// Nowhere to send yet, or the design can't go.
     Off,
     Ready,
-    Sending,
-    /// Sent: a green check, which sends again.
+    Retry,
+    Check,
+    /// Show progress without offering Stop for a single Connect upload.
+    Working(&'static str),
+    /// A stoppable transfer, optionally with progress text.
+    Sending(Option<String>),
+    Stopping,
+    /// A native destination can send again from the green check.
     Sent,
+    /// Connect holds its acknowledgement briefly before enabling Send.
+    Confirmed,
 }
 
-/// Send as a pill: the accent with a paper airplane and "Send", then
-/// green with a check and "Sent" once sent (press it to send again); a
-/// spinner and "Sending" meanwhile.
-fn send_button(ui: &mut egui::Ui, state: SendState) -> egui::Response {
+impl Studio {
+    /// Reserve the same slot for every stick before a transfer starts.
+    fn stick_button_width(&self, ui: &egui::Ui) -> f32 {
+        let mut width = send_width(ui, &SendState::Working(tr("Sending…")))
+            .max(send_width(ui, &SendState::Working(tr("Checking…"))))
+            .max(send_width(ui, &SendState::Retry))
+            .max(send_width(ui, &SendState::Check));
+        if let Some(queue) = &self.wlan.queue {
+            let n = queue.files.len();
+            let label = if n > 1 {
+                format!("{} {n}–{n}/{n}", tr("Sending"))
+            } else {
+                tr("Sending…").to_owned()
+            };
+            width = width.max(send_width(ui, &SendState::Sending(Some(label))));
+        }
+        width
+    }
+
+    fn stick_progress(&self, s: &Snap) -> SendState {
+        if s.stop.requested() {
+            return SendState::Stopping;
+        }
+        let label = if s.checking_receipt { tr("Checking…") } else { tr("Sending…") };
+        let Some(queue) = &self.wlan.queue else {
+            return SendState::Working(label);
+        };
+        let progress = if !s.checking_receipt && queue.files.len() > 1 {
+            queue.progress.lock().unwrap().sending_label(queue.files.len())
+        } else {
+            label.to_owned()
+        };
+        SendState::Sending(Some(progress))
+    }
+}
+
+const SEND_FONT: f32 = 12.5;
+const SEND_ICON: f32 = 13.0;
+const SEND_GAP: f32 = space::XS + 1.0;
+
+/// Measure the whole label before handling hover so Stop has the same
+/// target as Sending. Keep room on the left for the machine's details.
+fn send_width(ui: &egui::Ui, state: &SendState) -> f32 {
+    let label = match state {
+        SendState::Working(label) => *label,
+        SendState::Sending(Some(label)) => label.as_str(),
+        SendState::Retry => tr("Try Again"),
+        SendState::Check => tr("Check Again"),
+        _ => return SEND_W,
+    };
+    let text = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        egui::FontId::proportional(SEND_FONT),
+        Color32::WHITE,
+    );
+    (text.size().x + SEND_ICON + SEND_GAP + 22.)
+        .ceil()
+        .clamp(if matches!(state, SendState::Sending(_)) { 114. } else { SEND_W }, 180.)
+}
+
+/// Position at a fraction of the pill's perimeter.
+/// Each half starts on the straight and ends with a semicircle.
+fn chase_point(rect: egui::Rect, phase: f32) -> Pos2 {
+    let radius = rect.height() * 0.5;
+    let straight = (rect.width() - rect.height()).max(0.);
+    let side = if phase < 0.5 { 1. } else { -1. };
+    let along = (phase * 2.).fract() * (straight + std::f32::consts::PI * radius);
+    let normal = Vec2::angled((along - straight).max(0.) / radius - std::f32::consts::FRAC_PI_2);
+    let offset = Vec2::new(along.min(straight) - straight * 0.5, 0.) + normal * radius;
+    rect.center() + offset * side
+}
+
+/// One solid segment travels at constant speed around the neutral track.
+fn chase_border(ui: &egui::Ui, rect: egui::Rect) {
+    const WIDTH: f32 = 2.0;
+    const LAP: f64 = 1.6;
+    const SPAN: f32 = 0.28;
     let p = pal_ui(ui);
-    let live = matches!(state, SendState::Ready | SendState::Sent);
+    let green = if p.dark { Color32::from_rgb(65, 220, 135) } else { crate::sew::GOOD };
+    let gray = if p.dark { Color32::from_rgb(34, 34, 37) } else { p.control_border };
+    let track = rect.shrink(WIDTH / 2.);
+    ui.painter().rect_stroke(
+        rect, rect.height() / 2., egui::Stroke::new(WIDTH, gray), egui::StrokeKind::Inside,
+    );
+    let head = if ui.style().animation_time > 0. {
+        ui.ctx().request_repaint_after(Duration::from_millis(16));
+        (ui.input(|i| i.time) / LAP).fract() as f32
+    } else {
+        SPAN
+    };
+    let points = (0..=48)
+        .map(|i| chase_point(track, (head + 1. - SPAN * (1. - i as f32 / 48.)).fract()))
+        .collect();
+    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(WIDTH, green)));
+}
+
+/// The button's child UI already occupies its exact place in the row.
+fn send_button(ui: &mut egui::Ui, state: &SendState) -> egui::Response {
+    let p = pal_ui(ui);
+    let live = !matches!(state, SendState::Off | SendState::Stopping | SendState::Confirmed | SendState::Working(_));
     let sense = if live {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
     };
-    let (r, resp) = ui.allocate_exact_size(Vec2::new(SEND_W, SEND_SIZE), sense);
-    let label = if state == SendState::Sent {
-        tr("Send Again")
-    } else {
-        tr("Send Design")
+    let (r, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), SEND_SIZE), sense);
+    let stop = matches!(state, SendState::Sending(_)) && resp.hovered();
+    let label = match state {
+        SendState::Retry => tr("Try Again").to_owned(),
+        SendState::Check => tr("Check Again").to_owned(),
+        SendState::Sent => tr("Send Again").to_owned(),
+        SendState::Confirmed => tr("Sent").to_owned(),
+        SendState::Working(label) => (*label).to_owned(),
+        SendState::Sending(Some(progress)) => format!("{progress} · {}", tr("Stop")),
+        SendState::Sending(None) => tr("Stop").to_owned(),
+        SendState::Stopping => tr("Stopping…").to_owned(),
+        _ => tr("Send Design").to_owned(),
     };
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, live, &label));
+    let moving = matches!(state, SendState::Sending(_) | SendState::Working(_));
     let base = match state {
-        SendState::Sent => crate::sew::GOOD,
+        SendState::Sending(_) | SendState::Working(_) if p.dark => Color32::from_rgb(43, 43, 46),
+        SendState::Sending(_) | SendState::Working(_) => p.control,
+        SendState::Sent | SendState::Confirmed => crate::sew::GOOD,
         // (Grey, not a dim accent: there's nowhere to send, or the design
         // can't go.)
-        SendState::Off => p.pressed,
+        SendState::Off | SendState::Stopping => p.pressed,
         _ => p.accent,
     };
     let fill = if resp.hovered() && live {
@@ -2693,40 +3185,56 @@ fn send_button(ui: &mut egui::Ui, state: SendState) -> egui::Response {
         base
     };
     ui.painter().rect_filled(r, SEND_SIZE / 2.0, fill);
-    let ink = if state == SendState::Off {
+    let ink = if moving {
+        chase_border(ui, r);
+        p.text
+    } else if matches!(state, SendState::Off | SendState::Stopping) {
         p.secondary.gamma_multiply(0.7)
     } else {
         Color32::WHITE
     };
     let word = match state {
-        SendState::Sent => tr("Sent"),
-        SendState::Sending => tr("Sending"),
+        SendState::Retry => tr("Try Again"),
+        SendState::Check => tr("Check Again"),
+        SendState::Sent | SendState::Confirmed => tr("Sent"),
+        SendState::Working(label) => *label,
+        SendState::Sending(_) if stop => tr("Stop"),
+        SendState::Sending(Some(progress)) => progress.as_str(),
+        SendState::Sending(None) => tr("Sending"),
+        SendState::Stopping => tr("Stopping…"),
         _ => tr("Send"),
     };
-    let icon = 13.0;
-    let gap = space::XS + 1.0;
-    // (The pill's width is fixed: a longer word is shortened to fit.)
-    let mut job = egui::text::LayoutJob::simple_singleline(
-        word.into(),
-        egui::FontId::proportional(12.5),
-        ink,
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(SEND_W - icon - gap - 12.0);
-    let galley = ui.painter().layout_job(job);
+    let (icon, gap) = if matches!(state, SendState::Stopping) || (moving && !stop) {
+        (0., 0.)
+    } else {
+        (SEND_ICON, SEND_GAP)
+    };
+    let room = r.width() - icon - gap - 12.;
+    let layout = |text: &str| {
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(text.into(), egui::FontId::proportional(SEND_FONT), ink);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        ui.painter().layout_job(job)
+    };
+    let mut galley = layout(word);
+    // Keep the fraction visible even with a long translation. The
+    // accessible name always includes the complete text and Stop.
+    if galley.elided
+        && !stop
+        && let SendState::Sending(Some(progress)) = state
+        && let Some((_, fraction)) = progress.rsplit_once(' ')
+    {
+        galley = layout(fraction);
+    }
     let w = icon + gap + galley.size().x;
     let left = r.center().x - w / 2.0;
-    let icon_r = egui::Rect::from_center_size(
-        Pos2::new(left + icon / 2.0, r.center().y),
-        Vec2::splat(icon),
-    );
+    let icon_r = egui::Rect::from_center_size(Pos2::new(left + icon / 2.0, r.center().y), Vec2::splat(icon));
     match state {
-        SendState::Sending => {
-            ui.put(
-                icon_r,
-                egui::Spinner::new().size(icon).color(Color32::WHITE),
-            );
-        }
-        SendState::Sent => crate::icons::paint(ui.painter(), icon_r, Icon::Check, Color32::WHITE),
+        SendState::Stopping => {}
+        SendState::Sending(_) if stop => crate::icons::paint(ui.painter(), icon_r, Icon::Stop, ink),
+        SendState::Sending(_) | SendState::Working(_) => {}
+        SendState::Retry | SendState::Check => crate::icons::paint(ui.painter(), icon_r, Icon::Refresh, ink),
+        SendState::Sent | SendState::Confirmed => crate::icons::paint(ui.painter(), icon_r, Icon::Check, Color32::WHITE),
         _ => crate::icons::paint(ui.painter(), icon_r, Icon::PaperPlane, ink),
     }
     ui.painter().galley(
@@ -2829,7 +3337,7 @@ fn slot(ui: &mut egui::Ui, right: f32, refresh: bool, add: impl FnOnce(&mut egui
             .on_hover_text(tr("Look again for a machine"))
             .clicked();
     }
-    send_button(&mut ui, SendState::Off).on_hover_text(tr("No machine to send to yet"));
+    send_button(&mut ui, &SendState::Off).on_hover_text(tr("No machine to send to yet"));
     false
 }
 
@@ -3041,10 +3549,56 @@ fn machine_row(
     )
 }
 
+/// A responder can be listed before the protocol confirms it is connected.
+/// Only the asking window may select it or decide when sending is allowed.
+pub(crate) fn candidate_row(ui: &mut egui::Ui, name: &str, address: &str, version: u16) -> bool {
+    let tip = tr!("{host} · firmware {firmware}", host = address, firmware = version);
+    let right = ui.max_rect().right();
+    dest_row(ui, address, Icon::Machine, name, address, &tip, Row::Candidate, right)
+        == Click::Connect
+}
+
+pub(crate) fn discovery_row(ui: &mut egui::Ui, searching: bool, retrying: bool) -> bool {
+    let p = pal_ui(ui);
+    let right = ui.max_rect().right();
+    let rect = slot_framed(ui, false, |ui| {
+        let r = mark_tile(ui);
+        if searching {
+            let t = ui.input(|i| i.time) as f32;
+            crate::sew::paint_machine_trace(ui.painter(), r, p.separator, crate::sew::GOOD, t);
+        } else {
+            paint_no_machine(ui.painter(), r, p.secondary, ui.visuals().window_fill);
+        }
+        two_line_block(
+            ui,
+            |ui| {
+                ui.set_max_width(ui.available_width() - SEND_W - ROW_GAP);
+                let label = if searching { tr("Connecting…") } else { tr("Not found on this network") };
+                ui.add(egui::Label::new(RichText::new(label).size(13.)).truncate());
+            },
+            |ui| {
+                ui.set_max_width(ui.available_width() - SEND_W - ROW_GAP);
+                let hint = if searching { tr("Looking on this network") }
+                    else if retrying { tr("Still looking…") }
+                    else { tr("Is it on, awake, and on this network?") };
+                ui.add(egui::Label::new(RichText::new(hint).size(11.).color(p.secondary)).truncate());
+            },
+            None,
+        );
+    }).response.rect;
+    let at = egui::Rect::from_center_size(
+        Pos2::new(right - SEND_W / 2., rect.center().y),
+        Vec2::new(SEND_W, SEND_SIZE),
+    );
+    ui.put(at, egui::Button::new(if searching { tr("Cancel") } else { tr("Refresh") })).clicked()
+}
+
 /// How a row in the list stands: one to pick, the one picked, or a
 /// machine known from before that the last look didn't find.
 #[derive(Clone, PartialEq)]
 enum Row {
+    /// Advertised over Wi-Fi. The user still has to verify the connection.
+    Candidate,
     /// One that answered: its Send, and what that says when pointed at.
     Live(SendState, String),
     /// `still`: the window's still looking for it by itself.
@@ -3056,6 +3610,7 @@ enum Row {
 enum Click {
     None,
     Send,
+    Stop,
     Connect,
 }
 
@@ -3090,8 +3645,17 @@ fn dest_row(
     state: Row,
     right: f32,
 ) -> Click {
+    let button_w = match &state {
+        Row::Candidate => {
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let text = ui.painter().layout_no_wrap(tr("Test Connection").into(), font, Color32::WHITE);
+            (text.size().x + 20.).clamp(SEND_W, (ui.available_width() * 0.55).max(SEND_W))
+        }
+        Row::Live(send, _) => send_width(ui, send),
+        Row::Missing { .. } => SEND_W,
+    };
     let chosen = matches!(state, Row::Live(..));
-    let missing = !chosen;
+    let missing = matches!(state, Row::Missing { .. });
     let hovered = false;
     let inner = slot_framed(ui, hovered, |ui| {
         let p = pal_ui(ui);
@@ -3127,13 +3691,14 @@ fn dest_row(
                 if chosen {
                     job.append(tr("Connected"), space::S, text_format(11.5, crate::sew::GOOD));
                 }
-                ui.label(job);
+                ui.set_max_width(ui.available_width() - button_w - ROW_GAP);
+                ui.add(egui::Label::new(job).truncate());
             },
             |ui| {
                 // (Shortened, whole on hover, when it's longer than the row
                 // left of its button.)
                 let p = pal_ui(ui);
-                ui.set_max_width(ui.available_width() - SEND_W - ROW_GAP);
+                ui.set_max_width(ui.available_width() - button_w - ROW_GAP);
                 ui.add(
                     egui::Label::new(RichText::new(details).size(11.0).color(p.secondary))
                         .truncate(),
@@ -3151,8 +3716,8 @@ fn dest_row(
         egui::WidgetInfo::labeled(egui::Role::Label, true, name)
     });
     let at = egui::Rect::from_center_size(
-        Pos2::new(right - SEND_W / 2.0, rect.center().y),
-        Vec2::new(SEND_W, SEND_SIZE),
+        Pos2::new(right - button_w / 2.0, rect.center().y),
+        Vec2::new(button_w, SEND_SIZE),
     );
     let mut ui = ui.new_child(
         egui::UiBuilder::new()
@@ -3161,12 +3726,21 @@ fn dest_row(
             .layout(egui::Layout::centered_and_justified(egui::Direction::LeftToRight)),
     );
     match state {
-        Row::Live(send, said) => {
-            let live = matches!(send, SendState::Ready | SendState::Sent);
-            if send_button(&mut ui, send).on_hover_text(said).clicked() && live {
-                Click::Send
+        Row::Candidate => {
+            if crate::sew::primary(&mut ui, tr("Test Connection")).clicked() {
+                Click::Connect
             } else {
                 Click::None
+            }
+        }
+        Row::Live(send, said) => {
+            if !send_button(&mut ui, &send).on_hover_text(said).clicked() {
+                return Click::None;
+            }
+            match send {
+                SendState::Sending(_) => Click::Stop,
+                SendState::Ready | SendState::Sent | SendState::Retry | SendState::Check => Click::Send,
+                SendState::Off | SendState::Stopping | SendState::Confirmed | SendState::Working(_) => Click::None,
             }
         }
         Row::Missing { asking: true, .. } => {
@@ -3189,9 +3763,9 @@ fn dest_row(
 mod tests {
     use super::*;
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
-    fn studio(machine: &str) -> (Harness<'static, Studio>, SimMachine) {
+    pub(super) fn studio(machine: &str) -> (Harness<'static, Studio>, SimMachine) {
         let path =
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
         let mut h = Harness::builder()
@@ -3223,6 +3797,176 @@ mod tests {
             s.found,
             s.sent.map(|x| x.result)
         );
+    }
+
+    #[test]
+    fn long_selections_follow_the_current_file_until_scrolled_manually() {
+        let (mut h, _) = studio("brother-5x7");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+        let files: Vec<_> = crate::browse::list(&dir)
+            .unwrap()
+            .into_iter()
+            .filter(|f| !f.folder)
+            .take(8)
+            .collect();
+        assert_eq!(files.len(), 8);
+        h.state_mut().open_file_send(files.clone());
+        until(&mut h, "found", |s| s.searched && !s.found.is_empty());
+        let q = h.state().wlan.queue.as_ref().unwrap();
+        let progress = q.progress.clone();
+        let shared = h.state().wlan.shared.clone();
+        let active = |at: usize| {
+            shared.lock().unwrap().sending = Some(files[at].name.clone());
+            let mut p = progress.lock().unwrap();
+            p.done = vec![Ok("sent.pes".into()); at];
+            p.active = vec![wlan::SendStage::Sending];
+        };
+        active(0);
+        h.run_steps(4);
+        let sending = h.get_by_label("Sending 1/8 · Stop");
+        assert_eq!(sending.accesskit_node().role(), egui::accesskit::Role::Button);
+        let start = sending.rect();
+        assert!(h.query_by_label("Sending 1/8").is_none());
+        assert!(h.query_by_label("Cancel").is_none());
+        assert!(h.query_by_label_contains("Sent to Simulated Brother").is_none());
+        let top = h.get_by_label(&files[0].name).rect().center();
+        assert!(h.query_by_label(&files[7].name).is_none());
+        active(5);
+        h.run_steps(4);
+        let sending = h.get_by_label("Sending 6/8 · Stop");
+        assert_eq!(sending.rect(), start);
+        let current = h.get_by_label(&files[5].name).rect().center();
+        let stride = PREVIEW + BOX_PAD;
+        assert!(
+            (current.y - top.y - 2. * stride).abs() < 2.,
+            "{top:?} {current:?}"
+        );
+        assert_eq!(h.state().wlan.queue.as_ref().unwrap().follow, Some(3));
+        h.hover_at(current);
+        h.run_steps(2);
+        h.event(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., 180.),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Wheel,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(30);
+        assert_eq!(h.state().wlan.queue.as_ref().unwrap().follow, None);
+        active(7);
+        h.run_steps(6);
+        assert!(h.query_by_label(&files[0].name).is_some());
+        assert!(h.query_by_label(&files[7].name).is_none());
+        let active = h.get_by_label("Sending 8/8 · Stop").rect();
+        h.hover_at(active.center());
+        h.run_steps(3);
+        let stop = h.get_by_label("Sending 8/8 · Stop");
+        assert_eq!(stop.rect(), active);
+        stop.click();
+        h.run_steps(3);
+        assert!(shared.lock().unwrap().stop.requested());
+        shared.lock().unwrap().sending = None;
+        h.state_mut().close_file_send();
+        h.state_mut().open_file_send(files);
+        h.run_steps(4);
+        assert_eq!(h.state().wlan.queue.as_ref().unwrap().follow, Some(0));
+    }
+
+    #[test]
+    fn chase_tracks_the_pill_around_both_ends_and_across_the_seam() {
+        for width in [76., 114., 180.] {
+            let rect = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(width, SEND_SIZE));
+            let radius = rect.height() * 0.5;
+            let length = 2. * (width - 2. * radius) + std::f32::consts::TAU * radius;
+            let mut prev = chase_point(rect, 0.);
+            for i in 1..=500 {
+                let point = chase_point(rect, (i as f32 / 500.).fract());
+                let axis = Pos2::new(point.x.clamp(radius, width - radius), radius);
+                assert!((point.distance(axis) - radius).abs() < 0.001);
+                assert!((point.distance(prev) - length / 500.).abs() < 0.001);
+                prev = point;
+            }
+        }
+    }
+
+    #[test]
+    fn the_button_shows_the_whole_usb_group_and_total() {
+        let (mut h, drive) = with_drive("brother-4x4", "button-group");
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples");
+        let entry = crate::browse::list(&dir)
+            .unwrap()
+            .into_iter()
+            .find(|f| !f.folder)
+            .unwrap();
+        h.state_mut().open_file_send(vec![entry; 100]);
+        until(&mut h, "drive", |s| !s.drives.is_empty());
+        let shared = h.state().wlan.shared.clone();
+        shared.lock().unwrap().sending = Some("4 designs".into());
+        let progress = h.state().wlan.queue.as_ref().unwrap().progress.clone();
+        {
+            let mut p = progress.lock().unwrap();
+            p.done = vec![Ok("file.pes".into()); 96];
+            p.active = vec![wlan::SendStage::Sending; 4];
+        }
+        h.run_steps(4);
+        let button = h.get_by_label("Sending 97–100/100 · Stop");
+        assert_eq!(button.accesskit_node().role(), egui::accesskit::Role::Button);
+        assert!(button.rect().width() > SEND_W);
+        assert!(h.get_by_label("NO NAME").rect().center().x < button.rect().left());
+        let _ = std::fs::remove_dir_all(&drive);
+        let _ = std::fs::remove_dir_all(drive.with_extension("stick"));
+    }
+
+    #[test]
+    fn clicking_sending_stops_the_current_send_and_cannot_resend() {
+        let (mut h, sim) = studio("brother-5x7");
+        h.state_mut().toggle_wlan_window();
+        until(&mut h, "found", |s| s.searched && !s.found.is_empty());
+        let shared = h.state().wlan.shared.clone();
+        let stop = shared.lock().unwrap().begin_send("one.pes".into(), true).unwrap();
+        h.run_steps(4);
+        h.get_by_label("Stop").click();
+        h.run_steps(4);
+        assert!(stop.requested());
+        assert!(h.query_by_label("Stop").is_none());
+        assert!(sim.received().is_empty());
+        let mut s = shared.lock().unwrap();
+        assert!(s.begin_send("two.pes".into(), true).is_err());
+        s.sending = None;
+        assert!(!s.begin_send("two.pes".into(), true).unwrap().requested());
+    }
+
+    #[test]
+    fn discovery_waits_between_attempts_and_stops_after_the_deadline() {
+        let ctx = egui::Context::default();
+        let now = Instant::now();
+        assert!(!retry_due(&ctx, now, now));
+        let last = now - LOOK_AGAIN_EVERY - Duration::from_secs(1);
+        assert!(retry_due(&ctx, last, last));
+        assert!(!retry_due(&ctx, now - KEEP_LOOKING - Duration::from_secs(1), last));
+        let mut h = Harness::builder().with_size(Vec2::new(345., 160.)).build_ui(|ui| {
+            candidate_row(ui, "Test receiver", "192.0.2.42", 1);
+        });
+        h.run_steps(3);
+        assert!(h.query_by_label("Test Connection").is_some());
+        assert!(h.query_by_label("Connected").is_none());
+        assert!(h.query_by_label("Send Design").is_none());
+    }
+
+    #[test]
+    fn send_title_buttons_share_a_centerline_and_spacing() {
+        let (mut h, _) = studio("brother-5x7");
+        h.state_mut().toggle_wlan_window();
+        until(&mut h, "found", |s| s.searched && !s.found.is_empty());
+        h.run_steps(5);
+        let a = h.get_by_label("Connections").rect().center();
+        let b = h.get_by_label("Refresh").rect().center();
+        let c = h.get_by_label("Close window").rect().center();
+        assert!(
+            (a.y - c.y).abs() <= 0.6 && (b.y - c.y).abs() <= 0.6,
+            "{a:?} {b:?} {c:?}"
+        );
+        assert!(((b.x - a.x) - (c.x - b.x)).abs() <= 1., "{a:?} {b:?} {c:?}");
     }
 
     #[test]
@@ -3276,6 +4020,36 @@ mod tests {
         );
         assert!(h.state_mut().wlan_send_design().is_err());
         assert_eq!(sim.received().len(), 1);
+    }
+
+    /// Tie-ins and tie-offs reach past a design that only just fits: the
+    /// file isn't sent, to a machine on Wi-Fi or a USB drive.
+    #[test]
+    fn ties_past_the_field_or_the_hoop_arent_sent() {
+        use zigzag::formats::{Lock, LockStyle};
+        let (mut h, sim) = studio("brother-4x4-wlan");
+        let s = h.state_mut();
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+            <path id="edge_manual" fill="none" stroke="red" stroke-width="0.3" d="M10 99.9 H20 V0 H30"/></svg>"#;
+        let mut settings = s.ed.doc.settings.clone();
+        s.ed.doc = zigzag::document::Document::from_svg(svg, "edge", None).unwrap();
+        settings.hoop = (120.0, 120.0);
+        settings.lock = Lock::new(LockStyle::Triangle, 0.4, 3);
+        s.ed.doc.settings = settings;
+        s.replan();
+        let field = Some((100.0, 100.0));
+        assert_eq!(s.too_big(s.design_bounds(), field, 0.05, false), None);
+        let e = s.wlan_file(field, false).unwrap_err();
+        assert!(e.starts_with("Too big for this machine"), "{e}");
+        // With room in the field, and in the hoop, it's written.
+        assert!(s.wlan_file(Some((110.0, 110.0)), false).is_ok());
+        assert!(s.fitting_file("dst", None, false).is_ok());
+        s.ed.doc.settings.hoop = (100.0, 100.0);
+        assert_eq!(s.fitting_file("dst", None, false).unwrap_err(), "Too big for the hoop.");
+        // Without ties, it fits both.
+        s.ed.doc.settings.lock = Lock::new(LockStyle::None, 0.4, 3);
+        assert!(s.wlan_file(field, false).is_ok());
+        assert!(sim.received().is_empty());
     }
 
     #[test]
@@ -3460,6 +4234,35 @@ mod tests {
     }
 
     #[test]
+    fn busy_eject_disables_resend_and_rejects_the_agent() {
+        let (mut h, dir) = with_drive("brother-4x4", "busy-eject");
+        h.get_by_label("Send to Machine").click();
+        until(&mut h, "listed", |s| !s.drives.is_empty());
+        h.get_by_label("Send Design").click();
+        until(&mut h, "sent", |s| s.sent.is_some());
+        let shared = h.state().wlan.shared.clone();
+        shared.lock().unwrap().ejecting = true;
+        h.run_steps(2);
+        assert!(h.query_by_label("Send Again").is_none());
+        assert!(h.state_mut().wlan_send_design().unwrap_err().contains("Eject"));
+        assert!(!dir.join("badge-2.pes").exists());
+        shared.lock().unwrap().ejecting = false;
+        h.run_steps(2);
+        assert!(h.query_by_label("Send Again").is_some());
+    }
+
+    #[test]
+    fn nv880e_uses_the_documented_frames_and_wifi_only() {
+        let (h, _) = studio("brother-innov-is-nv880e");
+        let p = h.state().machine().unwrap();
+        assert_eq!(p.default_hoop, (160.,260.));
+        assert!(p.has_hoop((150.,150.)) && p.has_hoop((100.,100.)));
+        assert!(h.state().sends_wifi());
+        assert_eq!(h.state().usb_format(), None);
+        assert!(!p.tested);
+    }
+
+    #[test]
     fn no_machine_on_usb_says_to_plug_it_in() {
         let (mut h, _) = studio("brother-4x4");
         h.state_mut().wlan.sim_drives = Some(SimDrives::new());
@@ -3467,6 +4270,11 @@ mod tests {
         until(&mut h, "listed", |s| s.drives_listed);
         h.run_steps(2);
         assert!(h.query_by_label("Not found").is_some());
+        let instructions = h.get_by_label("Instructions").rect();
+        let connect = h.get_by_label("Use ZigZag Connect").rect();
+        assert!(instructions.right() < connect.left());
+        assert!((instructions.center().y - connect.center().y).abs() < 1.);
+        assert!(connect.right() < h.get_by_label("Refresh").rect().left());
         // What to check is a page of its own, under Instructions.
         h.get_by_label("Instructions").click();
         h.run_steps(3);
@@ -3498,9 +4306,10 @@ mod tests {
             Some(SIM_HOST),
             "connected"
         );
-        // A machine ZigZag doesn't send to has no chip; the Skitch, its own.
+        // File-based machines use the USB chip. Skitch has its own.
         h.state_mut().choose_machine(Some("melco-summit"));
         h.run_steps(2);
+        assert!(h.query_by_label("USB machine status").is_some());
         assert!(h.query_by_label("Wi-Fi machine status").is_none());
         assert!(h.query_by_label("Skitch status").is_none());
         h.state_mut().choose_machine(Some("brother-skitch"));
@@ -3629,9 +4438,48 @@ mod tests {
     }
 
     #[test]
-    fn a_machine_on_usb_only_has_no_status_chip() {
+    fn connect_settings_are_available_without_a_usb_profile() {
+        let (mut h, _) = studio("brother-skitch");
+        assert!(!h.state().offers_connect());
+        h.state_mut().open_settings(crate::settings::Section::Connect);
+        h.run_steps(4);
+        h.get_by_label("Sign in to pair a stick and see its status.");
+        h.get_by_label("Sign In…").click();
+        h.run_steps(4);
+        assert_eq!(h.state().settings_ui.section, crate::settings::Section::Account);
+    }
+
+    #[test]
+    fn usb_chip_opens_the_guided_setup() {
+        let (mut h, _) = studio("brother-4x4");
+        h.state_mut().wlan.sim_drives = Some(SimDrives::new());
+        h.get_by_label("USB machine status").click();
+        h.run_steps(6);
+        h.get_by_label("Use ZigZag Connect").click();
+        h.run_steps(20);
+        assert_eq!(h.state().wlan.page, Page::Connect);
+        h.get_by_label("Send designs over Wi-Fi");
+        assert!(h.query_by_label("Back").is_none());
+        for label in ["Cancel", "Use ZigZag Connect", "Set up ZigZag Connect", "Setup help"] {
+            h.get_by_label(label).click();
+            h.run_steps(6);
+        }
+        h.get_by_label("Hide setup help");
+        h.get_by_label("Continue to sign in").click();
+        h.run_steps(6);
+        h.get_by_label("Sign in or create an account");
+        h.get_by_label("Cancel").click();
+        h.run_steps(6);
+        h.get_by_label("Use ZigZag Connect").click();
+        h.run_steps(6);
+        h.get_by_label("Set up Wi-Fi");
+    }
+
+    #[test]
+    fn a_machine_on_usb_has_a_status_chip() {
         let (h, _sim) = studio("brother-4x4");
         assert_eq!(h.state().direct_link(), Some("brother-usb"));
+        assert!(h.query_by_label("USB machine status").is_some());
         assert!(h.query_by_label("Skitch status").is_none());
         assert!(h.query_by_label("Wi-Fi machine status").is_none());
     }

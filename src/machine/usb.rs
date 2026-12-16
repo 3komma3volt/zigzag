@@ -44,6 +44,29 @@ impl Drive {
         let d = self.device.to_ascii_lowercase();
         MAKERS.iter().any(|m| d.contains(m))
     }
+
+    /// A mounted volume alone doesn't tell us how many designs its
+    /// firmware handles. Match documented removable-disk models by the
+    /// device identifier, never by the user-editable volume name.
+    pub fn batch_size(&self) -> usize {
+        let device = self.device.to_ascii_lowercase();
+        let known = device.contains("innov-is v3 ")
+            || device.ends_with("innov-is v3")
+            || device
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                .any(|token| {
+                    matches!(
+                        token.replace('-', "").as_str(),
+                        "se400" | "pr650" | "pr670e" | "pr1000e" | "pr1050x" | "ve2200" | "bp2100"
+                    )
+                });
+        if device.contains("brother") && known {
+            // Bound memory and the number of writes already underway on Stop.
+            4
+        } else {
+            1
+        }
+    }
 }
 
 /// Finding and ejecting drives: [`System`] for real, [`SimDrives`] for
@@ -426,6 +449,16 @@ pub struct Written {
 /// `stem-2`, `stem-3`… if a design by that name is there already (never
 /// written over). Each is flushed to the drive before this returns.
 pub fn send(drive: &Path, stem: &str, files: &[(&str, Vec<u8>)]) -> Result<Written> {
+    send_cancellable(drive, stem, files, &super::SendStop::default())
+}
+
+pub fn send_cancellable(
+    drive: &Path,
+    stem: &str,
+    files: &[(&str, Vec<u8>)],
+    stop: &super::SendStop,
+) -> Result<Written> {
+    stop.check()?;
     if !drive.is_dir() {
         bail!("the drive {} isn't there any more", drive.display());
     }
@@ -435,6 +468,20 @@ pub fn send(drive: &Path, stem: &str, files: &[(&str, Vec<u8>)]) -> Result<Writt
     {
         bail!("the drive is full ({} free)", super::wlan::bytes(free));
     }
+    let name = available_name(drive, stem, files)?;
+    stop.check()?;
+    let mut written = Vec::new();
+    for (ext, bytes) in files {
+        let path = drive.join(format!("{name}.{ext}"));
+        let file = std::fs::File::create_new(&path)
+            .with_context(|| format!("couldn't write to {}", drive.display()))?;
+        write_file(&file, bytes)?;
+        written.push(path);
+    }
+    Ok(Written { files: written })
+}
+
+fn available_name(drive: &Path, stem: &str, files: &[(&str, Vec<u8>)]) -> Result<String> {
     let base = machine_name(stem);
     let taken = |s: &str| {
         files
@@ -450,17 +497,80 @@ pub fn send(drive: &Path, stem: &str, files: &[(&str, Vec<u8>)]) -> Result<Writt
             bail!("the drive already has a thousand designs called {base}");
         }
     }
-    let mut written = Vec::new();
-    for (ext, bytes) in files {
-        let path = drive.join(format!("{name}.{ext}"));
-        let mut f = std::fs::File::create(&path)
-            .with_context(|| format!("couldn't write to {}", drive.display()))?;
-        f.write_all(bytes)?;
-        // (On the drive itself, not in a cache, before it's pulled out.)
-        f.sync_all()?;
-        written.push(path);
+    Ok(name)
+}
+
+fn write_file(mut file: &std::fs::File, bytes: &[u8]) -> Result<()> {
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// One design, including any companion files that share its stem.
+pub type DesignFiles = Vec<(&'static str, Vec<u8>)>;
+
+impl Drive {
+    /// Write one bounded group. Reserve the names in display order first,
+    /// since different designs can have the same machine-safe basename.
+    /// Never retry a write whose outcome might be uncertain.
+    pub fn send_group(
+        &self,
+        designs: &[(String, DesignFiles)],
+        stop: &super::SendStop,
+    ) -> Vec<Result<Written>> {
+        let serial = |(stem, files): &(String, DesignFiles)| send_cancellable(&self.path, stem, files, stop);
+        if designs.len() < 2 || designs.len() > self.batch_size() || designs.iter().any(|d| d.1.len() != 1) {
+            return designs.iter().map(serial).collect();
+        }
+        let needed: u64 = designs.iter().map(|d| d.1[0].1.len() as u64).sum();
+        if free_space(&self.path).is_some_and(|free| free < needed) {
+            return designs.iter().map(serial).collect();
+        }
+        let mut opened = Vec::new();
+        for (stem, files) in designs {
+            let Ok(name) = available_name(&self.path, stem, files) else {
+                break;
+            };
+            let path = self.path.join(format!("{name}.{}", files[0].0));
+            if stop.requested() { break; }
+            let Ok(file) = std::fs::File::create_new(&path) else {
+                break;
+            };
+            opened.push((file, path, &files[0].1));
+        }
+        let mut results = std::thread::scope(|scope| {
+            let pending: Vec<_> = opened
+                .iter()
+                .map(|(file, path, bytes)| {
+                    let write = || {
+                        write_file(file, bytes)?;
+                        Ok(Written {
+                            files: vec![path.clone()],
+                        })
+                    };
+                    match std::thread::Builder::new().spawn_scoped(scope, write) {
+                        Ok(worker) => Ok(worker),
+                        Err(_) => Err(write()),
+                    }
+                })
+                .collect();
+            pending
+                .into_iter()
+                .map(|task| match task {
+                    Ok(worker) => worker
+                        .join()
+                        .unwrap_or_else(|_| Err(anyhow!("USB write interrupted"))),
+                    Err(result) => result,
+                })
+                .collect::<Vec<_>>()
+        });
+        // Some devices allow only one file open. Finish the ones we
+        // already own, then send just the unopened remainder individually.
+        drop(opened);
+        let done = results.len();
+        results.extend(designs[done..].iter().map(serial));
+        results
     }
-    Ok(Written { files: written })
 }
 
 /// Drives for tests and the studio's development builds: folders that
@@ -557,6 +667,40 @@ mod tests {
         assert_eq!(w.files[0], drive.join("Badge-4.exp"));
         assert!(send(&drive.join("gone"), "Badge", &files).is_err());
         let _ = std::fs::remove_dir_all(&drive);
+    }
+
+    #[test]
+    fn only_identified_multi_design_drives_get_grouped_writes() {
+        let dir = scratch("groups");
+        let mut drive = Drive {
+            device: "Brother USB".into(),
+            name: "PR670E".into(),
+            path: dir.clone(),
+            free: None,
+        };
+        assert_eq!(drive.batch_size(), 1);
+        drive.device = "Brother PR670EX".into();
+        assert_eq!(drive.batch_size(), 1);
+        drive.device = "Brother PR-670E Media".into();
+        assert!(drive.batch_size() >= 2);
+        let designs = vec![
+            ("A B".to_owned(), vec![("pes", vec![1])]),
+            ("A-B".to_owned(), vec![("pes", vec![2])]),
+        ];
+        std::fs::write(dir.join("A-B.pes"), [0]).unwrap();
+        let stop = crate::machine::SendStop::default();
+        stop.request();
+        assert!(drive.send_group(&designs, &stop).iter().all(Result::is_err));
+        assert!(!dir.join("A-B-2.pes").exists());
+        let written = drive.send_group(&designs, &crate::machine::SendStop::default());
+        assert_eq!(written.len(), 2);
+        for (i, w) in written.iter().enumerate() {
+            let file = dir.join(format!("A-B-{}.pes", i + 2));
+            assert_eq!(w.as_ref().unwrap().files[0], file);
+            assert_eq!(std::fs::read(file).unwrap(), [i as u8 + 1]);
+        }
+        assert_eq!(std::fs::read(dir.join("A-B.pes")).unwrap(), [0]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

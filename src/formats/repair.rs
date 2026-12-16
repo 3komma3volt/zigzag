@@ -645,6 +645,7 @@ mod tests {
                 StitchBlock { color: [20, 20, 120], runs: vec![line(100.0, 0.0, 20)], trims: vec![false], ..Default::default() },
             ],
             notes: Vec::new(),
+            incomplete: false,
             opened: false,
         }
     }
@@ -829,6 +830,7 @@ mod tests {
                 ..Default::default()
             }],
             notes: Vec::new(),
+            incomplete: false,
             opened: false,
         };
         let checked = check_file(file, "pes");

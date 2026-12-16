@@ -12,6 +12,13 @@ use anyhow::{Result, anyhow};
 use crate::geom::{FillRule, P};
 use vectorcraft_trace::{Method, Mode, Palette, Raster, TraceError, TraceParams, TraceResult};
 
+mod image;
+mod sketch;
+mod mask;
+pub use sketch::{LineFinder, LineMethod, SketchCache, sketch};
+pub use mask::{MaskOptions, clean_mask};
+pub use image::{ImageEdits, LineDrawing, trace_lines};
+
 /// File extensions that open as traced images.
 pub const IMAGE_FORMATS: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff"];
 
@@ -23,6 +30,7 @@ pub fn is_image(ext: &str) -> bool {
 
 /// How to trace an image for embroidery.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "gui-gl", derive(serde::Serialize, serde::Deserialize))]
 pub struct TraceOptions {
     /// How many thread colours, 2–10; 0 finds them.
     pub colors: u32,
@@ -66,7 +74,7 @@ impl Default for TraceOptions {
             lines: false,
             line_width_mm: 1.5,
             detail: 60.0,
-            speckle_mm: 1.0,
+            speckle_mm: 0.5,
             width_mm: 80.0,
             threads: Vec::new(),
             palette: Vec::new(),
@@ -94,6 +102,10 @@ impl Image {
     /// The image as RGBA bytes (for showing it).
     pub fn rgba(&self) -> &[u8] {
         &self.raster.rgba
+    }
+    /// Whether the tracer would treat white as the background.
+    pub fn has_white_background(&self) -> bool {
+        white_background(&self.raster)
     }
     /// How wide it's made when nobody says, mm: as big as fits 80% of the
     /// hoop both ways, to the half millimeter.
@@ -164,6 +176,27 @@ const AUTO_THREADS: u32 = 8;
 /// The most colours (white aside) that Flat Logo traces a picture in: a
 /// logo's handful. A picture it finds more in is shaded art, posterized.
 const FLAT_MOST: usize = 6;
+
+// The background is white when most of the picture's edge is (of
+// its pixels that aren't see-through): then white is left out
+// everywhere (the cloth shows through, inside letters too). On a
+// picture with a background of another colour (or none), white areas
+// (eyes, highlights, white lettering) are sewn in white.
+fn white_background(r: &Raster) -> bool {
+    let (rw, rh) = (r.width, r.height);
+    let edge = (0..rw)
+        .flat_map(|x| [(x, 0), (x, rh.saturating_sub(1))])
+        .chain((0..rh).flat_map(|y| [(0, y), (rw.saturating_sub(1), y)]));
+    let (mut white, mut seen) = (0usize, 0usize);
+    for (x, y) in edge {
+        let px = r.pixel(x, y);
+        if px[3] >= 128 {
+            seen += 1;
+            white += usize::from(is_white([px[0], px[1], px[2]]));
+        }
+    }
+    seen > 0 && white * 2 >= seen
+}
 
 /// White as the tracer's own Ignore White has it: every channel 245 or
 /// more (a light grey, a face's, say, isn't).
@@ -272,6 +305,14 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         (posterized()?, "posterized")
     } else {
         match vectorcraft_trace::trace_within(r, &logo_params, MAX_ANCHORS) {
+            // Flat Logo needs at least one non-white palette entry.
+            // Preserve white-only artwork when keeping the background,
+            // including on a retry after removal produced no shapes.
+            Ok(t) if !o.remove_background && t.paths.is_empty() && t.palette.is_empty()
+                && r.rgba.chunks_exact(4).any(|p| p[3] >= 128 && is_white([p[0], p[1], p[2]])) =>
+            {
+                (posterized()?, "posterized")
+            }
             // (More colours than a logo has, besides white: shaded art,
             // whose shades Flat Logo takes for the blend along an edge
             // and splits between the colours either side, raggedly.)
@@ -297,6 +338,7 @@ pub fn trace(img: &Image, o: &TraceOptions) -> Result<Traced> {
         o.sewing_order,
         o.speckle_mm.max(0.0),
         method,
+        None,
     ))
 }
 
@@ -532,7 +574,7 @@ fn fill_angle(rings: &[crate::geom::Polyline], near: &[i32]) -> i32 {
             len: 30.0,
             inset: 0.0,
             pull: 0.0,
-            stagger: 4,
+            texture: Default::default(),
             bottom_up: false,
             min_stitch: 1.0,
             origin: P::default(),
@@ -998,6 +1040,7 @@ fn to_svg(
     sewing_order: bool,
     speckle_mm: f64,
     method: &'static str,
+    drawing: Option<LineDrawing>,
 ) -> Traced {
     use std::collections::HashMap;
     use std::fmt::Write as _;
@@ -1006,26 +1049,7 @@ fn to_svg(
     let units = mm * 10.0;
     let mut color_cache: HashMap<[u8; 3], [u8; 3]> = HashMap::new();
     let mut pieces: Vec<Piece> = Vec::with_capacity(t.paths.len());
-    // The background is white when most of the picture's edge is (of
-    // its pixels that aren't see-through): then white is left out
-    // everywhere (the cloth shows through, inside letters too). On a
-    // picture with a background of another colour (or none), white areas
-    // (eyes, highlights, white lettering) are sewn in white.
-    let white_ground = remove_white && {
-        let (rw, rh) = (r.width, r.height);
-        let edge = (0..rw)
-            .flat_map(|x| [(x, 0), (x, rh.saturating_sub(1))])
-            .chain((0..rh).flat_map(|y| [(0, y), (rw.saturating_sub(1), y)]));
-        let (mut white, mut seen) = (0usize, 0usize);
-        for (x, y) in edge {
-            let px = r.pixel(x, y);
-            if px[3] >= 128 {
-                seen += 1;
-                white += usize::from(is_white([px[0], px[1], px[2]]));
-            }
-        }
-        seen > 0 && white * 2 >= seen
-    };
+    let white_ground = remove_white && white_background(r);
     for (k, p) in t.paths.iter().enumerate() {
         // White parts of lines (inside lettering, say) are background too.
         // (Within 30 levels of white, as the tracer's own Ignore White.)
@@ -1097,10 +1121,14 @@ fn to_svg(
     }
     // Narrower than half a speck, and no bigger than a few specks: maybe
     // the edge between two colours, anti-aliased (`edge_slivers`).
+    // (Half a millimetre at least, however small the specks kept: a blend
+    // that thin is no detail, and can't be sewn on its own. Specks all
+    // kept, at 0, these are too.)
+    let sliver = if speckle_mm > 0.0 { speckle_mm.max(1.0) } else { 0.0 };
     let thin: Vec<usize> = (0..pieces.len())
         .filter(|&i| {
             let p = &pieces[i];
-            p.stroke.is_none() && p.width < 0.5 * speckle_mm && p.area < 3.0 * speckle_mm.max(1.0)
+            p.stroke.is_none() && p.width < 0.5 * sliver && p.area < 3.0 * sliver
         })
         .collect();
     edge_slivers(&mut pieces, &thin, units);
@@ -1127,7 +1155,19 @@ fn to_svg(
             Some((sw, square)) => {
                 lines += 1;
                 let cap = if square { "square" } else { "round" };
-                let _ = write!(svg, "  <path id=\"trace_line_{k}\" d=\"");
+                let _ = write!(svg, "  <path id=\"trace_line_{k}");
+                let sw = match drawing {
+                    Some(LineDrawing { satin_mm: Some(width), .. }) => {
+                        let _ = write!(svg, "_satin_w={width:.2}");
+                        width / mm
+                    }
+                    Some(_) => {
+                        svg.push_str("_run");
+                        0.4 / mm
+                    }
+                    None => sw,
+                };
+                svg.push_str("\" d=\"");
                 write_svg_d(&mut svg, &p.path);
                 let _ = writeln!(
                     svg,

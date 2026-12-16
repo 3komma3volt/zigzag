@@ -48,7 +48,8 @@ impl Studio {
         let i = self.ws.selected_satin_guides(&self.ed)?;
         let slice = self.ws.active_satin_guide_tool(&self.ed, i)?;
         // (The ones shown, its own or not yet.)
-        let shown = self.ws.suggested_satin_guides(&self.ed, i);
+        let shown = self.ws.division_preview(&self.ed, i)
+            .or_else(|| self.ws.suggested_satin_guides(&self.ed, i));
         let [directions, divisions] = shown
             .as_deref()
             .or(self.ed.doc.shapes[i].satin_guides.as_ref())
@@ -394,9 +395,18 @@ mod tests {
         drag(&mut h, P::new(-20.0, -10.0), P::new(-20.0, 10.0));
         assert!(h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap().slice_lines.is_empty());
         assert!(h.state().ws.status.contains("goes through the shape"), "{}", h.state().ws.status);
-        // Across: the other half has no direction yet.
+        // Across: the other half borrows its current stitch direction.
         drag(&mut h, P::new(-20.0, 0.0), P::new(20.0, 0.0));
         let why = |h: &Harness<'_, Studio>| h.state().ws.satin_guides_unused(&h.state().ed).map(str::to_string);
+        assert_eq!(why(&h), None);
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.angle_lines.len(), 2);
+        assert!(g.follows());
+        // Explicitly deleting a direction leaves that region unfinished.
+        let id = g.angle_lines[1].id;
+        let s = h.state_mut();
+        s.ws.change_satin_guides(&mut s.ed, 0, &[(false, id)], GuideAction::Delete);
+        h.run_steps(4);
         assert!(why(&h).is_some_and(|w| w.contains("add a stitch direction")), "{:?}", why(&h));
         h.state_mut().set_tool(Tool::Direct);
         assert!(why(&h).is_some(), "and with Direct Selection");
@@ -693,6 +703,313 @@ mod tests {
         assert_eq!(h.state().ws.tool, Tool::Angle);
     }
 
+    const TEE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="12mm" height="12mm" viewBox="0 0 120 120"><path id="tee_satin" fill="#123" d="M0 0H120V40H80V120H40V40H0Z"/></svg>"##;
+
+    const U_SHAPE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="12mm" height="12mm" viewBox="0 0 120 120"><path id="u_satin" fill="#123" d="M0 0H30V90H90V0H120V120H0Z"/></svg>"##;
+
+    #[test]
+    fn commands_on_a_suggested_join_edit_only_the_guides_and_undo_once() {
+        for tool in [Tool::Angle, Tool::Direct, Tool::Select] {
+            for action in [Action::Delete, Action::ReversePath, Action::Duplicate] {
+                let mut h = shape(TEE);
+                if tool == Tool::Angle {
+                    h.state_mut().activate_satin_editor(true);
+                } else {
+                    h.state_mut().set_tool(tool);
+                }
+                h.run_steps(4);
+                let s = h.state();
+                let before = s.ed.doc.to_svg().unwrap();
+                let auto = s.ws.division_preview(&s.ed, 0).unwrap();
+                let first = &auto.slice_lines[0];
+                let [a, b] = auto.line(first).unwrap();
+                let mid = a.lerp(b, 0.5);
+                drag(&mut h, mid, mid);
+                let s = h.state_mut();
+                assert_eq!(s.ws.picked_satin_guides(&s.ed, 0), [(true, first.id)]);
+                assert!(s.ed.doc.shapes[0].satin_guides.is_none());
+                assert!(s.run_satin_guide_action(action));
+                h.run_steps(4);
+                let s = h.state();
+                assert_eq!(s.ed.doc.shapes.len(), 1);
+                assert_eq!(s.ed.undo.len(), 1, "{tool:?} {action:?}: {}", s.ws.status);
+                let svg = s.ed.doc.to_svg().unwrap();
+                let reopened = zigzag::document::Document::from_svg(&svg, "tee", None).unwrap();
+                let g = reopened.shapes[0].satin_guides.as_ref().unwrap();
+                match action {
+                    Action::Delete => {
+                        assert!(g.slice_lines.is_empty() && g.hide_joins);
+                        assert!(s.ws.division_preview(&s.ed, 0).is_none());
+                    }
+                    Action::ReversePath => {
+                        let [u, v] = g.line(&g.slice_lines[0]).unwrap();
+                        assert!(u.dist(b) < 0.01 && v.dist(a) < 0.01);
+                    }
+                    Action::Duplicate => {
+                        assert_eq!(g.slice_lines.len(), 2);
+                        assert!(g.follows(), "{:?}", g.rails());
+                    }
+                    _ => unreachable!(),
+                }
+                assert!(h.state_mut().apply_history(crate::app::History::Undo));
+                h.run_steps(4);
+                assert_eq!(h.state().ed.doc.to_svg().unwrap(), before);
+            }
+        }
+    }
+
+    #[test]
+    fn reset_restores_dismissed_joins_after_reopening() {
+        let mut h = shape(TEE);
+        h.state_mut().activate_satin_editor(true);
+        h.run_steps(4);
+        let mid = P::new(0.0, -20.0);
+        drag(&mut h, mid, mid);
+        h.key_press(Key::Delete);
+        h.run_steps(4);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let mut reopened = shape(&svg);
+        let s = reopened.state();
+        assert!(s.ws.division_preview(&s.ed, 0).is_none());
+        reopened.get_by_label("Reset").click();
+        reopened.run_steps(4);
+        let s = reopened.state();
+        assert!(s.ed.doc.shapes[0].satin_guides.is_none());
+        assert_eq!(s.ws.division_preview(&s.ed, 0).unwrap().slice_lines.len(), 1);
+    }
+
+    #[test]
+    fn deleting_one_suggested_join_keeps_the_other() {
+        let mut h = shape(U_SHAPE);
+        h.state_mut().activate_satin_editor(true);
+        h.run_steps(3);
+        let s = h.state();
+        let auto = s.ws.division_preview(&s.ed, 0).unwrap();
+        let [a, b] = auto.line(&auto.slice_lines[0]).unwrap();
+        let mid = a.lerp(b, 0.5);
+        drag(&mut h, mid, mid);
+        h.key_press(Key::Delete);
+        h.run_steps(4);
+        let s = h.state();
+        let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.slice_lines.len(), 1);
+        assert_eq!(g.slice_lines[0].id, auto.slice_lines[1].id);
+        assert_eq!(s.ed.undo.len(), 1);
+    }
+
+    #[test]
+    fn duplicating_a_division_supplies_a_direction_in_the_new_region() {
+        let mut h = studio();
+        choose_editor(&mut h, true);
+        drag(&mut h, P::new(-20.0, 0.0), P::new(20.0, 0.0));
+        let before = h.state().ed.doc.to_svg().unwrap();
+        h.state_mut().run_action(Action::Duplicate);
+        h.run_steps(4);
+        let s = h.state();
+        let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.slice_lines.len(), 2, "{}", s.ws.status);
+        assert_eq!(g.rails().unwrap().len(), 3);
+        assert_eq!(g.angle_lines.len(), 3);
+        assert!(s.ws.satin_guides_unused(&s.ed).is_none());
+        assert!(h.state_mut().apply_history(crate::app::History::Undo));
+        h.run_steps(4);
+        assert_eq!(h.state().ed.doc.to_svg().unwrap(), before);
+    }
+
+    #[test]
+    fn touch_can_reach_the_outline_point_under_a_division() {
+        let mut h = shape(TEE);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(4);
+        let s = h.state_mut();
+        let rect = s.ws.canvas_rect;
+        let px = 10.0 / s.ws.view.scale as f64;
+        let mut input = zigzag::editor::input::CanvasInput::idle(rect);
+        let mut targets_join = |touch, p| {
+            let mut window = s.ws.window();
+            window.touch = touch;
+            s.ws.set_window(window);
+            input.hover = Some(s.ws.view.to_screen(rect, p));
+            s.ws.satin_guide_direct(&mut s.ed, &input, rect, 12.0 * px)
+        };
+        let shared = P::new(-20.0, -20.0);
+        assert!(targets_join(false, shared));
+        assert!(!targets_join(true, shared));
+        assert!(targets_join(true, P::new(0.0, -20.0)));
+        let near = shared + P::new(0.0, 15.0 * px);
+        assert!(!targets_join(false, near));
+        assert!(targets_join(true, near));
+    }
+
+    #[test]
+    fn both_arrows_drag_joins_without_moving_the_outline() {
+        for tool in [Tool::Select, Tool::Direct] {
+            let mut h = shape(TEE);
+            h.state_mut().set_tool(tool);
+            h.run_steps(3);
+            let outline = h.state().ed.doc.edit_path(0).unwrap();
+            let a = P::new(-20.0, -20.0);
+            let b = P::new(-20.0, -10.0);
+            drag(&mut h, a, b);
+            let s = h.state();
+            let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+            assert_eq!(g.slice_lines.len(), 1);
+            assert!(g.line(&g.slice_lines[0]).unwrap().iter().any(|p| p.dist(b) < 0.1));
+            assert_eq!(s.ed.doc.edit_path(0).unwrap(), outline);
+            assert!(s.ws.view_tools.stitch_edit.is_none());
+            if tool == Tool::Direct {
+                assert_eq!(s.ws.tool, Tool::Direct);
+            }
+            drag(&mut h, P::new(0.0, -15.0), P::new(0.0, -5.0));
+            let s = h.state();
+            let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+            assert!(g.line(&g.slice_lines[0]).unwrap().iter().any(|p| p.dist(P::new(-20.0, 0.0)) < 0.1));
+            assert_eq!(s.ed.doc.edit_path(0).unwrap(), outline);
+            h.key_press(Key::Delete);
+            h.run_steps(3);
+            assert!(h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap().slice_lines.is_empty());
+        }
+    }
+
+    #[test]
+    fn option_drag_reaches_the_outline_anchor_under_a_join() {
+        let mut h = shape(TEE);
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(3);
+        let s = h.state();
+        let from = s.ws.view.to_screen(s.ws.canvas_rect, P::new(-20.0, -20.0));
+        let to = s.ws.view.to_screen(s.ws.canvas_rect, P::new(-30.0, -10.0));
+        let outline = s.ed.doc.edit_path(0).unwrap();
+        h.hover_at(from);
+        h.run_steps(1);
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::ALT));
+        h.drag_at(from);
+        h.run_steps(1);
+        h.hover_at(to);
+        h.run_steps(1);
+        h.drop_at(to);
+        h.run_steps(3);
+        let s = h.state();
+        assert_ne!(s.ed.doc.edit_path(0).unwrap(), outline);
+        assert!(s.ed.doc.shapes[0].satin_guides.is_none());
+        assert_eq!(s.ws.tool, Tool::Direct);
+    }
+
+    #[test]
+    fn stitch_editor_can_return_to_the_automatic_joins() {
+        let mut h = shape(TEE);
+        h.state_mut().enter_stitch_edit();
+        h.run_steps(4);
+        let s = h.state();
+        assert!(s.ws.view_tools.stitch_edit.is_some());
+        assert!(s.ws.division_preview(&s.ed, 0).is_none());
+        h.get_by_label("Virtual Divisions").click();
+        h.run_steps(4);
+        h.get_by_label("Virtual Divisions (1)");
+        let s = h.state();
+        assert_eq!(s.ws.active_satin_guide_tool(&s.ed, 0), Some(true));
+        assert!(s.ws.view_tools.stitch_edit.is_none());
+        assert!(s.ed.undo.is_empty());
+    }
+
+    #[test]
+    fn moving_a_purple_join_is_one_undoable_division_edit() {
+        let mut h = shape(TEE);
+        let before = h.state().ed.doc.to_svg().unwrap();
+        let points = |s: &Studio| s.ed.design.blocks.iter().flat_map(|b| &b.runs)
+            .flat_map(|r| r.pts.iter().copied()).collect::<Vec<_>>();
+        let was = points(h.state());
+        h.key_press(Key::G);
+        h.run_steps(3);
+        choose_editor(&mut h, true);
+        let s = h.state();
+        let automatic = s.ws.division_preview(&s.ed, 0).unwrap();
+        assert_eq!(automatic.slice_lines.len(), 1);
+        let [a, b] = automatic.line(&automatic.slice_lines[0]).unwrap();
+        let mid = a.lerp(b, 0.5);
+        drag(&mut h, mid, mid);
+        assert_eq!(before, h.state().ed.doc.to_svg().unwrap());
+        assert!(h.state().ed.undo.is_empty());
+        assert_eq!(points(h.state()), was);
+        let to = a + P::new(0.0, 10.0);
+        drag(&mut h, a, to);
+        let s = h.state();
+        let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(s.ed.undo.len(), 1);
+        assert_eq!(g.slice_lines.len(), 1);
+        assert!(g.line(&g.slice_lines[0]).unwrap()[0].dist(to) < 0.1);
+        assert!(g.follows(), "{:?}", g.rails());
+        assert_ne!(points(s), was);
+        let svg = s.ed.doc.to_svg().unwrap();
+        let reopened = zigzag::document::Document::from_svg(&svg, "tee", None).unwrap();
+        assert!(reopened.shapes[0].satin_guides.as_ref().unwrap().follows());
+        h.state_mut().apply_history(crate::app::History::Undo);
+        h.run_steps(4);
+        assert_eq!(before, h.state().ed.doc.to_svg().unwrap());
+        assert_eq!(points(h.state()), was);
+        drag(&mut h, mid, mid + P::new(0.0, 10.0));
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert!(g.line(&g.slice_lines[0]).unwrap().iter().all(|p| (p.y + 10.0).abs() < 0.1));
+        assert!(g.follows(), "{:?}", g.rails());
+        h.key_press(Key::Delete);
+        h.run_steps(3);
+        assert!(h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap().slice_lines.is_empty());
+        assert!(h.state().ws.division_preview(&h.state().ed, 0).is_some());
+        h.get_by_label("Reset").click();
+        h.run_steps(4);
+        assert!(h.state().ed.doc.shapes[0].satin_guides.is_none());
+    }
+
+    #[test]
+    fn moving_one_join_preserves_the_other_side_of_a_u() {
+        let mut h = shape(U_SHAPE);
+        h.state_mut().activate_satin_editor(true);
+        h.run_steps(3);
+        let s = h.state();
+        let g = s.ws.division_preview(&s.ed, 0).unwrap();
+        assert_eq!(g.slice_lines.len(), 2);
+        let right = g.slice_lines.iter().find(|l| g.line(l).unwrap()[0].x > 0.0).unwrap();
+        drag(&mut h, P::new(-30.0, 60.0), P::new(-40.0, 60.0));
+        let s = h.state();
+        let now = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        let other = now.slice_lines.iter().find(|l| l.id == right.id).unwrap();
+        let points = now.line(other).unwrap();
+        // SVG stores the segment parameters rounded to nine decimals.
+        for (a, b) in points.into_iter().zip(g.line(right).unwrap()) {
+            assert!(a.dist(b) < 0.001, "{a:?} moved to {b:?}");
+        }
+        assert!(now.slice_lines.iter().filter_map(|l| now.line(l))
+            .flatten().any(|q| q.dist(P::new(-40.0, 60.0)) < 0.1));
+        assert_eq!(now.rails().unwrap().len(), 3);
+        h.get_by_label("Clear All").click();
+        h.run_steps(4);
+        assert!(h.state().ed.doc.shapes[0].satin_guides.is_none());
+    }
+
+    #[test]
+    fn double_click_adds_a_division_across_the_stitches() {
+        let mut h = studio_at(1.0 / 60.0);
+        choose_editor(&mut h, true);
+        h.run_steps(24);
+        let s = h.state();
+        let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new(0.0, 0.0));
+        h.hover_at(at);
+        h.run_steps(1);
+        for _ in 0..2 {
+            h.drag_at(at);
+            h.run_steps(1);
+            h.drop_at(at);
+            h.run_steps(1);
+        }
+        h.run_steps(4);
+        let s = h.state();
+        let g = s.ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.slice_lines.len(), 1);
+        assert_eq!(g.angle_lines.len(), 2);
+        assert!(g.follows());
+        assert_eq!(s.ed.undo.len(), 1);
+    }
+
     #[test]
     fn satin_guides_canvas_virtual_regions_preserve_authorial_outline() {
         let mut h = studio();
@@ -708,17 +1025,13 @@ mod tests {
                 .len(),
             1
         );
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.angle_lines.len(), 2);
+        assert!(g.follows(), "{:?}", g.rails());
         choose_editor(&mut h, false);
         drag(&mut h, P::new(-20.0, -25.0), P::new(20.0, -25.0));
         assert!(h.state().ed.design.stitch_count() > 0);
-        assert!(
-            h.state()
-                .ed
-                .design
-                .notes
-                .iter()
-                .any(|(_, note)| { note.starts_with(zigzag::checks::SAID_SATIN_GUIDES) })
-        );
+        assert_eq!(h.state().ws.satin_guides_unused(&h.state().ed), None);
         drag(&mut h, P::new(-20.0, 25.0), P::new(20.0, 25.0));
         assert!(h.state().ed.design.stitch_count() > 0);
         assert_eq!(h.state().ed.doc.shapes.len(), 1);
@@ -726,14 +1039,8 @@ mod tests {
         choose_editor(&mut h, true);
         drag(&mut h, P::new(-20.0, 0.0), P::new(-20.0, 10.0));
         assert_eq!(path, h.state().ed.doc.edit_path(0).unwrap());
-        assert!(
-            h.state().ed.doc.shapes[0]
-                .satin_guides
-                .as_ref()
-                .unwrap()
-                .rails()
-                .is_ok()
-        );
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert!(g.follows(), "{:?}", g.rails());
     }
     #[test]
     fn satin_guides_escape_discards_the_drag() {
@@ -889,10 +1196,7 @@ mod tests {
         }
         h.run_steps(3);
         for slice in [false, true] {
-            assert_eq!(
-                h.state().ws.satin_guides_visible(&h.state().ed, 0, slice),
-                !slice
-            );
+            assert!(h.state().ws.satin_guides_visible(&h.state().ed, 0, slice));
         }
         for slice in [false, true] {
             h.state_mut().ws.satin_guides.slice = slice;
@@ -907,7 +1211,7 @@ mod tests {
         s.structural(|d| d.set_satin_guides(0, g)).unwrap();
         s.set_tool(Tool::Select);
         s.plan_now();
-        assert!(!s.ws.satin_guides_visible(&s.ed, 0, true));
+        assert!(s.ws.satin_guides_visible(&s.ed, 0, true));
     }
 
     #[test]
@@ -1104,6 +1408,45 @@ mod tests {
         assert!(h.query_by_label_contains("Stitch Direction (").is_none());
     }
 
+    fn click_guide(h: &mut Harness<'_, Studio>, y: f64, modifiers: egui::Modifiers) {
+        let s = h.state();
+        let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new(0.0, y));
+        h.hover_at(at);
+        h.event(egui::Event::ModifiersChanged(modifiers));
+        for pressed in [true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers,
+            });
+            h.run_steps(1);
+        }
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        h.run_steps(2);
+    }
+
+    #[test]
+    fn shift_click_in_direct_selection_keeps_the_highlight_and_command_in_sync() {
+        let mut h = studio();
+        choose_editor(&mut h, true);
+        drag(&mut h, P::new(-20.0, 0.0), P::new(20.0, 0.0));
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(4);
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        let [a, b] = g.line(&g.angle_lines[0]).unwrap();
+        let y = a.lerp(b, 0.5).y;
+        let angle = (false, g.angle_lines[0].id);
+        let division = (true, g.slice_lines[0].id);
+        click_guide(&mut h, y, egui::Modifiers::NONE);
+        for (at, expected) in [(0.0, division), (y, angle)] {
+            click_guide(&mut h, at, egui::Modifiers::SHIFT);
+            let s = h.state();
+            assert_eq!(s.ws.satin_guides.selected_for(&s.ed.doc.shapes[0]), [expected]);
+            assert_eq!(s.ws.picked_satin_guides(&s.ed, 0), [expected]);
+        }
+    }
+
     #[test]
     fn satin_guides_shift_click_and_shortcuts_apply_only_to_the_active_mode() {
         let mut h = studio();
@@ -1120,38 +1463,21 @@ mod tests {
             ids
         };
         h.run_steps(3);
-        let click = |h: &mut Harness<'_, Studio>, y, modifiers| {
-            let s = h.state();
-            let at = s.ws.view.to_screen(s.ws.canvas_rect, P::new(0.0, y));
-            h.hover_at(at);
-            h.event(egui::Event::ModifiersChanged(modifiers));
-            for pressed in [true, false] {
-                h.event(egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers,
-                });
-                h.run_steps(1);
-            }
-            h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
-            h.run_steps(2);
-        };
         let selection = |s: &Studio| s.ws.satin_guides.selected_for(&s.ed.doc.shapes[0]);
-        click(&mut h, -34.0, egui::Modifiers::NONE);
-        click(&mut h, -12.0, egui::Modifiers::SHIFT);
+        click_guide(&mut h, -34.0, egui::Modifiers::NONE);
+        click_guide(&mut h, -12.0, egui::Modifiers::SHIFT);
         assert_eq!(selection(h.state()), [ids[0]]);
-        click(&mut h, 34.0, egui::Modifiers::SHIFT);
+        click_guide(&mut h, 34.0, egui::Modifiers::SHIFT);
         assert_eq!(selection(h.state()), [ids[0], ids[3]]);
-        click(&mut h, -34.0, egui::Modifiers::SHIFT);
+        click_guide(&mut h, -34.0, egui::Modifiers::SHIFT);
         assert_eq!(selection(h.state()), [ids[3]]);
 
         choose_editor(&mut h, true);
         assert!(selection(h.state()).is_empty());
-        click(&mut h, -34.0, egui::Modifiers::SHIFT);
+        click_guide(&mut h, -34.0, egui::Modifiers::SHIFT);
         assert!(selection(h.state()).is_empty());
-        click(&mut h, -12.0, egui::Modifiers::NONE);
-        click(&mut h, 12.0, egui::Modifiers::SHIFT);
+        click_guide(&mut h, -12.0, egui::Modifiers::NONE);
+        click_guide(&mut h, 12.0, egui::Modifiers::SHIFT);
         assert_eq!(selection(h.state()), ids[1..3]);
 
         let shortcuts = &mut h.state_mut().prefs.shortcuts;
@@ -1179,8 +1505,14 @@ mod tests {
 
         h.key_press_modifiers(mods, Key::J);
         h.run_steps(3);
-        h.get_by_label("Stitch Direction (2)");
+        h.get_by_label("Stitch Direction (5)");
         h.get_by_label("Virtual Divisions (4)");
+        // Both new regions and the formerly empty middle need directions.
+        let g = h.state().ed.doc.shapes[0].satin_guides.as_ref().unwrap();
+        assert_eq!(g.rails().unwrap().len(), 5);
+        for &(_, id) in &[ids[0], ids[3]] {
+            assert!(g.angle_lines.iter().any(|l| l.id == id));
+        }
         let duplicates = selection(h.state());
         assert_eq!(duplicates.len(), 2);
         assert!(duplicates.iter().all(|id| id.0 && !ids.contains(id)));
@@ -1194,7 +1526,7 @@ mod tests {
         assert_eq!(h.state().ed.undo.len(), undo + 2);
         h.key_press_modifiers(mods, Key::K);
         h.run_steps(3);
-        h.get_by_label("Stitch Direction (2)");
+        h.get_by_label("Stitch Direction (5)");
         h.get_by_label("Virtual Divisions (2)");
         assert_eq!(h.state().ed.doc.shapes.len(), 1);
         assert!(selection(h.state()).is_empty());

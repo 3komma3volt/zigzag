@@ -1,7 +1,12 @@
-//! Reading machine files (PES, PEC, DST, EXP, JEF, VP3, and Coloreel's CSE:
+//! Reading machine files (PES, PEC, DST, EXP, JEF, VP3, ZHS, and Coloreel's CSE:
 //! see [`super::cse`]) into stitch blocks, and turning them into an editable
 //! SVG of manual-stitch paths.
 //! Decoding follows pyembroidery (MIT License, Copyright (c) 2018 Tatarize).
+
+mod inf;
+mod zhs;
+
+pub use inf::exp_companion;
 
 use super::jef_data::JEF_PALETTE;
 use super::pec_data::PEC_PALETTE;
@@ -17,11 +22,10 @@ pub struct StitchBlock {
     /// For each run: whether the thread was cut before it (the file said
     /// trim, or, as DST and JEF say it, three or more jumps in a row).
     pub trims: Vec<bool>,
-    /// Whether the file gave this color (DST and EXP give none: theirs are
-    /// stand-ins).
+    /// Whether the file or its companion gave this color.
     pub given: bool,
     /// The thread as the file names it, where it does (PES from version 5,
-    /// VP3).
+    /// VP3, ZHS, EXP with an INF).
     pub thread: Option<FileThread>,
 }
 
@@ -142,6 +146,9 @@ pub struct StitchFile {
     /// What's wrong with the file itself, in plain words (cut short, codes
     /// it doesn't know, a header that disagrees with the stitches).
     pub notes: Vec<String>,
+    /// Stitches are missing, or may be: the file was cut short, or has a
+    /// code that isn't known. (Its other notes leave the stitches whole.)
+    pub incomplete: bool,
     /// Read from a machine file (not made here): its objects keep the
     /// threads it gave them ([`THREAD_ATTR`]).
     pub opened: bool,
@@ -162,10 +169,10 @@ struct Builder {
     /// The file's end mark was read.
     ended: bool,
     notes: Vec<String>,
+    /// See [`StitchFile::incomplete`].
+    incomplete: bool,
     /// Each block's thread as the file names it, by block.
     threads: Vec<Option<FileThread>>,
-    /// Blocks whose color is a stand-in although one was passed, by block.
-    stand_ins: Vec<bool>,
 }
 
 impl Builder {
@@ -178,8 +185,8 @@ impl Builder {
             jumps: 0,
             ended: false,
             notes: Vec::new(),
+            incomplete: false,
             threads: Vec::new(),
-            stand_ins: Vec::new(),
         }
     }
     fn stitch(&mut self, dx: f64, dy: f64) {
@@ -225,18 +232,27 @@ impl Builder {
             self.notes.push(what);
         }
     }
-    /// The blocks, and the notes (with one for a missing end mark, unless
+    /// A note that stitches are missing.
+    fn cut_short(&mut self, what: impl Into<String>) {
+        self.incomplete = true;
+        self.note(what);
+    }
+    /// The blocks, the notes and whether it's incomplete (with a note for a missing end mark, unless
     /// `needs_end` is false: a format without one).
-    fn finish(mut self, colors: &[[u8; 3]], needs_end: bool) -> (Vec<StitchBlock>, Vec<String>) {
+    fn finish(
+        mut self,
+        colors: impl IntoIterator<Item = Option<[u8; 3]>>,
+        needs_end: bool,
+    ) -> (Vec<StitchBlock>, Vec<String>, bool) {
         if needs_end && !self.ended {
-            self.note("It ends without the mark that closes a design: the file may have been cut short, so the end of the design may be missing.");
+            self.cut_short("It ends without the mark that closes a design: the file may have been cut short, so the end of the design may be missing.");
         }
+        let mut colors = colors.into_iter();
         for (i, b) in self.blocks.iter_mut().enumerate() {
-            b.given = i < colors.len() && !self.stand_ins.get(i).copied().unwrap_or(false);
-            b.color = colors
-                .get(i)
-                .copied()
-                .unwrap_or(DEFAULT_COLORS[i % DEFAULT_COLORS.len()]);
+            if let Some(Some(color)) = colors.next() {
+                b.color = color;
+                b.given = true;
+            }
             b.thread = self.threads.get(i).cloned().flatten();
             // Drop the single-point runs left by jumps (a cut before one
             // goes to the run after it).
@@ -256,11 +272,12 @@ impl Builder {
             b.trims = trims;
         }
         self.blocks.retain(|b| !b.runs.is_empty());
-        (self.blocks, self.notes)
+        assign_stand_ins(&mut self.blocks);
+        (self.blocks, self.notes, self.incomplete)
     }
 }
 
-/// Distinct colors for formats that don't store any (DST, EXP).
+/// The first eight stand-ins, as in older designs.
 const DEFAULT_COLORS: [[u8; 3]; 8] = [
     [30, 30, 30],
     [200, 40, 40],
@@ -271,6 +288,28 @@ const DEFAULT_COLORS: [[u8; 3]; 8] = [
     [230, 120, 30],
     [90, 90, 90],
 ];
+
+/// Equal RGBs can be grouped into one pass by the planner. Give every
+/// unknown thread its own color, avoiding any supplied by a partial chart.
+fn assign_stand_ins(blocks: &mut [StitchBlock]) {
+    if blocks.iter().all(|b| b.given) {
+        return;
+    }
+    let given: std::collections::HashSet<_> =
+        blocks.iter().filter(|b| b.given).map(|b| b.color).collect();
+    // An odd step through 24-bit RGB visits every color once. The golden
+    // ratio step spreads consecutive choices across the color space.
+    let more = (1..=0x1000000u32)
+        .map(|i| {
+            let [_, r, g, b] = i.wrapping_mul(0x9e3779).to_be_bytes();
+            [r, g, b]
+        })
+        .filter(|c| !DEFAULT_COLORS.contains(c));
+    let mut colors = DEFAULT_COLORS.into_iter().chain(more).filter(|c| !given.contains(c));
+    for block in blocks.iter_mut().filter(|b| !b.given) {
+        block.color = colors.next().unwrap_or_default();
+    }
+}
 
 fn signed7(b: u8) -> i32 {
     if b > 63 { b as i32 - 128 } else { b as i32 }
@@ -520,11 +559,12 @@ fn read_pec_with(
         ));
     }
     bld.threads = threads.into_iter().map(|t| t.1).collect();
-    let (blocks, notes) = bld.finish(&palette, true);
+    let (blocks, notes, incomplete) = bld.finish(palette.into_iter().map(Some), true);
     Ok(StitchFile {
         name,
         blocks,
         notes,
+        incomplete,
         opened: false,
     })
 }
@@ -625,32 +665,31 @@ pub(super) fn read_dst_colored(
     }
     // A color given from outside, else the header's for that thread, else
     // a stand-in.
-    let colors: Vec<Option<[u8; 3]>> = given
-        .iter()
-        .zip(&thread_of)
-        .map(|(c, &t)| c.or_else(|| colors.get(t).copied()))
-        .collect();
-    bld.stand_ins = colors.iter().map(Option::is_none).collect();
-    let colors: Vec<[u8; 3]> = colors
-        .iter()
-        .zip(&thread_of)
-        .map(|(c, &t)| c.unwrap_or(DEFAULT_COLORS[t % DEFAULT_COLORS.len()]))
-        .collect();
-    let (blocks, notes) = bld.finish(&colors, true);
+    let colors = given
+        .into_iter()
+        .zip(thread_of)
+        .map(|(c, t)| c.or_else(|| colors.get(t).copied()));
+    let (blocks, notes, incomplete) = bld.finish(colors, true);
     Ok(StitchFile {
         name,
         blocks,
         notes,
+        incomplete,
         opened: false,
     })
 }
 
 /// EXP and JEF share the stitch encoding; `jump_code` differs (EXP 0x04, JEF 0x02).
-fn read_exp_like(d: &[u8], jump_code: u8, colors: &[[u8; 3]]) -> (Vec<StitchBlock>, Vec<String>) {
+fn read_exp_like(d: &[u8], jump_code: u8, colors: &[[u8; 3]]) -> (Vec<StitchBlock>, Vec<String>, bool) {
     let s8 = |b: u8| b as i8 as f64;
     let mut bld = Builder::new();
     let mut i = 0;
-    while i + 1 < d.len() {
+    const PARTIAL: &str = "It ends in the middle of a stitch record: the file was cut short.";
+    while i < d.len() {
+        if i + 1 >= d.len() {
+            bld.cut_short(PARTIAL);
+            break;
+        }
         let (b0, b1) = (d[i], d[i + 1]);
         i += 2;
         if b0 != 0x80 {
@@ -663,6 +702,7 @@ fn read_exp_like(d: &[u8], jump_code: u8, colors: &[[u8; 3]]) -> (Vec<StitchBloc
             break;
         }
         if i + 1 >= d.len() {
+            bld.cut_short(PARTIAL);
             break;
         }
         let (x, y) = (s8(d[i]), -s8(d[i + 1]));
@@ -680,7 +720,7 @@ fn read_exp_like(d: &[u8], jump_code: u8, colors: &[[u8; 3]]) -> (Vec<StitchBloc
             0x02 => bld.stitch(x, y),
             0x04 => bld.jump(x, y),
             other => {
-                bld.note(format!(
+                bld.cut_short(format!(
                     "It has a code ZigZag doesn't know (0x{other:02X}, {} bytes in): what follows it was left out.",
                     i - 4
                 ));
@@ -689,7 +729,7 @@ fn read_exp_like(d: &[u8], jump_code: u8, colors: &[[u8; 3]]) -> (Vec<StitchBloc
         }
     }
     // (EXP has no end mark: it just ends.)
-    bld.finish(colors, jump_code == 0x02)
+    bld.finish(colors.iter().copied().map(Some), jump_code == 0x02)
 }
 
 fn read_jef(d: &[u8]) -> Result<StitchFile> {
@@ -708,11 +748,12 @@ fn read_jef(d: &[u8]) -> Result<StitchFile> {
         })
         .collect();
     let body = d.get(offset..).unwrap_or_default();
-    let (blocks, notes) = read_exp_like(body, 0x02, &colors);
+    let (blocks, notes, incomplete) = read_exp_like(body, 0x02, &colors);
     Ok(StitchFile {
         name: String::new(),
         blocks,
         notes,
+        incomplete,
         opened: false,
     })
 }
@@ -870,7 +911,7 @@ fn read_vp3(d: &[u8]) -> Result<StitchFile> {
             // Cut short part way: what was read is kept, and it's said
             // (as the other readers say it).
             _ => {
-                bld.note(
+                bld.cut_short(
                     "It ends in the middle of a thread's stitches: the file was cut short, so the end of the design is missing.",
                 );
                 break;
@@ -879,16 +920,28 @@ fn read_vp3(d: &[u8]) -> Result<StitchFile> {
     }
     // (A VP3 has no mark at its end: its blocks say how long they are.)
     bld.threads = threads;
-    let (blocks, notes) = bld.finish(&colors, false);
+    let (blocks, notes, incomplete) = bld.finish(colors.into_iter().map(Some), false);
     Ok(StitchFile {
         name: String::new(),
         blocks,
         notes,
+        incomplete,
         opened: false,
     })
 }
 
-/// Read a machine file by extension.
+/// Read bytes from a local machine file, including its companion thread
+/// chart when present. Callers such as Browse can limit the file read.
+pub fn read_stitch_file_at(data: &[u8], path: &std::path::Path) -> Result<StitchFile> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let mut file = read_stitch_file(data, ext)?;
+    if ext.eq_ignore_ascii_case("exp") {
+        inf::apply(path, &mut file.blocks);
+    }
+    Ok(file)
+}
+
+/// Read a machine file by extension, without consulting the filesystem.
 pub fn read_stitch_file(data: &[u8], ext: &str) -> Result<StitchFile> {
     let mut file = read_any(data, ext)?;
     file.opened = true;
@@ -912,22 +965,24 @@ fn read_any(data: &[u8], ext: &str) -> Result<StitchFile> {
         "pec" => read_pec(data, 8),
         "dst" => read_dst(data),
         "exp" => {
-            let (blocks, notes) = read_exp_like(data, 0x04, &[]);
+            let (blocks, notes, incomplete) = read_exp_like(data, 0x04, &[]);
             Ok(StitchFile {
                 name: String::new(),
                 blocks,
                 notes,
+                incomplete,
                 opened: false,
             })
         }
         "jef" => read_jef(data),
         "vp3" => read_vp3(data),
+        "zhs" => zhs::read(data),
         #[cfg(feature = "cse")]
         "cse" => super::cse::read_cse(data),
         #[cfg(not(feature = "cse"))]
-        "cse" => bail!("this build doesn't read .cse files (PES, PEC, DST, EXP, JEF and VP3 are supported)"),
+        "cse" => bail!("this build doesn't read .cse files (PES, PEC, DST, EXP, JEF, VP3 and ZHS are supported)"),
         other => {
-            bail!("can't read .{other} files (PES, PEC, DST, EXP, JEF, VP3 and CSE are supported)")
+            bail!("can't read .{other} files (PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE are supported)")
         }
     }
 }
@@ -935,16 +990,23 @@ fn read_any(data: &[u8], ext: &str) -> Result<StitchFile> {
 /// An SVG (mm units, origin at the design's center) with one manual-stitch
 /// path per run, so the design can be moved, scaled and recolored as objects.
 pub fn to_svg(f: &StitchFile) -> String {
-    to_svg_in_group(f, None)
+    to_svg_in_group(f, None, false)
 }
 
 /// [`to_svg`], with the color blocks inside one group of this id: a file
 /// placed in another design comes in as one thing, under its own name.
 pub fn to_svg_grouped(f: &StitchFile, group: &str) -> String {
-    to_svg_in_group(f, Some(group))
+    to_svg_in_group(f, Some(group), false)
 }
 
-fn to_svg_in_group(f: &StitchFile, group: Option<&str>) -> String {
+/// Import a machine file into the editor. A chart may call for the same
+/// thread again later, or even a stop followed by that same thread.
+pub fn import_svg(f: &StitchFile, ext: &str, group: Option<&str>) -> String {
+    let preserve_changes = ext.eq_ignore_ascii_case("exp") || ext.eq_ignore_ascii_case("dst");
+    to_svg_in_group(f, group, preserve_changes)
+}
+
+fn to_svg_in_group(f: &StitchFile, group: Option<&str>, preserve_changes: bool) -> String {
     let mut b = crate::geom::Bounds::empty();
     for p in f.blocks.iter().flat_map(|b| b.runs.iter().flatten()) {
         b.add(*p);
@@ -954,10 +1016,16 @@ fn to_svg_in_group(f: &StitchFile, group: Option<&str>) -> String {
     let c = b.center();
     let c = P::new(c.x.round(), c.y.round());
     let (w, h) = ((b.width() / 10.0).max(1.0), (b.height() / 10.0).max(1.0));
+    // A newly opened design can use listed order. A placed design must
+    // respect the host's settings, so pin only the returns to a thread.
+    let mut seen = std::collections::HashSet::new();
+    let repeated = preserve_changes && group.is_none()
+        && f.blocks.iter().any(|b| b.given && !seen.insert(b.color));
+    let settings = if repeated { r#" data-zigzag="group=0""# } else { "" };
     let mut s = String::new();
     let _ = writeln!(
         s,
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w:.2}mm" height="{h:.2}mm" viewBox="{:.2} {:.2} {w:.2} {h:.2}">"#,
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w:.2}mm" height="{h:.2}mm" viewBox="{:.2} {:.2} {w:.2} {h:.2}"{settings}>"#,
         (b.min.x - c.x) / 10.0,
         (b.min.y - c.y) / 10.0
     );
@@ -999,10 +1067,14 @@ fn to_svg_in_group(f: &StitchFile, group: Option<&str>) -> String {
         } else {
             String::new()
         };
+        let pin = preserve_changes && group.is_some() && blk.given && !seen.insert(blk.color);
+        let stop = preserve_changes && f.blocks.get(bi + 1).is_some_and(|b| b.color == blk.color);
         for (ri, run) in blk.runs.iter().enumerate() {
+            let keep = if pin && ri == 0 { "_keep=1" } else { "" };
+            let end = if stop && ri + 1 == blk.runs.len() { "_stop" } else { "" };
             let _ = writeln!(
                 s,
-                r#"    <path id="stitches_{}_{}_manual" d="{}" fill="none" stroke="{col}" stroke-width="0.4"{original}/>"#,
+                r#"    <path id="stitches_{}_{}_manual{keep}{end}" d="{}" fill="none" stroke="{col}" stroke-width="0.4"{original}/>"#,
                 bi + 1,
                 ri + 1,
                 path_d(run, c)
@@ -1029,6 +1101,11 @@ fn path_d(run: &[P], c: P) -> String {
             q.x / 10.0,
             q.y / 10.0
         );
+    }
+    // A move alone disappears on SVG import. A closed zero-length
+    // segment flattens back to exactly one manual needle point.
+    if run.len() == 1 {
+        d.push_str("l0,0Z");
     }
     d.trim_end().to_string()
 }

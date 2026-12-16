@@ -49,6 +49,8 @@ pub struct SatinParams {
     pub underlay: u8,
     /// How far inside the rails the contour and zigzag underlay run, units.
     pub underlay_inset: f64,
+    /// Distance between zigzag underlay peaks, in design units.
+    pub underlay_spacing: f64,
     /// Underlay stitch length, units.
     pub run_len: f64,
     /// Shorten alternate stitches where needle points on a rail crowd together.
@@ -115,7 +117,7 @@ const SHORT_MOST: f64 = 0.5;
 /// says; never more than a quarter of the width.
 pub const UNDERLAY_INSET: f64 = 4.0;
 /// Zigzag underlay peak spacing, units.
-const ZIGZAG_UNDERLAY_SPACING: f64 = 30.0;
+pub const ZIGZAG_UNDERLAY_SPACING: f64 = crate::params::defaults::ZIGZAG_SPACING_MM * 10.0;
 
 pub(crate) struct Arc<'a> {
     pts: &'a [P],
@@ -137,6 +139,25 @@ impl<'a> Arc<'a> {
     fn len(&self) -> f64 {
         *self.cum.last().unwrap_or(&0.0)
     }
+    /// Distance along a ray and along this rail to the nearest hit.
+    /// Reuse the cumulative lengths across all the rays for a column.
+    pub(super) fn ray(&self, from: P, dir: P) -> Option<(f64, f64)> {
+        let mut best: Option<(f64, f64)> = None;
+        for (i, w) in self.pts.windows(2).enumerate() {
+            let e = w[1] - w[0];
+            let den = cross(dir, e);
+            if den.abs() > 1e-12 {
+                let d = w[0] - from;
+                let s = cross(d, e) / den;
+                let t = cross(d, dir) / den;
+                if s > 1e-6 && (0.0..=1.0).contains(&t) && best.is_none_or(|(bs, _)| s < bs) {
+                    best = Some((s, self.cum[i] + t * e.len()));
+                }
+            }
+        }
+        best
+    }
+
     pub(crate) fn at(&self, s: f64) -> P {
         let n = self.pts.len();
         if n == 1 {
@@ -763,7 +784,7 @@ pub fn pointed(r: &Rails, shear: f64, cut: impl Fn(P, P) -> bool) -> Rails {
 /// How far apart along a rail [`square_rungs`] looks for a rung, and how
 /// far either side of a point a rail's direction there is taken over
 /// (units).
-const SQUARE_STEP: f64 = 5.0;
+pub(super) const SQUARE_STEP: f64 = 5.0;
 const SQUARE_TANGENT: f64 = 2.0;
 
 /// Rungs that keep a column's stitches square to it, whatever its shape:
@@ -827,7 +848,7 @@ fn square_rungs_bent(r: &Rails, bent: f64) -> Vec<(f64, f64)> {
             let Some((_, across, mut t)) = [tn.perp(), -tn.perp()]
                 .into_iter()
                 .filter_map(|d| {
-                    super::columns::ray_on_line(p, d, far.pts).map(|(len, t)| (len, d, t))
+                    far.ray(p, d).map(|(len, t)| (len, d, t))
                 })
                 .min_by(|x, y| x.0.total_cmp(&y.0))
             else {
@@ -843,7 +864,7 @@ fn square_rungs_bent(r: &Rails, bent: f64) -> Vec<(f64, f64)> {
                 }
                 let d = along.norm().perp();
                 let d = if d.dot(across) < 0.0 { -d } else { d };
-                match super::columns::ray_on_line(p, d, far.pts) {
+                match far.ray(p, d) {
                     Some((l, at)) => (len, t) = (l, at),
                     None => {
                         len = f64::INFINITY;
@@ -1088,7 +1109,7 @@ fn underlay_and_top(r: &Rails, p: &SatinParams) -> (Polyline, bool, Top) {
     }
     if p.underlay & underlay::ZIGZAG != 0 {
         let mut pass: Polyline = Vec::new();
-        for (i, (a, b)) in pairs(r, ZIGZAG_UNDERLAY_SPACING)
+        for (i, (a, b)) in pairs(r, p.underlay_spacing)
             .into_iter()
             .map(|(a, b)| inset(a, b))
             .enumerate()
@@ -1607,6 +1628,71 @@ pub fn left_is_inside(ring: &[P]) -> bool {
         <= 0.0
 }
 
+/// Cross section of a satin brush. Width is the widest part of the stroke.
+/// The default is the same parallel-sided column as any satin line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum SatinBrush {
+    #[default]
+    Round,
+    Flat,
+    Oval,
+    Tapered,
+}
+
+impl SatinBrush {
+    pub const ALL: [Self; 4] = [Self::Round, Self::Flat, Self::Oval, Self::Tapered];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Round => "round",
+            Self::Flat => "flat",
+            Self::Oval => "oval",
+            Self::Tapered => "tapered",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|b| b.name() == s)
+    }
+
+    /// The way the wide side of the nib lies as it's held, degrees (y down);
+    /// none for a brush that's the same whichever way it's drawn.
+    pub fn axis(self) -> Option<f64> {
+        match self {
+            Self::Round | Self::Tapered => None,
+            Self::Flat => Some(45.0),
+            Self::Oval => Some(90.0),
+        }
+    }
+
+    /// [`Self::width_factor`] of a brush turned by `turn` degrees.
+    pub fn turned_width_factor(self, t: P, along: f64, turn: f64) -> f64 {
+        if turn == 0.0 || self.axis().is_none() {
+            return self.width_factor(t, along);
+        }
+        let (s, c) = turn.to_radians().sin_cos();
+        self.width_factor(P::new(t.x * c + t.y * s, t.y * c - t.x * s), along)
+    }
+
+    /// Unit tangent in design space and distance along the stroke as a fraction.
+    /// Keep thread at the tips so the two sides never collapse into one.
+    pub fn width_factor(self, t: P, along: f64) -> f64 {
+        // Project an elliptical nib across the line. Its axis is fixed, so
+        // drawing the same curve in reverse gives the same widths.
+        let nib = |across: f64, thin: f64| {
+            (thin * thin + (1.0 - thin * thin) * across * across)
+                .sqrt()
+                .min(1.0)
+        };
+        match self {
+            Self::Round => 1.0,
+            Self::Flat => nib((t.x + t.y) * std::f64::consts::FRAC_1_SQRT_2, 0.5),
+            Self::Oval => nib(t.y, 0.68),
+            Self::Tapered => 0.3 + 0.7 * (std::f64::consts::PI * along.clamp(0.0, 1.0)).sin(),
+        }
+    }
+}
+
 /// Rails for a satin of `width` along a single centerline.
 pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
     rails_from_centerline_at(line, closed, width, 0.5)
@@ -1617,6 +1703,19 @@ pub fn rails_from_centerline(line: &[P], closed: bool, width: f64) -> Rails {
 /// line's 1 is inside, whichever way it runs; an open line's is left of
 /// the way it runs (y down: up, for a line drawn left to right).
 pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: f64) -> Rails {
+    brush_rails(line, closed, width, position, SatinBrush::Round, 0.0)
+}
+
+/// Make the two rails from the editable centerline, retaining their
+/// correspondence as the brush widens and narrows.
+pub(crate) fn brush_rails(
+    line: &[P],
+    closed: bool,
+    width: f64,
+    position: f64,
+    brush: SatinBrush,
+    turn: f64,
+) -> Rails {
     let mut base: Polyline = line.to_vec();
     let closed = closed && base.len() > 2;
     if closed {
@@ -1634,12 +1733,13 @@ pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: 
             sync: Vec::new(),
         };
     }
-    let half = width * 0.5;
-    // (How far the column's middle is left of the line; `perp` is right.)
-    let mut left = (position - 0.5) * width;
-    if closed && !left_is_inside(&c) {
-        left = -left;
-    }
+    let length = if brush == SatinBrush::Tapered {
+        polyline_length(&c)
+    } else {
+        0.0
+    };
+    let mut distance = 0.0;
+    let flip = closed && !left_is_inside(&c);
     let tangent = |i: usize| -> P {
         let prev = if i > 0 {
             c[i] - c[i - 1]
@@ -1668,6 +1768,14 @@ pub fn rails_from_centerline_at(line: &[P], closed: bool, width: f64, position: 
     let (mut la, mut lb) = (0.0, 0.0);
     for i in 0..n {
         let t = tangent(i);
+        if length > 0.0 && i > 0 {
+            distance += c[i - 1].dist(c[i]);
+        }
+        let along = if length > 0.0 { distance / length } else { 0.0 };
+        let width = width * brush.turned_width_factor(t, along, turn);
+        let half = width * 0.5;
+        // Move both rails in proportion to the local width.
+        let left = (position - 0.5) * width * if flip { -1.0 } else { 1.0 };
         let seg = if i + 1 < n {
             (c[i + 1] - c[i]).norm()
         } else {
@@ -2405,6 +2513,7 @@ mod tests {
             pull: 0.0,
             underlay,
             underlay_inset: UNDERLAY_INSET,
+            underlay_spacing: ZIGZAG_UNDERLAY_SPACING,
             run_len: 25.0,
             short_stitches: true,
             split: None,
@@ -2413,6 +2522,22 @@ mod tests {
             even: false,
             rows: None,
         }
+    }
+
+    #[test]
+    fn zigzag_spacing_changes_only_the_zigzag() {
+        let rails = Rails {
+            a: vec![P::new(0., 0.), P::new(400., 0.)],
+            b: vec![P::new(0., 60.), P::new(400., 60.)],
+            closed: false,
+            sync: vec![(0., 0.), (400., 400.)],
+        };
+        let count = |pass, spacing| {
+            let p = SatinParams { underlay_spacing: spacing, ..params(pass) };
+            column_marked(&rails, &p, &NO_LAPS).2
+        };
+        assert!(count(underlay::ZIGZAG, 10.) > count(underlay::ZIGZAG, 30.));
+        assert_eq!(count(underlay::CONTOUR, 10.), count(underlay::CONTOUR, 30.));
     }
 
     #[test]
@@ -2530,6 +2655,40 @@ mod tests {
                 P::new(100.0 + r * t.cos(), 100.0 + r * t.sin())
             })
             .collect()
+    }
+
+    #[test]
+    fn brush_width_depends_on_the_direction_or_distance_along_the_line() {
+        let width = |r: &Rails, i: usize| r.a[i].dist(r.b[i]);
+        let start = P::new(0., 0.);
+        let across = [start, P::new(80., 0.)];
+        let stroke = |end: P, brush| brush_rails(&[start, end], false, 20., 0.5, brush, 0.);
+        let wide = stroke(P::new(60., 60.), SatinBrush::Flat);
+        let thin = stroke(P::new(-60., 60.), SatinBrush::Flat);
+        assert!((width(&wide, 0) - 20.).abs() < 1e-6);
+        assert!((width(&thin, 0) - 10.).abs() < 1e-6);
+        let up = stroke(P::new(0., -80.), SatinBrush::Oval);
+        let right = stroke(across[1], SatinBrush::Oval);
+        assert!(width(&up, 0) > width(&right, 0));
+        // Uneven samples still put the widest part at half the length.
+        let r = brush_rails(
+            &[start, P::new(5., 0.), across[1]],
+            false,
+            20.,
+            1.,
+            SatinBrush::Tapered,
+            0.,
+        );
+        assert_eq!(width(&r, 8), 20.);
+        assert!((width(&r, 0) - width(&r, 16)).abs() < 1e-6);
+        assert!(width(&r, 0) > 0. && width(&r, 0) < 10.);
+        assert!(r.a.iter().all(|p| p.y.abs() < 1e-9));
+        for brush in SatinBrush::ALL {
+            let ring = brush_rails(&[start, across[1], P::new(40., 40.)], true, 20., 0.5, brush, 0.);
+            for side in [ring.a, ring.b] {
+                assert!(side[0].dist(*side.last().unwrap()) < 1e-6);
+            }
+        }
     }
 
     #[test]
@@ -3608,6 +3767,7 @@ mod tests {
                             pull: 1.5,
                             underlay: ul,
                             underlay_inset: UNDERLAY_INSET,
+                            underlay_spacing: ZIGZAG_UNDERLAY_SPACING,
                             run_len: 20.0,
                             short_stitches: true,
                             split,

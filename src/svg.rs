@@ -6,6 +6,8 @@ use crate::params::{Kind, Params};
 use anyhow::{Context, Result};
 use usvg::tiny_skia_path::PathSegment;
 
+pub(crate) mod inkstitch;
+
 /// usvg works in CSS px (96 per inch); embroidery units are 0.1 mm.
 pub const PX_TO_UNITS: f64 = 254.0 / 96.0;
 
@@ -879,7 +881,11 @@ pub fn load_with_tree_and<T>(
         None => (parse_tree(data)?, layer_ids(data), None),
     };
     let mut shapes = Vec::new();
-    let ctx = Inherit::default();
+    let ink = parsed.as_ref().map(inkstitch::stroke_settings).unwrap_or_default();
+    let ctx = Inherit {
+        ink: (!ink.is_empty()).then_some(&ink),
+        ..Inherit::default()
+    };
     walk(tree.root(), &ctx, &mut shapes);
     for (i, s) in shapes.iter_mut().enumerate() {
         s.groups.retain(|g| !layers.contains(g));
@@ -937,6 +943,9 @@ struct Inherit<'a> {
     stroke: Params,
     label: &'a str,
     groups: Vec<String>,
+    /// Ink/Stitch's settings for lines, by element id
+    /// ([`inkstitch::stroke_settings`]).
+    ink: Option<&'a std::collections::HashMap<String, Params>>,
 }
 
 impl<'a> Inherit<'a> {
@@ -951,6 +960,7 @@ impl<'a> Inherit<'a> {
             } else {
                 id
             },
+            ink: self.ink,
         }
     }
 }
@@ -1016,20 +1026,19 @@ fn import_path(path: &usvg::Path, inherited: &Inherit, out: &mut Vec<Shape>) {
         return;
     }
     let ctx = inherited.child(path.id());
+    let ink = inherited.ink.and_then(|m| m.get(path.id()));
     let ts = path.abs_transform();
-    let subpaths = flatten_path(path.data(), ts);
-    if subpaths.is_empty() {
-        return;
-    }
     let origin = origin_of(ts);
     // Uniform scale of the transform, for stroke widths.
     let scale = ((ts.sx * ts.sy - ts.kx * ts.ky).abs() as f64).sqrt();
     let fill = path.fill().filter(|f| f.opacity().get() > 0.0);
     let stroke = path.stroke().filter(|s| s.opacity().get() > 0.0);
+    // Defer flattening a stroke-only path until its stitch type is known.
+    let subpaths = fill.map(|_| flatten_path(path.data(), ts));
     // Whether the element's fill became an object.
     let mut filled = false;
 
-    if let Some(f) = fill {
+    if let (Some(f), Some(subpaths)) = (fill, &subpaths) {
         let rings: Vec<Polyline> = subpaths
             .iter()
             .map(|(pts, _)| pts.clone())
@@ -1064,21 +1073,35 @@ fn import_path(path: &usvg::Path, inherited: &Inherit, out: &mut Vec<Shape>) {
         // but for the stitch type. (Only where a filled shape was made of
         // the element: a line has a fill by SVG's default and nothing to
         // fill, and its settings are the line's, as they're saved.)
+        // Ink/Stitch's settings for the line sit under the element's own
+        // (ZigZag writes its settings into the id when it saves).
+        let (own_base, own_stroke) = match ink {
+            Some(ink) if filled => (
+                ctx.base.clone(),
+                inherited.stroke.merged(ink).merged(&stroke_only(path.id())),
+            ),
+            Some(ink) => (
+                inherited.base.merged(ink).merged(&Params::parse_part(path.id(), false)),
+                ctx.stroke.clone(),
+            ),
+            None => (ctx.base.clone(), ctx.stroke.clone()),
+        };
         let base = if filled {
             Params {
                 kind: None,
                 ..inherited.base.clone()
             }
         } else {
-            ctx.base.clone()
+            own_base.clone()
         };
         let params = Params {
-            // A route belongs to the element's own sewn part, not its group.
-            // For a stroke-only element its unprefixed route is the stroke's.
-            via: ctx.stroke.via.clone().or_else(|| {
-                if filled { None } else { ctx.base.via.clone() }
+            // A route and a fixed sewing position belong to the element's
+            // own sewn part. On a stroke-only path both are unprefixed.
+            keep: own_stroke.keep.or(if filled { None } else { own_base.keep }),
+            via: own_stroke.via.clone().or_else(|| {
+                if filled { None } else { own_base.via.clone() }
             }),
-            ..base.merged(&ctx.stroke)
+            ..base.merged(&own_stroke)
         };
         let width = params
             .width
@@ -1101,16 +1124,23 @@ fn import_path(path: &usvg::Path, inherited: &Inherit, out: &mut Vec<Shape>) {
         };
         // (With a filled shape too, it's that shape's outline.)
         let outline = filled;
+        // Ink/Stitch manual placement uses nodes, even on a curve. Keep
+        // the flattened path for the fill and for non-manual overrides.
+        let lines = if kind == Kind::Manual && ink.is_some_and(|p| p.kind == Some(Kind::Manual)) {
+            path_points(path.data(), ts, true)
+        } else {
+            subpaths.unwrap_or_else(|| flatten_path(path.data(), ts))
+        };
+        if lines.is_empty() {
+            return;
+        }
         if let Some(made) = push(
             out,
             path.id(),
             Part::Stroke,
             &ctx,
             paint_color(s.paint()),
-            Geometry::Stroke {
-                lines: subpaths,
-                width,
-            },
+            Geometry::Stroke { lines, width },
             params,
         ) {
             made.outline = outline;
@@ -1285,6 +1315,14 @@ pub fn flatten_path(
     data: &usvg::tiny_skia_path::Path,
     ts: usvg::Transform,
 ) -> Vec<(Polyline, bool)> {
+    path_points(data, ts, false)
+}
+
+fn path_points(
+    data: &usvg::tiny_skia_path::Path,
+    ts: usvg::Transform,
+    nodes_only: bool,
+) -> Vec<(Polyline, bool)> {
     // Apply the affine transform in f64 for accuracy.
     let map = |p: usvg::tiny_skia_path::Point| {
         let (x, y) = (p.x as f64, p.y as f64);
@@ -1310,6 +1348,9 @@ pub fn flatten_path(
                 cur.push(start);
             }
             PathSegment::LineTo(p) => cur.push(map(p)),
+            PathSegment::QuadTo(_, p) | PathSegment::CubicTo(_, _, p) if nodes_only => {
+                cur.push(map(p));
+            }
             PathSegment::QuadTo(p1, p2) => {
                 let p0 = *cur.last().unwrap_or(&start);
                 flatten_quad(p0, map(p1), map(p2), FLATTEN_TOL, &mut cur);
@@ -1477,6 +1518,85 @@ mod tests {
         assert!(bytes_may_have_text(b"<svg><image href='a.svg'/></svg>"));
         assert!(bytes_may_have_text(b"<svg><svg:image href='a.svg'/></svg>"));
         assert!(bytes_may_have_text(&[0x1f, 0x8b, 0x08]));
+    }
+
+    /// A machine file brought into Inkscape by Ink/Stitch: one line whose
+    /// every node is a needle point, 8 mm apart.
+    const INKSTITCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace" width="60mm" height="20mm" viewBox="0 0 60 20">
+  <g id="__color_block_0__">
+    <path id="ID" style="fill:none;stroke:#00d66c;stroke-width:0.4" inkstitch:stroke_method="manual_stitch" inkstitch:running_stitch_length_mm="1.5" d="M 5 5 L 13 5 L 13 13 L 21 13 L 21 5 L 29 5"/>
+  </g>
+</svg>"##;
+
+    #[test]
+    fn manual_ink_stitch_curves_sew_transformed_nodes_only() {
+        let svg = INKSTITCH
+            .replace("ID", "line1")
+            .replace(
+                "M 5 5 L 13 5 L 13 13 L 21 13 L 21 5 L 29 5",
+                "M5 5 C5 16 9 16 9 5 M15 5 Q16 9 18 5 L18 8 Z",
+            )
+            .replace("<path ", r#"<path transform="scale(1.5)" "#);
+        let read = |xml: &str| crate::document::Document::from_svg(xml, "manual", None).unwrap();
+        let doc = read(&svg);
+        for d in [doc.clone(), read(&doc.to_svg().unwrap())] {
+            let Geometry::Stroke { lines, .. } = &d.shapes[0].geometry else {
+                panic!()
+            };
+            assert_eq!(lines.len(), 2);
+            assert_eq!((lines[0].0.len(), lines[0].1), (2, false));
+            assert_eq!((lines[1].0.len(), lines[1].1), (3, true));
+            let delta = lines[0].0[1] - lines[0].0[0];
+            assert!((delta - P::new(60., 0.)).len() < 0.01);
+            assert_eq!(d.plan().per_shape, [6]);
+        }
+        let run = read(&svg.replace("line1", "line1_run"));
+        let Geometry::Stroke { lines, .. } = &run.shapes[0].geometry else {
+            panic!()
+        };
+        assert!(lines[0].0.len() > 2);
+    }
+
+    #[test]
+    fn ink_stitch_manual_lines_keep_their_needle_points() {
+        let shapes = load(INKSTITCH.replace("ID", "object1").as_bytes()).unwrap();
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].params.kind, Some(Kind::Manual));
+        let doc = crate::document::Document::from_svg(
+            &INKSTITCH.replace("ID", "object1"),
+            "gecko",
+            None,
+        )
+        .unwrap();
+        let plan = doc.plan();
+        let longest = plan
+            .blocks
+            .iter()
+            .flat_map(|b| &b.runs)
+            .flat_map(|r| r.pts.windows(2).map(|w| w[0].dist(w[1])))
+            .fold(0.0, f64::max);
+        assert!((longest - 80.0).abs() < 0.5, "longest stitch {longest} units, not 8 mm");
+    }
+
+    #[test]
+    fn zigzags_own_settings_win_over_ink_stitchs() {
+        // Made a run in ZigZag, which wrote it into the id.
+        let shapes = load(INKSTITCH.replace("ID", "object1_run").as_bytes()).unwrap();
+        assert_eq!(shapes[0].params.kind, Some(Kind::Run));
+        assert_eq!(shapes[0].params.len, None);
+        // A running stitch keeps Ink/Stitch's length unless the id has one.
+        let run = INKSTITCH.replace("manual_stitch", "running_stitch");
+        let shapes = load(run.replace("ID", "object1").as_bytes()).unwrap();
+        assert_eq!((shapes[0].params.kind, shapes[0].params.len), (Some(Kind::Run), Some(1.5)));
+        let shapes = load(run.replace("ID", "object1_l=3").as_bytes()).unwrap();
+        assert_eq!(shapes[0].params.len, Some(3.0));
+        // On a filled shape, it's the outline's.
+        let filled = run.replace("fill:none", "fill:#ff0000").replace("ID", "object1");
+        let shapes = load(filled.as_bytes()).unwrap();
+        let line = shapes.iter().find(|s| s.part == Part::Stroke).unwrap();
+        let area = shapes.iter().find(|s| s.part == Part::Fill).unwrap();
+        assert_eq!((line.params.kind, line.params.len), (Some(Kind::Run), Some(1.5)));
+        assert_eq!(area.params.len, None);
     }
 }
 

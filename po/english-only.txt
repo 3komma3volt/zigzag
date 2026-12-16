@@ -4,5 +4,4 @@
 1 src/studio/about.rs
 1 src/studio/chrome.rs
 2 src/studio/dock.rs
-2 src/studio/settings.rs
-1 src/studio/sew.rs
+1 src/studio/settings.rs

@@ -11,6 +11,106 @@ mod tests {
     use egui_kittest::Harness;
 
     #[test]
+    fn run_brush_uses_the_chosen_passes_and_saves_them() {
+        use zigzag::editor::bars::Change;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(2);
+        h.key_press(Key::B);
+        h.run_steps(1);
+        h.state_mut().ws.set_brush_option(&Change::Choose("kind", 1));
+        h.state_mut().ws.set_brush_option(&Change::Choose("passes", 1));
+        let c = h.state().ws.canvas_rect.center();
+        h.hover_at(c);
+        h.run_steps(1);
+        h.drag_at(c);
+        for i in 1..=10 {
+            h.hover_at(c + Vec2::new(10. * i as f32, 0.));
+            h.run_steps(1);
+        }
+        h.drop_at(c + Vec2::new(100., 0.));
+        h.run_steps(3);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "run", None).unwrap();
+        assert_eq!(doc.shapes[0].params.run_repeats(), 2);
+        assert_eq!(doc.shapes[0].params.kind, Some(Kind::Run));
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(2);
+        assert!(h.state().ed.doc.shapes.is_empty());
+    }
+
+    #[test]
+    fn choose_a_brush_draw_save_and_reopen_the_editable_stroke() {
+        use egui_kittest::kittest::Queryable;
+        use zigzag::stitch::satin::SatinBrush;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(3);
+        h.key_press(Key::B);
+        h.run_steps(3);
+        h.get_by_label("Brush style").click();
+        h.run_steps(3);
+        h.get_by_label("Tapered").click();
+        h.run_steps(3);
+        assert_eq!(h.state().ws.brush.nib, SatinBrush::Tapered);
+        let c = h.state().ws.canvas_rect.center();
+        let end = c + Vec2::new(180., 0.);
+        h.hover_at(c);
+        h.run_steps(1);
+        h.drag_at(c);
+        h.run_steps(1);
+        h.hover_at(end);
+        h.run_steps(1);
+        h.drop_at(end);
+        h.run_steps(3);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "taper", None).unwrap();
+        assert_eq!(doc.shapes.len(), 1);
+        assert_eq!(doc.shapes[0].params.satin_brush, Some(SatinBrush::Tapered));
+        assert_eq!(doc.edit_path(0).unwrap().len(), 1);
+        let rails = zigzag::design::satin_rails(&doc.shapes[0]).remove(0).unwrap();
+        let middle = rails.a.len() / 2;
+        assert!(rails.a[0].dist(rails.b[0]) < rails.a[middle].dist(rails.b[middle]));
+        assert!(doc.plan().stitch_count() > 0);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
+        h.run_steps(3);
+        assert!(h.state().ed.doc.shapes.is_empty());
+    }
+
+    #[test]
+    fn closing_a_brush_stroke_keeps_the_nib_and_width_on_its_edge() {
+        use zigzag::stitch::satin::SatinBrush;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(3);
+        h.key_press(Key::B);
+        h.run_steps(2);
+        h.state_mut().ws.brush.nib = SatinBrush::Flat;
+        h.state_mut().ws.brush.width_mm = 3.5;
+        let c = h.state().ws.canvas_rect.center();
+        let at = |i: usize| c + Vec2::angled(i as f32 * std::f32::consts::TAU / 60.) * 96.;
+        h.hover_at(at(0));
+        h.run_steps(1);
+        h.drag_at(at(0));
+        for i in 1..=60 {
+            h.hover_at(at(i));
+            h.run_steps(1);
+        }
+        h.drop_at(at(60));
+        h.run_steps(3);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "loop", None).unwrap();
+        let shape = &doc.shapes[0];
+        assert_eq!(shape.params.satin_brush, Some(SatinBrush::Flat));
+        assert_eq!(shape.params.width, Some(3.5));
+        assert!(shape.params.is_border());
+        assert!(zigzag::design::satin_rails(shape).remove(0).unwrap().closed);
+    }
+
+    #[test]
     fn b_paints_a_smooth_satin_line() {
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400.0, 1000.0))

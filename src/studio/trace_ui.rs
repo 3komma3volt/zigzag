@@ -5,14 +5,21 @@
 //! in rows of one thread. It comes into the design as a photo object,
 //! its picture with it, to be resized and set otherwise there.
 
+mod controls;
+mod foreground;
+mod lines;
+mod models;
+mod saved;
+use controls::slider;
+use saved::Foreground;
 use crate::app::Studio;
 use crate::theme::{self, space};
 use eframe::egui::{self, Color32, Key, Vec2};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Receiver, channel};
 use zigzag::photo::{FlashOptions, LIGHT_THREAD, Photo};
-use zigzag::trace::{Image, TraceOptions, Traced};
+use zigzag::trace::{Image, ImageEdits, LineDrawing, LineFinder, MaskOptions, SketchCache, TraceOptions, Traced};
 use zigzag::{i18n::tr, tr, trn};
 
 /// Open the trace as a new design, or place it in this one.
@@ -24,6 +31,7 @@ pub enum Target {
 
 /// What the image is made into: shapes to stitch, or a photo's stitches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Mode {
     Shapes,
     Photo,
@@ -37,6 +45,13 @@ pub enum Made {
 }
 
 impl Made {
+    fn is_empty(&self) -> bool {
+        match self {
+            Made::Shapes(t) => t.shapes == 0 && t.lines == 0,
+            Made::Photo(p) => p.stitches == 0,
+        }
+    }
+
     fn svg(&self) -> &str {
         match self {
             Made::Shapes(t) => &t.svg,
@@ -52,9 +67,111 @@ struct Want {
     opts: TraceOptions,
     threads: Option<crate::palettes::Source>,
     flash: FlashOptions,
+    edits: ImageEdits,
+    isolate: bool,
+    cleanup: Option<MaskOptions>,
+    finder: Option<LineFinder>,
+    drawing: Option<LineDrawing>,
 }
 
-type Done = (u64, Result<(Made, egui::ColorImage), String>);
+impl Want {
+    fn same_blurs(&self, other: &Self) -> bool {
+        let radii = |f: LineFinder| (f.method, f.blur, f.ratio);
+        self.edits == other.edits
+            && self.isolate == other.isolate
+            && self.cleanup == other.cleanup
+            && self.finder.map(radii) == other.finder.map(radii)
+    }
+}
+
+/// What came of looking for the subject.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Cut {
+    /// It's cut out of its background.
+    Subject,
+    /// There's none to tell from its background: the picture is whole.
+    Nothing,
+    /// It couldn't be looked for: the picture is whole.
+    Failed,
+}
+
+struct Prepared {
+    image: Arc<Image>,
+    thumbnail: Option<egui::TextureHandle>,
+    picture: OnceLock<zigzag::photo::Picture>,
+    /// `None` when the subject wasn't asked for.
+    cut: Option<Cut>,
+}
+
+impl Prepared {
+    fn new(
+        original: Arc<Image>,
+        edits: ImageEdits,
+        mask: Option<&Result<Option<Vec<u8>>, String>>,
+        cleanup: Option<MaskOptions>,
+        finder: Option<(LineFinder, &SketchCache)>,
+        ctx: &egui::Context,
+    ) -> Result<Self, String> {
+        let picture = OnceLock::new();
+        let edited = |alpha: Option<&[u8]>| original.edited(edits, alpha).map_err(|e| e.to_string());
+        // Without a subject the picture stays whole: an empty one looked
+        // as if everything had been taken for background.
+        let (mut cut, mut cut_out) = (None, None);
+        if let Some(result) = mask {
+            cut = Some(Cut::Nothing);
+            match result {
+                Ok(Some(alpha)) => {
+                    let (w, h) = original.size();
+                    let cleaned = cleanup.map(|a| zigzag::trace::clean_mask(alpha, w, h, &a));
+                    let image = edited(Some(cleaned.as_deref().unwrap_or(alpha)))?;
+                    // (The crop may have left the subject out.)
+                    if image.rgba().chunks_exact(4).any(|p| p[3] >= 128) {
+                        cut = Some(Cut::Subject);
+                        cut_out = Some(image);
+                    }
+                }
+                Ok(None) => {}
+                Err(_) => cut = Some(Cut::Failed),
+            }
+        }
+        let edited = match cut_out {
+            Some(image) => Some(image),
+            None if edits == ImageEdits::default() => None,
+            None => Some(edited(None)?),
+        };
+        let image = match finder {
+            Some((f, cache)) => cache.render(edited.as_ref().unwrap_or(&original), &f)
+                .ok_or_else(|| zigzag::matte::STOPPED.to_string())?,
+            None => match edited {
+                Some(image) => image,
+                None => return Ok(Self { image: original, thumbnail: None, picture, cut }),
+            }
+        };
+        let texture = ctx.load_texture("trace-edited", thumbnail(&image, PREVIEW), egui::TextureOptions::LINEAR);
+        Ok(Self { image: Arc::new(image), thumbnail: Some(texture), picture, cut })
+    }
+
+    /// A photo's options, as this picture is sewn: with no subject found,
+    /// none of it is background. Where that couldn't be looked for, the
+    /// background goes by its color.
+    fn photo_options(&self, o: &FlashOptions) -> FlashOptions {
+        let mut o = o.clone();
+        if self.cut == Some(Cut::Nothing) {
+            o.remove_background = false;
+        }
+        o
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    Result,
+    Original,
+    Edited,
+}
+
+type Preview = Result<(Made, egui::ColorImage), String>;
+type Done = (u64, Preview, Option<Prepared>);
 
 /// What the preview shows a photo on when the document's cloth isn't the
 /// kind chosen for it (light thread on light cloth wouldn't show).
@@ -69,12 +186,41 @@ pub struct TraceUi {
     pub path: PathBuf,
     pub name: String,
     pub target: Target,
+    editing: Option<(String, u64)>,
     /// The file as it was read: what a photo keeps in its design.
-    bytes: Vec<u8>,
+    bytes: Option<Arc<Vec<u8>>>,
+    original_uri: Arc<OnceLock<Arc<str>>>,
     image: Arc<Image>,
-    /// The image read as a photo is (its tones, by cell): made once, on
-    /// the first trace in Photo, off the window's thread.
-    picture: Arc<std::sync::OnceLock<zigzag::photo::Picture>>,
+    // The model sees the original once. Changing the crop or colors only
+    // invalidates the edited pixels and their photo sampling.
+    mask: Arc<Foreground>,
+    models: models::Models,
+    cleanup: Option<MaskOptions>,
+    line_settings: lines::Settings,
+    prepared: Arc<OnceLock<Result<Prepared, String>>>,
+    blurs: Arc<SketchCache>,
+    // If a cutout couldn't be sewn, use the same unmasked edits for the
+    // preview and placement. Keep the mask cached for the next settings.
+    whole: Option<Prepared>,
+    edits: ImageEdits,
+    /// Whether the background can go by its color, in Shapes (white) and
+    /// in Photo (plain). Otherwise the subject is looked for.
+    plain: (bool, bool),
+    drawing: bool,
+    satin: bool,
+    satin_mm: f64,
+    threshold: f64,
+    cropping: bool,
+    /// The crop box while it's being chosen (left, top, right and bottom,
+    /// as parts of the picture), taken with Done; and what's dragging it.
+    crop_box: [f32; 4],
+    crop_drag: Option<controls::CropDrag>,
+    /// Where the picture being cropped is drawn.
+    crop_img: egui::Rect,
+    view: View,
+    initial_width: f64,
+    initial_threads: Option<crate::palettes::Source>,
+    initial_dark: bool,
     pub mode: Mode,
     /// For shapes; its width is the photo's too.
     pub opts: TraceOptions,
@@ -88,7 +234,6 @@ pub struct TraceUi {
     pub result: Option<Result<Made, String>>,
     preview: Option<egui::TextureHandle>,
     original: Option<egui::TextureHandle>,
-    show_original: bool,
     /// The options of the trace running now, and how far the request count is.
     running: Option<(u64, Receiver<Done>)>,
     /// When it started (the window's clock, in seconds).
@@ -102,23 +247,73 @@ pub struct TraceUi {
     traced: Option<Want>,
 }
 
+// Pick backgrounds only on opening an image or explicitly resetting it.
+// Switching modes, cropping and retracing preserve both manual choices.
+fn initial_options(image: &Image, width_mm: f64, dark_fabric: bool) -> (TraceOptions, FlashOptions) {
+    let opts = TraceOptions {
+        width_mm,
+        remove_background: image.has_white_background(),
+        ..TraceOptions::default()
+    };
+    let flash = FlashOptions {
+        dark_fabric,
+        remove_background: zigzag::photo::suggest_remove_background(image),
+        ..FlashOptions::default()
+    };
+    (opts, flash)
+}
+
 impl TraceUi {
+    fn source(&self) -> Option<&Prepared> {
+        self.whole.as_ref().or_else(|| self.prepared.get()?.as_ref().ok())
+    }
+
+    /// Whether removing the background takes finding the subject: it's
+    /// asked for, and the background isn't one that can go by its color.
+    /// (Asked for by the person, always: a picture opens without it.)
+    fn finds_subject(&self) -> bool {
+        let explicit = self.models.choice.is_some();
+        match self.mode {
+            Mode::Shapes => self.opts.remove_background && (explicit || !self.plain.0),
+            Mode::Photo => self.flash.remove_background && (explicit || !self.plain.1),
+        }
+    }
+
     fn want(&self) -> Want {
         let mut flash = self.flash.clone();
         flash.width_mm = self.opts.width_mm;
         if flash.dark_fabric {
             flash.thread = LIGHT_THREAD;
         }
+        let mut opts = self.opts.clone();
+        let isolate = self.finds_subject();
+        if isolate {
+            opts.remove_background = false;
+        }
+        let finder = if self.mode == Mode::Shapes && self.drawing {
+            self.line_settings.finder(opts.detail)
+        } else { None };
         Want {
             mode: self.mode,
-            opts: self.opts.clone(),
+            finder,
+            cleanup: if isolate { self.cleanup } else { None },
+            edits: self.edits,
+            isolate,
+            drawing: (self.mode == Mode::Shapes && self.drawing).then_some(LineDrawing {
+                threshold: if finder.is_some() { 128 } else { self.threshold as u8 },
+                satin_mm: self.satin.then_some(self.satin_mm),
+            }),
+            opts,
             threads: self.threads,
             flash,
         }
     }
 }
 
-const PREVIEW: Vec2 = Vec2::new(380.0, 300.0);
+// Bound the raster cost independently of window size. Resizing never
+// reruns segmentation, tracing or the stitch planner.
+const PREVIEW: Vec2 = Vec2::new(768.0, 640.0);
+const OPTIONS_WIDTH: f32 = 312.0;
 
 /// How long (in seconds) a new preview is worked on, with the last one
 /// still showing, before the window says so: a quick one just appears, and
@@ -140,9 +335,9 @@ fn working(painter: &egui::Painter, at: egui::Pos2, label: &str, time: f64) {
 /// Of `n` thread colors, how many swatches the row under the picture
 /// shows, and how many more it says there are ("+87"): as many as fit in
 /// the picture's width.
-fn swatches_shown(n: usize) -> (usize, usize) {
+fn swatches_shown(n: usize, width: f32) -> (usize, usize) {
     let each = theme::LIST_SWATCH + space::XS;
-    let fit = (PREVIEW.x / each).floor() as usize;
+    let fit = (width / each).floor() as usize;
     if n <= fit {
         (n, 0)
     } else {
@@ -283,8 +478,7 @@ fn embedded(bytes: &[u8], image: &Image) -> Arc<str> {
     let (kind, data) = match kind {
         Some(kind) => (kind, bytes),
         None => {
-            let (width, height) = image.size();
-            png = vectorcraft_trace::Raster { width, height, rgba: image.rgba().to_vec() }.encode_png();
+            png = image.png();
             ("png", png.as_slice())
         }
     };
@@ -293,28 +487,24 @@ fn embedded(bytes: &[u8], image: &Image) -> Arc<str> {
 
 /// The Photo side's options: `width_mm` wide (the shapes' width too),
 /// `aspect` times as tall.
-fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, aspect: f64) {
+/// `by_color`: its background goes by its color, so how close counts.
+fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, aspect: f64, by_color: bool, editing: bool) {
     theme::form(ui, "photo-form", |f| {
-        f.row(tr("Width"), |ui, l| {
-            ui.add(crate::units::drag_mm(width_mm, 5.0..=400.0, 0.5))
-                .labelled_by(l);
-            theme::caption(ui, format!("× {}", crate::units::fmt_mm(*width_mm * aspect)));
-        });
-        f.row(tr("Angle"), |ui, l| {
-            // (A bar and its value, as a fill's angle has in the Stitch panel.)
-            ui.add(egui::Slider::new(&mut fl.angle, -90.0..=90.0).show_value(false).step_by(1.0))
-                .labelled_by(l);
-            ui.add(egui::DragValue::new(&mut fl.angle).range(-90.0..=90.0).speed(1.0).fixed_decimals(0).suffix("°"));
-        });
-        // (As the Stitch panel has it: "Row spacing" was wider than the
-        // labels' column in four languages.)
+        if !editing {
+            f.row(tr("Width"), |ui, l| {
+                ui.add(crate::units::drag_mm(width_mm, 5.0..=400.0, 0.5))
+                    .labelled_by(l);
+                theme::caption(ui, format!("× {}", crate::units::fmt_mm(*width_mm * aspect)));
+            });
+        }
+        let defaults = FlashOptions::default();
+        slider(f, tr("Angle"), &mut fl.angle, -90.0..=90.0, "°", defaults.angle);
         f.row(tr("Spacing"), |ui, l| {
             ui.add(crate::units::drag_mm(&mut fl.spacing_mm, zigzag::photo::SPACING_MM, 0.05))
                 .labelled_by(l);
+            controls::reset(ui, tr("Spacing"), &mut fl.spacing_mm, defaults.spacing_mm);
         });
-        f.row(tr("Contrast"), |ui, l| {
-            ui.add(egui::Slider::new(&mut fl.contrast, -100.0..=100.0).show_value(false)).labelled_by(l);
-        });
+        slider(f, tr("Contrast"), &mut fl.contrast, -100.0..=100.0, "%", defaults.contrast);
         f.row(tr("Fabric"), |ui, _| {
             theme::segmented(
                 ui,
@@ -323,24 +513,12 @@ fn photo_options(ui: &mut egui::Ui, width_mm: &mut f64, fl: &mut FlashOptions, a
                 &[(false, tr("Light")), (true, tr("Dark"))],
             );
         });
-    });
-    ui.add_space(space::S);
-    ui.checkbox(&mut fl.remove_background, tr("Remove background"));
-    // (How much of the photo counts as its background: more, for one
-    // that isn't quite plain; less, when it takes the subject too.)
-    theme::form(ui, "photo-background", |f| {
-        if fl.remove_background {
-            f.row(tr("Tolerance"), |ui, l| {
-                ui.add(egui::Slider::new(&mut fl.background_tolerance, 0.0..=1.0).show_value(false))
-                    .labelled_by(l);
-            });
+        if fl.remove_background && by_color {
+            let mut percent = fl.background_tolerance * 100.;
+            slider(f, tr("Tolerance"), &mut percent, 0.0..=100., "%", FlashOptions::default().background_tolerance * 100.);
+            fl.background_tolerance = percent / 100.;
         }
     });
-    ui.add_space(space::S);
-    theme::caption(
-        ui,
-        tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."),
-    );
 }
 
 /// A picture file being read, on a thread of its own.
@@ -425,29 +603,52 @@ impl Studio {
         let threads = (!self.prefs.my_charts.is_empty())
             .then(|| crate::palettes::Source::Chart(self.chart_in_use()));
         // As big as fits 80% of the hoop.
-        let opts = TraceOptions {
-            width_mm: image.width_for(self.hoop_dims()),
-            ..TraceOptions::default()
-        };
+        let (opts, flash) = initial_options(
+            &image,
+            image.width_for(self.hoop_dims()),
+            is_dark(self.ed.doc.settings.cloth),
+        );
+        // A plain logo opens with color removal, even if the previous
+        // picture needed a model. Never start inference on file open.
+        let saved = self.prefs.matte_model.as_deref().filter(|_| !opts.remove_background && !flash.remove_background);
+        let models = models::Models::new(saved);
         self.trace = Some(TraceUi {
             path: path.to_path_buf(),
+            editing: None,
             name,
             target,
-            bytes,
+            bytes: Some(Arc::new(bytes)),
+            original_uri: Arc::default(),
             image: Arc::new(image),
-            picture: Arc::default(),
+            mask: Arc::default(),
+            cleanup: models.choice.map(|_| MaskOptions::default()),
+            models,
+            line_settings: Default::default(),
+            prepared: Arc::default(),
+            blurs: Arc::default(),
+            whole: None,
+            edits: ImageEdits::default(),
+            plain: (opts.remove_background, flash.remove_background),
+            drawing: false,
+            satin: false,
+            satin_mm: 1.5,
+            threshold: 128.,
+            cropping: false,
+            crop_box: controls::WHOLE,
+            crop_drag: None,
+            crop_img: egui::Rect::NOTHING,
+            view: View::Result,
+            initial_width: opts.width_mm,
+            initial_threads: threads,
+            initial_dark: flash.dark_fabric,
             mode: Mode::Shapes,
             opts,
-            flash: FlashOptions {
-                dark_fabric: is_dark(self.ed.doc.settings.cloth),
-                ..FlashOptions::default()
-            },
+            flash,
             threads,
             aspect,
             result: None,
             preview: None,
             original: None,
-            show_original: false,
             running: None,
             started: 0.0,
             counting: None,
@@ -472,6 +673,16 @@ impl Studio {
         let Some(t) = self.trace.as_mut() else {
             return;
         };
+        t.models.poll(ctx);
+        if !t.finds_subject() && t.models.active().is_some()
+            && (t.models.downloading() || (t.running.is_some()
+                && t.traced.as_ref().is_some_and(|w| w.isolate) && t.mask.missing()))
+        {
+            // Don't make a user wait for a model after unchecking removal.
+            t.models.cancel(&mut t.mask);
+            t.running = None;
+            t.traced = None;
+        }
         if let Some(rx) = &t.counting {
             match rx.try_recv() {
                 Ok(done) => {
@@ -484,9 +695,18 @@ impl Studio {
                 Err(_) => t.counting = None,
             }
         }
+        let want = t.want();
         if let Some((n, rx)) = &t.running {
+            if t.traced.as_ref().is_some_and(|old| old.finder.is_some() && !old.same_blurs(&want)) {
+                t.blurs.cancel();
+            }
             match rx.try_recv() {
-                Ok((n, done)) => {
+                Ok((n, done, whole)) => {
+                    t.whole = whole;
+                    if t.original_uri.get().is_some() {
+                        // Only the shared data URI is needed once the source is encoded.
+                        t.bytes = None;
+                    }
                     t.running = None;
                     t.shown = n;
                     match done {
@@ -509,35 +729,104 @@ impl Studio {
                     ctx.request_repaint_after(std::time::Duration::from_millis(50));
                     return;
                 }
-                Err(_) => t.running = None,
+                Err(_) if t.blurs.cancelled() => {
+                    t.running = None;
+                }
+                Err(_) => {
+                    t.running = None;
+                    t.result = Some(Err(tr("couldn't draw the preview").to_owned()));
+                    t.preview = None;
+                }
             }
         }
-        let want = t.want();
+        // Settings may have returned to the old value before cancellation
+        // completed. A cancelled cache still needs a fresh request.
+        if t.blurs.cancelled() {
+            t.traced = None;
+        }
+        // Await an explicit first download. A previous trace must never
+        // become placeable while the newly chosen model is unavailable.
+        if want.isolate && t.models.pending() && t.mask.missing() {
+            return;
+        }
         if t.traced.as_ref() == Some(&want) {
             return;
         }
         let threads = match want.threads {
             Some(source) if want.mode == Mode::Shapes => self.trace_threads(source),
-            _ => Vec::new(),
+            _ => want.opts.threads.clone(),
         };
         let settings = self.ed.doc.settings.clone();
         let Some(t) = self.trace.as_mut() else {
             return;
         };
+        let new_blurs = t.traced.as_ref().is_none_or(|old| !old.same_blurs(&want));
+        if new_blurs {
+            t.blurs.cancel();
+            t.blurs = Arc::default();
+        }
+        if new_blurs || t.traced.as_ref().is_some_and(|old| old.finder != want.finder) {
+            t.prepared = Arc::default();
+            if !want.isolate && t.mask.raw.get().is_some_and(Result::is_err) {
+                t.mask = Arc::default();
+            }
+        }
+        t.whole = None;
         t.traced = Some(want.clone());
         t.asked += 1;
         let n = t.asked;
         let mut opts = want.opts;
         opts.threads = threads;
         let image = t.image.clone();
-        let picture = t.picture.clone();
+        let prepared = t.prepared.clone();
+        let blurs = t.blurs.clone();
+        let mask = t.mask.clone();
+        let original_uri = t.original_uri.clone();
+        let bytes = t.bytes.clone();
+        let model = t.models.active();
+        let stop = t.models.stop.clone();
         let (tx, rx) = channel();
         let (count_tx, count_rx) = channel();
         t.counting = (want.mode == Mode::Shapes).then_some(count_rx);
         let repaint = ctx.clone();
         std::thread::spawn(move || {
-            let r = match want.mode {
-                Mode::Shapes => zigzag::trace::trace(&image, &opts)
+            // Resolve a saved mask before considering model inference. Cache
+            // an encoded copy of each new mask before enabling Apply.
+            let prepare = || -> anyhow::Result<()> {
+                if want.isolate && mask.missing() {
+                    let _ = mask.raw.get_or_init(|| {
+                        models::mask(&image, model, &stop).map_err(|e| format!("{e:#}"))
+                    });
+                }
+                if !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    mask.prepare(image.size())?;
+                    if let Some(bytes) = bytes {
+                        original_uri.get_or_init(|| embedded(&bytes, &image));
+                    }
+                }
+                Ok(())
+            };
+            if let Err(e) = prepare() {
+                let _ = tx.send((n, Err(format!("{e:#}")), None));
+                repaint.request_repaint();
+                return;
+            }
+            let source = prepared.get_or_init(|| {
+                let raw = mask.raw.get().filter(|_| want.isolate);
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(zigzag::matte::STOPPED.into());
+                }
+                Prepared::new(image.clone(), want.edits, raw, want.cleanup,
+                    want.finder.map(|f| (f, blurs.as_ref())), &repaint)
+            });
+            if stop.load(std::sync::atomic::Ordering::Relaxed) || blurs.cancelled() {
+                return;
+            }
+            let render = |src: &Prepared, opts: &TraceOptions| match want.mode {
+                Mode::Shapes => match want.drawing {
+                    Some(drawing) => zigzag::trace::trace_lines(&src.image, opts, drawing),
+                    None => zigzag::trace::trace(&src.image, opts),
+                }
                     .map(Made::Shapes)
                     .map_err(|e| format!("{e:#}"))
                     .and_then(|m| {
@@ -545,8 +834,8 @@ impl Studio {
                         Ok((m, img))
                     }),
                 Mode::Photo => {
-                    let pic = picture.get_or_init(|| zigzag::photo::Picture::of(&image));
-                    zigzag::photo::flash_preview(pic, &want.flash)
+                    let pic = src.picture.get_or_init(|| zigzag::photo::Picture::of(&src.image));
+                    zigzag::photo::flash_preview(pic, &src.photo_options(&want.flash))
                         .map_err(|e| format!("{e:#}"))
                         .and_then(|(p, runs)| {
                             let img = rasterize_photo(&runs, p.width_mm, p.height_mm, p.thread, PREVIEW)
@@ -555,13 +844,40 @@ impl Studio {
                         })
                 }
             };
+            let usable = |result: &Preview| result.as_ref().is_ok_and(|(made, _)| !made.is_empty());
+            let mut r = source.as_ref().map_err(Clone::clone).and_then(|src| render(src, &opts));
+            let mut whole = None;
+            // A nonempty mask can still vanish when small pieces are filtered
+            // or photo rows miss it. Retry once without removal. Only replace
+            // the result if the same edits actually give us something to sew.
+            let removing = match want.mode {
+                Mode::Shapes => want.isolate || (opts.remove_background && want.drawing.is_none()),
+                Mode::Photo => want.flash.remove_background,
+            };
+            // A retry without the mask has different pixels.
+            let uncut_blurs = SketchCache::default();
+            if removing && !usable(&r) && !blurs.cancelled()
+                && let Ok(mut uncut) = Prepared::new(image, want.edits, None, None,
+                    want.finder.map(|f| (f, &uncut_blurs)), &repaint)
+            {
+                uncut.cut = Some(Cut::Nothing);
+                opts.remove_background = false;
+                let retry = render(&uncut, &opts);
+                if usable(&retry) {
+                    whole = Some(uncut);
+                    r = retry;
+                }
+            }
             // The shapes' plan, for what sewing them comes to, after the
             // picture's shown (sent on: a later request may be waiting).
             let svg = match &r {
                 Ok((Made::Shapes(t), _)) => Some(t.svg.clone()),
                 _ => None,
             };
-            let _ = tx.send((n, r));
+            if tx.send((n, r, whole)).is_err() {
+                // The window was closed during tracing. No counts are needed.
+                return;
+            }
             repaint.request_repaint();
             if let Some(svg) = svg
                 && let Ok(mut doc) = zigzag::document::Document::from_svg(&svg, "trace", None)
@@ -629,38 +945,47 @@ impl Studio {
         }
         let mut open = true;
         let (mut ok, mut cancel) = (false, false);
+        let previous_model = t.models.choice;
         let busy = t.running.is_some();
+        // (Enter is the crop's Done first, and only then the window's Open.)
+        let cropping = t.cropping;
         egui::Window::new(tr("Trace Image"))
             .id(egui::Id::unique("trace-image-window"))
             .title_frame(crate::theme::title_frame(ctx))
             .open(&mut open)
-            .resizable(false)
+            .resizable(true)
+            .min_size([660., 365.])
+            .default_size([880., 540.])
+            .max_size((ctx.content_rect().size() - Vec2::new(36., 72.)).max(Vec2::new(660., 365.)))
             .collapsible(false)
             // (Opens under the toolbar, in the middle; then it's wherever
             // it's dragged, kept on screen.)
             .pivot(egui::Align2::CENTER_TOP)
             .default_pos(egui::pos2(ctx.content_rect().center().x, 80.0))
             .show(ctx, |ui| {
+                let height = (ui.available_height() - 24. - space::M - 2. * ui.spacing().item_spacing.y).max(260.);
+                let width = (ui.available_width() - OPTIONS_WIDTH - space::M).max(320.);
+                let preview = Vec2::new(width, height - 110.);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = space::M;
                     // Preview.
                     ui.vertical(|ui| {
-                        theme::segmented(
-                            ui,
-                            "trace-view",
-                            &mut t.show_original,
-                            &[
-                                (false, if t.mode == Mode::Photo { tr("Stitched") } else { tr("Traced") }),
-                                (true, tr("Original")),
-                            ],
-                        );
+                        ui.set_width(width);
+                        ui.set_min_height(height);
+                        let result = if t.mode == Mode::Photo { tr("Stitched") } else { tr("Traced") };
+                        if theme::segmented(ui, "trace-view", &mut t.view, &[
+                            (View::Result, result), (View::Edited, tr("Edited")), (View::Original, tr("Original")),
+                        ]) {
+                            t.cropping = false;
+                            t.crop_drag = None;
+                        }
                         ui.add_space(space::S);
-                        let (r, _) = ui.allocate_exact_size(PREVIEW, egui::Sense::hover());
+                        let (r, _) = ui.allocate_exact_size(preview, egui::Sense::hover());
                         let p = theme::pal_ui(ui);
                         // On the hat's color (Document › Preview on), as it will sew:
                         // but a photo for dark cloth on dark, for light on light.
                         let cloth = match (t.mode, t.flash.dark_fabric) {
-                            (Mode::Photo, dark) if dark != is_dark(cloth) && !t.show_original => {
+                            (Mode::Photo, dark) if dark != is_dark(cloth) && t.view == View::Result => {
                                 if dark { DARK_CLOTH } else { LIGHT_CLOTH }
                             }
                             _ => cloth,
@@ -668,11 +993,16 @@ impl Studio {
                         ui.painter().rect_filled(r, 6.0, Color32::from_rgb(cloth[0], cloth[1], cloth[2]));
                         // (Nothing made of it yet: the picture itself, faint, rather
                         // than bare cloth for the seconds a big one takes.)
-                        let first = busy && !t.show_original && t.preview.is_none();
-                        let tex = if t.show_original || first { t.original.as_ref() } else { t.preview.as_ref() };
+                        let first = busy && t.view == View::Result && t.preview.is_none();
+                        let tex = match t.view {
+                            View::Result if !first => t.preview.as_ref(),
+                            View::Edited => t.source()
+                                .and_then(|s| s.thumbnail.as_ref()).or(t.original.as_ref()),
+                            _ => t.original.as_ref(),
+                        };
                         if let Some(tex) = tex {
                             let size = tex.size_vec2();
-                            let s = (PREVIEW.x / size.x).min(PREVIEW.y / size.y);
+                            let s = (preview.x / size.x).min(preview.y / size.y);
                             let img = egui::Rect::from_center_size(r.center(), size * s);
                             ui.painter().image(
                                 tex.id(),
@@ -680,16 +1010,24 @@ impl Studio {
                                 egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
                                 if first { Color32::from_white_alpha(90) } else { Color32::WHITE },
                             );
+                            if t.cropping {
+                                t.drag_crop(ui, img);
+                            }
                         }
                         let time = ui.input(|i| i.time);
-                        if busy && !t.show_original && (first || time - t.started >= SAY_AFTER) {
+                        if busy && t.view != View::Original && (first || time - t.started >= SAY_AFTER) {
                             // (Painted, not put: put there, the rows under the
                             // picture went up under it, and the window with them.)
-                            let doing = if t.mode == Mode::Photo { tr("Stitching the preview…") } else { tr("Tracing…") };
+                            let doing = if t.finds_subject() && t.mask.missing() { tr("Removing the background…") } else if t.mode == Mode::Photo { tr("Stitching the preview…") } else { tr("Tracing…") };
                             working(ui.painter(), r.center(), doing, time);
+                        }
+                        t.picture_tools(ui, r);
+                        if t.cropping && !typing && ui.input(|i| i.key_pressed(Key::Enter)) {
+                            t.finish_crop();
                         }
                         ui.add_space(space::S);
                         let line = match &t.result {
+                            _ if t.cropping => tr("Drag the box or its handles, then choose Done.").to_string(),
                             Some(Ok(Made::Photo(p))) => {
                                 let mut parts = vec![
                                     trn!("{n} color", "{n} colors", n = 1),
@@ -704,10 +1042,10 @@ impl Studio {
                                 parts.join(" · ")
                             }
                             Some(Ok(Made::Shapes(r))) => {
-                                let mut parts = vec![
-                                    trn!("{n} color", "{n} colors", n = r.colors.len()),
-                                    trn!("{n} shape", "{n} shapes", n = r.shapes),
-                                ];
+                                let mut parts = vec![trn!("{n} color", "{n} colors", n = r.colors.len())];
+                                if r.shapes > 0 {
+                                    parts.push(trn!("{n} shape", "{n} shapes", n = r.shapes));
+                                }
                                 if r.lines > 0 {
                                     parts.push(trn!("{n} line", "{n} lines", n = r.lines));
                                 }
@@ -722,14 +1060,14 @@ impl Studio {
                                 parts.push(tr(r.method).to_string());
                                 parts.join(" · ")
                             }
-                            Some(Err(e)) => e.clone(),
+                            Some(Err(e)) => tr(e).to_string(),
                             None => tr("Tracing…").into(),
                         };
                         // (No wider than the picture, however much there is to say
                         // or however many colors a photo comes to: cut short,
                         // whole on hover. The window is as wide as its widest
                         // row, and a row of a hundred swatches was off the screen.)
-                        ui.allocate_ui(Vec2::new(PREVIEW.x, 14.0), |ui| {
+                        ui.allocate_ui(Vec2::new(width, 14.0), |ui| {
                             ui.add(
                                 egui::Label::new(egui::RichText::new(line).size(11.0).color(p.secondary))
                                     .truncate(),
@@ -745,7 +1083,7 @@ impl Studio {
                                 _ => &[],
                             };
                             {
-                                let (shown, more) = swatches_shown(colors.len());
+                                let (shown, more) = swatches_shown(colors.len(), width);
                                 for c in &colors[..shown] {
                                     let (sw, _) = ui.allocate_exact_size(Vec2::splat(theme::LIST_SWATCH), egui::Sense::hover());
                                     ui.painter().rect_filled(sw, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
@@ -759,94 +1097,11 @@ impl Studio {
                     });
                     // Options.
                     ui.vertical(|ui| {
-                        ui.set_width(280.0);
-                        theme::segmented(
-                            ui,
-                            "trace-mode",
-                            &mut t.mode,
-                            &[(Mode::Shapes, tr("Shapes")), (Mode::Photo, tr("Photo"))],
-                        );
-                        ui.add_space(space::S);
-                        if t.mode == Mode::Photo {
-                            photo_options(ui, &mut t.opts.width_mm, &mut t.flash, t.aspect);
-                            return;
-                        }
-                        let o = &mut t.opts;
-                        theme::form(ui, "trace-form", |f| {
-                            f.row(tr("Colors"), |ui, l| {
-                                let label = |n: u32| if n == 0 { tr("Auto").to_string() } else { n.to_string() };
-                                egui::ComboBox::from_id_salt("trace-colors")
-                                    .width(80.0)
-                                    .selected_text(label(o.colors))
-                                    .show_ui(ui, |ui| {
-                                        for n in [0, 2, 3, 4, 5, 6, 7, 8, 10] {
-                                            ui.selectable_value(&mut o.colors, n, label(n));
-                                        }
-                                    })
-                                    .response
-                                    .labelled_by(l);
+                        ui.set_width(OPTIONS_WIDTH);
+                        egui::ScrollArea::vertical().id_salt("trace-controls")
+                            .max_height(height).auto_shrink([false,true]).show(ui, |ui| {
+                                t.controls(ui, &thread_choices);
                             });
-                            f.row(tr("Threads"), |ui, l| {
-                                let name = |s: Option<crate::palettes::Source>| {
-                                    thread_choices
-                                        .iter()
-                                        .find(|(c, _)| *c == s)
-                                        .map(|(_, n)| n.clone())
-                                        .unwrap_or_default()
-                                };
-                                egui::ComboBox::from_id_salt("trace-threads")
-                                    .width(ui.available_width())
-                                    .height(360.0)
-                                    .selected_text(name(t.threads))
-                                    .truncate()
-                                    .show_ui(ui, |ui| {
-                                        for (k, (c, n)) in thread_choices.iter().enumerate() {
-                                            // (The picture's own, the charts, your palettes.)
-                                            if k == 1
-                                                || matches!(c, Some(crate::palettes::Source::Mine(0)))
-                                            {
-                                                ui.separator();
-                                            }
-                                            ui.selectable_value(&mut t.threads, *c, n);
-                                        }
-                                    })
-                                    .response
-                                    .labelled_by(l);
-                            });
-                            f.row(tr("Width"), |ui, l| {
-                                ui.add(crate::units::drag_mm(&mut o.width_mm, 5.0..=400.0, 0.5))
-                                    .labelled_by(l);
-                                theme::caption(ui, format!("× {}", crate::units::fmt_mm(o.width_mm * t.aspect)));
-                            });
-                            f.row(tr("Detail"), |ui, l| {
-                                ui.add(egui::Slider::new(&mut o.detail, 0.0..=100.0).show_value(false)).labelled_by(l);
-                            });
-                            f.row(tr("Ignore specks"), |ui, l| {
-                                ui.add(crate::units::drag_mm(&mut o.speckle_mm, 0.0..=10.0, 0.05))
-                                    .labelled_by(l);
-                            });
-                        });
-                        ui.add_space(space::S);
-                        ui.spacing_mut().item_spacing.y = space::S;
-                        ui.checkbox(&mut o.remove_background, tr("Remove white background"));
-                        ui.checkbox(&mut o.lines, tr("Sew thin lines as lines"));
-                        ui.checkbox(&mut o.sewing_order, tr("Order for sewing")).on_hover_text(tr(
-                            "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims.",
-                        ));
-                        theme::form(ui, "trace-lines", |f| {
-                            if o.lines {
-                                f.row(tr("Up to"), |ui, l| {
-                                    ui.add(egui::DragValue::new(&mut o.line_width_mm).range(0.3..=5.0).speed(0.05).fixed_decimals(1).suffix(format!(" {}", tr("mm wide"))))
-                                        .labelled_by(l);
-                                });
-                            }
-                        });
-                        ui.add_space(space::S);
-                        theme::caption(
-                            ui,
-                            tr("Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."),
-                        );
-
                     });
                 });
                 ui.add_space(space::M);
@@ -855,11 +1110,12 @@ impl Studio {
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
                         let accent = theme::pal_ui(ui).accent;
-                        let ready = matches!(t.result, Some(Ok(_)))
+                        let ready = !cropping && !t.cropping && matches!(t.result, Some(Ok(_)))
                             && t.running.is_none()
                             && t.traced.as_ref() == Some(&t.want());
                         let label = match t.target {
                             Target::Open => tr("Open"),
+                            Target::Place if t.editing.is_some() => tr("Apply"),
                             Target::Place => tr("Place"),
                         };
                         ok = ui
@@ -872,9 +1128,17 @@ impl Studio {
                                 && !typing
                                 && ui.input(|i| i.key_pressed(Key::Enter)));
                         cancel = ui.button(tr("Cancel")).clicked();
+                        if ui.button(tr("Reset to Defaults")).clicked() {
+                            t.reset();
+                            ok = false;
+                        }
                     },
                 );
             });
+        if t.models.choice != previous_model {
+            self.prefs.matte_model = t.models.choice.map(|m| m.id.to_string());
+            self.prefs.save();
+        }
         if ok {
             if let Some(t) = self.trace.take()
                 && let Some(Ok(made)) = &t.result
@@ -888,7 +1152,7 @@ impl Studio {
     }
 
     fn finish_trace(&mut self, made: &Made, t: &TraceUi) {
-        let (path, name, target) = (t.path.as_path(), t.name.as_str(), t.target);
+        let (path, target) = (t.path.as_path(), t.target);
         let what = match made {
             Made::Shapes(r) => tr!(
                 "{file} ({colors}, {objects})",
@@ -902,72 +1166,13 @@ impl Studio {
                 stitches = trn!("{count} stitch", "{count} stitches", n = p.stitches, count = crate::sew::n(p.stitches))
             ),
         };
-        // A photo comes in as an object that keeps its picture: the frame
-        // it was sized to here, sewn as it was set here.
-        if let Made::Photo(_) = made {
-            let flash = t.want().flash;
-            let size = (flash.width_mm, flash.width_mm * t.aspect);
-            let picture = embedded(&t.bytes, &t.image);
-            let add = |d: &mut zigzag::document::Document| {
-                d.add_photo(picture, size, (0.0, 0.0), &flash.params(), flash.thread)
-            };
-            match target {
-                Target::Open => {
-                    let mut doc = zigzag::document::Document::empty();
-                    doc.name = name.to_string();
-                    // In the hoop it was sized for (`open_image`), which
-                    // needn't be the usual one.
-                    doc.settings.hoop = self.hoop_dims();
-                    match add(&mut doc) {
-                        Ok(_) => {
-                            self.open_document(doc);
-                            self.ws.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
-                        }
-                        Err(e) => self.ws.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
-                    }
-                }
-                Target::Place => {
-                    let mut added = Vec::new();
-                    match self.structural(|d| {
-                        added.push(add(d)?);
-                        Ok(())
-                    }) {
-                        Ok(()) => {
-                            self.set_selection(&added);
-                            self.ws.status = tr!("Placed traced {what}.", what = what);
-                        }
-                        Err(e) => self.ws.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
-                    }
-                }
-            }
-            return;
-        }
-        let svg = made.svg();
-        match target {
-            Target::Open => match zigzag::document::Document::from_svg(svg, name, None) {
-                Ok(mut doc) => {
-                    // In the hoop it was sized for (`open_image`), which
-                    // needn't be the usual one.
-                    doc.settings.hoop = self.hoop_dims();
-                    self.open_document(doc);
-                    self.ws.status = tr!("Traced {what}. Save to keep it as SVG.", what = what);
-                }
-                Err(e) => self.ws.status = tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
-            },
-            Target::Place => {
-                let mut added = Vec::new();
-                match self.structural(|d| {
-                    added = d.add_svg(svg, zigzag::document::Placement::default())?;
-                    Ok(())
-                }) {
-                    Ok(()) => {
-                        self.set_selection(&added);
-                        self.ws.status = tr!("Placed traced {what}.", what = what);
-                    }
-                    Err(e) => self.ws.status = tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
-                }
-            }
-        }
+        self.ws.status = match (self.apply_trace(t, made), target) {
+            (Ok(()), Target::Open) => tr!("Traced {what}. Save to keep it as SVG.", what = what),
+            (Ok(()), Target::Place) if t.editing.is_some() => what,
+            (Ok(()), Target::Place) => tr!("Placed traced {what}.", what = what),
+            (Err(e), Target::Open) => tr!("Couldn't open the trace: {error}", error = format!("{e:#}")),
+            (Err(e), Target::Place) => tr!("Couldn't place the trace: {error}", error = format!("{e:#}")),
+        };
     }
 }
 
@@ -975,7 +1180,7 @@ impl Studio {
 mod tests {
     use super::*;
     use egui_kittest::Harness;
-    use egui_kittest::kittest::Queryable;
+    use egui_kittest::kittest::{NodeT, Queryable};
 
     fn logo_png(dir: &Path) -> PathBuf {
         let png = vectorcraft_trace::Raster::from_fn(160, 80, |x, y| {
@@ -1006,6 +1211,14 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         panic!("the picture was never read");
+    }
+
+    /// A new trace is separate parts: one Undo has it linked to its picture.
+    fn relink(h: &mut Harness<'_, Studio>) {
+        assert!(h.state().ed.doc.trace_id(0).is_none(), "converted by itself");
+        assert!(h.state_mut().apply_history(crate::app::History::Undo));
+        assert!(h.state().ed.doc.trace_id(0).is_some());
+        h.run_steps(2);
     }
 
     fn wait_for_trace(h: &mut Harness<'_, Studio>) {
@@ -1116,10 +1329,7 @@ mod tests {
             t.opts.lines = true;
             t.flash.remove_background = true;
             h.run_steps(4);
-            let last = match mode {
-                Mode::Shapes => tr("Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."),
-                Mode::Photo => tr("One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."),
-            };
+            let last = tr("Remove background");
             // (The choice's first: the status bar has a Shapes of its own,
             // lower down.)
             let choice = h
@@ -1291,11 +1501,13 @@ mod tests {
         let fewer = p.stitches;
         assert!(fewer < stitches * 3 / 4, "{fewer} of {stitches}");
         // Without its background, fewer still: what of its shading is like
-        // its edges isn't sewn.
+        // its edges isn't sewn. (It goes by its color where the subject
+        // can't be looked for, as here: a test asks no model.)
+        h.state_mut().trace.as_mut().unwrap().mask.raw.set(Err("no model".into())).unwrap();
         h.get_by_label("Remove background").click();
         h.run_steps(2);
         wait_for_trace(&mut h);
-        assert!(h.query_by_label("Tolerance").is_some());
+        assert!(h.query_all_by_label("Tolerance").any(|n| n.accesskit_node().value().as_deref() == Some("30%")));
         let Some(Ok(Made::Photo(p))) = &h.state().trace.as_ref().unwrap().result else {
             panic!("not stitched as a photo");
         };
@@ -1409,8 +1621,8 @@ mod tests {
         assert!((many.width() - few.width()).abs() < 1.0, "{few:?} {many:?}");
         assert!(many.left() >= 0.0 && many.right() <= 1400.0, "{many:?}");
         assert!(h.query_by_label_contains("+").is_some(), "the rest are counted");
-        assert_eq!(swatches_shown(5), (5, 0));
-        let (shown, more) = swatches_shown(101);
+        assert_eq!(swatches_shown(5, 380.), (5, 0));
+        let (shown, more) = swatches_shown(101, 380.);
         assert!(shown < 101 && shown + more == 101);
         // Dragged by its title, it goes where it's put.
         let title = egui::pos2(many.center().x, many.top() + 12.0);
@@ -1521,5 +1733,746 @@ mod tests {
         assert_eq!(h.state().ed.doc.shapes.len(), 4);
         assert_eq!(h.state().sel_indices().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn edits_expand_inline_and_background_choices_survive_retracing() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let mut image = egui::ColorImage::filled([100, 100], Color32::WHITE);
+        for y in 25..75 {
+            for x in 25..75 {
+                image[(x, y)] = Color32::RED;
+            }
+        }
+        h.state_mut().open_pasted_image(&image);
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.opts.remove_background && t.flash.remove_background && !t.finds_subject());
+        assert!(h.query_all_by_label("Hue").next().is_none());
+        let checks = ["Sew thin lines as lines", "Order for sewing",
+            "Remove background"].map(|name| h.get_by_label(name).rect());
+        for pair in checks.windows(2) {
+            assert!((pair[0].left() - pair[1].left()).abs() < 1.);
+            assert!((0.0..15.0).contains(&(pair[1].top() - pair[0].bottom())));
+        }
+        let crop = h.get_by_label("Crop").rect();
+        assert!(crop.right() < checks[0].left() && crop.bottom() > checks[0].top());
+        h.get_by_label("Remove background").click();
+        h.run_steps(3);
+        h.get_by_label("Edit image").click();
+        h.run_steps(3);
+        // Right of the button, beside Crop, clear of the picture and of the
+        // buttons along the bottom; a click in it doesn't put it away,
+        // and one outside it does.
+        let edit = h.get_by_label("Edit image").rect();
+        assert!((edit.center().y - crop.center().y).abs() < 1. && edit.left() > crop.right());
+        for name in ["Hue", "Saturation", "Brightness"] {
+            let label = || h.get_by_role_and_label(egui::accesskit::Role::Label, name);
+            let (at, reset) = (label().rect(), h.get_by_label("Reset to Defaults").rect());
+            assert!(at.left() > edit.right() + 10. && at.top() > edit.top() && at.bottom() < reset.top(), "{name}");
+        }
+        h.get_by_role_and_label(egui::accesskit::Role::Label, "Hue").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_some());
+        h.get_by_label("Original").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_none());
+        // (Its colors don't show on the original: opened, they're on Edited.)
+        h.get_by_label("Edit image").click();
+        h.run_steps(3);
+        assert!(h.state().trace.as_ref().unwrap().view == View::Edited);
+        h.get_by_label("Edit image").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Hue").next().is_none());
+        // (One choice, for Shapes and Photo.)
+        h.get_by_label("Photo").click();
+        h.run_steps(3);
+        assert!(!h.state().trace.as_ref().unwrap().flash.remove_background);
+        h.query_all_by_label("Shapes")
+            .min_by(|a, b| a.rect().top().total_cmp(&b.rect().top()))
+            .expect("the trace mode above the status bar")
+            .click();
+        h.run_steps(3);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.set_crop(Some([5, 5, 90, 90]));
+        t.edits.hue = 45.;
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(!t.opts.remove_background && !t.flash.remove_background);
+        h.get_by_label("Reset · Crop").click();
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.edits.crop.is_none());
+        assert_eq!(t.edits.hue, 45.);
+        h.get_by_label("Reset to Defaults").click();
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.opts.remove_background && t.flash.remove_background && !t.finds_subject());
+    }
+
+    #[test]
+    fn the_crop_box_is_dragged_by_its_handles_until_done() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([160, 100], Color32::RED));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let crop = |h: &Harness<'_, Studio>| h.state().trace.as_ref().unwrap().edits.crop;
+        let boxed = |h: &Harness<'_, Studio>| h.state().trace.as_ref().unwrap().crop_box;
+        let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.01);
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        let id = h.state().trace.as_ref().unwrap().original.as_ref().unwrap().id();
+        let img = h.output().shapes.iter().find(|s| s.shape.texture_id() == id).unwrap()
+            .shape.visual_bounding_rect();
+        let drag = |h: &mut Harness<'_, Studio>, from: [f32; 2], to: [f32; 2]| {
+            let [from, to] = [from, to].map(|v| img.lerp_inside(Vec2::from(v)));
+            h.hover_at(from);
+            h.run_steps(1);
+            h.drag_at(from);
+            h.run_steps(1);
+            h.hover_at(to);
+            h.run_steps(2);
+            h.drop_at(to);
+            h.run_steps(2);
+        };
+        // Round all of it at first, its corner and sides there to drag.
+        assert_eq!(boxed(&h), controls::WHOLE);
+        drag(&mut h, [0., 0.], [0.2, 0.2]);
+        assert!(close(boxed(&h), [0.2, 0.2, 1., 1.]), "{:?}", boxed(&h));
+        drag(&mut h, [1., 0.6], [0.7, 0.3]);
+        assert!(close(boxed(&h), [0.2, 0.2, 0.7, 1.]), "a side: {:?}", boxed(&h));
+        drag(&mut h, [0.4, 1.], [0.4, 0.6]);
+        // Moved whole from inside it, kept on the picture.
+        drag(&mut h, [0.4, 0.4], [0.5, 0.5]);
+        assert!(close(boxed(&h), [0.3, 0.3, 0.8, 0.7]), "{:?}", boxed(&h));
+        drag(&mut h, [0.5, 0.5], [0., 0.5]);
+        assert!(close(boxed(&h), [0., 0.3, 0.5, 0.7]), "{:?}", boxed(&h));
+        // Outside it, a new one; a click changes nothing.
+        drag(&mut h, [0.6, 0.1], [0.9, 0.9]);
+        assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
+        drag(&mut h, [0.2, 0.2], [0.2, 0.2]);
+        assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
+        assert!(crop(&h).is_none(), "not until Done");
+        // Its corner under Done is still there to drag.
+        let corner = h.get_by_label("Done").rect().left_center();
+        let v = (corner - img.min) / img.size();
+        drag(&mut h, [0.9, 0.9], [v.x, v.y]);
+        let b = boxed(&h);
+        assert!((b[2] - v.x).abs() < 0.01 && (b[3] - v.y).abs() < 0.01, "{b:?} {v:?}");
+        drag(&mut h, [v.x, v.y], [0.9, 0.9]);
+        assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
+        // Enter is Done, and doesn't open the design with it.
+        h.key_press(Key::Enter);
+        h.run_steps(3);
+        let near = |h: &Harness<'_, Studio>, want: [u32; 4]| {
+            crop(h).is_some_and(|c| c.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1))
+        };
+        assert!(near(&h, [96, 10, 144, 90]), "{:?}", crop(&h));
+        // Cropped again, the box is where it was; put back round all of it.
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        assert!(close(boxed(&h), [0.6, 0.1, 0.9, 0.9]), "{:?}", boxed(&h));
+        // (Left for another view: as it was.)
+        drag(&mut h, [0.6, 0.5], [0.1, 0.5]);
+        h.get_by_label("Edited").click();
+        h.run_steps(2);
+        assert!(!h.state().trace.as_ref().unwrap().cropping && near(&h, [96, 10, 144, 90]));
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        h.get_by_label("Reset · Crop").click();
+        h.run_steps(2);
+        assert!(crop(&h).is_some());
+        h.get_by_label("Done").click();
+        h.run_steps(3);
+        assert!(crop(&h).is_none());
+    }
+
+    #[test]
+    fn resizes_crops_and_resets_without_retracing_on_resize() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([200, 100], Color32::RED));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let window = |h: &Harness<'_, Studio>| {
+            h.ctx
+                .memory(|m| m.area_rect(egui::Id::unique("trace-image-window")))
+                .unwrap()
+        };
+        let drag = |h: &mut Harness<'_, Studio>, from, to| {
+            h.hover_at(from);
+            h.run_steps(1);
+            h.drag_at(from);
+            h.run_steps(1);
+            h.hover_at(to);
+            h.run_steps(2);
+            h.drop_at(to);
+            h.run_steps(2);
+        };
+        let before = window(&h);
+        let start = before.max - Vec2::splat(4.);
+        let n = h.state().trace.as_ref().unwrap().asked;
+        drag(&mut h, start, start + Vec2::new(100., 80.));
+        let after = window(&h);
+        assert!(
+            after.width() > before.width() + 60. && after.height() > before.height() + 50.,
+            "{before:?} {after:?}"
+        );
+        assert_eq!(h.state().trace.as_ref().unwrap().asked, n);
+        h.get_by_label("Crop").click();
+        h.run_steps(3);
+        let id = h.state().trace.as_ref().unwrap().original.as_ref().unwrap().id();
+        let bounds = h
+            .output()
+            .shapes
+            .iter()
+            .find(|s| s.shape.texture_id() == id)
+            .unwrap()
+            .shape
+            .visual_bounding_rect();
+        drag(
+            &mut h,
+            bounds.right_center(),
+            bounds.center(),
+        );
+        // (Nothing's cut until Done.)
+        assert!(h.state().trace.as_ref().unwrap().edits.crop.is_none());
+        h.get_by_label("Done").click();
+        h.run_steps(3);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert!((t.aspect - 1.).abs() < 0.03, "{:?}", t.edits.crop);
+        t.edits.hue = 120.;
+        t.opts.detail = 12.;
+        wait_for_trace(&mut h);
+        assert_eq!(traced(&h).colors, vec![[0, 255, 0]]);
+        h.get_by_label("Reset · Detail").click();
+        h.run_steps(2);
+        let t = h.state().trace.as_ref().unwrap();
+        assert_eq!(t.opts.detail, TraceOptions::default().detail);
+        assert!(t.edits.crop.is_some());
+        h.get_by_label("Reset to Defaults").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        assert_eq!(t.edits, ImageEdits::default());
+        assert_eq!(t.aspect, 0.5);
+        assert_eq!(traced(&h).colors, vec![[255, 0, 0]]);
+    }
+
+    #[test]
+    fn an_edited_photo_keeps_the_mask_and_crop_when_reopened() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.mode = Mode::Photo;
+        t.mask.raw
+            .set(Ok(Some((0..8000).map(|i| if i % 100 < 30 { 0 } else { 255 }).collect())))
+            .unwrap();
+        t.flash.remove_background = true;
+        assert!(t.finds_subject());
+        t.edits.hue = 120.;
+        t.set_crop(Some([10, 0, 90, 80]));
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        let src = t.prepared.get().unwrap().as_ref().unwrap();
+        assert_eq!(src.image.size(), (80, 80));
+        let expected = embedded(&[], &src.image);
+        assert_eq!(&src.image.rgba()[..4], &[0, 255, 0, 0]);
+        assert_eq!(&src.image.rgba()[120..124], &[0, 255, 0, 255]);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "again", None).unwrap();
+        assert_eq!(doc.shapes[0].photo.as_ref().unwrap().source, expected);
+        assert_eq!(doc.shapes[0].params.no_background, Some(true));
+        assert!(doc.plan().stitch_count() > 0);
+        h.state_mut().set_document(doc);
+        h.state_mut().edit_trace(0);
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(t.mask.encoded.get().is_some());
+        assert_eq!(t.image.size(), (100, 80));
+        assert_eq!(t.edits.crop, Some([10, 0, 90, 80]));
+        assert_eq!(t.edits.hue, 120.);
+        assert_eq!(t.source().unwrap().image.rgba()[3], 0);
+        assert!(t.flash.remove_background);
+        let id = t.editing.as_ref().unwrap().0.clone();
+        h.state_mut().trace = None;
+        h.state_mut().convert_trace(&id);
+        let d = &h.state().ed.doc;
+        assert!(d.trace_id(0).is_none() && d.shapes[0].photo.is_none());
+        assert!(!d.to_svg().unwrap().contains("data:image"));
+        assert!(d.stitches_editable(0).is_ok());
+        assert!(h.state_mut().apply_history(crate::app::History::Undo));
+        assert!(h.state().ed.doc.saved_trace(&id).unwrap().mask.is_some());
+    }
+
+    #[test]
+    fn a_cutout_too_small_to_sew_keeps_the_edits_and_places_the_whole_photo() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.mode = Mode::Photo;
+        t.edits.hue = 120.;
+        t.set_crop(Some([10, 0, 90, 80]));
+        // A single positive pixel survives the mask check, but not the
+        // cleanup when the photo is converted to rows of stitches.
+        let mut alpha = vec![0; 8000];
+        alpha[4050] = 255;
+        t.mask.raw.set(Ok(Some(alpha))).unwrap();
+        t.flash.remove_background = true;
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let t = h.state().trace.as_ref().unwrap();
+        let src = t.source().unwrap();
+        assert_eq!(src.cut, Some(Cut::Nothing));
+        assert_eq!(src.image.size(), (80, 80));
+        assert_eq!(&src.image.rgba()[..4], &[0, 255, 0, 255]);
+        let expected = embedded(&[], &src.image);
+        assert!(matches!(&t.result, Some(Ok(Made::Photo(p))) if p.stitches > 0));
+        h.get_by_label("No separate background found. The whole picture is kept.");
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        let doc = &h.state().ed.doc;
+        assert_eq!(doc.shapes[0].photo.as_ref().unwrap().source, expected);
+        assert_eq!(doc.shapes[0].params.no_background, Some(false));
+        assert!(doc.plan().stitch_count() > 0);
+    }
+
+    #[test]
+    fn removing_a_white_background_never_leaves_an_empty_trace() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::WHITE));
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        assert!(traced(&h).shapes > 0);
+        h.get_by_label("No separate background found. The whole picture is kept.");
+        h.get_by_label("Remove background").click();
+        h.run_steps(3);
+        wait_for_trace(&mut h);
+        assert!(h.state().trace.as_ref().unwrap().whole.is_none());
+        assert!(traced(&h).shapes > 0);
+    }
+
+    /// A flat logo that fills the picture has no subject to find. Nothing
+    /// is taken away, and the window says so (it showed bare cloth).
+    #[test]
+    fn a_picture_without_a_subject_stays_whole() {
+        const KEPT: &str = "No separate background found. The whole picture is kept.";
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let mut image = egui::ColorImage::filled([100, 80], Color32::from_rgb(75, 0, 110));
+        for y in 40..80 {
+            for x in 0..100 {
+                image[(x, y)] = Color32::BLACK;
+            }
+        }
+        h.state_mut().open_pasted_image(&image);
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        let whole = traced(&h);
+        assert_eq!(whole.colors.len(), 2);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(!t.opts.remove_background && !t.flash.remove_background);
+        // (What Vision answers for one: no need of it here.)
+        t.mask.raw.set(Ok(None)).unwrap();
+        h.get_by_label("Remove background").click();
+        h.run_steps(3);
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        assert_eq!(traced(&h).svg, whole.svg);
+        assert!(h.state().trace.as_ref().unwrap().preview.is_some());
+        h.get_by_label(KEPT);
+        // As a photo too, and it's placed whole.
+        h.get_by_label("Photo").click();
+        h.run_steps(3);
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        assert!(h.state().trace.as_ref().unwrap().flash.remove_background);
+        h.get_by_label(KEPT);
+        assert!(h.query_all_by_label("Tolerance").next().is_none());
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        let doc = &h.state().ed.doc;
+        assert_eq!(doc.shapes[0].params.no_background, Some(false));
+        assert!(doc.plan().stitch_count() > 0);
+    }
+
+    /// Where the subject can't be looked for (no rembg), the window says
+    /// why. Shapes stay whole; a photo's background goes by its color.
+    #[test]
+    fn a_background_that_cant_be_removed_says_why() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        wait_for_trace(&mut h);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.mask.raw.set(Err("no rembg".into())).unwrap();
+        t.opts.remove_background = true;
+        t.flash.remove_background = true;
+        wait_for_trace(&mut h);
+        h.run_steps(3);
+        assert_eq!(traced(&h).colors, vec![[255, 0, 0]]);
+        h.get_by_label("Couldn't remove the background: no rembg");
+        h.get_by_label("Photo").click();
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Tolerance").next().is_some());
+    }
+
+    #[test]
+    fn line_drawing_places_satin_strokes_instead_of_fills() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let pixels = (0..200 * 100)
+            .map(|i| {
+                if (30..160).contains(&(i % 200)) && (20..80).contains(&(i / 200)) {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                }
+            })
+            .collect();
+        h.state_mut()
+            .open_pasted_image(&egui::ColorImage::new([200, 100], pixels));
+        wait_for_trace(&mut h);
+        // Chosen above all that it changes, and left for Shapes again.
+        h.get_by_label("Line Drawing").click();
+        h.run_steps(3);
+        let top = h.get_by_label("Line Drawing").rect().bottom();
+        assert!(h.get_by_role_and_label(egui::accesskit::Role::Label, "Method").rect().top() > top);
+        assert!(h.query_by_label("Sew thin lines as lines").is_none());
+        for (name, drawing) in [("Photo", false), ("Line Drawing", true)] {
+            h.get_by_label(name).click();
+            h.run_steps(3);
+            assert_eq!(h.state().trace.as_ref().unwrap().drawing, drawing);
+        }
+        wait_for_trace(&mut h);
+        assert_eq!(traced(&h).shapes, 0);
+        assert!(traced(&h).lines > 0);
+        h.get_by_role_and_label(egui::accesskit::Role::Tab, "Satin").click();
+        h.run_steps(2);
+        wait_for_trace(&mut h);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        let doc = &h.state().ed.doc;
+        assert!(!doc.shapes.is_empty());
+        assert!(
+            doc.shapes
+                .iter()
+                .all(|s| s.params.kind == Some(zigzag::params::Kind::Satin) && s.params.width == Some(1.5))
+        );
+    }
+
+    #[test]
+    fn cleanup_reuses_the_original_mask_and_rebuilds_the_preview() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.choose_model(Some(&zigzag::matte::U2NETP));
+        t.opts.remove_background = true;
+        let alpha = (0..8000).map(|i| if i % 100 < 30 { 70 } else { 255 }).collect();
+        t.mask.raw.set(Ok(Some(alpha))).unwrap();
+        let raw = t.mask.clone();
+        wait_for_trace(&mut h);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert_eq!(t.source().unwrap().image.rgba()[3], 255);
+        t.cleanup.as_mut().unwrap().strength = 100.;
+        wait_for_trace(&mut h);
+        let t = h.state().trace.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&raw, &t.mask));
+        assert_eq!(t.source().unwrap().image.rgba()[3], 0);
+        assert_eq!(t.source().unwrap().image.rgba()[399], 255);
+    }
+
+    #[test]
+    fn line_methods_preview_the_detected_ink_and_reset_to_threshold() {
+        use zigzag::trace::LineMethod;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let pixels = (0..200*100).map(|i|
+            if (40..160).contains(&(i % 200)) && (20..80).contains(&(i / 200)) {
+                Color32::DARK_RED
+            } else {Color32::WHITE}
+        ).collect();
+        h.state_mut().open_pasted_image(&egui::ColorImage::new([200, 100], pixels));
+        for method in LineMethod::ALL {
+            let t = h.state_mut().trace.as_mut().unwrap();
+            t.drawing = true;
+            t.line_settings.method = Some(method);
+            wait_for_trace(&mut h);
+            let t = h.state().trace.as_ref().unwrap();
+            let current = t.want();
+            let mut changed = current.clone();
+            changed.finder.as_mut().unwrap().threshold += 1.;
+            assert!(current.same_blurs(&changed));
+            changed.finder.as_mut().unwrap().blur += 0.5;
+            assert!(!current.same_blurs(&changed));
+            let mut cropped = current.clone();
+            cropped.edits.crop = Some([1, 1, 100, 80]);
+            assert!(!current.same_blurs(&cropped));
+            assert!(t.source().unwrap().image.rgba().chunks_exact(4)
+                .all(|p| p == [0,0,0,255] || p == [255;4]));
+            assert!(traced(&h).lines > 0);
+            assert_eq!(traced(&h).shapes, 0);
+        }
+        let want = h.state().trace.as_ref().unwrap().want();
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        relink(&mut h);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "drawing", None).unwrap();
+        h.state_mut().set_document(doc);
+        h.state_mut().edit_trace(0);
+        wait_for_trace(&mut h);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert!(t.want() == want);
+        t.reset();
+        assert!(!t.drawing && t.line_settings.method.is_none());
+        assert!(t.models.choice.is_none() && t.cleanup.is_none());
+    }
+
+    #[test]
+    fn background_fields_line_up_under_their_checkbox() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.opts.remove_background = true;
+        let _ = t.mask.raw.set(Ok(Some(vec![255; 8000])));
+        t.cleanup = Some(MaskOptions::default());
+        h.run_steps(5);
+        let left = |name: &str| h.get_by_label(name).rect().left();
+        let label = |name: &str| h.get_by_role_and_label(egui::accesskit::Role::Label, name).rect().left();
+        let step = label("Model") - left("Remove background");
+        assert!((15.0..30.0).contains(&step), "{step}");
+        // The mask's rows in the model's columns: labels, and controls.
+        for name in ["Mask", "Strength", "Fill gaps"] {
+            assert!((label(name) - label("Model")).abs() < 1., "{name}");
+        }
+        let row = h.get_by_role_and_label(egui::accesskit::Role::Label, "Model").rect().center().y;
+        let menu = h
+            .query_all_by_role(egui::accesskit::Role::ComboBox)
+            .map(|n| n.rect())
+            .find(|r| (r.center().y - row).abs() < 3.)
+            .unwrap()
+            .left();
+        for name in ["Clean up", "Keep detached parts"] {
+            assert!((left(name) - menu).abs() < 1., "{name}: {} {menu}", left(name));
+        }
+        // Nothing moves over for the row that keeping them adds.
+        h.state_mut().trace.as_mut().unwrap().cleanup.as_mut().unwrap().keep_all = true;
+        h.run_steps(5);
+        assert!(h.query_by_label("Smallest").is_some());
+        assert!((h.get_by_label("Clean up").rect().left() - menu).abs() < 1.);
+    }
+
+    #[test]
+    fn the_parts_of_a_new_trace_are_selected_one_by_one() {
+        for (target, button) in [(Target::Open, "Open"), (Target::Place, "Place")] {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400., 1000.))
+                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+            let pixels = (0..8000).map(|i| if i % 100 < 50 { Color32::RED } else { Color32::BLUE }).collect();
+            h.state_mut().open_pasted_image(&egui::ColorImage::new([100, 80], pixels));
+            let t = h.state_mut().trace.as_mut().unwrap();
+            t.target = target;
+            t.opts.remove_background = false;
+            wait_for_trace(&mut h);
+            let t = h.state_mut().trace.take().unwrap();
+            let Some(Ok(made)) = &t.result else { panic!("no trace") };
+            h.state_mut().finish_trace(made, &t);
+            h.run_steps(3);
+            let s = h.state_mut();
+            assert!(s.ed.doc.shapes.len() >= 2, "{button}");
+            assert!(!s.ed.doc.to_svg().unwrap().contains("data:image"));
+            for i in 0..s.ed.doc.shapes.len() {
+                s.ed.click_select(i, false, false);
+                assert_eq!(s.sel_indices(), [i], "{button}");
+                assert!(s.has_editable_path());
+            }
+        }
+    }
+
+    #[test]
+    fn cropping_a_placed_trace_keeps_its_scale_and_its_threads() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        // Two halves, to the picture's edges.
+        let pixels = (0..8000).map(|i| if i % 100 < 50 { Color32::RED } else { Color32::BLUE }).collect();
+        h.state_mut().open_pasted_image(&egui::ColorImage::new([100, 80], pixels));
+        h.state_mut().trace.as_mut().unwrap().opts.remove_background = false;
+        wait_for_trace(&mut h);
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        relink(&mut h);
+        let size = |h: &Harness<'_, Studio>| {
+            let mut b = zigzag::geom::Bounds::empty();
+            for s in &h.state().ed.doc.shapes {
+                let one = zigzag::svg::shapes_bounds(std::slice::from_ref(s));
+                b.add(one.min);
+                b.add(one.max);
+            }
+            (b.width(), b.height())
+        };
+        let before = size(&h);
+        let red = h.state().ed.doc.shapes.iter().position(|s| s.color[0] > s.color[2]).unwrap();
+        h.state_mut().ed.doc.shapes[red].color = [1, 2, 3];
+        h.run_steps(3);
+        assert_eq!(h.state().ed.doc.shapes[red].color, [1, 2, 3], "its thread changes");
+        for (crop, w) in [(Some([0, 0, 50, 80]), 0.5), (None, 1.)] {
+            h.state_mut().edit_trace(0);
+            h.state_mut().trace.as_mut().unwrap().set_crop(crop);
+            wait_for_trace(&mut h);
+            let t = h.state_mut().trace.take().unwrap();
+            let Some(Ok(made)) = &t.result else { panic!("no trace") };
+            h.state_mut().apply_trace(&t, made).unwrap();
+            h.run_steps(3);
+            relink(&mut h);
+            let now = size(&h);
+            assert!((now.0 - before.0 * w).abs() < 8. && (now.1 - before.1).abs() < 8., "{now:?} {before:?}");
+            assert!(h.state().ed.doc.shapes.iter().any(|s| s.color == [1, 2, 3]));
+        }
+        // Reset shows the whole picture at the same scale.
+        h.state_mut().edit_trace(0);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        let w = t.opts.width_mm;
+        t.set_crop(Some([0, 0, 25, 80]));
+        assert!((t.opts.width_mm - w / 4.).abs() < 1e-9);
+        t.reset();
+        assert!((t.opts.width_mm - w).abs() < 1e-9 && t.edits.crop.is_none());
+    }
+
+    #[test]
+    fn only_new_traces_offer_a_width_in_shapes_and_photo() {
+        let mut studio = Studio::with_file(None, None);
+        studio.open_pasted_image(&egui::ColorImage::filled([80, 60], Color32::RED));
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(480., 900.))
+            .build_ui_state(
+                |ui, t: &mut TraceUi| t.controls(ui, &[]),
+                studio.trace.take().unwrap(),
+            );
+        for mode in [Mode::Shapes, Mode::Photo] {
+            h.state_mut().mode = mode;
+            h.state_mut().editing = None;
+            h.run_steps(3);
+            assert!(h.query_all_by_label("Width").next().is_some());
+            h.state_mut().editing = Some(("Trace-1".into(), 1));
+            h.run_steps(3);
+            assert!(h.query_all_by_label("Width").next().is_none());
+        }
+    }
+
+    #[test]
+    fn edit_trace_restores_the_mask_and_apply_and_conversion_each_undo_once() {
+        use crate::app::History;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        let pixels = (0..8000).map(|i| if i % 100 < 60 {
+            Color32::RED
+        } else {
+            Color32::BLUE
+        }).collect();
+        h.state_mut().open_pasted_image(&egui::ColorImage::new([100, 80], pixels));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.choose_model(Some(&zigzag::matte::U2NETP));
+        t.opts.remove_background = true;
+        t.edits.hue = 20.;
+        t.set_crop(Some([10, 0, 90, 80]));
+        t.cleanup.as_mut().unwrap().strength = 80.;
+        t.mask.raw.set(Ok(Some((0..8000).map(|i| if i % 100 < 30 { 70 } else { 255 }).collect()))).unwrap();
+        wait_for_trace(&mut h);
+        let want = h.state().trace.as_ref().unwrap().want();
+        h.get_by_label("Place").click();
+        h.run_steps(3);
+        relink(&mut h);
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let doc = zigzag::document::Document::from_svg(&svg, "test", None).unwrap();
+        let id = doc.trace_id(0).unwrap().to_owned();
+        let saved = doc.saved_trace(&id).unwrap();
+        assert!(doc.trace_members(&id).len() >= 2);
+        h.state_mut().set_document(doc);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(3);
+        h.get_by_label("Edit Trace").click();
+        h.run_steps(3);
+        wait_for_trace(&mut h);
+        let t = h.state_mut().trace.as_mut().unwrap();
+        assert!(t.want() == want);
+        assert_eq!(t.mask.raw.get().unwrap().as_ref().unwrap().as_ref().unwrap()[0], 70);
+        t.opts.detail = 33.;
+        wait_for_trace(&mut h);
+        let row = h.get_by_label("Reset to Defaults").rect().center().y;
+        h.query_all_by_label("Apply")
+            .find(|n| (n.rect().center().y - row).abs() < 3.)
+            .unwrap()
+            .click();
+        h.run_steps(3);
+        assert!(h.state().trace.is_none(), "{}", h.state().ws.status);
+        relink(&mut h);
+        assert_ne!(h.state().ed.doc.saved_trace(&id).unwrap().settings, saved.settings);
+        assert!(h.state_mut().apply_history(History::Undo));
+        assert_eq!(h.state().ed.doc.saved_trace(&id).unwrap().settings, saved.settings);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(3);
+        h.get_by_label("Convert to Stitches").click();
+        h.run_steps(3);
+        assert!(h.state().ed.doc.trace_id(0).is_none());
+        assert!(!h.state().ed.doc.to_svg().unwrap().contains("data:image"));
+        assert!(h.state_mut().apply_history(History::Undo));
+        assert_eq!(h.state().ed.doc.saved_trace(&id).unwrap().mask, saved.mask);
+
+        h.state_mut().dock.task_bar = false;
+        h.state_mut().set_selection(&[]);
+        h.run_steps(3);
+        let at = crate::app::tests::screen_center(&h, 0);
+        crate::app::tests::double_click(&mut h, at);
+        let studio = h.state();
+        assert!(studio.trace.is_some(), "double-click at {at:?}, hover {:?}, selection {:?}, status {}",
+            studio.ws.hovered, studio.sel_indices(), studio.ws.status);
+        assert!(studio.trace.as_ref().unwrap().want() == want);
+        assert!(h.state().ed.isolated.is_empty());
+
+        // A flag from a single Layers row applies to the entire trace.
+        h.state_mut().trace = None;
+        for flag in [crate::commands::Flag::Hide, crate::commands::Flag::Lock] {
+            h.state_mut().set_flag(&[0], flag, true);
+            h.run_steps(3);
+            let members = h.state().ed.doc.trace_members(&id);
+            assert!(h.state().flagged(&members, flag));
+            h.state_mut().set_flag(&[0], flag, false);
+            h.run_steps(3);
+            assert!(members.iter().all(|&i| !h.state().flagged(&[i], flag)));
+        }
     }
 }

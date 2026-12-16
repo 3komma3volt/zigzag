@@ -245,7 +245,28 @@ impl Editor {
         allow_commit: bool,
         check_stable: bool,
     ) -> (bool, bool, usize) {
-        let changed_this_frame = !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m));
+        // Reuse the existing snapshot check. Idle frames never walk the
+        // shapes a second time to enforce live-trace restrictions.
+        let mut changed_this_frame = !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m));
+        if changed_this_frame && !self.doc.traces.is_empty() && self.doc.rev() == self.stable.rev() {
+            for (i, old) in self.stable.shapes.iter().enumerate() {
+                if old.photo.is_none()
+                    && self.stable.trace_id(i).is_some()
+                    && let Some(s) = self.doc.shapes.get_mut(i)
+                    && s.uid == old.uid
+                {
+                    // Layer visibility and locking apply to the whole frame.
+                    if s.params != old.params {
+                        let (lock, hide) = (s.params.lock, s.params.hide);
+                        s.params.clone_from(&old.params);
+                        s.params.lock = lock;
+                        s.params.hide = hide;
+                    }
+                    // (Its thread may change: a retrace keeps it.)
+                }
+            }
+            changed_this_frame = !snap.as_ref().is_some_and(|m| snap_matches(&self.doc, m));
+        }
         if changed_this_frame {
             *snap = Some(snapshot_of(&self.doc));
         }
@@ -389,6 +410,7 @@ impl Editor {
         }
         self.plan_ms = t.ms();
         self.replans += 1;
+        self.plan_generation = self.replans;
         self.plan_cut = false;
         // A slow plan sends the next ones to the worker; one made here
         // supersedes any still out.
@@ -464,6 +486,7 @@ impl Editor {
             self.planner.expect_slow();
         }
         self.replans += 1;
+        self.plan_generation = self.replans;
         self.plan_cut = false;
         Some(Ok(was))
     }

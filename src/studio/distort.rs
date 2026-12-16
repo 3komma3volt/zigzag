@@ -263,8 +263,7 @@ impl DistortDialog {
     /// The effect's settings. `b` is the bounds the first path goes by.
     fn controls(&mut self, ui: &mut egui::Ui, b: Bounds) {
         let mean = (b.width() + b.height()) / 2.0;
-        // (Points per centimetre, shown per inch when lengths are in inches.)
-        let inches = crate::units::current().mm() > 20.0;
+        let unit = crate::units::current();
         match &mut self.effect {
             Effect::FreeDistort { corners } => {
                 corner_pad(ui, corners, b, &mut self.grabbed);
@@ -311,15 +310,15 @@ impl DistortDialog {
                         size(ui, "roughen-size", v, relative, mean, l)
                     });
                     f.row(tr("Detail"), |ui, l| {
-                        let per = if inches { 2.54 } else { 1.0 };
+                        let per = unit.mm() / 10.0; // Stored as points per centimetre.
                         let mut shown = *detail * per;
                         let r = ui
                             .add(
                                 egui::DragValue::new(&mut shown)
-                                    .speed(0.1)
+                                    .speed(0.1 * per)
                                     .range(0.0..=distort::MAX_DETAIL * per)
-                                    .max_decimals(1)
-                                    .suffix(if inches { " /in" } else { " /cm" }),
+                                    .max_decimals(3)
+                                    .suffix(format!(" /{}", unit.suffix())),
                             )
                             .labelled_by(l)
                             .on_hover_text(tr("How many points along the path"));

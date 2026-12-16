@@ -1,8 +1,8 @@
 //! Units (View › Units): see `zigzag::editor::units`. What's here are the
 //! number fields that show and take lengths in them (egui's). Units: the unit positions, sizes, distances and the grid
 //! are shown and typed in. The document is always in design units (0.1 mm);
-//! this is display only. Stitch settings (spacing, density, pull
-//! compensation) stay in millimetres, as embroidery software keeps them.
+//! this is display only. Stitch lengths, spacing and pull compensation
+//! are stored in millimetres and converted in the controls.
 //!
 //! Typed values can carry their own unit and simple arithmetic, as
 //! VectorCraft's fields do (https://github.com/storytold/vectorcraft,

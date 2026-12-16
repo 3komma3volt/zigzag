@@ -3,7 +3,7 @@
 
 use crate::design::{Design, PlanOptions, satin_rails};
 use crate::geom::{Bounds, P, Polyline, polyline_length};
-use crate::i18n::tr;
+use crate::issue_text::say;
 use crate::params::Kind;
 use crate::stitch::satin;
 use crate::svg::{Geometry, Shape};
@@ -26,6 +26,11 @@ pub struct Issue {
     /// pile-up, a long jump, thread showing): design units, as the
     /// stitches. `None` when it's the whole object or the whole design.
     pub at: Option<P>,
+}
+
+/// A number as the messages have it, to so many decimal places.
+fn dp(v: f64, places: usize) -> String {
+    format!("{v:.places$}")
 }
 
 /// What [`machine_issues`] says of needle holes, thick thread and short
@@ -247,7 +252,7 @@ pub fn guide_url_in(id: &str, lang: &str) -> String {
     let site = match lang {
         "pt_BR" => "pt",
         "zh_Hans" => "zh",
-        l if ["de", "fr", "es", "it", "nl", "pl", "tr", "ja", "ko"].contains(&l) => l,
+        l if ["de", "fr", "es", "it", "nl", "pl", "tr", "ja", "ko", "vi", "hi", "bn"].contains(&l) => l,
         _ => return guide_url(id),
     };
     format!("https://zigzag.diy/{site}/guides/issues/#{id}")
@@ -293,35 +298,28 @@ pub const SAID_ROWS: &str = "Sewn in rows that turn with it";
 /// The authored directions were skipped and regular satin planning took over.
 pub const SAID_SATIN_GUIDES: &str = "Some satin guides aren't used";
 
-/// Localize satin fallback headings at display time so issue matching and
-/// the detailed planner diagnostics keep their canonical text.
+/// `message` in the language the window's in, to show a person (see
+/// [`issue_text`](crate::issue_text)). Issues themselves, and what agents
+/// are told of them, stay in English.
 pub fn display_message(message: &str) -> std::borrow::Cow<'_, str> {
-    let (heading, translated, detail) = if let Some(detail) = message.strip_prefix(SAID_FILLED) {
-        (SAID_FILLED, tr("Sewn as a fill, not satin"), detail)
-    } else if let Some(detail) = message.strip_prefix(SAID_SATIN_GUIDES) {
-        (SAID_SATIN_GUIDES, tr("Some satin guides aren't used"), detail)
-    } else {
-        return message.into();
-    };
-    if translated == heading {
-        message.into()
-    } else {
-        format!("{translated}{detail}").into()
-    }
+    crate::issue_text::shown(message)
 }
 
 /// What a check's message is about, in a few words, where there isn't
 /// room for all of it. Each message says that first, then, after a colon,
 /// a semicolon or a full stop, the rest; and what's in brackets is detail.
+/// (Of a translated one as well: Japanese, Chinese and Korean, Hindi and
+/// Bengali have their own marks, some with no space after.)
 pub fn brief(message: &str) -> String {
     let mut out = String::new();
     let mut deep = 0usize;
     let mut chars = message.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '(' => deep += 1,
-            ')' => deep = deep.saturating_sub(1),
+            '(' | '（' => deep += 1,
+            ')' | '）' => deep = deep.saturating_sub(1),
             _ if deep > 0 => {}
+            '：' | '；' | '。' | '।' => break,
             // (Not a decimal point.)
             ':' | ';' | '.' if chars.peek().is_none_or(|n| n.is_whitespace()) => break,
             // (One space, where brackets were.)
@@ -1050,8 +1048,17 @@ const TINY: f64 = 3.0;
 const DENSE: f64 = 20.0;
 // (What Issues says piles up is the person's limit, `Limits::thickest_thread`,
 // 20 as usual; the Density Map's colors stay at these.)
-/// The squares thread is weighed over, units.
-const DENSE_CELL: f64 = 10.0;
+/// Each position represents a quarter-mm square of cloth. Measurements
+/// integrate thread over a full square mm centered at that position.
+const DENSE_CELL: f64 = 2.5;
+const SIDE: usize = 4;
+const WINDOW: f64 = DENSE_CELL * SIDE as f64;
+/// Positions in a spot (a square millimetre of them) worth telling a person
+/// about where it's only just over the limit. One [`WELL_OVER`] it, times
+/// the limit, is told of however small it is: thread piled on a millimetre
+/// of cloth is over the limit at few positions besides its middle.
+const LEAST_SPOT: usize = SIDE * SIDE;
+const WELL_OVER: f64 = 1.25;
 /// Thread over a square millimetre (mm of it) that is thick, though it
 /// still sews: about three layers, as where a border, a patch and a ground
 /// overlap. View › Density Map shows it yellow, and what's over
@@ -1064,215 +1071,412 @@ pub const PILED: f64 = DENSE;
 /// (A stitch point: its block, run and place in the run.)
 type Point = (usize, usize, usize);
 
-/// How much thread lies over each square millimetre of a design, as
-/// [`machine_issues`] weighs it (each stitch's length shared among the
-/// squares it crosses), with the stitch that crossed the limit: what View ›
-/// Density Map draws, so its red is where Issues says thread piles up.
-/// A grid over the design, or a map of the squares with thread in them for
-/// one too big for that (a stray stitch far off).
+// Large or disjoint designs use small independent rasters. Each tile owns
+// its output cells and has three extra input rows and columns at the top
+// and left, so the filter sees the same samples at every tile boundary.
+const TILE_W: usize = 64;
+const TILE_H: usize = 4;
+const EDGE: usize = SIDE - 1;
+const STRIDE: usize = TILE_W + EDGE;
+type DensityTile = Box<[f32; STRIDE * (TILE_H + EDGE)]>;
+
+/// Overlapping square-mm measurements. Store a 0.25 mm raster and
+/// integrate it with two four-tap passes, independent of stitch count.
+/// Only replay stitches for attribution when a window exceeds the limit.
 pub struct ThreadDensity {
-    /// The grid's top left corner, units.
     origin: P,
     cols: usize,
-    rows: usize,
-    /// Thread in design units, row by row. While a cell is within the
-    /// limit, update its owner. The stitch that exceeds it stays responsible.
     mm: Vec<f32>,
-    limit: f64,
-    owner: Vec<Option<Point>>,
-    /// For a design too big for a grid: the squares with thread, in the
-    /// order thread first lay on them.
-    scattered: std::collections::HashMap<(i64, i64), (f32, Point)>,
-    order: Vec<(i64, i64)>,
+    sparse: std::collections::HashMap<(i64, i64), usize>,
+    tiles: Vec<((i64, i64), DensityTile)>,
+    // Cache the four neighbors touched by the last few samples. Most
+    // consecutive thread samples hit the same tile or straddle one seam.
+    recent: [usize; 4],
+    peak: Option<(P, f64)>,
 }
 
 impl ThreadDensity {
-    /// Grid cells at most (250k: a 500 × 500 mm design at 1 mm² cells;
-    /// larger or outlier designs fall back to the sparse map, avoiding
-    /// multi-hundred-MB allocations from distant stray stitches).
-    const MOST: usize = 250_000;
+    fn for_plan(design: &Design, bounds: Bounds) -> Self {
+        let grid = Self::new_grid(bounds);
+        if grid.cols > 0 || bounds.is_empty() {
+            return grid;
+        }
+        // A lone needle point across a jump carries no thread. Exclude
+        // these before falling back to a sparse raster for a huge design.
+        let mut sewn = Bounds::empty();
+        for r in design.blocks.iter().flat_map(|b| &b.runs) {
+            if r.pts.len() > 1 {
+                for &p in &r.pts {
+                    sewn.add(p);
+                }
+            }
+        }
+        Self::new_grid(sewn)
+    }
 
-    fn new_grid(b: Bounds, limit_mm: Option<f64>) -> ThreadDensity {
-        let square = DENSE_CELL * DENSE_CELL / 100.0;
-        let wf = (b.width() / DENSE_CELL).ceil().max(0.0);
-        let hf = (b.height() / DENSE_CELL).ceil().max(0.0);
-        let (cols, rows) = if !b.is_empty()
-            && b.min.x.is_finite()
-            && b.min.y.is_finite()
-            && wf.is_finite()
-            && hf.is_finite()
-            && wf < Self::MOST as f64
-            && hf < Self::MOST as f64
-            && (wf as usize + 1)
-                .checked_mul(hf as usize + 1)
-                .is_some_and(|n| n <= Self::MOST)
-        {
-            (wf as usize + 1, hf as usize + 1)
-        } else {
-            (0, 0)
-        };
-        let cells = cols * rows;
-        ThreadDensity {
+    fn new_grid(b: Bounds) -> Self {
+        let cols = (b.width() / DENSE_CELL).ceil() as usize;
+        let rows = (b.height() / DENSE_CELL).ceil() as usize;
+        // Allow windows to extend beyond the first and last sample. A
+        // distant stray stitch mustn't allocate a grid the size of its box.
+        let cols = cols.saturating_add(SIDE);
+        let rows = rows.saturating_add(SIDE);
+        // A contiguous grid is cheaper than tiles on large sewing fields.
+        // Keep a smaller bound on 32-bit targets, including the web editor.
+        let max_bytes = if usize::BITS == 32 { 16 << 20 } else { 32 << 20 };
+        let len = cols
+            .checked_mul(rows)
+            .filter(|&n| n <= max_bytes / size_of::<f32>() && !b.is_empty())
+            .unwrap_or(0);
+        Self {
             origin: if b.is_empty() { P::default() } else { b.min },
-            cols,
-            rows,
-            mm: vec![0.0; cells],
-            limit: limit_mm.unwrap_or(f64::INFINITY) * 10.0 * square,
-            owner: if limit_mm.is_some() { vec![None; cells] } else { Vec::new() },
-            scattered: Default::default(),
-            order: Vec::new(),
+            cols: if len == 0 { 0 } else { cols },
+            mm: vec![0.; len],
+            sparse: Default::default(),
+            tiles: Vec::new(),
+            recent: [usize::MAX; 4],
+            peak: None,
         }
     }
 
-    /// The thread of the stitch from `a` to `b` (stitch point `at`),
-    /// shared among the squares it lies over.
-    fn add(&mut self, a: P, b: P, d: f64, at: Point) {
-        if !d.is_finite() || d <= 0.0 {
+    fn sample(origin: P, a: P, b: P, d: f64, mut deposit: impl FnMut(i64, i64, f32)) {
+        if d <= 0. || !d.is_finite() {
             return;
         }
-        let n = ((d / (DENSE_CELL * 0.25)).ceil().max(1.0) as usize).min(4096);
-        let add = (d / n as f64) as f32;
-        let gridded = self.cols > 0;
-        let track_owner = !self.owner.is_empty();
-        for j in 0..n {
-            let q = a.lerp(b, (j as f64 + 0.5) / n as f64);
-            if gridded {
-                let gx = ((q.x - self.origin.x) / DENSE_CELL) as usize;
-                let gy = ((q.y - self.origin.y) / DENSE_CELL) as usize;
-                if gx < self.cols && gy < self.rows {
-                    let c = gy * self.cols + gx;
-                    if track_owner && self.mm[c] as f64 <= self.limit {
-                        self.owner[c] = Some(at);
-                    }
-                    self.mm[c] += add;
-                }
-            } else if q.x.is_finite() && q.y.is_finite() {
-                let cell = (
-                    ((q.x - self.origin.x) / DENSE_CELL).floor() as i64,
-                    ((q.y - self.origin.y) / DENSE_CELL).floor() as i64,
-                );
-                let order = &mut self.order;
-                self.scattered
-                    .entry(cell)
-                    .and_modify(|(t, owner)| {
-                        if *t as f64 <= self.limit {
-                            *owner = at;
+        let count = ((d / DENSE_CELL).ceil() as usize).clamp(1, 4096);
+        let length = (d / count as f64) as f32;
+        for j in 0..count {
+            let p = a.lerp(b, (j as f64 + 0.5) / count as f64) - origin;
+            let bin = |u: f64| ((u / DENSE_CELL).floor() as i64).clamp(0, i64::MAX - 4);
+            deposit(bin(p.x), bin(p.y), length);
+        }
+    }
+
+    fn add(&mut self, a: P, b: P, d: f64) {
+        let w = self.cols;
+        if w != 0 {
+            Self::sample(self.origin, a, b, d, |x, y, length| {
+                self.mm[y as usize * w + x as usize] += length;
+            });
+        } else {
+            Self::sample(self.origin, a, b, d, |x, y, length| {
+                let (w, h) = (TILE_W as i64, TILE_H as i64);
+                for ty in y / h..=(y + EDGE as i64) / h {
+                    let row = (y + EDGE as i64 - ty * h) as usize;
+                    for tx in x / w..=(x + EDGE as i64) / w {
+                        let col = (x + EDGE as i64 - tx * w) as usize;
+                        let slot = (tx as usize & 1) + 2 * (ty as usize & 1);
+                        let key = (tx, ty);
+                        let index = &mut self.recent[slot];
+                        if self.tiles.get(*index).is_none_or(|t| t.0 != key) {
+                            *index = *self.sparse.entry(key).or_insert_with(|| {
+                                self.tiles.push((key, Box::new([0.; STRIDE * (TILE_H + EDGE)])));
+                                self.tiles.len() - 1
+                            });
                         }
-                        *t += add;
-                    })
-                    .or_insert_with(|| {
-                        order.push(cell);
-                        (add, at)
-                    });
+                        self.tiles[*index].1[row * STRIDE + col] += length;
+                    }
+                }
+            });
+        }
+    }
+
+    // Use independent contiguous slices for the four inputs. This lets the
+    // compiler vectorize both passes and keeps the original sum order.
+    fn integrate(mm: &mut [f32], w: usize, row: &mut [f32]) {
+        for dst in mm.chunks_exact_mut(w) {
+            row[EDGE..].copy_from_slice(dst);
+            for i in 0..w {
+                dst[i] = row[i + 3] + (row[i + 2] + row[i + 1] + row[i]);
+            }
+        }
+        for y in (1..mm.len() / w).rev() {
+            let (above, rest) = mm.split_at_mut(y * w);
+            let dst = &mut rest[..w];
+            if y >= EDGE {
+                let (a, bc) = above[(y - EDGE) * w..].split_at(w);
+                let (b, c) = bc.split_at(w);
+                for i in 0..w {
+                    dst[i] += c[i] + b[i] + a[i];
+                }
+            } else {
+                for (i, v) in dst.iter_mut().enumerate() {
+                    *v += above[(y - 1) * w + i] + if y == 2 { above[i] } else { 0. };
+                }
             }
         }
     }
 
-    /// Every stitch of `design` weighed (for the Density Map: skips the
-    /// per-cell owner array).
-    pub fn of(design: &Design) -> ThreadDensity {
-        let mut t = ThreadDensity::new_grid(design.bounds(), None);
+    fn finish(&mut self) {
+        let key = if self.cols != 0 {
+            let w = self.cols;
+            Self::integrate(&mut self.mm, w, &mut vec![0.; w + EDGE]);
+            // Thread lengths are nonnegative. Reducing their bit patterns
+            // avoids coordinate division and tie breaking on every pixel.
+            let max = self.mm.iter().map(|v| v.to_bits()).max().unwrap_or(0);
+            if max == 0 {
+                return;
+            }
+            let index = self.mm.chunks_exact(w).enumerate().skip(EDGE).step_by(SIDE)
+                .find_map(|(y, row)| row.iter().skip(EDGE).step_by(SIDE)
+                    .position(|v| v.to_bits() == max).map(|x| y * w + x * SIDE + EDGE))
+                .or_else(|| self.mm.iter().position(|v| v.to_bits() == max));
+            index.map(|i| ((i % w) as i64, (i / w) as i64, f32::from_bits(max)))
+        } else {
+            let mut row = [0.; STRIDE + EDGE];
+            // Process tiles in insertion order while each one is hot.
+            // Ignore the input halo when locating the peak.
+            let mut best = None;
+            let mut max = 0;
+            for ((tx, ty), tile) in &mut self.tiles {
+                Self::integrate(&mut **tile, STRIDE, &mut row);
+                let current = tile.chunks_exact(STRIDE).skip(EDGE)
+                    .flat_map(|row| &row[EDGE..]).map(|v| v.to_bits()).max().unwrap_or(0);
+                if current < max || current == 0 { continue; }
+                for (y, values) in tile.chunks_exact(STRIDE).skip(EDGE).enumerate() {
+                    for (x, &value) in values[EDGE..].iter().enumerate() {
+                        if value.to_bits() != current { continue; }
+                        let (x, y) = (*tx * TILE_W as i64 + x as i64, *ty * TILE_H as i64 + y as i64);
+                        if current > max
+                            || best.is_none_or(|(i, j, _)| Self::prefer(x, y) > Self::prefer(i, j))
+                        {
+                            max = current;
+                            best = Some((x, y, value));
+                        }
+                    }
+                }
+            }
+            best
+        };
+        self.peak = key.map(|(x, y, v)| (self.center(x, y), v as f64 / 10.));
+    }
+
+    fn tile_cells(&self) -> impl Iterator<Item = (i64, i64, f32)> + '_ {
+        self.tiles.iter().flat_map(|((tx, ty), tile)| {
+            tile.chunks_exact(STRIDE).skip(EDGE).enumerate().flat_map(move |(y, row)| {
+                row[EDGE..].iter().enumerate().filter_map(move |(x, &v)| {
+                    (v > 0.).then_some((tx * TILE_W as i64 + x as i64, ty * TILE_H as i64 + y as i64, v))
+                })
+            })
+        })
+    }
+
+    // For a plateau, keep the aligned square where possible. Deterministic
+    // in both the sparse and rectangular layouts.
+    fn prefer(x: i64, y: i64) -> (bool, i64, i64) {
+        (x % 4 == 3 && y % 4 == 3, -y, -x)
+    }
+
+    fn center(&self, x: i64, y: i64) -> P {
+        let offset = DENSE_CELL - WINDOW / 2.;
+        self.origin
+            + P::new(
+                x as f64 * DENSE_CELL + offset,
+                y as f64 * DENSE_CELL + offset,
+            )
+    }
+
+    fn cells(&self) -> impl Iterator<Item = (i64, i64, f32)> + '_ {
+        self.mm
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| **v > 0.)
+            .map(|(i, &v)| ((i % self.cols) as i64, (i / self.cols) as i64, v))
+            .chain(self.tile_cells())
+    }
+
+    /// For each excessive window, find the stitch that pushed it over the
+    /// limit, in sewing order. No per-pixel owner allocation on normal work.
+    fn excessive(&self, design: &Design, limit: f64) -> Vec<(P, f64, Point)> {
+        if self.peak() <= limit {
+            return Vec::new();
+        }
+        // What each excessive window can still take before it's over; the
+        // others never run out. (A hair under its own total, which was
+        // summed at another precision, so every one of them does.)
+        let room = |v: f32| (limit * 10.).min(v as f64 * 0.999) as f32;
+        let mut over: Vec<((i64, i64), Point)> = Vec::new();
+        if self.cols != 0 {
+            let w = self.cols;
+            let mut left = vec![f32::INFINITY; self.mm.len()];
+            // Where a sample counts toward an excessive window.
+            let mut active = vec![false; self.mm.len()];
+            for (i, &v) in self.mm.iter().enumerate() {
+                if v as f64 / 10. > limit {
+                    left[i] = room(v);
+                    let (x, y) = (i % w, i / w);
+                    for j in y.saturating_sub(3)..=y {
+                        active[j * w + x.saturating_sub(3)..=j * w + x].fill(true);
+                    }
+                }
+            }
+            Self::replay(design, self.origin, |x, y, add, at| {
+                let i = y as usize * w + x as usize;
+                if !active[i] {
+                    return;
+                }
+                for row in (i..).step_by(w).take(SIDE) {
+                    for (k, left) in left[row..row + SIDE].iter_mut().enumerate() {
+                        if *left >= 0. {
+                            *left -= add;
+                            if *left < 0. {
+                                over.push(((x + k as i64, (row / w) as i64), at));
+                            }
+                        }
+                    }
+                }
+            });
+        } else {
+            let mut left: std::collections::HashMap<_, _> = self
+                .tile_cells()
+                .filter(|&(_, _, v)| v as f64 / 10. > limit)
+                .map(|(x, y, v)| ((x, y), room(v)))
+                .collect();
+            Self::replay(design, self.origin, |x, y, add, at| {
+                for j in y..=y + 3 {
+                    for i in x..=x + 3 {
+                        if let Some(left) = left.get_mut(&(i, j))
+                            && *left >= 0.
+                        {
+                            *left -= add;
+                            if *left < 0. {
+                                over.push(((i, j), at));
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        let value = |(x, y): (i64, i64)| {
+            let v = match self.cols {
+                0 => {
+                    let (w, h) = (TILE_W as i64, TILE_H as i64);
+                    let tile = &self.tiles[self.sparse[&(x / w, y / h)]].1;
+                    tile[((y % h) as usize + EDGE) * STRIDE + (x % w) as usize + EDGE]
+                }
+                w => self.mm[y as usize * w + x as usize],
+            };
+            v as f64 / 10.
+        };
+        let mut over = Self::spots(over, |cell| value(cell) >= limit * WELL_OVER);
+        over.sort_unstable_by_key(|&((x, y), _)| std::cmp::Reverse(Self::prefer(x, y)));
+        over.into_iter()
+            .map(|((x, y), at)| (self.center(x, y), value((x, y)), at))
+            .collect()
+    }
+
+    /// `cells` without those in spots smaller than [`LEAST_SPOT`], unless
+    /// `well_over` is so of one of a spot's. A spot is cells that touch,
+    /// whichever objects' thread they're put down to.
+    fn spots(
+        mut cells: Vec<((i64, i64), Point)>,
+        well_over: impl Fn((i64, i64)) -> bool,
+    ) -> Vec<((i64, i64), Point)> {
+        fn root(of: &mut [usize], mut i: usize) -> usize {
+            while of[i] != i {
+                of[i] = of[of[i]];
+                i = of[i];
+            }
+            i
+        }
+        cells.sort_unstable_by_key(|&((x, y), _)| (y, x));
+        let mut of: Vec<usize> = (0..cells.len()).collect();
+        // (The row above is passed through once, in step with this one.)
+        let mut above = 0;
+        for i in 0..cells.len() {
+            let (x, y) = cells[i].0;
+            while (cells[above].0.1, cells[above].0.0) < (y - 1, x - 1) {
+                above += 1;
+            }
+            let beside = (i > 0 && cells[i - 1].0 == (x - 1, y)).then(|| i - 1);
+            let over = (above..i).take_while(|&k| cells[k].0.1 == y - 1 && cells[k].0.0 <= x + 1);
+            for k in beside.into_iter().chain(over) {
+                let (a, b) = (root(&mut of, i), root(&mut of, k));
+                of[a.max(b)] = a.min(b);
+            }
+        }
+        let mut size = vec![0; cells.len()];
+        for i in 0..cells.len() {
+            let r = root(&mut of, i);
+            of[i] = r;
+            size[r] += if well_over(cells[i].0) { LEAST_SPOT } else { 1 };
+        }
+        let mut i = 0;
+        cells.retain(|_| {
+            i += 1;
+            size[of[i - 1]] >= LEAST_SPOT
+        });
+        cells
+    }
+
+    /// Every sample of `design`'s thread again, with the stitch it's of.
+    fn replay(design: &Design, origin: P, mut each: impl FnMut(i64, i64, f32, Point)) {
         for (bi, block) in design.blocks.iter().enumerate() {
             for (ri, run) in block.runs.iter().enumerate() {
                 for (k, s) in run.pts.windows(2).enumerate() {
-                    t.add(s[0], s[1], s[0].dist(s[1]), (bi, ri, k + 1));
+                    Self::sample(origin, s[0], s[1], s[0].dist(s[1]), |x, y, add| {
+                        each(x, y, add, (bi, ri, k + 1));
+                    });
                 }
             }
         }
-        t
     }
 
-    /// The squares with thread over them: each one's top left corner
-    /// (units), its thread (mm a square millimetre) and the stitch that
-    /// crossed the limit (or the last stitch if still within it).
-    /// Row by row, or in sewing order for a design too big for a grid.
-    fn squares(&self) -> impl Iterator<Item = (P, f64, Point)> + '_ {
-        let corner = |x: f64, y: f64| {
-            P::new(self.origin.x + x * DENSE_CELL, self.origin.y + y * DENSE_CELL)
-        };
-        let square = DENSE_CELL * DENSE_CELL / 100.0;
-        let grid = (0..self.mm.len()).filter_map(move |c| {
-            let at = self.owner[c]?;
-            let (x, y) = ((c % self.cols) as f64, (c / self.cols) as f64);
-            Some((corner(x, y), self.mm[c] as f64 / 10.0 / square, at))
-        });
-        let scattered = self.order.iter().map(move |cell| {
-            let (t, at) = self.scattered[cell];
-            (corner(cell.0 as f64, cell.1 as f64), t as f64 / 10.0 / square, at)
-        });
-        grid.chain(scattered)
+    pub fn of(design: &Design) -> Self {
+        let mut grid = Self::for_plan(design, design.bounds());
+        for block in &design.blocks {
+            for run in &block.runs {
+                for s in run.pts.windows(2) {
+                    grid.add(s[0], s[1], s[0].dist(s[1]));
+                }
+            }
+        }
+        grid.finish();
+        grid
     }
 
-    /// The side of a square, units.
+    /// Side of the display pixel in design units.
     pub fn square(&self) -> f64 {
         DENSE_CELL
     }
 
-    /// The squares with thread over them in the box from `lo` to `hi`
-    /// (units): each one's top left corner and its thread, mm a square
-    /// millimetre. Only those in the box are looked at, on a grid.
+    /// Visible pixels, by top left corner and mm of thread per mm².
     pub fn within(&self, lo: P, hi: P) -> impl Iterator<Item = (P, f64)> + '_ {
+        let first = self.center(0, 0) - P::new(DENSE_CELL / 2., DENSE_CELL / 2.);
         let span = |a: f64, b: f64, o: f64, n: usize| {
-            let from = ((a.min(b) - o) / DENSE_CELL).floor().max(0.0);
-            let to = ((a.max(b) - o) / DENSE_CELL).ceil().max(0.0);
-            if from.is_finite() && to.is_finite() {
-                (from.min(n as f64) as usize, to.min(n as f64) as usize)
-            } else {
-                (0, 0)
-            }
+            (((a.min(b) - o) / DENSE_CELL).floor() as usize).min(n)
+                ..(((a.max(b) - o) / DENSE_CELL).ceil() as usize).min(n)
         };
-        let (x0, x1) = span(lo.x, hi.x, self.origin.x, self.cols);
-        let (y0, y1) = span(lo.y, hi.y, self.origin.y, self.rows);
-        let square = DENSE_CELL * DENSE_CELL / 100.0;
-        let grid = (y0..y1).flat_map(move |y| (x0..x1).map(move |x| (x, y))).filter_map(move |(x, y)| {
-            let c = y * self.cols + x;
-            let v = self.mm[c];
-            if v <= 0.0 {
-                return None;
-            }
-            Some((
-                P::new(self.origin.x + x as f64 * DENSE_CELL, self.origin.y + y as f64 * DENSE_CELL),
-                v as f64 / 10.0 / square,
-            ))
-        });
-        let (bx0, bx1) = (lo.x.min(hi.x) - DENSE_CELL, lo.x.max(hi.x));
-        let (by0, by1) = (lo.y.min(hi.y) - DENSE_CELL, lo.y.max(hi.y));
-        let scattered = self.order.iter().filter_map(move |cell| {
-            let p = P::new(
-                self.origin.x + cell.0 as f64 * DENSE_CELL,
-                self.origin.y + cell.1 as f64 * DENSE_CELL,
-            );
-            (p.x >= bx0 && p.x <= bx1 && p.y >= by0 && p.y <= by1)
-                .then(|| (p, self.scattered[cell].0 as f64 / 10.0 / square))
-        });
-        grid.chain(scattered)
+        let xs = span(lo.x, hi.x, first.x, self.cols);
+        let ys = span(lo.y, hi.y, first.y, self.mm.len() / self.cols.max(1));
+        let point = move |x: f64, y: f64| first + P::new(x * DENSE_CELL, y * DENSE_CELL);
+        let grid = ys
+            .flat_map(move |y| xs.clone().map(move |x| (x, y)))
+            .filter_map(move |(x, y)| {
+                let v = self.mm[y * self.cols + x];
+                (v > 0.).then(|| (point(x as f64, y as f64), v as f64 / 10.))
+            });
+        grid.chain(self.tile_cells().filter_map(move |(x, y, v)| {
+            let p = point(x as f64, y as f64);
+            (p.x + DENSE_CELL >= lo.x.min(hi.x)
+                && p.x <= lo.x.max(hi.x)
+                && p.y + DENSE_CELL >= lo.y.min(hi.y)
+                && p.y <= lo.y.max(hi.y))
+            .then_some((p, v as f64 / 10.))
+        }))
     }
 
-    /// Every occupied square's thread density (mm/mm²), independent of `owner`.
-    fn densities(&self) -> impl Iterator<Item = f64> + '_ {
-        let square = DENSE_CELL * DENSE_CELL / 100.0;
-        let grid = self
-            .mm
-            .iter()
-            .filter(|&&v| v > 0.0)
-            .map(move |&v| v as f64 / 10.0 / square);
-        let scattered = self
-            .order
-            .iter()
-            .map(move |cell| self.scattered[cell].0 as f64 / 10.0 / square);
-        grid.chain(scattered)
+    /// Center and value of the most heavily stitched square millimetre.
+    pub fn peak_at(&self) -> Option<(P, f64)> {
+        self.peak
     }
-
-    /// The most thread over any square, mm a square millimetre.
     pub fn peak(&self) -> f64 {
-        self.densities().fold(0.0, f64::max)
+        self.peak.map_or(0., |(_, v)| v)
     }
-
-    /// How many squares have thread over them, and how many of those more
-    /// than `mm` a square millimetre.
     pub fn over(&self, mm: f64) -> (usize, usize) {
-        self.densities()
-            .fold((0, 0), |(n, m), v| (n + 1, m + usize::from(v > mm)))
+        self.cells().fold((0, 0), |(a, n), (_, _, v)| {
+            (a + 1, n + usize::from(v as f64 / 10. > mm))
+        })
     }
 }
 
@@ -1333,7 +1537,7 @@ pub fn places(shapes: &[Shape], design: &Design, opt: &PlanOptions, cloth: [u8; 
     {
         return vec![Place {
             points: vec![p],
-            label: "Satin rows cross this gap".into(),
+            label: say!(AT_GAP),
             ..Default::default()
         }];
     }
@@ -1356,7 +1560,7 @@ pub fn places(shapes: &[Shape], design: &Design, opt: &PlanOptions, cloth: [u8; 
         }
         return vec![Place {
             lines,
-            label: format!("Under {:.1} mm wide here", opt.limits.narrowest_satin),
+            label: say!(AT_THIN, limit = dp(opt.limits.narrowest_satin, 1)),
             ..Default::default()
         }];
     }
@@ -1370,7 +1574,7 @@ pub fn places(shapes: &[Shape], design: &Design, opt: &PlanOptions, cloth: [u8; 
             .filter(|e| Some(e.shape) == issue.shape && e.rows >= EXPOSED_ROWS)
             .map(|e| Place {
                 lines: e.shown.iter().map(|&(a, b)| vec![a, b]).collect(),
-                label: format!("Crosses {} stitches on top", e.rows),
+                label: say!(AT_SHOWS, n = e.rows),
                 how: e.rows as f64,
                 ..Default::default()
             })
@@ -1381,7 +1585,7 @@ pub fn places(shapes: &[Shape], design: &Design, opt: &PlanOptions, cloth: [u8; 
             .filter(|t| Some(t.shape) == issue.shape && t.seen_mm >= ROUTE_SHOWS_MM)
             .map(|t| Place {
                 lines: t.pieces.iter().filter(|p| p.2 > 0.0).map(|&(a, b, _)| vec![a, b]).collect(),
-                label: format!("{:.0} mm of route stands out", t.seen_mm),
+                label: say!(AT_ROUTE, seen = dp(t.seen_mm, 0)),
                 how: t.seen_mm,
                 ..Default::default()
             })
@@ -1422,7 +1626,6 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
         let i = spans.partition_point(|s| s.0 <= k);
         i.checked_sub(1).map(|j| spans[j].1)
     };
-    let at = |p: P| format!("{:.1}, {:.1} mm", p.x / 10.0, p.y / 10.0);
     // Counted per object, with where the first (or worst) one is; and,
     // for the object kept, each place.
     #[derive(Default)]
@@ -1488,7 +1691,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
             .then(|| y as usize * gw + x as usize)
     };
     let mut piled: Vec<((i64, i64), Point)> = Vec::new();
-    let mut thread = ThreadDensity::new_grid(b, Some(lim.thickest_thread));
+    let mut thread = ThreadDensity::for_plan(design, b);
     let mut upto = Vec::new();
     for (bi, block) in design.blocks.iter().enumerate() {
         // A piece: the runs from one cut to the next.
@@ -1511,11 +1714,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     Place {
                         points: lines.iter().flatten().copied().collect(),
                         lines,
-                        label: format!(
-                            "{stitches} {}, {:.1} mm between cuts",
-                            if stitches == 1 { "stitch" } else { "stitches" },
-                            len / 10.0
-                        ),
+                        label: say!(AT_PIECE, n = stitches, length = dp(len / 10.0, 1)),
                         ..Default::default()
                     }
                 });
@@ -1553,7 +1752,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     short.add(owner(bi, ri, k + 1), s[1], -d, || Place {
                         lines: vec![s.to_vec()],
                         points: s.to_vec(),
-                        label: format!("{:.2} mm stitch", d / 10.0),
+                        label: say!(AT_STITCH, length = dp(d / 10.0, 2)),
                         ..Default::default()
                     });
                 }
@@ -1561,13 +1760,13 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     long.add(owner(bi, ri, k + 1), s[1], d, || Place {
                         lines: vec![s.to_vec()],
                         points: s.to_vec(),
-                        label: format!("{:.1} mm stitch", d / 10.0),
+                        label: say!(AT_STITCH, length = dp(d / 10.0, 1)),
                         ..Default::default()
                     });
                 }
                 // The thread of this stitch, shared among the squares it
                 // lies over.
-                thread.add(s[0], s[1], d, (bi, ri, k + 1));
+                thread.add(s[0], s[1], d);
             }
             let stitches = upto.len() - 1;
             p.1 += upto[stitches];
@@ -1593,7 +1792,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                 tiny.add(owner(bi, ri, mid), run.pts[mid], -least / TINY_STITCHES as f64, || Place {
                     lines: vec![run.pts[k..=end].to_vec()],
                     points: run.pts[k..=end].to_vec(),
-                    label: format!("{} stitches under {:.1} mm", end - k, TINY / 10.0),
+                    label: say!(AT_TINY, n = end - k, limit = dp(TINY / 10.0, 1)),
                     ..Default::default()
                 });
                 k = end;
@@ -1613,50 +1812,27 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
             });
         }
     };
-    let plural = |n: usize, one: &str, many: &str| {
-        if n == 1 {
-            format!("1 {one}")
-        } else {
-            format!("{n} {many}")
-        }
-    };
+    // (Where a message says one is, mm.)
+    let (x, y) = (|p: P| dp(p.x / 10.0, 1), |p: P| dp(p.y / 10.0, 1));
     say(short, Level::Error, &|n, p, how| {
-        format!(
-            "{} too short: under {:.1} mm (shortest {:.2} mm, at {}). A machine may drop {}.",
-            plural(n, "stitch", "stitches"),
-            opt.min_stitch / 10.0,
-            -how / 10.0,
-            at(p),
-            if n == 1 { "it" } else { "them" }
-        )
+        say!(TOO_SHORT, n = n, limit = dp(opt.min_stitch / 10.0, 1), worst = dp(-how / 10.0, 2), x = x(p), y = y(p))
     });
     say(long, Level::Warning, &|n, p, how| {
-        format!(
-            "{} too long: over {:.1} mm (longest {:.1} mm, at {}). Shorten them, or turn on auto split.",
-            plural(n, "stitch", "stitches"),
-            long_stitch / 10.0,
-            how / 10.0,
-            at(p)
-        )
+        say!(TOO_LONG, n = n, limit = dp(long_stitch / 10.0, 1), worst = dp(how / 10.0, 1), x = x(p), y = y(p))
     });
     say(pieces, Level::Warning, &|n, p, how| {
-        format!(
-            "{} {SAID_PIECES}: under {SHORT_PIECE_STITCHES} stitches or {:.0} mm between cuts (shortest {:.1} mm, at {}). Join with Connect, or make longer.",
-            plural(n, "piece", "pieces"),
-            short_piece / 10.0,
-            -how / 10.0,
-            at(p)
+        say!(
+            HARD_TO_TRIM,
+            n = n,
+            few = SHORT_PIECE_STITCHES,
+            limit = dp(short_piece / 10.0, 0),
+            worst = dp(-how / 10.0, 1),
+            x = x(p),
+            y = y(p)
         )
     });
     say(tiny, Level::Warning, &|n, p, how| {
-        format!(
-            "{SAID_TINY} in {}: {TINY_STITCHES}+ in a row under {:.1} mm (down to {:.2} mm, at {}). The thread frays and breaks. Raise Min stitch to {:.1} mm, or make this bigger.",
-            plural(n, "place", "places"),
-            TINY / 10.0,
-            -how / 10.0,
-            at(p),
-            TINY / 10.0
-        )
+        say!(TINY, n = n, many = TINY_STITCHES, limit = dp(TINY / 10.0, 1), worst = dp(-how / 10.0, 2), x = x(p), y = y(p))
     });
     // Needle points piled in one spot, each spot once.
     let mut spots = Tally::new(SAID_HOLES, keep);
@@ -1674,7 +1850,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
         let half = P::new(HOLE_SPOT / 2.0, HOLE_SPOT / 2.0);
         spots.add(owner(bi, ri, k), p, count as f64, || Place {
             squares: vec![Bounds { min: p - half, max: p + half }],
-            label: format!("{count} needle holes within {:.1} mm", HOLE_SPOT / 10.0),
+            label: say!(AT_HOLES, n = count, limit = dp(HOLE_SPOT / 10.0, 1)),
             ..Default::default()
         });
     }
@@ -1701,33 +1877,32 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
         }
     }
     say(spots, Level::Info, &|n, p, how| {
-        format!(
-            "{SAID_HOLES} in {}: {HOLES}+ within {:.1} mm (up to {how:.0}, at {}). They can cut the cloth. Spread them with short stitches or a wider tip.",
-            plural(n, "spot", "spots"),
-            HOLE_SPOT / 10.0,
-            at(p)
-        )
+        say!(HOLES, n = n, many = HOLES, limit = dp(HOLE_SPOT / 10.0, 1), worst = dp(how, 0), x = x(p), y = y(p))
     });
-    // Thread piled thick, each square millimetre once.
+    // Each window contributes one display pixel to the affected area.
+    thread.finish();
     let mut thick = Tally::new(SAID_THICK, keep);
-    for (corner, per, (bi, ri, k)) in thread.squares() {
-        if per > lim.thickest_thread {
-            let half = DENSE_CELL / 2.0;
-            thick.add(owner(bi, ri, k), corner + P::new(half, half), per, || Place {
-                squares: vec![Bounds { min: corner, max: corner + P::new(DENSE_CELL, DENSE_CELL) }],
-                ..Default::default()
-            });
-        }
+    for (center, per, (bi, ri, k)) in thread.excessive(design, lim.thickest_thread) {
+        let radius = P::new(DENSE_CELL / 2., DENSE_CELL / 2.);
+        thick.add(owner(bi, ri, k), center, per, || Place {
+            squares: vec![Bounds {
+                min: center - radius,
+                max: center + radius,
+            }],
+            ..Default::default()
+        });
     }
     // (Squares kept: those that touch are one place, said by its worst.)
     if !thick.places.is_empty() {
         thick.places = join_squares(std::mem::take(&mut thick.places));
     }
     say(thick, Level::Info, &|n, p, how| {
-        format!(
-            "{SAID_THICK} over {} mm²: up to {how:.0} mm of thread per mm² (at {}). Stiff, and hard on needles. Open the spacing or cut back overlaps (View › Density Map).",
-            n,
-            at(p)
+        say!(
+            THICK,
+            area = dp(n as f64 / (SIDE * SIDE) as f64, 2),
+            worst = dp(how, 0),
+            x = x(p),
+            y = y(p)
         )
     });
     // Moves from one run to the next with no cut, further than a stitch
@@ -1749,7 +1924,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
                     jumps.add(owner(bi, ri, 0), first, d, || Place {
                         lines: vec![vec![q, first]],
                         points: vec![q, first],
-                        label: format!("{:.1} mm jump, not cut", d / 10.0),
+                        label: say!(AT_JUMP, length = dp(d / 10.0, 1)),
                         ..Default::default()
                     });
                 }
@@ -1758,13 +1933,7 @@ fn machine_scan(design: &Design, opt: &PlanOptions, keep: Option<(&str, Option<u
         }
     }
     say(jumps, Level::Warning, &|n, p, how| {
-        format!(
-            "{SAID_JUMPS}: {} over {:.1} mm (longest {:.1} mm, at {}). Let them be trimmed, or sew closer.",
-            plural(n, "jump", "jumps"),
-            long_jump / 10.0,
-            how / 10.0,
-            at(p)
-        )
+        say!(JUMPS, n = n, limit = dp(long_jump / 10.0, 1), worst = dp(how / 10.0, 1), x = x(p), y = y(p))
     });
     kept.sort_by(|a, b| b.how.total_cmp(&a.how));
     (out, kept)
@@ -2052,9 +2221,7 @@ fn object_issues(
         out.push(Issue {
             shape: Some(shape),
             level: Level::Info,
-            message: format!(
-                "{SAID_SHOWS}: it crosses {rows} sewn stitches between parts of this object."
-            ),
+            message: say!(SHOWS, n = rows),
             at: Some(at),
         });
     }
@@ -2072,19 +2239,16 @@ fn object_issues(
             .iter()
             .max_by(|a, b| a.2.total_cmp(&b.2))
             .map(|&(a, b, _)| (a + b) * 0.5);
-        let open = if t.cloth_mm >= TRAVEL_SEEN_MM {
-            format!(", {:.0} mm of it on bare cloth", t.cloth_mm)
+        let (seen, all) = (dp(t.seen_mm, 0), dp(t.mm, 0));
+        let message = if t.cloth_mm >= TRAVEL_SEEN_MM {
+            say!(ROUTE_BARE, seen = seen, all = all, bare = dp(t.cloth_mm, 0))
         } else {
-            String::new()
+            say!(ROUTE, seen = seen, all = all)
         };
         out.push(Issue {
             shape: Some(t.shape),
             level: Level::Info,
-            message: format!(
-                "{SAID_ROUTE}: {:.0} of its {:.0} mm stands out{open}. Redraw it over a like color, or clear it to cut.",
-                t.seen_mm,
-                t.mm
-            ),
+            message,
             at,
         });
     }
@@ -2107,18 +2271,15 @@ fn object_issues(
                 None,
                 None,
                 Level::Error,
-                format!(
-                    "{SAID_TOO_BIG} {:.1} × {:.1} mm; the hoop sews {:.0} × {:.0} mm.{}",
-                    b.width() / 10.0,
-                    b.height() / 10.0,
-                    w,
-                    h,
+                {
+                    let (w_is, h_is) = (dp(b.width() / 10.0, 1), dp(b.height() / 10.0, 1));
+                    let (hoop_w, hoop_h) = (dp(w, 0), dp(h, 0));
                     if turned {
-                        format!(" {SAID_TURN_FITS}")
+                        say!(TOO_BIG_TURN, w = w_is, h = h_is, hoop_w = hoop_w, hoop_h = hoop_h)
                     } else {
-                        String::new()
+                        say!(TOO_BIG, w = w_is, h = h_is, hoop_w = hoop_w, hoop_h = hoop_h)
                     }
-                ),
+                },
             );
         } else if !b.is_empty()
             && (b.min.x < -w * 5.0 || b.max.x > w * 5.0 || b.min.y < -h * 5.0 || b.max.y > h * 5.0)
@@ -2127,7 +2288,7 @@ fn object_issues(
                 None,
                 None,
                 Level::Warning,
-                SAID_OFF_CENTER.into(),
+                say!(OFF_CENTER),
             );
         } else if !b.is_empty() {
             // Fits, centered: how close does it come to the edge? (The
@@ -2145,16 +2306,14 @@ fn object_issues(
                     None,
                     None,
                     Level::Info,
-                    format!(
-                        "{SAID_EDGE}: {:.1} mm away; leave {:.0} mm for the presser foot: {}",
-                        room.max(0.0) / 10.0,
-                        clearance / 10.0,
+                    {
+                        let (room, limit) = (dp(room.max(0.0) / 10.0, 1), dp(clearance / 10.0, 0));
                         if turned {
-                            SAID_TURN_ROOM
+                            say!(EDGE_TURN, room = room, limit = limit)
                         } else {
-                            "make it smaller, or use a bigger hoop."
+                            say!(EDGE, room = room, limit = limit)
                         }
-                    ),
+                    },
                 );
             }
         }
@@ -2185,7 +2344,7 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Info,
-                        format!("{SAID_COVERED}; it won't be sewn."),
+                        say!(COVERED),
                     );
                     continue;
                 }
@@ -2197,10 +2356,7 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{SAID_TOO_SMALL}: {:.1} mm across. Make it bigger, or use Run.",
-                            w.max(h)
-                        ),
+                        say!(TOO_SMALL, size = dp(w.max(h), 1)),
                     );
                     continue;
                 }
@@ -2237,7 +2393,7 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!("{SAID_SMALL_TYPE} (under {} mm tall): fill won't read. Use Satin, or make it taller.", lim.smallest_letters),
+                        say!(SMALL_TYPE, limit = lim.smallest_letters),
                     );
                 } else if w.min(h) < lim.narrowest_fill && sews_as_satin(s, opt) {
                     // (Small, but a dot or a sliver that satin would be
@@ -2246,10 +2402,7 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{SAID_NARROW_FILL}: {:.1} mm wide. Satin looks cleaner.",
-                            w.min(h)
-                        ),
+                        say!(NARROW_FILL, size = dp(w.min(h), 1)),
                     );
                 }
                 if narrow_gap.is_some() {
@@ -2257,7 +2410,7 @@ fn object_issues(
                         Some(i),
                         narrow_gap,
                         Level::Warning,
-                        format!("{SAID_GAP} {} mm: thread will close it up.", lim.narrowest_gap),
+                        say!(GAP, limit = lim.narrowest_gap),
                     );
                 }
             }
@@ -2275,28 +2428,20 @@ fn object_issues(
                             Some(i),
                             None,
                             Level::Info,
-                            format!(
-                                "{SAID_ROWS}: up to {max:.1} mm wide, so rows are split into stitches under {:.0} mm.",
-                                satin::AUTO_MAX_WIDTH / 10.0
-                            ),
+                            say!(SATIN_ROWS, max = dp(max, 1), limit = dp(satin::AUTO_MAX_WIDTH / 10.0, 0)),
                         )
                     }
                     Some(split) if max > split => add(
                         Some(i),
                         None,
                         Level::Info,
-                        format!(
-                            "Long stitches split: up to {max:.1} mm wide, split past {split:.1} mm."
-                        ),
+                        say!(SATIN_SPLIT, max = dp(max, 1), split = dp(split, 1)),
                     ),
                     None if max > opt.limits.widest_satin => add(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{SAID_SATIN_LONG} is up to {max:.1} mm wide; over {} mm they snag. Turn on auto split, or use Fill.",
-                            opt.limits.widest_satin
-                        ),
+                        say!(SATIN_LONG, max = dp(max, 1), limit = opt.limits.widest_satin),
                     ),
                     // (Split, but only past a width over the limit: its
                     // stitches between the two are sewn whole.)
@@ -2304,10 +2449,7 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{SAID_SATIN_LONG} is up to {max:.1} mm wide; over {} mm they snag. They're split only past {split:.1} mm: split them sooner, or use Fill.",
-                            opt.limits.widest_satin
-                        ),
+                        say!(SATIN_LONG_SPLIT, max = dp(max, 1), limit = opt.limits.widest_satin, split = dp(split, 1)),
                     ),
                     _ => {}
                 }
@@ -2316,27 +2458,21 @@ fn object_issues(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{SAID_SATIN_THIN} {mean:.1} mm wide on average: too thin to look smooth. Use Run."
-                        ),
+                        say!(SATIN_THIN, mean = dp(mean, 1)),
                     );
                 } else if share >= NARROW_PART {
                     // Wide enough in places, the thick strokes say: Run
                     // would lose them. What's thin is the drawing's.
-                    let what = if crate::document::has_type_tokens(&s.id) {
-                        "Make the letters taller, or use a heavier font."
-                    } else {
-                        "Make it larger, or sew the thin parts as Run."
-                    };
+                    let (share, limit) = (dp(share * 100.0, 0), dp(opt.limits.narrowest_satin, 1));
                     add(
                         Some(i),
                         None,
                         Level::Warning,
-                        format!(
-                            "{:.0}% of this satin is under {:.1} mm (thin strokes, points): ragged there. {what}",
-                            share * 100.0,
-                            opt.limits.narrowest_satin
-                        ),
+                        if crate::document::has_type_tokens(&s.id) {
+                            say!(THIN_LETTERS, share = share, limit = limit)
+                        } else {
+                            say!(THIN_PARTS, share = share, limit = limit)
+                        },
                     );
                 }
             }
@@ -2399,7 +2535,7 @@ mod tests {
         let guides = display_message("Some satin guides aren't used: diagnostic detail.")
             .into_owned();
         crate::i18n::set_thread_language(None);
-        assert_eq!(fill, "Bordado como preenchimento em vez de cetim: diagnostic detail.");
+        assert_eq!(fill, "Bordado como preenchimento, não cetim: diagnostic detail.");
         assert_eq!(guides, "Algumas guias de cetim não são usadas: diagnostic detail.");
     }
 
@@ -2652,6 +2788,7 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), GUIDE_SECTIONS.len());
         assert_eq!(guide_url_in("too-big", "pt_BR"), "https://zigzag.diy/pt/guides/issues/#too-big");
+        assert_eq!(guide_url_in("too-big", "hi"), "https://zigzag.diy/hi/guides/issues/#too-big");
         assert_eq!(guide_url_in("too-big", "en"), "https://zigzag.diy/guides/issues/#too-big");
     }
 
@@ -2781,6 +2918,110 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "measure a large stitch plan and a distant stray point"]
+    fn density_large_design() {
+        let mut d = sewn(
+            (0..500)
+                .map(|y| {
+                    let row = (0..=200)
+                        .map(|x| P::new(x as f64 * 10., y as f64 * 4.))
+                        .collect();
+                    (row, true)
+                })
+                .collect(),
+        );
+        for distant in [false, true] {
+            if distant {
+                d.blocks[0].runs.push(crate::design::Run {
+                    pts: vec![P::new(1e8, 1e8)],
+                    trim_before: true,
+                });
+            }
+            let start = std::time::Instant::now();
+            let density = ThreadDensity::of(&d);
+            eprintln!(
+                "{} stitches, outlier={distant}, {:?}",
+                d.stitch_count(),
+                start.elapsed()
+            );
+            assert_eq!(density.peak(), 3.);
+        }
+    }
+
+    #[test]
+    fn density_tiles_match_contiguous_grid_at_edges_and_corners() {
+        let mut runs = vec![(vec![P::new(0., 0.), P::new(1., 1.)], false)];
+        for _ in 0..28 {
+            runs.push((vec![P::new(153., 36.), P::new(162., 43.), P::new(206., 80.)], true));
+        }
+        let d = sewn(runs);
+        let grid = ThreadDensity::of(&d);
+        let mut tiles = ThreadDensity::new_grid(Bounds::empty());
+        tiles.origin = grid.origin;
+        for r in &d.blocks[0].runs {
+            for w in r.pts.windows(2) {
+                tiles.add(w[0], w[1], w[0].dist(w[1]));
+            }
+        }
+        tiles.finish();
+        let ordered = |m: &ThreadDensity| {
+            let mut v: Vec<_> = m.cells().collect();
+            v.sort_unstable_by_key(|&(x, y, _)| (x, y));
+            v
+        };
+        assert_eq!(ordered(&tiles), ordered(&grid));
+        assert_eq!(tiles.peak_at(), grid.peak_at());
+        assert!(!grid.excessive(&d, 20.).is_empty());
+        assert_eq!(tiles.excessive(&d, 20.), grid.excessive(&d, 20.));
+    }
+
+    #[test]
+    fn density_across_a_cell_boundary_counts_both_sides() {
+        for y in [25., 30.] {
+            let row = |h| (vec![P::new(0., h), P::new(40., h)], false);
+            let mut runs = vec![row(0.)];
+            for _ in 0..12 {
+                runs.extend([row(y - 1.), row(y + 1.)]);
+            }
+            let d = sewn(runs);
+            let map = ThreadDensity::of(&d);
+            assert_eq!(map.peak(), 24.);
+            let issue = machine_issues(&d, &PlanOptions::default())
+                .into_iter()
+                .find(|i| i.message.starts_with(SAID_THICK))
+                .unwrap();
+            assert_eq!(issue.at, map.peak_at().map(|v| v.0));
+        }
+    }
+
+    #[test]
+    fn small_spots_only_just_too_thick_are_left_out() {
+        let cells = |at: &[(i64, i64)], w: i64, h: i64| -> Vec<((i64, i64), Point)> {
+            at.iter().flat_map(|&(x, y)| (0..h).flat_map(move |j| (0..w).map(move |i| ((x + i, y + j), (0, 0, 0))))).collect()
+        };
+        let kept = |c| ThreadDensity::spots(c, |_| false).len();
+        assert_eq!(kept(vec![]), 0);
+        // One of them big enough, one not, though there are more in all.
+        assert_eq!(kept(cells(&[(0, 0)], 4, 4)), 16);
+        assert_eq!(kept(cells(&[(0, 0), (10, 0), (20, 9)], 5, 3)), 0);
+        // Touching at a corner, in a U and past the origin: one spot.
+        assert_eq!(kept(cells(&[(-3, -3), (0, 0)], 3, 3)), 18);
+        let u = [cells(&[(0, 0), (6, 0)], 1, 6), cells(&[(0, 6)], 7, 1)].concat();
+        assert_eq!(kept(u), 19);
+        let one = |c: Vec<_>| ThreadDensity::spots(c, |cell| cell == (1, 1)).len();
+        assert_eq!(one(cells(&[(0, 0), (10, 0)], 3, 3)), 9);
+        // Rows over one square millimetre, this many times over each other:
+        // 4 mm of thread a time, against a limit of 20.
+        let told = |layers: usize| {
+            let row = |y: f64| (vec![P::new(0.0, y), P::new(10.0, y)], false);
+            let rows = (0..layers).flat_map(|_| [1.0, 4.0, 6.0, 9.0].map(row)).collect();
+            machine_issues(&sewn(rows), &PlanOptions::default()).iter().any(|i| i.message.starts_with(SAID_THICK))
+        };
+        assert!(told(13) && told(7));
+        assert!(!told(5));
+    }
+
+    #[test]
     fn density_points_to_the_layer_that_took_the_cell_over_the_limit() {
         let layer: Vec<_> = (0..=14)
             .map(|i| P::new(if i % 2 == 0 { 0.0 } else { 9.0 }, 0.0))
@@ -2789,9 +3030,9 @@ mod tests {
         d.stitch_shapes[0][1] = vec![(0, 1)];
         for far in [false, true] {
             if far {
-                // Separate run far away: the sparse grid must give the same answer.
+                // A short run far away forces a sparse grid and keeps the same peak.
                 d.blocks[0].runs.push(crate::design::Run {
-                    pts: vec![P::new(1e8, 1e8)],
+                    pts: vec![P::new(1e8, 1e8), P::new(1e8 + 1., 1e8)],
                     trim_before: true,
                 });
             }

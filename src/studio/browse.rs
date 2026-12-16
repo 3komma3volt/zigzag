@@ -1,9 +1,10 @@
 //! File › Browse…: the embroidery files on this computer, as pictures.
 //!
-//! The "This Computer" side of the Cloud Designs window: a folder's machine
+//! The "This Computer" side of the Cloud Designs window: SVG and machine
 //! files (every format ZigZag reads) shown as the cloud's designs are, as
 //! pictures or as a list, sorted the same way, with its folders first.
-//! Click a file to open it; Place puts it in the design in front.
+//! Both views share one selection. Open takes each selected file to its
+//! own tab. Double-click opens one immediately.
 //!
 //! Kept fast however big the folder or slow the drive:
 //! - the folder is listed off the UI thread (a USB stick can take a while);
@@ -23,7 +24,7 @@ use crate::library::{
 };
 use eframe::egui::{self, Color32, Sense, Vec2};
 use resvg::tiny_skia;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use zigzag::i18n::tr;
@@ -68,6 +69,8 @@ pub struct Entry {
     pub size: u64,
     /// Last changed, ms since 1970.
     pub modified: u64,
+    /// Like `modified`, including the EXP's thread chart when present.
+    pub preview_stamp: u64,
 }
 
 /// What was read from a machine file.
@@ -232,7 +235,79 @@ impl Pool {
     }
 }
 
+/// Paths survive a refresh or a change of sort order. Ranges always
+/// follow the visible order, even when the anchor has scrolled away.
+#[derive(Default)]
+pub(crate) struct Selection<K = PathBuf> {
+    pub(crate) files: HashSet<K>,
+    anchor: Option<K>,
+    marquee: Option<Marquee<K>>,
+}
+
+impl<K: Eq + std::hash::Hash + Clone> Selection<K> {
+    /// Single click selects, double-click opens, and a context click keeps
+    /// the group if the item already belongs to it. Folders have no key.
+    pub(crate) fn clicked<'a>(&mut self, r: &egui::Response, key: &K, order: &[usize],
+        at: impl Fn(usize) -> Option<&'a K>) -> bool where K: 'a {
+        if r.secondary_clicked() && !self.files.contains(key) {
+            self.files.clear();
+            self.files.insert(key.clone());
+            self.anchor = Some(key.clone());
+        }
+        if !r.clicked() {
+            return false;
+        }
+        let m = r.ctx.input(|i| i.modifiers);
+        let open = r.double_clicked() && !m.command && !m.shift && self.anchor.as_ref() == Some(key);
+        if !m.command {
+            self.files.clear();
+        }
+        if m.shift && let Some(anchor) = &self.anchor {
+            let index = |p: &K| order.iter().position(|&i| at(i) == Some(p));
+            if let (Some(a), Some(b)) = (index(anchor), index(key)) {
+                self.files.extend(order[a.min(b)..=a.max(b)].iter().filter_map(|&i| at(i).cloned()));
+                return false;
+            }
+        }
+        self.anchor = Some(key.clone());
+        if !self.files.remove(key) {
+            self.files.insert(key.clone());
+        }
+        open
+    }
+
+    pub(crate) fn retain_keys<'a>(&mut self, keys: impl Iterator<Item = &'a K>) where K: 'a {
+        if self.files.is_empty() && self.anchor.is_none() {
+            return;
+        }
+        let files: HashSet<_> = keys.collect();
+        self.files.retain(|path| files.contains(path));
+        self.anchor = self.anchor.take().filter(|path| files.contains(path));
+        self.marquee = None;
+    }
+}
+
+/// The start is relative to the scrolled content, so dragging across
+/// the viewport edge still selects the rows that scroll out of sight.
+struct Marquee<K> {
+    start: Vec2,
+    keep: HashSet<K>,
+}
+
+// A single reader keeps selection order. At most two parsed documents
+// wait behind the one being attached, even for a large folder.
+struct Opening {
+    reader: mpsc::Receiver<(PathBuf, anyhow::Result<zigzag::document::Document>)>,
+    paths: HashMap<PathBuf, PathBuf>,
+    failures: Vec<String>,
+    done: usize,
+    total: usize,
+}
+
 pub struct BrowseUi {
+    opening: Option<Opening>,
+    pending: Vec<PathBuf>,
+    selection: Selection,
     /// The folder shown.
     pub folder: Option<PathBuf>,
     /// Its folders and machine files, once listed.
@@ -270,6 +345,9 @@ impl Default for BrowseUi {
         let (tx, rx) = mpsc::channel();
         let (folder, recent) = kept_folders();
         BrowseUi {
+            opening: None,
+            pending: Vec::new(),
+            selection: Selection::default(),
             folder,
             entries: None,
             listing: false,
@@ -412,7 +490,11 @@ pub fn subfolders(folder: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// List a folder: its folders (not hidden ones) and the machine files ZigZag
+fn browsable(ext: &str) -> bool {
+    ext == "svg" || zigzag::formats::READABLE_FORMATS.contains(&ext)
+}
+
+/// List a folder: its folders, SVG drawings and the machine files ZigZag
 /// reads.
 pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
     let rd = std::fs::read_dir(folder).map_err(|e| e.to_string())?;
@@ -432,7 +514,7 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
             .unwrap_or_default();
         if let Some(t) = ft
             && t.is_file()
-            && !zigzag::formats::READABLE_FORMATS.contains(&ext.as_str())
+            && !browsable(&ext)
         {
             continue;
         }
@@ -451,6 +533,7 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
                 ext: String::new(),
                 size: 0,
                 modified,
+                preview_stamp: modified,
             });
             continue;
         }
@@ -458,7 +541,16 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
         if !meta.is_file() {
             continue;
         }
-        if zigzag::formats::READABLE_FORMATS.contains(&ext.as_str()) {
+        if browsable(&ext) {
+            let preview_stamp = match zigzag::formats::read::exp_companion(&path) {
+                Some((_, chart)) => {
+                    let time = chart.modified().ok()
+                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |d| d.as_nanos());
+                    fnv(&[&modified.to_le_bytes(), &chart.len().to_le_bytes(), &time.to_le_bytes()])
+                }
+                None => modified,
+            };
             out.push(Entry {
                 path,
                 name,
@@ -466,6 +558,7 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
                 ext,
                 size: meta.len(),
                 modified,
+                preview_stamp,
             });
         }
     }
@@ -512,7 +605,7 @@ fn kept_file(dir: &Path, path: &Path, stamp: (u64, u64)) -> PathBuf {
         &stamp.0.to_le_bytes(),
         &stamp.1.to_le_bytes(),
         // (The look of the pictures: a new one makes them again.)
-        b"v1",
+        b"v2",
     ]);
     dir.join(format!("{key:016x}.thumb"))
 }
@@ -638,7 +731,24 @@ fn draw(path: &Path, size: u64) -> (Option<tiny_skia::Pixmap>, Result<Info, (Str
     if bytes.len() as u64 > MAX_FILE {
         return (None, Err((tr("Too big to be a machine file.").into(), true)));
     }
-    let file = match zigzag::formats::read::read_stitch_file(&bytes, &ext) {
+    let decoded = if ext == "svg" {
+        // Already on a thumbnail worker. Preserve the document's own
+        // settings and use its planned thread, including hidden layers.
+        use zigzag::formats::read::{StitchBlock, StitchFile};
+        std::panic::catch_unwind(|| -> anyhow::Result<StitchFile> {
+            let doc = zigzag::document::Document::from_svg(std::str::from_utf8(&bytes)?, "", None)?;
+            let blocks = doc.plan().blocks.into_iter().map(|block| StitchBlock {
+                color: block.color,
+                trims: block.runs.iter().map(|r| r.trim_before).collect(),
+                runs: block.runs.into_iter().map(|r| r.pts).collect(),
+                ..Default::default()
+            }).collect();
+            Ok(StitchFile { blocks, ..Default::default() })
+        }).unwrap_or_else(|_| Err(anyhow::anyhow!("SVG preview failed")))
+    } else {
+        zigzag::formats::read::read_stitch_file_at(&bytes, path)
+    };
+    let file = match decoded {
         Ok(f) => f,
         Err(e) => return (None, Err((e.to_string(), true))),
     };
@@ -723,7 +833,78 @@ fn trim_kept(dir: &Path) {
     }
 }
 
+impl<K: Eq + std::hash::Hash + Clone> Selection<K> {
+    /// One drag target behind all click targets, including the gaps and
+    /// empty space. Recompute from the original selection as the box shrinks.
+    pub(crate) fn drag_files<'a>(
+        &mut self,
+        ui: &egui::Ui,
+        area: &egui::Response,
+        origin: egui::Pos2,
+        columns: usize,
+        cell: Vec2,
+        gap: f32,
+        order: &[usize],
+        at: impl Fn(usize) -> Option<&'a K>,
+    ) -> Option<egui::Rect> where K: 'a {
+        let button = egui::PointerButton::Primary;
+        if !area.dragged_by(button) && !area.drag_stopped_by(button) {
+            self.marquee = None;
+            return None;
+        }
+        if area.drag_started_by(button) {
+            let start = ui.input(|i| i.pointer.press_origin())? - origin;
+            let extend = ui.input(|i| i.modifiers.command || i.modifiers.shift);
+            let keep = if extend {
+                self.files.clone()
+            } else {
+                HashSet::new()
+            };
+            self.marquee = Some(Marquee { start, keep });
+        }
+        let drag = self.marquee.as_ref()?;
+        let cursor = ui.input(|i| i.pointer.interact_pos())?;
+        let pos = area.rect.clamp(cursor);
+        let rect = egui::Rect::from_two_pos(origin + drag.start, pos);
+        let stride = cell + Vec2::splat(gap);
+        let row = |y: f32| ((y - origin.y) / stride.y).floor() as usize;
+        let first = row(rect.top()) * columns;
+        let end = ((row(rect.bottom()) + 1) * columns).min(order.len());
+        self.files.clone_from(&drag.keep);
+        self.anchor = None;
+        for k in first..end {
+            let offset = Vec2::new((k % columns) as f32 * stride.x, (k / columns) as f32 * stride.y);
+            if rect.intersects(egui::Rect::from_min_size(origin + offset, cell))
+                && let Some(key) = at(order[k])
+            {
+                self.files.insert(key.clone());
+                self.anchor = Some(key.clone());
+            }
+        }
+        if area.drag_stopped_by(button) {
+            self.marquee = None;
+            return None;
+        }
+        let scroll = if cursor.y < area.rect.top() + 20. {
+            8.
+        } else if cursor.y > area.rect.bottom() - 20. {
+            -8.
+        } else {
+            0.
+        };
+        if scroll != 0. {
+            ui.scroll_with_delta(Vec2::new(0., scroll));
+            ui.ctx().request_repaint();
+        }
+        Some(rect.intersect(area.rect))
+    }
+}
+
 impl BrowseUi {
+    fn selected(&self, e: &Entry) -> bool {
+        self.selection.files.contains(&e.path)
+    }
+
     fn keep(&self) -> Option<PathBuf> {
         self.keep.clone().unwrap_or_else(keep_dir)
     }
@@ -785,19 +966,20 @@ impl BrowseUi {
 /// What a file's picture is on, in either theme: undyed fabric (the
 /// preview's), where dark threads and light ones both show, as the Layers
 /// pictures are on white.
-const FABRIC: Color32 = Color32::from_rgb(244, 241, 234);
+pub(crate) const FABRIC: Color32 = Color32::from_rgb(244, 241, 234);
 const FABRIC_HOVER: Color32 = Color32::from_rgb(232, 228, 219);
 /// Words on the fabric.
 const FABRIC_INK: Color32 = Color32::from_rgb(120, 116, 108);
 
 /// What was chosen in the tab, done once the window's drawn.
 pub enum Do {
-    Open(PathBuf),
+    Open,
     Place(PathBuf),
     Enter(PathBuf),
     Reveal(PathBuf),
     Choose,
     Refresh,
+    PickDevice,
 }
 
 /// The picture's tile and a file's format on it, or a folder.
@@ -843,6 +1025,9 @@ impl Studio {
     /// Clear queued (not yet started) browse thumbnail jobs when Browse closes
     /// or switches away.
     pub(crate) fn clear_browse_queue(&mut self) {
+        self.browse.selection = Selection::default();
+        self.library.selection = Selection::default();
+        self.close_file_send();
         if let Some(pool) = &self.browse.pool {
             for (p, stamp) in pool.clear() {
                 if let Some(pic) = self.browse.pics.get_mut(&p)
@@ -932,6 +1117,7 @@ impl Studio {
     }
 
     pub(crate) fn take_browse_news(&mut self, ctx: &egui::Context) {
+        self.poll_open(ctx);
         let mut added_pic = false;
         while let Ok(m) = self.browse.rx.try_recv() {
             match m {
@@ -940,13 +1126,14 @@ impl Studio {
                         continue;
                     }
                     self.browse.listing = false;
+                    self.browse.selection.retain_keys(entries.iter().flat_map(|v| v.iter()).filter(|e| !e.folder).map(|e| &e.path));
                     match entries {
                         Ok(e) => {
                             // (A file changed since its picture was made
                             // is asked for again when it's in view.)
                             for e in &e {
                                 if let Some(p) = self.browse.pics.get_mut(&e.path)
-                                    && p.asked.is_some_and(|s| s != (e.size, e.modified))
+                                    && p.asked.is_some_and(|s| s != (e.size, e.preview_stamp))
                                 {
                                     p.asked = None;
                                 }
@@ -1011,15 +1198,14 @@ impl Studio {
 
     /// The pictures of the files in view (at `places`) that aren't here
     /// or asked for yet.
-    fn want_browse_pictures(&mut self, places: &[usize]) {
+    pub(crate) fn want_browse_pictures<'a>(&mut self, entries: impl DoubleEndedIterator<Item = &'a Entry>) {
         self.browse.tick += 1;
         let tick = self.browse.tick;
         let keep = self.browse.keep();
         let mut jobs = Vec::new();
-        let entries = self.browse.entries.as_deref().unwrap_or_default();
         // (The first in view are asked for last: they're made first.)
-        for e in places.iter().rev().filter_map(|&k| entries.get(k)).filter(|e| !e.folder) {
-            let stamp = (e.size, e.modified);
+        for e in entries.rev().filter(|e| !e.folder) {
+            let stamp = (e.size, e.preview_stamp);
             let p = if let Some(p) = self.browse.pics.get_mut(&e.path) {
                 p
             } else {
@@ -1069,6 +1255,42 @@ impl Studio {
         }
     }
 
+    pub(crate) fn browse_can_select(&self) -> bool {
+        !self.browse_send_open() && self.library.confirm_delete.is_none()
+            && (self.library.tab == Tab::Computer || self.library.items.is_some())
+    }
+
+    pub(crate) fn browse_select_all(&mut self) {
+        if self.library.tab == Tab::Cloud {
+            self.library.selection = Selection::default();
+            self.library.selection.files.extend(self.library.items.iter().flatten().map(|item| item.id.clone()));
+            return;
+        }
+        let entries = self.browse.entries.as_deref().unwrap_or_default();
+        self.browse.selection = Selection {
+            files: entries.iter().filter(|e| !e.folder).map(|e| e.path.clone()).collect(),
+            ..Default::default()
+        };
+    }
+
+    pub(crate) fn browse_deselect_all(&mut self) {
+        if self.library.tab == Tab::Cloud {
+            self.library.selection = Selection::default();
+        } else {
+            self.browse.selection = Selection::default();
+        }
+    }
+
+    fn browse_selected_files(&mut self) -> Vec<Entry> {
+        let order = self.browse.ordered(self.library.sort, self.library.reversed);
+        let sel = &self.browse.selection;
+        let entries = self.browse.entries.as_deref().unwrap_or_default();
+        order.iter().map(|&i| &entries[i])
+            .filter(|e| !e.folder && sel.files.contains(&e.path))
+            .cloned()
+            .collect()
+    }
+
     /// The tab's controls in the window's header (right to left): view and
     /// sort are the cloud's, shared.
     pub(crate) fn browse_header(&mut self, ui: &mut egui::Ui) -> Option<Do> {
@@ -1085,6 +1307,7 @@ impl Studio {
     /// left, the folder chosen there as a gallery on the right.
     /// `foot_at`: where its footer goes, at the latest.
     pub(crate) fn browse_body(&mut self, ui: &mut egui::Ui, width: f32, foot_at: f32) -> Option<Do> {
+        self.browse_shortcuts(ui);
         let top = ui.cursor().top();
         let height = (foot_at + crate::library::FOOT_H - top).max(120.0);
         let mut todo = None;
@@ -1316,61 +1539,67 @@ impl Studio {
             Some(e) if e.is_empty() && self.browse.error.is_none() => {
                 crate::theme::caption(
                     ui,
-                    tr("No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."),
+                    tr("No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."),
                 );
             }
             Some(_) if self.browse.error.is_some() => {}
-            Some(entries) if as_list => {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    let name_w = (width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W).max(40.0);
-                    for (s, label, w, inset) in [
-                        (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
-                        (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
-                        (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
-                    ] {
-                        if column_heading(ui, label, w, inset, (sort == s).then_some(reversed)).clicked() {
-                            self.library.sort_by(s);
-                        }
-                    }
-                });
-                ui.add_space(2.0);
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    egui::ScrollArea::vertical()
-                        .id_salt(("browse-list", &self.browse.folder))
-                        .max_height((foot_at - ui.cursor().top()).max(60.0))
-                        .auto_shrink([false, false])
-                        .show_rows(ui, LIST_ROW_H, order.len(), |ui, rows| {
-                            for k in rows {
-                                let Some(e) = order.get(k).and_then(|&i| entries.get(i)) else { continue };
-                                in_view.push(order[k]);
-                                let r = self.browse_row(ui, e, width, now);
-                                self.browse_clicks(&r, e, &mut todo);
-                            }
-                        });
-                });
-            }
             Some(entries) => {
-                let gap = crate::theme::space::S;
-                let (cols, card) = crate::library::grid_cards(width);
+                if as_list {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let name_w = (width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W).max(40.0);
+                        for (s, label, w, inset) in [
+                            (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
+                            (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
+                            (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
+                        ] {
+                            if column_heading(ui, label, w, inset, (sort == s).then_some(reversed)).clicked() {
+                                self.library.sort_by(s);
+                            }
+                        }
+                    });
+                    ui.add_space(2.0);
+                }
+                let (columns, cell, gap) = if as_list {
+                    (1, Vec2::new(width, LIST_ROW_H), 0.)
+                } else {
+                    let (columns, card) = crate::library::grid_cards(width);
+                    (columns, card, crate::theme::space::S)
+                };
+                let height = (foot_at - ui.cursor().top()).max(60.0);
+                let rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(width, height));
+                let area = ui.interact(rect, ui.scope_id().with("browse-select"), Sense::click_and_drag());
+                if area.clicked() {
+                    self.browse_deselect_all();
+                }
                 ui.scope(|ui| {
                     ui.spacing_mut().item_spacing.y = gap;
                     egui::ScrollArea::vertical()
-                        .id_salt(("browse-grid", &self.browse.folder))
-                        .max_height((foot_at - ui.cursor().top()).max(60.0))
+                        .id_salt(("browse-files", as_list, &self.browse.folder))
+                        .max_height(height)
                         .auto_shrink([false, false])
-                        .show_rows(ui, card.y, order.len().div_ceil(cols), |ui, rows| {
+                        .show_rows(ui, cell.y, order.len().div_ceil(columns), |ui, rows| {
+                            let origin = ui.cursor().min - Vec2::new(0., rows.start as f32 * (cell.y + gap));
+                            let highlight = self.browse.selection.drag_files(ui, &area, origin, columns, cell, gap,
+                                &order, |i| (!entries[i].folder).then_some(&entries[i].path));
                             for row in rows {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = gap;
-                                    for k in row * cols..((row + 1) * cols).min(order.len()) {
-                                        let Some(e) = entries.get(order[k]) else { continue };
+                                    for k in row * columns..((row + 1) * columns).min(order.len()) {
+                                        let e = &entries[order[k]];
                                         in_view.push(order[k]);
-                                        let r = self.browse_card(ui, e, card);
+                                        let r = if as_list {
+                                            self.browse_row(ui, e, width, now)
+                                        } else {
+                                            self.browse_card(ui, e, cell)
+                                        };
                                         self.browse_clicks(&r, e, &mut todo);
                                     }
                                 });
+                            }
+                            if let Some(rect) = highlight {
+                                ui.painter().rect_filled(rect, 2., p.accent.linear_multiply(0.12));
+                                ui.painter().rect_stroke(rect, 2., egui::Stroke::new(1., p.accent), egui::StrokeKind::Inside);
                             }
                         });
                 });
@@ -1391,26 +1620,90 @@ impl Studio {
                 folders = trn!("{n} folder", "{n} folders", n = folders)
             ),
         };
-        let mut job = egui::text::LayoutJob::simple_singleline(
-            if entries.is_some() { format!("{place} · {counts}") } else { place },
-            egui::FontId::proportional(12.0),
-            p.secondary,
-        );
-        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
-        crate::library::footer_row(ui, |ui| {
-            ui.label(job);
-        });
-        self.want_browse_pictures(&in_view);
+        let n = self.browse.selection.files.len();
+        let summary = if n > 0 {
+            tr!("{n} selected", n = n)
+        } else if entries.is_some() {
+            format!("{place} · {counts}")
+        } else {
+            place
+        };
+        if let Some(action) = self.browse_actions(ui, n, summary) {
+            todo = Some(action);
+        }
+        if let Some(entries) = entries {
+            self.want_browse_pictures(in_view.into_iter().filter_map(|k| entries.get(k)));
+        }
         todo
     }
 
-    fn browse_clicks(&self, r: &egui::Response, e: &Entry, todo: &mut Option<Do>) {
-        if r.clicked() {
-            *todo = Some(if e.folder { Do::Enter(e.path.clone()) } else { Do::Open(e.path.clone()) });
+    pub(crate) fn browse_shortcuts(&mut self, ui: &mut egui::Ui) {
+        if self.browse_can_select() {
+            let command = egui::Modifiers::COMMAND;
+            if ui.input_mut(|i| i.consume_key(command | egui::Modifiers::SHIFT, egui::Key::A)) {
+                self.browse_deselect_all();
+            } else if ui.input_mut(|i| i.consume_key(command, egui::Key::A)) {
+                self.browse_select_all();
+            }
+        }
+    }
+
+    pub(crate) fn browse_actions(&self, ui: &mut egui::Ui, n: usize, summary: String) -> Option<Do> {
+        let p = crate::theme::pal_ui(ui);
+        let mut todo = None;
+        crate::library::footer_row(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = crate::theme::space::S;
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let enter = n > 0 && self.library.confirm_delete.is_none()
+                    && !self.browse_send_open()
+                    && !egui::Popup::is_any_open(ui.ctx())
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                if crate::dialog::primary(ui, tr("Open"), n > 0).clicked() || enter {
+                    todo = Some(Do::Open);
+                }
+                if n > 0
+                    && self.browse_send_machine().is_some()
+                    && crate::dialog::secondary(ui, tr("Send to Device…")).clicked()
+                {
+                    todo = Some(Do::PickDevice);
+                }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let label = egui::RichText::new(summary).size(12.).color(p.secondary);
+                    ui.add(egui::Label::new(label).truncate());
+                });
+            });
+        });
+        todo
+    }
+
+    pub(crate) fn browse_send_menu(&self, ui: &mut egui::Ui) -> bool {
+        self.browse_send_machine().is_some()
+            && !self.browse_send_open()
+            && ui.button(tr("Send to Device…")).clicked()
+    }
+
+    fn browse_clicks(&mut self, r: &egui::Response, e: &Entry, todo: &mut Option<Do>) {
+        let open = || if e.folder { Do::Enter(e.path.clone()) } else { Do::Open };
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.browse.selected(e), &e.name));
+        if r.clicked() && e.folder {
+            *todo = Some(open());
+        } else if !e.folder {
+            let entries = self.browse.entries.as_deref().unwrap_or_default();
+            if self.browse.selection.clicked(r, &e.path, &self.browse.order,
+                |i| (!entries[i].folder).then_some(&entries[i].path)) {
+                *todo = Some(Do::Open);
+            }
         }
         r.context_menu(|ui| {
             if ui.button(tr("Open")).clicked() {
-                *todo = Some(if e.folder { Do::Enter(e.path.clone()) } else { Do::Open(e.path.clone()) });
+                *todo = Some(open());
+            }
+            let single = self.browse.selection.files.len() == 1;
+            if !e.folder && self.browse_send_menu(ui) {
+                *todo = Some(Do::PickDevice);
+            }
+            if !e.folder && !single {
+                return;
             }
             if !e.folder && ui.button(tr("Place in This Design")).clicked() {
                 *todo = Some(Do::Place(e.path.clone()));
@@ -1438,10 +1731,9 @@ impl Studio {
         let mut s = e.name.clone();
         if let Some(i) = pic.and_then(|p| p.info) {
             s.push_str(&format!(
-                "\n{} · {:.1} × {:.1} mm\n{} · {} · {}",
+                "\n{} · {}\n{} · {} · {}",
                 e.ext.to_uppercase(),
-                i.w_mm,
-                i.h_mm,
+                crate::units::fmt_size(f64::from(i.w_mm) * 10.0, f64::from(i.h_mm) * 10.0),
                 trn!("{n} stitch", "{n} stitches", n = i.stitches),
                 trn!("{n} color", "{n} colors", n = i.colors),
                 trn!("{n} trim", "{n} trims", n = i.trims),
@@ -1451,6 +1743,15 @@ impl Studio {
             s.push_str(&tr!("Can't be read: {why}", why = why));
         }
         s
+    }
+
+    /// Use the same thumbnail and measurements in Send to Machine.
+    pub(crate) fn browse_preview(&self, painter: &egui::Painter, e: &Entry, rect: egui::Rect) {
+        self.browse_pic(painter, e, rect, FABRIC_INK);
+    }
+
+    pub(crate) fn browse_info(&self, e: &Entry) -> Option<Info> {
+        self.browse.pics.get(&e.path)?.info
     }
 
     fn browse_pic(&self, painter: &egui::Painter, e: &Entry, within: egui::Rect, ink: Color32) {
@@ -1476,7 +1777,6 @@ impl Studio {
     fn browse_card(&self, ui: &mut egui::Ui, e: &Entry, size: Vec2) -> egui::Response {
         let p = crate::theme::pal_ui(ui);
         let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &e.name));
         let painter = ui.painter();
         let pic = egui::Rect::from_min_size(rect.min, Vec2::splat(size.x));
         let tile = match (e.folder, r.hovered()) {
@@ -1486,7 +1786,12 @@ impl Studio {
             (false, false) => FABRIC,
         };
         painter.rect_filled(pic, 8.0, tile);
-        painter.rect_stroke(pic, 8.0, egui::Stroke::new(1.0, p.separator), egui::StrokeKind::Inside);
+        let edge = if self.browse.selected(e) {
+            egui::Stroke::new(2.5, p.accent)
+        } else {
+            egui::Stroke::new(1.0, p.separator)
+        };
+        painter.rect_stroke(pic, 8.0, edge, egui::StrokeKind::Inside);
         self.browse_pic(painter, e, pic.shrink(crate::theme::space::M), p.tertiary);
         if !e.folder && self.browse.pics.get(&e.path).is_some_and(|x| x.failed.is_some()) {
             let g = painter.layout(
@@ -1511,12 +1816,14 @@ impl Studio {
     fn browse_row(&self, ui: &mut egui::Ui, e: &Entry, width: f32, now: u64) -> egui::Response {
         let p = crate::theme::pal_ui(ui);
         let (rect, r) = ui.allocate_exact_size(Vec2::new(width, LIST_ROW_H), Sense::click());
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &e.name));
         if !ui.is_rect_visible(rect) {
             return r;
         }
         let painter = ui.painter();
-        if r.hovered() {
+        let selected = self.browse.selected(e);
+        if selected {
+            painter.rect_filled(rect, 6.0, ui.visuals().selection.bg_fill);
+        } else if r.hovered() {
             painter.rect_filled(rect, 6.0, p.hover);
         }
         let pic = egui::Rect::from_center_size(
@@ -1530,7 +1837,13 @@ impl Studio {
         self.browse_pic(painter, e, pic.shrink(2.0), p.tertiary);
         let when_x = rect.right() - LIST_END_W - LIST_SIZE_W - LIST_WHEN_W;
         let text = |x: f32, room: f32, s: String, color: Color32| {
-            let mut job = egui::text::LayoutJob::simple_singleline(s, egui::FontId::proportional(12.0), color);
+            let color = if selected {
+                ui.visuals().selection.stroke.color
+            } else {
+                color
+            };
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(s, egui::FontId::proportional(12.0), color);
             job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(10.0));
             let g = painter.layout_job(job);
             painter.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, color);
@@ -1547,13 +1860,87 @@ impl Studio {
         })
     }
 
+    fn start_open(&mut self, paths: Vec<PathBuf>) {
+        if self.browse.opening.is_some() {
+            self.browse.pending.extend(paths);
+            return;
+        }
+        let total = paths.len();
+        self.ws.status = tr!("Reading {file}…", file = paths[0].display());
+        let (tx, reader) = mpsc::sync_channel(2);
+        std::thread::spawn(move || {
+            for path in paths {
+                let doc = zigzag::document::Document::open(&path);
+                if tx.send((path, doc)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.browse.opening = Some(Opening {
+            reader, paths: HashMap::new(), failures: Vec::new(), done: 0, total,
+        });
+    }
+
+    fn poll_open(&mut self, ctx: &egui::Context) {
+        let Some(mut batch) = self.browse.opening.take() else { return };
+        let start = std::time::Instant::now();
+        for _ in 0..8 {
+            let (path, result) = match batch.reader.try_recv() {
+                Ok(pair) => pair,
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.ws.status = format!("{}/{} · {}", batch.done, batch.total, tr("Stopped"));
+                    return;
+                }
+            };
+            let existing = self.lookup_tab(&path, &mut batch.paths);
+            if !self.show_open_tab(&path, existing) {
+                let failed = result.is_err();
+                self.finish_open(&path, result, existing);
+                if failed {
+                    batch.failures.push(self.ws.status.clone());
+                }
+            }
+            batch.done += 1;
+            if batch.done == batch.total || start.elapsed().as_millis() >= 4 {
+                break;
+            }
+        }
+        if batch.done < batch.total {
+            ctx.request_repaint_after(std::time::Duration::from_millis(12));
+            self.browse.opening = Some(batch);
+            return;
+        }
+        if !batch.failures.is_empty() {
+            self.ws.status = format!("{}/{} · {}", batch.done - batch.failures.len(),
+                batch.total, batch.failures.join(" · "));
+        }
+        if !self.browse.pending.is_empty() {
+            let paths = std::mem::take(&mut self.browse.pending);
+            self.start_open(paths);
+            ctx.request_repaint();
+        }
+    }
+
     /// Do what was chosen in the tab.
     pub(crate) fn browse_do(&mut self, todo: Do) {
         match todo {
-            Do::Open(path) => {
+            Do::PickDevice => {
+                let files = self.browse_selected_files();
+                self.open_file_send(files);
+            }
+            Do::Open => {
+                let files = self.browse_selected_files();
+                if files.is_empty() {
+                    return;
+                }
                 self.library.open = false;
                 self.clear_browse_queue();
-                self.load(&path);
+                if files.len() == 1 {
+                    self.load(&files[0].path);
+                } else {
+                    self.start_open(files.into_iter().map(|f| f.path).collect());
+                }
             }
             Do::Place(path) => {
                 self.library.open = false;
@@ -1619,6 +2006,295 @@ mod tests {
         zigzag::formats::write_format(&d, "pes").expect("pes")
     }
 
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn gallery(name: &str) -> Harness<'static, Studio> {
+        let dir = scratch(name);
+        let bytes = pes_bytes();
+        for path in ["a.pes", "b.pes", "c.pes", "d.pes", "e.pes", "f.pes"] {
+            std::fs::write(dir.join(path), &bytes).unwrap();
+        }
+        let drives = zigzag::machine::usb::SimDrives::new();
+        drives.plug(&dir.join("Drive"), "Test", "Brother SE600");
+        let mut s = Studio::with_file(None, None);
+        s.choose_machine(Some("brother-4x4"));
+        s.wlan.sim_drives = Some(drives);
+        s.wlan.list_drives_now();
+        s.library.open = true;
+        s.library.sort = Sort::Name;
+        s.library.reversed = false;
+        s.library.list = false;
+        s.browse.folder = Some(dir.clone());
+        s.browse.entries = Some(list(&dir).unwrap().into());
+        let mut h = Harness::builder()
+            .with_step_dt(1.0 / 60.0)
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(4);
+        h
+    }
+
+    fn selected(h: &mut Harness<'_, Studio>) -> Vec<String> {
+        h.state_mut()
+            .browse_selected_files()
+            .into_iter()
+            .map(|e| e.name)
+            .collect()
+    }
+
+    fn drag(h: &mut Harness<'_, Studio>, start: egui::Pos2, end: egui::Pos2) {
+        h.hover_at(start);
+        h.run_steps(1);
+        h.drag_at(start);
+        h.run_steps(1);
+        h.hover_at(start.lerp(end, 0.5));
+        h.run_steps(1);
+        h.hover_at(end);
+        h.run_steps(1);
+        h.drop_at(end);
+        h.run_steps(3);
+    }
+
+    #[test]
+    fn drag_selects_a_rectangle_or_rows_and_never_opens_a_design() {
+        let mut h = gallery("rectangle");
+        // The first tile is a folder. A rectangle across two columns
+        // picks a,b and e,f, rather than a continuous range of six.
+        let start = h.get_by_label("a.pes").rect().center();
+        let end = h.get_by_label("f.pes").rect().center();
+        drag(&mut h, start, end);
+        assert_eq!(selected(&mut h), ["a.pes", "b.pes", "e.pes", "f.pes"]);
+        assert!(h.state().library.open);
+        h.get_by_label("As List").click();
+        h.run_steps(3);
+        let start = h.get_by_label("d.pes").rect().center();
+        let end = h.get_by_label("b.pes").rect().center();
+        drag(&mut h, start, end);
+        assert_eq!(selected(&mut h), ["b.pes", "c.pes", "d.pes"]);
+        h.get_by_label("Send to Device…").click();
+        h.run_steps(3);
+        assert!(h.state().browse_send_open());
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["b.pes", "c.pes", "d.pes"]);
+    }
+
+    #[test]
+    fn drag_from_empty_space_can_shrink_before_release() {
+        let mut h = gallery("empty-space");
+        let start = h.get_by_label("f.pes").rect().right_center() + Vec2::new(64., 0.);
+        let far = h.get_by_label("a.pes").rect().center();
+        let near = h.get_by_label("f.pes").rect().center();
+        h.hover_at(start);
+        h.run_steps(1);
+        h.drag_at(start);
+        h.run_steps(1);
+        h.hover_at(far);
+        h.run_steps(2);
+        assert_eq!(selected(&mut h), ["a.pes", "b.pes", "c.pes", "e.pes", "f.pes"]);
+        h.hover_at(near);
+        h.run_steps(1);
+        h.drop_at(near);
+        h.run_steps(2);
+        assert_eq!(selected(&mut h), ["f.pes"]);
+    }
+
+    #[test]
+    fn shift_and_select_all_follow_the_visible_order_and_exclude_folders() {
+        let mut h = gallery("range");
+        h.get_by_label("b.pes").click_modifiers(egui::Modifiers::COMMAND);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["b.pes"]);
+        h.get_by_label("As List").click();
+        h.run_steps(3);
+        h.get_by_label("Sort by Name").click();
+        h.run_steps(3);
+        h.get_by_label("e.pes").click_modifiers(egui::Modifiers::SHIFT);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["e.pes", "d.pes", "c.pes", "b.pes"]);
+        h.get_by_label("c.pes").click_modifiers(egui::Modifiers::COMMAND);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["e.pes", "d.pes", "b.pes"]);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h).len(), 6);
+        h.key_press_modifiers(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::A);
+        h.run_steps(2);
+        assert!(selected(&mut h).is_empty());
+        h.state_mut().run_action(crate::commands::Action::SelectAll);
+        assert_eq!(selected(&mut h).len(), 6);
+        let dir = h.state().browse.folder.clone().unwrap();
+        std::fs::remove_file(dir.join("c.pes")).unwrap();
+        h.state_mut().browse_refresh();
+        for _ in 0..40 {
+            h.run_steps(1);
+            if !h.state().browse.listing { break; }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(selected(&mut h).len(), 5);
+        assert_eq!(h.state().browse.selection.files.len(), 5);
+        h.state_mut().browse_to(dir.join("Drive"));
+        assert!(h.state().browse.selection.files.is_empty());
+    }
+
+    #[test]
+    fn send_dialog_keeps_browse_shortcuts_and_selection_separate() {
+        let mut h = gallery("modal");
+        h.get_by_label("a.pes").click();
+        h.run_steps(3);
+        h.get_by_label("Send to Device…").click();
+        h.run_steps(4);
+        assert!(!h.state().browse_can_select());
+        h.key_press(egui::Key::Enter);
+        h.run_steps(3);
+        assert!(h.state().browse_send_open());
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().browse_send_open());
+        assert!(h.state().library.open);
+        assert_eq!(selected(&mut h), ["a.pes"]);
+        let dir = h.state().browse.folder.clone().unwrap().join("Drive");
+        assert!(list(&dir).unwrap().is_empty());
+    }
+
+    #[test]
+    fn right_click_sends_only_the_selected_files_and_reports_each_in_popup() {
+        let mut h = gallery("right-click");
+        for path in ["b.pes", "f.pes"] {
+            h.get_by_label(path).click_modifiers(egui::Modifiers::COMMAND);
+            h.run_steps(3);
+        }
+        h.get_by_label("b.pes").click_secondary();
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["b.pes", "f.pes"]);
+        // The context menu is above the button in the footer.
+        h.get_all_by_label("Send to Device…").min_by_key(|n| n.rect().top() as i32).unwrap().click();
+        h.run_steps(4);
+        assert!(h.state().browse_send_open() && h.state().wlan.open);
+        let dir = h.state().browse.folder.clone().unwrap().join("Drive");
+        assert!(list(&dir).unwrap().is_empty());
+        h.get_by_label("Send Design").click();
+        for _ in 0..80 {
+            h.run_steps(1);
+            if h.state().wlan.snapshot().sending.is_none() && h.query_by_label("Eject").is_some() { break; }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(h.state().library.open && h.state().browse_send_open());
+        assert_eq!(list(&dir).unwrap().len(), 2);
+        for path in ["b.pes", "f.pes"] {
+            assert_eq!(std::fs::read(dir.join(path)).unwrap(), pes_bytes());
+            assert!(h.get_all_by_label(path).count() >= 2);
+        }
+        h.key_press(egui::Key::Escape);
+        h.run_steps(3);
+        assert!(!h.state().browse_send_open());
+        assert_eq!(selected(&mut h), ["b.pes", "f.pes"]);
+        h.get_by_label("a.pes").click_secondary();
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["a.pes"]);
+    }
+
+    fn wait_for_batch(s: &mut Studio) {
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        while s.browse.opening.is_some() {
+            s.poll_open(&ctx);
+            assert!(start.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn batch_reports_failures_after_later_files_succeed() {
+        let mut h = gallery("mixed");
+        let s = h.state_mut();
+        let dir = s.browse.folder.as_ref().unwrap().clone();
+        std::fs::write(dir.join("b.pes"), b"bad data").unwrap();
+        s.browse_select_all();
+        s.browse_do(Do::Open);
+        assert!(s.browse.opening.is_some());
+        wait_for_batch(s);
+        assert_eq!(s.tab_count(), 5);
+        assert!(s.ws.status.contains("b.pes") && s.ws.status.contains("5/6"));
+    }
+
+    #[test]
+    #[ignore = "timing batch open"]
+    fn batch_open_cost() {
+        let dir = scratch("bulk");
+        let bytes = pes_bytes();
+        for n in [50, 100, 200] {
+            let mut s = Studio::with_file(None, None);
+            s.library.sort = Sort::Name;
+            for i in 0..n {
+                std::fs::write(dir.join(format!("file{i:03}.pes")), &bytes).unwrap();
+            }
+            s.library.open = true;
+            s.browse.folder = Some(dir.clone());
+            s.browse.entries = Some(list(&dir).unwrap().into());
+            s.browse_select_all();
+            let now = std::time::Instant::now();
+            s.browse_do(Do::Open);
+            let dispatch = now.elapsed();
+            wait_for_batch(&mut s);
+            assert_eq!(s.tab_count(), n);
+            eprintln!("{n} files, dispatch {dispatch:?}, total {:?}", now.elapsed());
+        }
+    }
+
+    #[test]
+    fn open_is_primary_with_no_machine_and_opens_each_file_in_a_tab() {
+        let mut h = gallery("ordinary");
+        h.state_mut().choose_machine(None);
+        h.run_steps(3);
+        h.get_by_label("b.pes").click();
+        h.run_steps(3);
+        h.get_by_label("d.pes").click_modifiers(egui::Modifiers::SHIFT);
+        h.run_steps(3);
+        assert_eq!(selected(&mut h), ["b.pes", "c.pes", "d.pes"]);
+        assert!(h.query_by_label("Send to Device…").is_none());
+        h.get_all_by_label("Open").find(|n| n.rect().width() >= 70.).unwrap().click();
+        h.run_steps(3);
+        assert!(!h.state().library.open);
+        wait_for_batch(h.state_mut());
+        assert_eq!(h.state().tab_count(), 3);
+        assert_eq!(h.state().tab_infos().iter().map(|t| t.name.clone()).collect::<Vec<_>>(), ["b", "c", "d"]);
+    }
+
+    #[test]
+    fn open_from_the_context_menu_keeps_the_selection() {
+        let mut h = gallery("menu-open");
+        h.get_by_label("a.pes").click();
+        h.run_steps(3);
+        h.get_by_label("d.pes").click_modifiers(egui::Modifiers::COMMAND);
+        h.run_steps(3);
+        h.get_by_label("a.pes").click_secondary();
+        h.run_steps(3);
+        h.get_all_by_label("Open").filter(|n| n.rect().left() > 280.).min_by_key(|n| n.rect().top() as i32).unwrap().click();
+        h.run_steps(3);
+        assert!(!h.state().library.open);
+        wait_for_batch(h.state_mut());
+        assert_eq!(h.state().tab_count(), 2);
+    }
+
+    #[test]
+    fn double_click_and_enter_open_single_files() {
+        for twice in [true, false] {
+            let mut h = gallery(if twice { "double" } else { "enter" });
+            h.get_by_label("a.pes").click();
+            h.run_steps(2);
+            assert!(h.state().library.open);
+            if twice {
+                h.get_by_label("a.pes").click();
+            } else {
+                h.key_press(egui::Key::Enter);
+            }
+            h.run_steps(3);
+            assert!(!h.state().library.open, "twice={twice}");
+            assert_eq!(h.state().ed.doc.name, "a");
+        }
+    }
+
     #[test]
     fn a_folder_lists_its_folders_first_then_its_machine_files() {
         let dir = scratch("folders");
@@ -1633,6 +2309,46 @@ mod tests {
         let by_size: Vec<_> = order(&e, Sort::Size, false).into_iter().map(|i| e[i].name.clone()).collect();
         assert_eq!(by_size, ["Zebra", "a.DST", "b.pes"]);
         assert_eq!(e.iter().find(|e| e.name == "a.DST").unwrap().ext, "dst");
+    }
+
+    #[test]
+    fn browse_lists_svg_by_name_and_plans_only_for_preview() {
+        let dir = scratch("svg");
+        let good = dir.join("logo.SVG");
+        let bad = dir.join("broken.svg");
+        let xml = include_str!("../../examples/badge.svg");
+        std::fs::write(&good, xml).unwrap();
+        std::fs::write(&bad, "bad").unwrap();
+        assert_eq!(list(&dir).unwrap().len(), 2);
+        assert!(draw(&bad, 3).1.is_err());
+        let (pix, info) = draw(&good, xml.len() as u64);
+        assert!(pix.is_some());
+        let expected = zigzag::document::Document::open(&good).unwrap().plan();
+        assert_eq!(info.unwrap().stitches as usize, expected.stitch_count());
+    }
+
+    #[test]
+    fn exp_preview_tracks_its_thread_chart() {
+        let dir = scratch("exp-chart");
+        let path = dir.join("one.exp");
+        std::fs::write(&path, [30, 10]).unwrap();
+        let preview = || {
+            let e = list(&dir).unwrap().into_iter().find(|e| e.path == path).unwrap();
+            let stamp = (e.size, e.preview_stamp);
+            let (img, info, _) = picture(&path, stamp, Some(&dir.join("keep")));
+            assert_eq!(info.unwrap().colors, 1);
+            img.unwrap().pixels
+        };
+        let plain = preview();
+        let d = zigzag::design::Design {
+            blocks: vec![zigzag::design::Block { color: [255, 0, 0], runs: vec![] }],
+            ..Default::default()
+        };
+        let chart = path.with_extension("inf");
+        std::fs::write(&chart, zigzag::formats::more::write_inf(&d)).unwrap();
+        assert_ne!(preview(), plain);
+        std::fs::remove_file(chart).unwrap();
+        assert_eq!(preview(), plain);
     }
 
     #[test]

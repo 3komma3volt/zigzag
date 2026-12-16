@@ -458,6 +458,8 @@ impl Workspace {
         let shapes = self.shows_shapes();
         let Some(drag) = &mut self.drag else { return };
         let mut guides = Vec::new();
+        let rulers = &drag.base.settings.guides;
+        let use_rulers = mods.snap && !self.view_tools.hide_guides && !rulers.is_empty();
         let b0 = drag.bounds;
         let m = match &drag.mode {
             DragMode::Move => {
@@ -502,6 +504,23 @@ impl Workspace {
                         d.y += dy;
                     }
                 }
+                if use_rulers && free_x && free_y {
+                    // Corners, edge midpoints and center can each meet a
+                    // guide or crossing. Apply one translation to the group.
+                    let c = b0.center();
+                    let mut best: Option<(P, bool)> = None;
+                    for x in [c.x, b0.min.x, b0.max.x] {
+                        for y in [c.y, b0.min.y, b0.max.y] {
+                            let at = P::new(x, y) + d;
+                            if let Some((q, cross)) = crate::editor::snap::ruler_snap(rulers, at, mods.tol, None)
+                                && best.is_none_or(|(delta, hit)| (cross && !hit) || (hit == cross && q.dist(at) < delta.len()))
+                            {
+                                best = Some((q - at, cross));
+                            }
+                        }
+                    }
+                    if let Some((delta, _)) = best { d = d + delta; }
+                }
                 translation(d)
             }
             DragMode::Scale {
@@ -540,6 +559,9 @@ impl Workspace {
                     {
                         q.y += dy;
                     }
+                }
+                if use_rulers && let Some((at, _)) = crate::editor::snap::ruler_snap(rulers, q, mods.tol, None) {
+                    q = at;
                 }
                 // Dragging past the far side flips, as in Illustrator.
                 let keep = |r: f64| {

@@ -1,7 +1,7 @@
 {
   "name": "zigzag-embroidery",
   "version": "0.0.0",
-  "description": "Read, check, fix and convert embroidery machine files (PES, DST, JEF, EXP, VP3, PEC) in the browser or Node, with ZigZag's engine as WebAssembly",
+  "description": "Read, check, fix and convert embroidery machine files (PES, DST, JEF, EXP, VP3, PEC, and read-only ZHS) in the browser or Node, with ZigZag's engine as WebAssembly",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.js",
@@ -16,7 +16,7 @@
   "files": ["index.js", "index.d.ts", "zigzag.wasm", "editor/", "README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"],
   "sideEffects": false,
   "engines": { "node": ">=18" },
-  "keywords": ["embroidery", "pes", "dst", "jef", "exp", "vp3", "machine embroidery", "wasm"],
+  "keywords": ["embroidery", "pes", "dst", "jef", "exp", "vp3", "zhs", "machine embroidery", "wasm"],
   "homepage": "https://zigzag.diy",
   "bugs": "https://github.com/simpsoka/zigzag/issues",
   "repository": { "type": "git", "url": "git+https://github.com/simpsoka/zigzag.git", "directory": "wasm" }

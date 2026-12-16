@@ -26,9 +26,12 @@ pub fn write_exp(d: &Design) -> Vec<u8> {
 }
 
 pub fn write_exp_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
-    let cmds = stream(d, opt, 127.0);
+    exp_from_stream(&stream(d, opt, 127.0))
+}
+
+pub(super) fn exp_from_stream(cmds: &[Cmd]) -> Vec<u8> {
     let mut f = Vec::with_capacity(cmds.len() * 2 + 16);
-    for (dx, dy, op) in deltas(&cmds) {
+    for (dx, dy, op) in deltas(cmds) {
         match op {
             Op::Stitch => f.extend_from_slice(&[dx as u8, (-dy) as u8]),
             Op::Jump => f.extend_from_slice(&[0x80, 0x04, dx as u8, (-dy) as u8]),
@@ -45,7 +48,8 @@ pub fn write_exp_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
 /// layout is pyembroidery's (`InfWriter`): a header of big-endian
 /// `1, 8`, the length of what follows and the number of threads, then
 /// for each a record of its length, index, RGB, needle (index + 1), and
-/// a description and a chart name, each ending in a zero byte.
+/// two NUL-terminated labels. ZigZag writes "Color N" and "Unknown".
+/// ArtLink writes a chart and a thread name.
 pub fn write_inf(d: &Design) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend_from_slice(&(d.blocks.len() as u32).to_be_bytes());
@@ -70,29 +74,43 @@ pub fn write_inf(d: &Design) -> Vec<u8> {
     f
 }
 
+/// Validate the complete chart before using any colors or identifying
+/// a file as ours. Each record holds nine fixed bytes and two C strings.
+pub(super) fn inf_records(f: &[u8]) -> Option<Vec<&[u8]>> {
+    let (header, mut rest) = f.split_first_chunk::<16>()?;
+    let field = |i| u32::from_be_bytes(header[i..i + 4].try_into().unwrap()) as usize;
+    let count = field(12);
+    // ArtLink includes the four bytes of the length itself. ZigZag
+    // counts only the bytes that follow it.
+    let length = field(8);
+    if field(0) != 1 || field(4) != 8 || (length != f.len() - 12 && length != f.len() - 8)
+        || count > rest.len() / 11
+    {
+        return None;
+    }
+    let mut records = Vec::with_capacity(count);
+    for _ in 0..count {
+        let len = u16::from_be_bytes(*rest.first_chunk()?) as usize;
+        let (record, tail) = rest.split_at_checked(len)?;
+        let text = record.get(9..)?.strip_suffix(&[0])?;
+        if text.iter().filter(|&&c| c == 0).count() != 1 {
+            return None;
+        }
+        records.push(record);
+        rest = tail;
+    }
+    rest.is_empty().then_some(records)
+}
+
 /// Whether an `.inf` is one [`write_inf`] wrote: every thread named
 /// "Color N" in the "Unknown" chart, which says nothing another design's
 /// file from ZigZag wouldn't. (Anything else has names someone gave it.)
 pub fn is_own_inf(f: &[u8]) -> bool {
-    let be32 = |i: usize| f.get(i..i + 4).map(|b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
-    if (be32(0), be32(4)) != (Some(1), Some(8)) {
-        return false;
-    }
-    let Some(count) = be32(12) else { return false };
-    let mut at = 16;
-    for k in 0..count as usize {
-        let Some(len) = f.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]) as usize) else {
-            return false;
-        };
-        let Some(names) = f.get(at + 9..at + len) else {
-            return false;
-        };
-        if names != format!("Color {}\0Unknown\0", k + 1).as_bytes() {
-            return false;
-        }
-        at += len;
-    }
-    at == f.len()
+    inf_records(f).is_some_and(|records| {
+        records.iter().enumerate().all(|(k, r)| {
+            &r[9..] == format!("Color {}\0Unknown\0", k + 1).as_bytes()
+        })
+    })
 }
 
 /// Nearest Janome thread for each color block, never giving two consecutive
@@ -139,7 +157,10 @@ pub fn write_jef(d: &Design) -> Vec<u8> {
 }
 
 pub fn write_jef_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
-    let cmds = stream(d, opt, 127.0);
+    jef_from_stream(d, &stream(d, opt, 127.0))
+}
+
+pub(super) fn jef_from_stream(d: &Design, cmds: &[Cmd]) -> Vec<u8> {
     let threads: Vec<[u8; 3]> = d.blocks.iter().map(|b| b.color).collect();
     let mut palette = jef_palette(&threads);
     if palette.is_empty() {
@@ -182,7 +203,7 @@ pub fn write_jef_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
         })
         .sum::<i64>();
     i32le(&mut f, points);
-    let b = stream_bounds(&cmds);
+    let b = stream_bounds(cmds);
     let (w, h) = (b.width().round() as i64, b.height().round() as i64);
     i32le(&mut f, jef_hoop(w, h) as i64);
     let (hw, hh) = (
@@ -209,7 +230,7 @@ pub fn write_jef_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
     for _ in 0..palette.len() {
         i32le(&mut f, 0x0D);
     }
-    for ((dx, dy, op), pad) in deltas(&cmds).zip(&pad) {
+    for ((dx, dy, op), pad) in deltas(cmds).zip(&pad) {
         match op {
             Op::Stitch => f.extend_from_slice(&[dx as u8, (-dy) as u8]),
             Op::ColorChange => f.extend_from_slice(&[0x80, 0x01, dx as u8, (-dy) as u8]),
@@ -232,7 +253,10 @@ pub fn write_vp3(d: &Design) -> anyhow::Result<Vec<u8>> {
 }
 
 pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
-    let cmds = stream(d, opt, 255.0);
+    vp3_from_stream(d, &stream(d, opt, 255.0))
+}
+
+pub(super) fn vp3_from_stream(d: &Design, cmds: &[Cmd]) -> anyhow::Result<Vec<u8>> {
     let mut f: Vec<u8> = Vec::new();
     let be16 = |f: &mut Vec<u8>, v: i64| f.extend_from_slice(&(v as i16).to_be_bytes());
     let be32 = |f: &mut Vec<u8>, v: i64| f.extend_from_slice(&(v as i32).to_be_bytes());
@@ -258,7 +282,7 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>
     let file_block = f.len();
     be32(&mut f, 0);
     str16(&mut f, "");
-    let b = stream_bounds(&cmds);
+    let b = stream_bounds(cmds);
     be32(&mut f, (b.max.x * 100.0) as i64);
     be32(&mut f, (b.min.y * -100.0) as i64);
     be32(&mut f, (b.min.x * 100.0) as i64);
@@ -285,15 +309,19 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>
     be32(&mut f, 0);
     let (w, h) = (b.width(), b.height());
     let (cx, cy) = (b.max.x - w / 2.0, b.max.y - h / 2.0);
-    be32(&mut f, (cx as i64) * 100);
-    be32(&mut f, (cy as i64) * -100);
+    // The center can be half a stitch unit. Convert to thousandths of
+    // a mm before rounding it and the relative thread offsets, or the
+    // two rounding errors can shift a color block by a whole stitch unit.
+    let units = |v: f64| (v * 100.0).round() as i64;
+    be32(&mut f, units(cx));
+    be32(&mut f, units(-cy));
     f.extend_from_slice(&[0, 0, 0]);
-    be32(&mut f, ((w / 2.0) as i64) * -100);
-    be32(&mut f, ((w / 2.0) as i64) * 100);
-    be32(&mut f, ((h / 2.0) as i64) * -100);
-    be32(&mut f, ((h / 2.0) as i64) * 100);
-    be32(&mut f, (w as i64) * 100);
-    be32(&mut f, (h as i64) * 100);
+    be32(&mut f, units(-w / 2.0));
+    be32(&mut f, units(w / 2.0));
+    be32(&mut f, units(-h / 2.0));
+    be32(&mut f, units(h / 2.0));
+    be32(&mut f, units(w));
+    be32(&mut f, units(h));
     str16(&mut f, "");
     f.extend_from_slice(b"\x64\x64");
     for v in [4096, 0, 0, 4096] {
@@ -311,8 +339,8 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>
             _ => (0.0, 0.0),
         };
         let (lx, ly) = block.last().map(|c| (c.x, c.y)).unwrap_or((0.0, 0.0));
-        be32(&mut f, ((fx - cx) as i64) * 100);
-        be32(&mut f, (-(fy - cy) as i64) * 100);
+        be32(&mut f, units(fx - cx));
+        be32(&mut f, units(cy - fy));
         let color = d.blocks.get(bi).map(|b| b.color).unwrap_or([0, 0, 0]);
         f.extend_from_slice(&[
             0x01, 0x00, color[0], color[1], color[2], 0, 0, 0, 0x05, 0x28,
@@ -323,8 +351,8 @@ pub fn write_vp3_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>
             &format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]),
         );
         str8(&mut f, "");
-        be32(&mut f, ((lx - fx) as i64) * 100);
-        be32(&mut f, (-(ly - fy) as i64) * 100);
+        be32(&mut f, units(lx - fx));
+        be32(&mut f, units(fy - ly));
         // Stitches.
         f.extend_from_slice(&[0x00, 0x01, 0x00]);
         let stitch_block = f.len();

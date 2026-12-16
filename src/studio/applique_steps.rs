@@ -34,13 +34,31 @@ impl Studio {
     /// appliqué's steps to sew together.
     pub(crate) fn can_sew_applique_together(&self) -> bool {
         let (whole, steps) = self.selected_appliques();
-        whole + steps.div_ceil(3) > 1
+        whole + steps.div_ceil(3) > 1 || (whole == 1 && self.selected_applique_word())
+    }
+
+    /// Whether the appliqué selected is a text of several letters, each a
+    /// piece of its own. (Told by its outlines, without reading the text: this is
+    /// asked whenever the menus are. An O alone has two, and sewing its
+    /// steps together does no harm.)
+    fn selected_applique_word(&self) -> bool {
+        self.sel_indices().into_iter().any(|i| {
+            let s = &self.ed.doc.shapes[i];
+            s.params.kind == Some(Kind::Applique)
+                && self.ed.doc.is_lettering(i)
+                && matches!(&s.geometry, zigzag::svg::Geometry::Fill { rings, .. } if rings.len() > 1)
+        })
     }
 
     /// Break the selected appliqués apart, sewn as `sewn` says. One undo
     /// step.
     pub(crate) fn break_apart_applique_selected(&mut self, sewn: Sewn) {
+        self.finish_typing();
         let idx = self.sel_indices();
+        let texts = idx
+            .iter()
+            .filter(|&&i| self.ed.doc.is_lettering(i) && self.ed.doc.shapes[i].params.kind == Some(Kind::Applique))
+            .count();
         let mut new = Vec::new();
         match self.structural(|d| {
             new = d.break_apart_applique(&idx, sewn)?;
@@ -65,6 +83,10 @@ impl Studio {
                         n = new.len() / 3
                     ),
                 };
+                if texts > 0 {
+                    self.ws.status.push(' ');
+                    self.ws.status.push_str(tr!("The text is outlines now: Type › Convert to Text makes it one text again."));
+                }
             }
             Err(e) => {
                 self.ws.status = tr!("Couldn't break the appliqué apart: {error}", error = format!("{e:#}"))
@@ -167,6 +189,29 @@ mod tests {
         assert_eq!(h.state().ed.design.blocks.len(), 4, "{}", h.state().ws.status);
         let stops: Vec<_> = h.state().sel_indices().iter().map(|&i| h.state().ed.doc.shapes[i].params.stop).collect();
         assert_eq!(stops, [None, Some(true), Some(true), Some(true), None, None]);
+    }
+
+    #[test]
+    fn a_word_is_sewn_a_letter_at_a_time_and_goes_back_to_text() {
+        let mut h = studio();
+        let r = h.state_mut().run_tool("add_text", &json!({ "text": "HI", "size_mm": 15, "x_mm": 25, "y_mm": 35 }));
+        assert!(!r.is_error, "{r:?}");
+        planned(&mut h);
+        let word = (0..h.state().ed.doc.shapes.len()).find(|&i| h.state().ed.doc.is_lettering(i)).unwrap();
+        h.state_mut().ed.doc.shapes[word].params.kind = Some(zigzag::params::Kind::Applique);
+        h.state_mut().set_selection(&[word]);
+        assert!(h.state().action_enabled(Action::SewAppliqueEachPiece), "its letters are pieces");
+        h.state_mut().run_action(Action::SewAppliqueEachPiece);
+        planned(&mut h);
+        assert_eq!(h.state().sel_indices().len(), 6, "{}", h.state().ws.status);
+        assert!(h.state().ws.status.contains("Convert to Text"), "{}", h.state().ws.status);
+        assert!(h.state().action_enabled(Action::ConvertToText));
+        h.state_mut().run_action(Action::ConvertToText);
+        planned(&mut h);
+        let sel = h.state().sel_indices();
+        assert_eq!(sel.len(), 1);
+        assert_eq!(h.state().ed.doc.lettering(sel[0]).unwrap().text, "HI");
+        assert_eq!(h.state().ed.doc.shapes[sel[0]].params.step, None);
     }
 
     #[test]

@@ -29,6 +29,50 @@ const LINE_GEOMETRY: [&str; 4] = ["x1", "y1", "x2", "y2"];
 /// what's drawn round is round, in which its corners are cut and the radii
 /// measured.
 const CORNERS: &str = "data-tl-corners";
+const RADIAL: &str = "data-tl-radial";
+
+/// A polygon or star in its SVG element's own coordinates. The element
+/// transform carries the shape through moves, rotations and stretching.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RadialShape {
+    pub count: usize,
+    pub inner: Option<f64>,
+    center: P,
+    radius: f64,
+    angle: f64,
+}
+
+impl RadialShape {
+    fn path(self) -> BezPath {
+        match self.inner {
+            Some(k) => bezier::star(self.center, self.radius, self.radius * k, self.count, self.angle),
+            None => bezier::polygon(self.center, self.radius, self.count, self.angle),
+        }
+    }
+
+    fn encode(self) -> String {
+        format!("{} {} {} {} {} {}", self.center.x, self.center.y, self.radius,
+            self.angle, self.count, self.inner.unwrap_or(0.0))
+    }
+
+    pub(super) fn read(n: roxmltree::Node<'_, '_>) -> Option<Self> {
+        let mut fields = n.attribute(RADIAL)?.split_whitespace();
+        let mut number = || fields.next()?.parse::<f64>().ok().filter(|x| x.is_finite());
+        let center = P::new(number()?, number()?);
+        let radius = number()?;
+        let angle = number()?;
+        let count = number()?;
+        let inner = number()?;
+        if radius <= 0.0 || count.fract() != 0.0 || !(3.0..=24.0).contains(&count)
+            || (inner != 0.0 && !(0.1..=0.95).contains(&inner)) {
+            return None;
+        }
+        let shape = Self { center, radius, angle, count: count as usize, inner: (inner != 0.0).then_some(inner) };
+        // A path changed outside the editor must never be overwritten.
+        (n.attribute("d")? == bezier::to_svg_d(&shape.path())).then_some(shape)
+    }
+}
+
 
 /// Whether `m` keeps circles round (moves, turns, flips and scales evenly):
 /// only then is a corner cut round on one side of it round on the other.
@@ -195,6 +239,7 @@ impl Document {
     /// is its glyph outlines; editing those (`set_paths`) turns the text
     /// into plain paths first, so text is a shape like any other.
     pub fn edit_path(&self, index: usize) -> Result<BezPath> {
+        self.require_editable_paths([index])?;
         if self.lettering(index).is_some() {
             return Ok(self.glyph_path(index));
         }
@@ -276,6 +321,9 @@ impl Document {
         walk(tree.root(), &mut found);
         (0..self.shapes.len())
             .map(|i| {
+                if self.trace_id(i).is_some() {
+                    return None;
+                }
                 if self.lettering(i).is_some() {
                     return Some(self.glyph_path(i));
                 }
@@ -294,6 +342,7 @@ impl Document {
     /// [`Document::set_path`] for several objects at once: the SVG is read
     /// once, every outline written, and the result read back in once.
     pub fn set_paths(&mut self, edits: &[(usize, BezPath)]) -> Result<()> {
+        self.require_editable_paths(edits.iter().map(|e| e.0))?;
         for (index, path) in edits {
             if let Some(g) = self
                 .shapes
@@ -442,6 +491,7 @@ impl Document {
         if edits.is_empty() {
             return Ok(());
         }
+        self.require_editable_paths(edits.iter().map(|e| e.0))?;
         // Text edited point by point becomes plain paths first.
         let idx: Vec<usize> = edits.iter().map(|(i, ..)| *i).collect();
         let idx = self.outlines_first(&idx)?;
@@ -513,7 +563,7 @@ impl Document {
             if n.tag_name().name() == "path" {
                 // Corners kept from before are for the path as it was, and
                 // so is an effect (`effects.rs`).
-                for a in n.attributes().filter(|a| a.name() == CORNERS || a.name() == EFFECT) {
+                for a in n.attributes().filter(|a| a.name() == CORNERS || a.name() == RADIAL || a.name() == EFFECT) {
                     let r = a.range();
                     let space = self.xml[..r.start].ends_with(|c: char| c.is_ascii_whitespace());
                     writes.push((r.start - usize::from(space)..r.end, String::new()));
@@ -540,7 +590,7 @@ impl Document {
                 let mut el = String::from("<path");
                 for a in n.attributes() {
                     if a.namespace().is_none()
-                        && (drop.contains(&a.name()) || a.name() == CORNERS || a.name() == EFFECT)
+                        && (drop.contains(&a.name()) || a.name() == CORNERS || a.name() == RADIAL || a.name() == EFFECT)
                     {
                         continue;
                     }
@@ -616,6 +666,53 @@ impl Document {
         kind: Kind,
         width_mm: f64,
     ) -> Result<usize> {
+        self.insert_drawing(path, color, kind, width_mm, None)
+    }
+
+    pub fn add_radial_shape(&mut self, path: &BezPath, color: [u8; 3], inner: Option<f64>) -> Result<usize> {
+        let anchors = &path.first().ok_or_else(|| anyhow!("empty polygon"))?.anchors;
+        let count = anchors.len() / if inner.is_some() { 2 } else { 1 };
+        if !(3..=24).contains(&count) {
+            bail!("invalid point count");
+        }
+        let center = anchors.iter().fold(P::default(), |p, a| p + a.p) * (1.0 / anchors.len() as f64);
+        let ray = anchors[0].p - center;
+        let shape = RadialShape { count, inner, center: center * 0.1, radius: ray.len() * 0.1,
+            angle: ray.y.atan2(ray.x) };
+        self.insert_drawing(path, color, Kind::Fill, 0.5, Some(shape))
+    }
+
+    pub fn radial_shape(&self, index: usize) -> Option<RadialShape> {
+        let shape = self.shapes.get(index)?;
+        if shape.params.locked() || shape.stitches.is_some() {
+            return None;
+        }
+        self.radial_shapes.get(&shape.id).copied()
+    }
+
+    pub fn set_radial_shape(&mut self, index: usize, shape: RadialShape) -> Result<()> {
+        let mut old = self.radial_shape(index).ok_or_else(|| anyhow!("no editable polygon or star"))?;
+        old.count = shape.count;
+        if !(3..=24).contains(&shape.count) || old.inner.is_some() != shape.inner.is_some()
+            || shape.inner.is_some_and(|k| !(0.1..=0.95).contains(&k)) {
+            bail!("invalid shape settings");
+        }
+        old.inner = shape.inner;
+        let uid = self.shapes[index].uid;
+        self.sync()?;
+        let i = self.shapes.iter().position(|s| s.uid == uid).ok_or_else(|| anyhow!("shape disappeared"))?;
+        let doc = svg::parse_xml(&self.xml)?;
+        let node = doc.descendants().find(|n| n.attribute("id") == Some(&self.shapes[i].id))
+            .ok_or_else(|| anyhow!("shape disappeared"))?;
+        let range = |name: &str| node.attributes().find(|a| a.name() == name)
+            .map(|a| a.range_value()).ok_or_else(|| anyhow!("missing {name}"));
+        let path = old.path();
+        let writes = vec![(range(RADIAL)?, old.encode()), (range("d")?, bezier::to_svg_d(&path))];
+        self.xml = super::apply_edits(&self.xml, writes);
+        self.read_again()
+    }
+
+    fn insert_drawing(&mut self, path: &BezPath, color: [u8; 3], kind: Kind, width_mm: f64, radial: Option<RadialShape>) -> Result<usize> {
         let width_mm = if width_mm.is_finite() {
             width_mm.clamp(0.1, 20.0)
         } else {
@@ -628,7 +725,10 @@ impl Document {
         self.sync()?;
         let m = self.mm_to_user()?;
         // Design units → mm, inside a group that maps mm to the document.
-        let d = bezier::to_svg_d(&bezier::transform(path, [0.1, 0.0, 0.0, 0.1, 0.0, 0.0]));
+        let (d, extra) = match radial {
+            Some(r) => (bezier::to_svg_d(&r.path()), format!(" {RADIAL}=\"{}\"", r.encode())),
+            None => (bezier::to_svg_d(&bezier::transform(path, [0.1, 0.0, 0.0, 0.1, 0.0, 0.0])), String::new()),
+        };
         let hex = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]);
         let paint = if closed {
             format!("fill=\"{hex}\"")
@@ -641,7 +741,7 @@ impl Document {
         let n = self.next_group;
         let id = format!("drawing_{n}_{}", kind.name());
         let group = format!(
-            "<g id=\"tl-drawing-{n}\" transform=\"{}\"><path id=\"{id}\" d=\"{d}\" {paint}/></g>\n",
+            "<g id=\"tl-drawing-{n}\" transform=\"{}\"><path id=\"{id}\" d=\"{d}\" {paint}{extra}/></g>\n",
             super::edit::fmt_matrix(m),
         );
         let close = self
@@ -1197,6 +1297,7 @@ impl Document {
     /// one. (Not lettering, whose letters are its font's; nor a shape
     /// with no ends for a line to run between: a ring.)
     pub fn follow_shape(&mut self, indices: &[usize]) -> Result<usize> {
+        self.require_editable_paths(indices.iter().copied())?;
         /// The line keeps this close to the middle found, units: within
         /// what its fill takes for a side its rows run along (see
         /// `fill::Level`).
@@ -1243,6 +1344,7 @@ impl Document {
     /// hand. How many were given one. (Not lettering, whose letters are
     /// its font's.)
     pub fn lay_rows(&mut self, indices: &[usize], shape: RowShape) -> Result<usize> {
+        self.require_editable_paths(indices.iter().copied())?;
         let mut n = 0;
         for &i in indices {
             let Some((rings, angle)) = self.row_frame(i) else {
@@ -1377,6 +1479,7 @@ impl Document {
     /// (Not lettering, whose letters are its font's; nor a shape that
     /// isn't one stroke, which has no middle to draw in to.)
     pub fn narrow_to_satin(&mut self, indices: &[usize]) -> Result<usize> {
+        self.require_editable_paths(indices.iter().copied())?;
         let uids: Vec<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -1427,6 +1530,7 @@ impl Document {
     /// Illustrator's Outline Stroke: each stroked line becomes the filled
     /// shape it covers. Returns the new indices.
     pub fn outline_stroke(&mut self, indices: &[usize]) -> Result<Vec<usize>> {
+        self.require_editable_paths(indices.iter().copied())?;
         let uids: Vec<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -1469,6 +1573,7 @@ impl Document {
     /// itself is filled through, not left with holes). Text isn't a line.
     /// Returns the filled shapes' indices.
     pub fn fill_lines(&mut self, indices: &[usize], kind: Kind) -> Result<Vec<usize>> {
+        self.require_editable_paths(indices.iter().copied())?;
         let uids: Vec<usize> = indices
             .iter()
             .filter(|&&i| self.lettering(i).is_none())
@@ -1524,6 +1629,7 @@ impl Document {
         width_mm: f64,
         color: Option<[u8; 3]>,
     ) -> Result<Vec<usize>> {
+        self.require_editable_paths(indices.iter().copied())?;
         if !matches!(kind, Kind::Run | Kind::Satin) {
             bail!("an outline is a running stitch or satin");
         }
@@ -1805,6 +1911,7 @@ impl Document {
     /// Illustrator's Simplify: fewer points, smooth curves, within `tol`
     /// units of the original outline.
     pub fn simplify_paths(&mut self, indices: &[usize], tol: f64) -> Result<usize> {
+        self.require_editable_paths(indices.iter().copied())?;
         let uids: Vec<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -1852,6 +1959,7 @@ impl Document {
         kind: bezier::CornerKind,
         only: &[bezier::AnchorRef],
     ) -> Result<usize> {
+        self.require_editable_paths(indices.iter().copied())?;
         let uids: Vec<usize> = indices
             .iter()
             .filter_map(|&i| self.shapes.get(i))
@@ -3301,12 +3409,13 @@ mod tests {
         // A shape that `<use>` copies are drawn from is refused, and so are
         // the copies (which have no look of their own): an outline on the
         // original would be on every copy, with no settings to call its
-        // own. Refused, the document is exactly as it was.
+        // own. Refused, the document is exactly as it was. (Only the ones
+        // left as they are when the file's opened: see `uses`.)
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40">
           <path id="leaf" d="M0 0h20v20h-20z" fill="#0a0"/>
-          <use id="twin" href="#leaf" x="40"/>
+          <use id="twin" href="#leaf" x="4em"/>
           <defs><rect id="stamp" width="5" height="5" fill="#00a"/></defs>
-          <use href="#stamp" x="70"/>
+          <use href="#stamp" x="7em"/>
           <rect id="plain" x="80" y="20" width="10" height="10" fill="#a00"/>
         </svg>"##;
         let mut d = Document::from_svg(svg, "t", None).unwrap();

@@ -87,10 +87,12 @@ impl Measured {
     /// The line from `a` to `b` along it (`a` < `b`), its corners included.
     fn between(&self, a: f64, b: f64) -> Polyline {
         let mut out = vec![self.point(a)];
-        for (q, &s) in self.pts.iter().zip(&self.at) {
-            if s > a + 1e-9 && s < b - 1e-9 {
-                out.push(*q);
-            }
+        // Only the corners in this gap. A fill may be one long spiral
+        // with thousands of gaps along the same measured line.
+        let lo = self.at.partition_point(|&s| s <= a + 1e-9);
+        let hi = self.at.partition_point(|&s| s < b - 1e-9);
+        if lo < hi {
+            out.extend_from_slice(&self.pts[lo..hi]);
         }
         out.push(self.point(b));
         out
@@ -192,7 +194,10 @@ fn round_from(r: &[P], i: usize, p: P) -> Polyline {
 /// inward in as few lines as it can (each line is a machine stop). Where
 /// the shape parts as it narrows, or a ring can't be reached from the one
 /// outside it without leaving the shape, a new line starts.
-pub fn fill_lines(rings: &[Polyline], rule: FillRule, gap: f64) -> Vec<Polyline> {
+///
+/// With them, the parts too narrow to have a row (a bar, a thin arm), each
+/// as rings, and whether it's a whole part of the shape.
+pub fn fill_lines(rings: &[Polyline], rule: FillRule, gap: f64) -> (Vec<Polyline>, Vec<(Vec<Polyline>, bool)>) {
     let gap = gap.max(1.0);
     // The rings, level by level from the edge in.
     let mut levels: Vec<Vec<Polyline>> = Vec::new();
@@ -258,11 +263,46 @@ pub fn fill_lines(rings: &[Polyline], rule: FillRule, gap: f64) -> Vec<Polyline>
             lines.push(line);
         }
     }
-    lines
+    // What the outermost rows, as wide as they are, don't come to.
+    let rowed = levels.first().map(|l| boolean::offset(l, FillRule::EvenOdd, gap * 0.5 + 1.0));
+    let narrow = boolean::parts(rings, rule)
+        .into_iter()
+        .flat_map(|part| {
+            let inside = |p: &P| crate::geom::point_inside(&part, FillRule::EvenOdd, *p);
+            if !levels.first().is_some_and(|l| l.iter().flatten().any(inside)) {
+                return vec![(part, true)];
+            }
+            let bare = boolean::difference(&part, FillRule::EvenOdd, rowed.as_deref().unwrap_or_default());
+            boolean::parts(&bare, FillRule::EvenOdd).into_iter().map(|p| (p, false)).collect()
+        })
+        .collect();
+    (lines, narrow)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_gaps_keep_only_interior_corners() {
+        let line = [P::new(0., 0.), P::new(10., 0.), P::new(10., 10.)];
+        let m = Measured::new(&line, true);
+        for (a, b) in [
+            (0., 10.),
+            (5., 20.),
+            (10., m.total()),
+            (10. - 1e-10, 20. + 1e-10),
+        ] {
+            let mut expected = vec![m.point(a)];
+            for (&p, &s) in m.pts.iter().zip(&m.at) {
+                if s > a + 1e-9 && s < b - 1e-9 {
+                    expected.push(p);
+                }
+            }
+            expected.push(m.point(b));
+            assert_eq!(m.between(a, b), expected);
+        }
+    }
 
     fn straight(len: f64) -> Polyline {
         vec![P::new(0.0, 0.0), P::new(len, 0.0)]
@@ -369,7 +409,7 @@ mod tests {
             P::new(200.0, 200.0),
             P::new(0.0, 200.0),
         ];
-        let lines = fill_lines(&[sq.clone()], FillRule::NonZero, 18.0);
+        let (lines, _) = fill_lines(&[sq.clone()], FillRule::NonZero, 18.0);
         assert_eq!(lines.len(), 1, "one line, one stop");
         let l = &lines[0];
         // Inside the square, the outer row half a gap in.
@@ -393,10 +433,11 @@ mod tests {
                 })
                 .collect()
         };
-        let lines = fill_lines(&[ring(200.0, 96, true), ring(80.0, 64, false)], FillRule::EvenOdd, 18.0);
+        let (lines, _) = fill_lines(&[ring(200.0, 96, true), ring(80.0, 64, false)], FillRule::EvenOdd, 18.0);
         assert!(!lines.is_empty());
         for p in lines.iter().flatten() {
             let r = p.len();
             assert!((80.0..=200.0).contains(&r), "stays between the hole and the edge: {r}");
         }
-    }}
+    }
+}

@@ -123,8 +123,13 @@ impl Item {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuOption {
     pub name: String,
-    /// The stitch type it is, shown as its icon.
-    pub kind: Option<crate::params::Kind>,
+    pub icon: MenuIcon,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MenuIcon {
+    Kind(crate::params::Kind),
+    Brush(crate::stitch::satin::SatinBrush),
 }
 
 /// How an [`Item::Toggle`]'s word is written.

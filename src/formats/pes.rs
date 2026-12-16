@@ -25,9 +25,12 @@ pub fn write_pes(d: &Design) -> anyhow::Result<Vec<u8>> {
 }
 
 pub fn write_pes_with(d: &Design, opt: &ExportOptions) -> anyhow::Result<Vec<u8>> {
-    let cmds = stream_with(d, opt);
+    pes_file_from_stream(d, &stream_with(d, opt))
+}
+
+pub(super) fn pes_file_from_stream(d: &Design, cmds: &[Cmd]) -> anyhow::Result<Vec<u8>> {
     let threads: Vec<[u8; 3]> = d.blocks.iter().map(|b| b.color).collect();
-    pes_from_stream(&d.name, &cmds, &threads)
+    pes_from_stream(&d.name, cmds, &threads)
 }
 
 pub fn write_pec_file(d: &Design) -> Vec<u8> {
@@ -35,10 +38,13 @@ pub fn write_pec_file(d: &Design) -> Vec<u8> {
 }
 
 pub fn write_pec_file_with(d: &Design, opt: &ExportOptions) -> Vec<u8> {
-    let cmds = stream_with(d, opt);
+    pec_file_from_stream(d, &stream_with(d, opt))
+}
+
+pub(super) fn pec_file_from_stream(d: &Design, cmds: &[Cmd]) -> Vec<u8> {
     let threads: Vec<[u8; 3]> = d.blocks.iter().map(|b| b.color).collect();
     let mut f = b"#PEC0001".to_vec();
-    write_pec(&mut f, &d.name, &cmds, &threads);
+    write_pec(&mut f, &d.name, cmds, &threads);
     f
 }
 

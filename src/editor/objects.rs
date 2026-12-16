@@ -11,7 +11,7 @@ use crate::i18n::tr;
 use crate::trn;
 
 /// Every stitch type, in the order the Stitch panel shows them.
-pub const ALL_KINDS: [Kind; 14] = [
+pub const ALL_KINDS: [Kind; 13] = [
     Kind::Fill,
     Kind::Satin,
     Kind::Run,
@@ -19,7 +19,6 @@ pub const ALL_KINDS: [Kind; 14] = [
     Kind::Blanket,
     Kind::Applique,
     Kind::Meander,
-    Kind::Ripple,
     Kind::Cross,
     Kind::Tartan,
     Kind::Motif,
@@ -28,6 +27,18 @@ pub const ALL_KINDS: [Kind; 14] = [
     Kind::Skip,
 ];
 
+/// The stitch type `k` is offered as, wherever they're listed: Ripple is
+/// Contour with its Coverage set to Open.
+pub fn offered_as(k: Kind) -> Kind {
+    if k == Kind::Ripple { Kind::Contour } else { k }
+}
+
+/// Whether `s` can be sewn as `k` (offered by that name or not).
+pub fn takes_kind(s: &Shape, k: Kind) -> bool {
+    allowed_kinds(s).contains(&offered_as(k))
+}
+
+/// The stitch types offered for `s`.
 pub fn allowed_kinds(s: &Shape) -> Vec<Kind> {
     match s.geometry {
         // (A photo's frame can be sewn as its photo: it has the picture.)
@@ -54,7 +65,7 @@ pub fn kinds_once_filled(s: &Shape) -> Vec<Kind> {
         return Vec::new();
     }
     let now = allowed_kinds(s);
-    ALL_KINDS.into_iter().filter(|k| !now.contains(k)).collect()
+    ALL_KINDS.into_iter().chain([Kind::Ripple]).filter(|k| !now.contains(k)).collect()
 }
 
 /// `src`'s stitch type and settings onto `shape` (the type only if a shape
@@ -65,7 +76,7 @@ pub fn give_settings(shape: &mut Shape, src: &Params) {
     let own = shape.params.clone();
     let kind = src
         .kind
-        .filter(|k| allowed_kinds(shape).contains(k))
+        .filter(|&k| takes_kind(shape, k))
         .or(own.kind);
     shape.params = Params {
         kind,
@@ -537,7 +548,7 @@ pub fn kind_name(k: Kind) -> &'static str {
         Kind::Ripple => "Ripple",
         Kind::Cross => "Cross-stitch",
         Kind::Tartan => "Tartan",
-        Kind::Motif => "Motif",
+        Kind::Motif => "Pattern Fill",
         Kind::Photo => "Photo",
     }
 }
@@ -713,8 +724,20 @@ impl Editor {
                 p.underlay = from.underlay;
                 p.satin_underlay = from.satin_underlay;
                 p.fill_underlay = from.fill_underlay;
+                if p.kind.unwrap_or(Kind::Fill) == Kind::Fill && from.kind.unwrap_or(Kind::Fill) == Kind::Fill {
+                    p.stagger = from.stagger;
+                    p.randomness = from.randomness;
+                    p.feather = from.feather;
+                    p.feather_side = from.feather_side;
+                    p.feather_position = from.feather_position;
+                }
+                if p.kind == Some(Kind::Satin) && from.kind == Some(Kind::Satin) {
+                    p.satin_brush = from.satin_brush;
+                    p.satin_brush_turn = from.satin_brush_turn;
+                }
                 p.pull = from.pull;
                 p.underlay_inset = from.underlay_inset;
+                p.underlay_spacing = from.underlay_spacing;
                 p.repeats = from.repeats;
                 p.width = from.width;
                 p.short_stitches = from.short_stitches;

@@ -54,9 +54,10 @@ pub fn same_hoop(a: (f64, f64), b: (f64, f64)) -> bool {
 /// The ways ZigZag sends a design straight to a machine instead of by a
 /// file: what files and agents call each, and what people do. (A machine
 /// with one is offered Send; one without isn't.)
-pub const LINKS: [(&str, &str); 3] = [
+pub const LINKS: [(&str, &str); 4] = [
     ("skitch", "Bluetooth (Brother Skitch)"),
     ("brother-wlan", "Wi-Fi and USB cable (Brother, Baby Lock Wireless LAN)"),
+    ("brother-wifi", "Wi-Fi (Brother Wireless LAN)"),
     ("brother-usb", "USB cable (Brother, Baby Lock)"),
 ];
 

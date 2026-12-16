@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="76mm" height="40mm" viewBox="0 0 76 40">
+  <title>Fill styles — Tatami, Natural, Fur and Thread Painting</title>
+  <desc>Each copper fill overlaps a dark base. The two lower swatches reveal the base where their row ends recede.</desc>
+  <g fill="#263b54">
+    <rect id="Base1_fill_a=65_s=0.42" x="1" y="1" width="35" height="17" rx="3"/>
+    <rect id="Base2_fill_a=65_s=0.42" x="40" y="1" width="35" height="17" rx="3"/>
+    <rect id="Base3_fill_a=65_s=0.42" x="1" y="22" width="35" height="17" rx="3"/>
+    <rect id="Base4_fill_a=65_s=0.42" x="40" y="22" width="35" height="17" rx="3"/>
+  </g>
+  <g fill="#e59958">
+    <rect id="Default_(Tatami)_fill_a=0_s=0.40_l=3.5" x="6" y="3.5" width="25" height="12" rx="1"/>
+    <rect id="Natural_fill_a=0_s=0.40_l=3.5_random=30" x="45" y="3.5" width="25" height="12" rx="1"/>
+    <rect id="Fur_fill_a=0_s=0.40_l=3.5_random=75_feather=1.5_featherside=both" x="6" y="24.5" width="25" height="12" rx="1"/>
+    <rect id="Thread_Painting_fill_a=0_s=0.40_l=3.5_random=50_feather=2.5_featherside=end" x="45" y="24.5" width="25" height="12" rx="1"/>
+  </g>
+</svg>

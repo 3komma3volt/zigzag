@@ -283,6 +283,84 @@ mod tests {
     }
 
     #[test]
+    fn delete_takes_just_the_lassoed_points_in_one_edit() {
+        use crate::commands::Action;
+        for (tool, key) in [
+            (Tool::Lasso, Some(Key::Backspace)),
+            (Tool::Lasso, Some(Key::Delete)),
+            (Tool::Lasso, None),
+            (Tool::Direct, None),
+            (Tool::Direct, Some(Key::K)),
+        ] {
+            let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+                <path fill="none" stroke="#123456" d="M5 35 Q10 5 15 20 T25 20 T35 20 T45 20 T55 35"/>
+            </svg>"##;
+            let doc = zigzag::document::Document::from_svg(svg, "spline", None).unwrap();
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400.0, 1000.0))
+                .build_ui_state(
+                    |ui, s: &mut Studio| s.frame(ui),
+                    Studio::with_file(None, None),
+                );
+            h.state_mut().set_document(doc);
+            h.state_mut().set_tool(Tool::Lasso);
+            h.run_steps(3);
+            let points = |h: &Harness<'_, Studio>| {
+                h.state().ed.doc.edit_path(0).unwrap()[0].anchors.iter().map(|a| a.p).collect::<Vec<_>>()
+            };
+            let before = points(&h);
+            assert_eq!(before.len(), 6);
+            let pad = P::new(20.0, 20.0);
+            lasso(&mut h, before[2] - pad, before[3] + pad);
+            assert_eq!(h.state().ws.path_edit.selected, [(0, 2), (0, 3)]);
+            h.state_mut().set_tool(tool);
+            match key {
+                Some(Key::K) => {
+                    let id = crate::shortcuts::Target::Action(Action::Delete).id();
+                    h.state_mut().prefs.shortcuts.insert(id, "Alt+Shift+K".into());
+                    h.key_press(Key::Backspace);
+                    h.run_steps(2);
+                    assert_eq!(points(&h), before);
+                    h.key_press_modifiers(egui::Modifiers::ALT | egui::Modifiers::SHIFT, Key::K);
+                }
+                Some(key) => h.key_press(key),
+                None => h.state_mut().run_action(Action::Delete),
+            }
+            h.run_steps(2);
+            assert_eq!(h.state().ed.doc.shapes.len(), 1, "{tool:?} {key:?}");
+            assert_eq!(points(&h), [before[0], before[1], before[4], before[5]]);
+            assert_eq!(h.state().ed.undo.len(), 1);
+            h.state_mut().run_action(Action::Undo);
+            h.run_steps(2);
+            assert_eq!(points(&h), before);
+        }
+    }
+
+    #[test]
+    fn a_partial_delete_cannot_collapse_the_whole_shape() {
+        let mut h = studio();
+        let sun = named(&h, "sun");
+        let path = h.state().ed.doc.edit_path(sun).unwrap();
+        let top = path[0].anchors.iter().min_by(|a, b| a.p.y.total_cmp(&b.p.y)).unwrap().p;
+        let (lo, hi) = around(&h, sun, 8.0);
+        lasso(&mut h, lo, hi);
+        let pad = P::new(6.0, 6.0);
+        with_mods(&mut h, egui::Modifiers::ALT, |h| lasso(h, top - pad, top + pad));
+        assert_eq!(h.state().ws.path_edit.selected.len(), 3);
+        h.key_press(Key::Delete);
+        h.run_steps(2);
+        assert!(h.state().ed.undo.is_empty());
+        assert_eq!(h.state().ws.path_edit.selected.len(), 3);
+        // An explicit whole-object selection still deletes the object.
+        lasso(&mut h, lo, hi);
+        assert!(h.state().ws.path_edit.selected.is_empty());
+        h.key_press(Key::Delete);
+        h.run_steps(2);
+        assert!(!h.state().ed.doc.shapes.iter().any(|s| s.label.contains("sun")));
+        assert_eq!(h.state().ed.undo.len(), 1);
+    }
+
+    #[test]
     fn a_shape_with_an_outline_is_caught_as_one_object() {
         // A filled square with a stroke: two objects of one element.
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60"><rect id="box" x="15" y="15" width="30" height="30" fill="#c00" stroke="#000" stroke-width="1"/></svg>"##;
@@ -315,5 +393,37 @@ mod tests {
         );
         assert_eq!(h.state().sel_indices(), vec![fill]);
         assert_eq!(h.state().ws.path_edit.selected.len(), 1);
+    }
+
+    #[test]
+    fn deleting_one_point_preserves_unselected_bezier_loop() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">
+          <path fill="red" fill-rule="evenodd" d="M5 5 L25 8 L55 5 L55 55 L5 55 Z
+             M15 30 C15 15 45 15 45 30 C45 45 15 45 15 30 Z"/></svg>"##;
+        let doc = zigzag::document::Document::from_svg(svg, "lens", None).unwrap();
+        let mut h = studio();
+        h.state_mut().set_document(doc);
+        h.state_mut().set_tool(Tool::Lasso);
+        h.run_steps(5);
+        let before = h.state().ed.doc.edit_path(0).unwrap();
+        let counts =
+            |p: &zigzag::bezier::BezPath| p.iter().map(|s| s.anchors.len()).collect::<Vec<_>>();
+        assert_eq!(counts(&before), vec![5, 2]);
+        let p = before[0].anchors[1].p;
+        let pad = P::new(15., 15.);
+        lasso(&mut h, p - pad, p + pad);
+        assert_eq!(h.state().ws.path_edit.selected, [(0, 1)]);
+        h.key_press(Key::Delete);
+        h.run_steps(3);
+        let after = h.state().ed.doc.edit_path(0).unwrap();
+        assert_eq!(
+            counts(&after),
+            vec![4, 2],
+            "untouched inner contour should remain"
+        );
+        assert_eq!(after[1], before[1]);
+        let xml = h.state().ed.doc.to_svg().unwrap();
+        let saved = zigzag::document::Document::from_svg(&xml, "lens", None).unwrap();
+        assert_eq!(counts(&saved.edit_path(0).unwrap()), vec![4, 2]);
     }
 }

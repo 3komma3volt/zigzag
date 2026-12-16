@@ -1,23 +1,235 @@
 # Changelog
 
-## Unreleased
+## 0.1.23 — 2026-12-15
 
-- New stitch type: Couching, for yarn sewn down with Brother's couching
-  foot "Y" (Stellaire XJ2/XE2, Luminaire). It's a line of small
-  triangles, each pointing the way the line is sewn, as the machines'
-  own couching designs are: forward to the point, back to a corner,
-  across the yarn, and forward again, so only one stitch in each goes
-  backward. Spacing (3 mm) and Width (1.8 mm) are in the Stitch panel;
-  `couching s=3 w=1.8` in a layer name. Each line is sewn the way it was
-  drawn. In the PES (and every other format) the thread is cut and the
-  machine stops before each line, and again before anything sewn after
-  the yarn, so the yarn can be cut and laid and the foot taken off.
-  The file doesn't tell the machine to show the "Y" foot: put it on by
-  hand, and slow the machine to 350 stitches a minute.
-  On a filled shape, Shape in the Stitch panel couches its Outline (the
-  default) or Fills it: rows of yarn a triangle's width apart that follow
-  the outline inward, each led on to the next so a plain shape is one
-  line of yarn (`couching border=0`).
+### ZigZag Connect
+
+- [ZigZag Connect](https://zigzag.diy/connect-usb/) is a Wi-Fi USB stick
+  that stays plugged into your embroidery machine. Send a design from
+  ZigZag and it appears in the machine's USB menu.
+- Pair a stick in **Send to Machine** or **Settings › ZigZag Connect**,
+  then send from Studio, Browse or Cloud. Each stick is assigned to a
+  machine, and ZigZag shows **Sent** once the stick confirms the file.
+- Send several designs at once. Sticks with firmware 0.2.15 or later
+  receive them as a compressed batch. If a transfer stops partway,
+  **Try Again** skips the files that already arrived.
+- In Settings, check a stick's status, update its firmware, see recent
+  transfers and manage its files. Deleting files requires firmware 0.2.16
+  or later. Files that changed after you reviewed the list stay on the
+  stick.
+- EXP designs bring their thread colors along in an `.inf` file.
+
+### Pattern Fill
+
+- Choose from 48 built-in swatches in six folders. **Motif** repeats
+  the drawing in running stitches. **Texture** works it into a solid fill.
+- Open the gallery to see all patterns, then filter by folder. Drag a
+  swatch onto the folder menu to move it. Drag swatches or folders to
+  reorder them. Each design remembers its own arrangement.
+- Use **+** to draw a pattern or import an SVG. To turn existing artwork
+  into a swatch, select it and choose **Object › Create Pattern…**.
+- Click the pencil for a quick edit or choose **Edit on Canvas** to use
+  the drawing tools in a new tab. Save that tab to update the pattern
+  in its original design. Save the design to keep the change.
+- Set horizontal and vertical **Repeat spacing** together. The diagonal
+  arrows fit the spacing to the motif. Warnings appear near the setting
+  that can fix the problem.
+
+### Drawing and editing
+
+- Stitch settings, drawing tools, hoops and machine controls follow the
+  unit selected in the status bar. Switching units keeps the design the
+  same size.
+- Turn on **View › Rulers** and drag from a ruler to place a guide.
+  With Select, drag to move it, Shift-drag to rotate it, or double-click
+  for precise settings. Points and shapes snap to guides and their
+  intersections. Drag a guide back to a ruler to remove it.
+- Adjust polygon sides, star points and inner size after drawing a shape.
+  Editing individual points turns the shape into a regular path.
+- If one virtual division on a satin can't be used, ZigZag leaves out only
+  that one, shows it in red and says why. The others keep shaping the
+  stitches.
+- In **Trace Image**, compare the original, edited and traced views.
+  **Remove background** handles plain backgrounds and more complex
+  scenes. If ZigZag can't find a subject, it keeps the whole image
+  and tells you why.
+- Choose from four local background removal models and adjust the mask
+  without running the model again. **Line Drawing** is a choice of its
+  own beside **Shapes** and **Photo**, with **Sketch**, **Ink** and
+  **Outlines** alongside **Threshold**. Thanks to
+  [@MJLHThomassen](https://github.com/simpsoka/zigzag/pull/115) for
+  the models, mask cleanup and line drawing methods.
+- **Ignore specks** starts at 0.5 mm, down from 1 mm, so traces keep small
+  details such as the highlights in an eye. Raise it if a textured
+  picture comes out with too many pieces and trims.
+- Each part of a new trace can be selected and edited straight away.
+  To change the trace itself, choose **Undo** once, then **Edit Trace**
+  to reopen the original picture, crop, color adjustments and saved
+  background mask. **Apply** keeps its position, scale, rotation and any
+  threads you changed.
+- **Crop** shows a yellow box with handles on the picture. Drag a handle
+  or side, move the box, or draw a new one, then choose **Done**.
+  Nothing is cropped until you do.
+- Hue, saturation and brightness are in a popover beside **Crop** on the
+  picture.
+- Double-click a photo to reopen its picture and settings the same way.
+  **Convert to Stitches** turns it into stitches you can edit one by one.
+- In Transform, find Center and Fit under Hoop. Flip contains the two
+  flip actions. Duplicate remains in Edit.
+- Collapse panels from their headers and reopen them from the icon strip.
+  Buttons show a single tooltip.
+- With Lasso or Direct Selection, select several points on one path and
+  press Delete or Backspace, or choose **Edit › Delete**, to remove them
+  in one undo step. Direct Selection highlights anchors and handle ends
+  as you hover and changes the cursor over curves and corner widgets.
+  Reported in issue 110.
+- Holding an arrow key makes one undo step. Holding Delete after
+  removing a point keeps its parent object intact.
+
+### Lettering and appliqué
+
+- Multiline lettering finishes one line, including its underlay, before
+  starting the next. Rotating the text preserves the line order.
+- **Lettering › Convert › Separate Letters** replaces Direction › By Letter.
+  Adjust stitch directions on individual letter shapes. Undo the conversion
+  in one step or use **Type › Convert to Text** after reopening the design.
+  Edits to individual outlines don't carry over to the restored text.
+- Hover over a disabled **Kern** field for instructions. With the Type
+  tool, click between two letters or select multiple letters on a line.
+- **Object › Break Apart Appliqué** and **Sew Appliqué Steps Together**
+  now work on text, including text selected with other patches. Each
+  letter becomes a separate piece, so One Piece at a Time stops for
+  each letter's fabric. **Type › Convert to Text** restores the text as
+  one appliqué in the cover thread color. Reported in issue 97.
+- **Type › Create Outlines** keeps the thread color after saving and
+  preserves recent changes to other objects.
+
+### Stitches and sewing order
+
+- New stitch type: **Couching**, for yarn sewn down with Brother's
+  couching foot "Y" (Stellaire XJ2/XE2, Luminaire). Small triangles,
+  each pointing the way the line is sewn, hold the yarn down. Set
+  **Spacing** and **Width** in the Stitch panel. On a filled shape,
+  **Shape** couches its **Outline** or **Fills** it with rows of yarn.
+  The machine stops and cuts the thread before each line of yarn and
+  after the object, so you can lay and cut the yarn. Fit the foot and
+  slow the machine to 350 stitches a minute yourself. Contributed by
+  Maarten ([#116](https://github.com/simpsoka/zigzag/pull/116)).
+- **Ripple** is now part of **Contour**. Set **Coverage** to **Solid** for
+  rows that cover the fabric, or **Open** for light, spaced-out rows.
+  Designs that use Ripple open as Contour set to Open and sew the same.
+- Fine-tune underlay density with **Row gap** for fills or **Zigzag gap**
+  for satin. Smaller gaps give denser underlay. Expand the underlay
+  and satin controls to adjust their detailed settings.
+- In **Sewing**, choose one connection to the next object. Stop and
+  Trim Before work independently. Clear a start or end point without
+  changing the connection.
+- Layers and Sequence show Stop alongside Trim After, Jump to Next or
+  Run to Next. Click either icon to change that object's actions.
+  **Always Show Trims** is now **Always Show Sewing Actions**.
+- Drag a purple join with Select or Direct Selection to adjust automatic
+  satin columns. **Virtual Divisions** is also available from Edit Stitches
+  before you change needle points. Duplicated divisions use the existing
+  stitches to fill in missing directions. Reset restores suggested joins.
+- The satin Threads row shows the first color even with one thread.
+  Click the swatch to choose a thread. On touch screens, satin direction
+  lines are easier to grab.
+- Choose Round, Flat, Oval or Tapered in the Brush toolbar and change
+  the profile in Stitch. Brush strokes keep their widths when rotated
+  or flipped. Paste Style carries the brush. Agents can set `satin_brush`.
+- **Fill Style** shows stitch previews for Tatami, Natural, Fur and
+  Thread Painting. Expand a style to adjust Stagger, Randomness, Feather
+  and Edges. Inside shortens rows and Outside extends tips past the
+  outline. Existing fills default to Inside. Automatic connectors stay
+  under the solid part of the fill.
+- Choose **Double** for running stitches in Stitch, the outline bar or
+  the Brush tool to return to the starting point.
+- Density Map and Issues measure overlapping square millimeters. The map
+  marks the peak and still shows small spots that Issues now omits when
+  they cover less than a square millimeter and barely exceed the limit.
+
+### Browse, files and machines
+
+- Browse previews SVGs and highlights selected rows in blue. Drag or
+  Shift-click to select multiple designs, then open them in tabs or
+  choose **Send to Device**. The selected designs appear first in
+  **Send to Machine**. Send them together on supported USB drives or
+  one at a time on other connections. ZigZag waits for ejection to finish.
+- Browse checks saved designs against the machine's configured hoops
+  and reported sewing field. Conversions use its tie-offs and minimum
+  stitch length. Fit checks include tie-ins and tie-offs. Files already
+  in the machine's format keep their original stitches.
+  ZigZag blocks incomplete EXP and JEF files from sending.
+- Find **Tie-ins & tie-offs** (formerly **Locks**) under **Settings ›
+  Machines › Stitches**, above the hoop sizes.
+- Machine files open in the smallest of your machine's hoops that fits
+  them, not always the 4×4 in hoop
+  ([#119](https://github.com/simpsoka/zigzag/issues/119)).
+- SVGs from Ink/Stitch keep its manual stitches, running stitch length
+  and passes. A machine file brought into Inkscape by Ink/Stitch now
+  sews its stitches as they were, instead of splitting long ones
+  ([#118](https://github.com/simpsoka/zigzag/issues/118)).
+- Open, browse and place Zeng Hsing ZHS (HSING12) files with their
+  thread colors, names and stitching order. ZHS is import only.
+- EXP imports use thread colors from a matching `.inf` file in the same
+  folder. When an EXP or DST lacks colors, each section gets a distinct
+  placeholder so unrelated sections stay separate. Group Colors explains
+  how to assign matching threads.
+- Added profiles for Necchi Logica NCH01AX and NCH05AX, Necchi Creator
+  C2000, VERITAS Florence and VERITAS Isabelle. For the NCH01AX, convert
+  to ZHS in the vendor app before copying to USB. The other four offer PES.
+  Send opens the PES save dialog for C2000, Isabelle and Florence. Copy
+  to USB for C2000 or Isabelle, or import in MyPatterns for Florence.
+- NCH05AX MyPatterns Wi-Fi is experimental. Find a machine on the local
+  network, test the connection, then confirm a transfer separately.
+  Files include machine tie-ins and tie-offs and split long stitches.
+  Physical firmware compatibility is unverified. Use **••• › Connect to
+  a Simulated Machine** to practice offline. The Brother Innov-is NV880E
+  Wi-Fi profile is also untested.
+- The shared Skitch PP1 window shows connection steps on the right.
+  The title bar groups the menu and minimize buttons with Close.
+
+### Copying and color fixes
+
+- Paste SVG artwork as editable objects, including designs with clones
+  and symbols from Inkscape and older Illustrator versions. Symbols sized
+  in percentages open at the correct size. Copying and pasting thousands
+  of clones is faster.
+- Pasted and duplicated objects keep thread colors from stylesheets,
+  groups and gradients. Pasted gradients retain their colors even when
+  the destination contains another gradient with the same name.
+- Copying machine files with many stitch runs is faster. Pasting a whole
+  file into a blank document with the default minimum stitch length
+  preserves shorter stitches. Group Colors confirms layer reordering
+  even when the sewing plan already grouped the threads.
+- Fixed a 0.1 mm shift between colors in some VP3 files.
+
+### Languages
+
+- Vietnamese, Hindi and Bengali are available in **Settings › General ›
+  Language** and the Windows installer. Feedback on these first
+  translations is welcome.
+- Design issues explain the problem, its location and how to fix it in
+  all 14 supported translations.
+
+### Community feedback
+
+Thanks to Maarten ([@MJLHThomassen](https://github.com/MJLHThomassen))
+for the detailed reports and suggestions that shaped this release.
+
+- He suggested [editable stars and polygons](https://github.com/simpsoka/zigzag/issues/101)
+  and [rulers and guides](https://github.com/simpsoka/zigzag/issues/103),
+  and pointed out [hard-to-find panel controls](https://github.com/simpsoka/zigzag/issues/105)
+  and [duplicate tooltips](https://github.com/simpsoka/zigzag/issues/106).
+- His [lettering feedback](https://github.com/simpsoka/zigzag/issues/107)
+  helped improve multiline sewing order, Separate Letters and the Kern
+  tooltip. His [stitch and pattern suggestions](https://github.com/simpsoka/zigzag/issues/108)
+  covered motif editing, underlay density and clearer sewing controls.
+- He proposed [image adjustments and line drawing](https://github.com/simpsoka/zigzag/issues/109)
+  and [reopening a saved trace with its original picture and mask](https://github.com/simpsoka/zigzag/issues/114).
+- He requested the [contributing guide](https://github.com/simpsoka/zigzag/issues/100)
+  and shared [Windows build timings](https://github.com/simpsoka/zigzag/issues/113)
+  that helped us document faster ways to test Studio changes.
 
 ## 0.1.22 — 2026-12-12
 

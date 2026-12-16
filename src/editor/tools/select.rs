@@ -157,7 +157,8 @@ impl Workspace {
     pub fn angle_indicator(&self, ed: &Editor, rect: Rect, i: usize) -> Option<(Vec<Pos2>, bool)> {
         // (Nor in the Shapes view: there are no stitches there for it to
         // be the direction of.)
-        if self.shows_shapes() {
+        // (Nor for a live trace: its direction isn't to be changed.)
+        if self.shows_shapes() || ed.doc.traced_path(i) {
             return None;
         }
         // (Nor while points of the outline are picked, see
@@ -344,6 +345,9 @@ impl Workspace {
             self.borrowed = None;
         }
         let free = !space && !bracket_busy && self.borrowed.is_none();
+        if free && self.tool == Tool::Select && !shift && !alt && !input.mods.command && !input.escape {
+            self.take_up_division(ed, input, rect);
+        }
         let selects = matches!(self.tool, Tool::Select | Tool::Direct);
         let mut lent = false;
         if free
@@ -447,7 +451,7 @@ impl Workspace {
                 snap: self.guides().smart,
                 tol,
             };
-            self.direct_canvas(ed, input, rect, tol, mods);
+            self.direct_canvas(ed, input, overlay, rect, tol, mods);
         }
         // A double-click that came back out of an object's stitches hands
         // the Selection tool back: the click is spent, and isn't that
@@ -461,10 +465,10 @@ impl Workspace {
                 snap: self.guides().smart,
                 tol,
             };
-            self.anchor_canvas(ed, input, rect, tol, mods);
+            self.anchor_canvas(ed, input, overlay, rect, tol, mods);
         }
         if matches!(self.tool, Tool::AddAnchor | Tool::DeleteAnchor) && !space {
-            self.point_tool_canvas(ed, input, rect, tol, alt);
+            self.point_tool_canvas(ed, input, overlay, rect, tol, alt);
         }
         let marker_busy =
             bracket_busy || guide_busy || (!space && self.markers_canvas(ed, input, rect));
@@ -595,6 +599,10 @@ impl Workspace {
                 // An object with no group left to go into: into its
                 // stitches, its needle points to edit one by one.
                 match self.hovered {
+                    Some(i) if ed.doc.trace_id(i).is_some() && ed.free(i) => {
+                        self.click_select(ed, i, false, true);
+                        self.trace_request = Some(i);
+                    }
                     Some(i) if ed.in_scope(i) && ed.click_group(i).is_none()
                         && ed.doc.shapes[i].params.kind == Some(Kind::Satin)
                         && ed.doc.shapes[i].satin_guides.is_some() => {
@@ -1064,7 +1072,10 @@ impl Workspace {
                     }
                     // (Not while typing into it: the rails of every letter
                     // would be found again at each keystroke.)
-                    Kind::Satin if s.satin_guides.is_none() && self.window().typing_uid != Some(s.uid) => {
+                    Kind::Satin if s.satin_guides.is_none()
+                        && self.window().typing_uid != Some(s.uid)
+                        && self.view_tools.stitch_edit.is_none()
+                        && self.selected_satin_guides(ed) != Some(i) => {
                         if let Some(info) = self.satin_info_shown(ed, i) {
                             draw_rails(overlay, rect, &self.view, &info);
                         }

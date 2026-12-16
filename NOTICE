@@ -69,4 +69,7 @@ VectorCraft (https://github.com/storytold/vectorcraft)
   (src/bezier.rs), smart-guide snap targets (src/studio/snap.rs), segment
   bending (src/studio/path_edit.rs), typed lengths with units and arithmetic
   and the inch ruler steps (src/studio/units.rs), and the Measure tool
-  (src/studio/view_tools.rs).
+  (src/studio/view_tools.rs). Guide geometry and ruler interactions
+  (src/document/guides.rs, src/studio/rulers.rs) adapted from
+  crates/doc/src/guides.rs and crates/tools/src/rulerguide.rs at
+  46ecc8f0f7e8ccca25b9467ff2115e3080877409.

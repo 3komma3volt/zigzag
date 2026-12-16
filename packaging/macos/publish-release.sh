@@ -45,6 +45,12 @@ fi
 remote_tag=$(git ls-remote --tags origin "refs/tags/$tag")
 [[ -z "$remote_tag" ]] || { echo "$tag already exists on GitHub." >&2; exit 1; }
 
+# The web release builds from this same tag, with three independent lockfiles.
+# Check them before signing a DMG or reusing one built from this commit.
+for manifest in wasm/Cargo.toml wasm/editor/Cargo.toml wasm/editor/icons/Cargo.toml; do
+    cargo tree --manifest-path "$manifest" --locked --depth 0 >/dev/null
+done
+
 if [[ $existing == 0 ]]; then
     bash packaging/macos/make-app.sh --release
 fi

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="342" height="444" viewBox="0 0 114 148">
+ <defs>
+  <linearGradient id="edge" x2=".2" y2="1"><stop stop-color="#7c7f89"/><stop offset=".17" stop-color="#34353a"/><stop offset=".83" stop-color="#191b20"/><stop offset="1" stop-color="#05060a"/></linearGradient>
+  <linearGradient id="rim" x2="1" y2=".6"><stop stop-color="#a7abb4"/><stop offset=".32" stop-color="#4e515a"/><stop offset=".72" stop-color="#111216"/><stop offset="1" stop-color="#70737c"/></linearGradient>
+  <linearGradient id="shell" x2=".62" y2="1"><stop stop-color="#393b43"/><stop offset=".35" stop-color="#16171d"/><stop offset=".6" stop-color="#08090c"/><stop offset="1" stop-color="#202126"/></linearGradient>
+  <linearGradient id="steel"><stop stop-color="#848994"/><stop offset=".12" stop-color="#d6dbe0"/><stop offset=".31" stop-color="#f5f6f9"/><stop offset=".67" stop-color="#b6bcc6"/><stop offset=".9" stop-color="#dfdfdf"/><stop offset="1" stop-color="#898d9a"/></linearGradient>
+  <linearGradient id="glint" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+  <linearGradient id="shadow" x2="0" y2="1"><stop stop-opacity=".57"/><stop offset="1" stop-opacity="0"/></linearGradient>
+ </defs>
+ <g transform="translate(13 3) rotate(13 43 70)">
+  <rect x="27" y="110" width="29" height="28" rx="1.6" fill="#747984"/>
+  <rect x="30" y="108" width="27" height="28" rx="1" fill="url(#steel)" stroke="#ecf1f7" stroke-width=".45"/>
+  <path fill="url(#shadow)" d="M29 114H57V123H29Z"/>
+  <path stroke="#71798b" stroke-width=".45" fill="none" d="M43.5 117v6h-1v3h2v2h-1v3h-1v2h1v3"/>
+  <path fill="#30343c" d="M34 124h5v5h-5zM48 124h5v5h-5z"/>
+  <path stroke="#fafbfc" stroke-width=".7" d="M34 129h5m9 0h5"/>
+  <rect x="25" y="109" width="34" height="8" rx="2.2" fill="#0a0b0e"/>
+  <rect x="8" y="6" width="66" height="107" rx="10" fill="url(#edge)" stroke="#17181b"/>
+  <rect x="13" y="3" width="64" height="108" rx="9" fill="url(#shell)" stroke="url(#rim)" stroke-width="1.25"/>
+  <rect x="18" y="9" width="54" height="96" rx="6" fill="#030509" stroke="#555860" stroke-width=".45"/>
+  <rect x="20.5" y="11" width="49" height="92" rx="4.5" fill="#121823"/>
+  <path d="M26 20h8l-8 8h8" stroke="#6dbaff" fill="none" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M54 22q5-5 10 0m-8 2q3-3 6 0m-4 2q1-1 2 0" fill="none" stroke="#f4fbff" stroke-width="1.45" stroke-linecap="round"/>
+  <rect x="24" y="34" width="42" height="46" rx="3" fill="#f6eedf"/>
+  <g transform="translate(25.5 34.2) scale(.42)"><!--DESIGN--></g>
+  <circle cx="45" cy="91" r="6.1" fill="#32bd87"/>
+  <path d="m42 91 2 2 4-4" fill="none" stroke="white" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M23 4H66L14 93V13Q14 4 23 4" fill="url(#glint)"/>
+ </g>
+</svg>

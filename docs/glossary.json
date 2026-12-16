@@ -29,8 +29,8 @@
       "key": "C",
       "name": "Contour Fill",
       "sample": "glossary/contour.zzplan",
-      "summary": "Rows that follow the outline in, ring by ring.",
-      "use_for": "Round shapes, and fills that should follow their shape."
+      "summary": "Rows that follow the outline in, as rings or one spiral.",
+      "use_for": "Round shapes, and fills that should follow their shape. Set Coverage to Open for light, spaced-out rows."
     },
     {
       "id": "blanket",
@@ -57,14 +57,6 @@
       "use_for": "A light, textured fill that lets the fabric show."
     },
     {
-      "id": "ripple",
-      "key": "",
-      "name": "Ripple Fill",
-      "sample": "glossary/ripple.zzplan",
-      "summary": "Open rows of running stitch following the outline, or one spiral.",
-      "use_for": "Light fills with a hand-drawn feel."
-    },
-    {
       "id": "cross",
       "key": "",
       "name": "Cross-Stitch",
@@ -83,10 +75,10 @@
     {
       "id": "motif",
       "key": "",
-      "name": "Motif Fill",
+      "name": "Pattern Fill",
       "sample": "glossary/motif.zzplan",
-      "summary": "A small motif repeated over the shape, in rows of running stitch.",
-      "use_for": "Decorative fills, from a little drawing of your own: draw it, then **Object › Use as Motif**."
+      "summary": "Texture marks a solid fill. Motif repeats the drawing in running stitches.",
+      "use_for": "Choose a swatch or use **Object › Create Pattern…** to save your own drawing."
     },
     {
       "id": "couching",
@@ -482,5 +474,5 @@
       "summary": "Add lettering along a path."
     }
   ],
-  "version": "0.1.22"
+  "version": "0.1.23"
 }

@@ -39,11 +39,11 @@ msgstr "Plaats…"
 msgid "Import Reference Image…"
 msgstr "Referentieafbeelding importeren…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Close"
 msgstr "Sluit"
 
-#: src/studio/account.rs src/studio/commands.rs src/studio/tabs.rs
+#: src/studio/account.rs src/studio/commands.rs src/studio/patterns.rs src/studio/tabs.rs
 msgid "Save"
 msgstr "Bewaar"
 
@@ -115,7 +115,7 @@ msgstr "Exporteer namen…"
 msgid "Print Worksheet…"
 msgstr "Druk werkblad af…"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
 msgstr "Stuur naar machine…"
 
@@ -123,7 +123,7 @@ msgstr "Stuur naar machine…"
 msgid "Edit"
 msgstr "Wijzig"
 
-#: src/studio/commands.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "Herstel"
 
@@ -151,11 +151,11 @@ msgstr "Plak op achtergrond"
 msgid "Paste in Place"
 msgstr "Plak op de plaats"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/satin_guides.rs src/studio/taskbar.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/satin_guides.rs src/studio/taskbar.rs
 msgid "Duplicate"
 msgstr "Dupliceer"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs src/studio/wlan/connect/files.rs
 msgid "Delete"
 msgstr "Verwijder"
 
@@ -199,15 +199,15 @@ msgstr "Object"
 msgid "Stitch Type"
 msgstr "Steeksoort"
 
-#: src/studio/commands.rs src/studio/widgets.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
 msgid "Fill"
 msgstr "Vulsteek"
 
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Satin"
 msgstr "Satijnsteek"
 
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "Rechte steek"
 
@@ -220,20 +220,12 @@ msgid "Blanket"
 msgstr "Festonsteek"
 
 #: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "Couching"
-
-#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "Applicatie"
 
 #: src/studio/commands.rs
 msgid "Meander Fill"
 msgstr "Meandervulling"
-
-#: src/studio/commands.rs
-msgid "Ripple Fill"
-msgstr "Golfvulling"
 
 #: src/studio/commands.rs
 msgid "Cross-Stitch"
@@ -243,9 +235,13 @@ msgstr "Kruissteek"
 msgid "Tartan"
 msgstr "Tartan"
 
-#: src/studio/commands.rs
-msgid "Motif Fill"
-msgstr "Motiefvulling"
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "Patroonvulling"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
 
 #: src/editor/tools/pen.rs src/studio/commands.rs
 msgid "Manual Stitches"
@@ -335,9 +331,9 @@ msgstr "Alle stof tegelijk"
 msgid "One Piece at a Time"
 msgstr "Stuk voor stuk"
 
-#: src/studio/commands.rs
-msgid "Use as Motif"
-msgstr "Gebruik als motief"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "Patroon maken…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -415,11 +411,11 @@ msgstr "Bijsnijden"
 msgid "Merge"
 msgstr "Samenvoegen"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Crop"
 msgstr "Uitsnijden"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Outline"
 msgstr "Omtrek"
 
@@ -603,13 +599,25 @@ msgstr "Zoom passend"
 msgid "Actual Size"
 msgstr "Ware grootte"
 
-#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Shapes"
 msgstr "Vormen"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "Steeklijnen"
+
+#: src/studio/commands.rs
+msgid "Rulers"
+msgstr "Linialen"
+
+#: src/studio/commands.rs
+msgid "Guides"
+msgstr "Hulplijnen"
+
+#: src/studio/commands.rs
+msgid "Lock Guides"
+msgstr "Hulplijnen vergrendelen"
 
 #: src/stitch/motif.rs src/studio/chrome.rs src/studio/commands.rs
 msgid "Grid"
@@ -727,7 +735,7 @@ msgstr "Volgorde"
 msgid "Issues"
 msgstr "Problemen"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
 msgid "Stitch"
 msgstr "Steek"
 
@@ -739,7 +747,7 @@ msgstr "Transformeer"
 msgid "Lettering"
 msgstr "Belettering"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs
 msgid "Threads"
 msgstr "Garens"
 
@@ -808,6 +816,10 @@ msgid "Wi-Fi and USB cable (Brother, Baby Lock Wireless LAN)"
 msgstr "Wifi en USB-kabel (Brother, Baby Lock Wireless LAN)"
 
 #: src/machine/profile.rs
+msgid "Wi-Fi (Brother Wireless LAN)"
+msgstr "Wifi (Brother Wireless LAN)"
+
+#: src/machine/profile.rs
 msgid "USB cable (Brother, Baby Lock)"
 msgstr "USB-kabel (Brother, Baby Lock)"
 
@@ -859,7 +871,7 @@ msgstr "Plaats de borduurnaald terug."
 msgid "Check that the bobbin is in the right way round."
 msgstr "Controleer of de spoel goed om zit."
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse/live.rs
 msgid "Busy"
 msgstr "Bezig"
 
@@ -923,7 +935,7 @@ msgstr "Zet de machine uit en weer aan."
 msgid "If it keeps happening, note the error code and contact Brother support."
 msgstr "Blijft het gebeuren, noteer dan de foutcode en neem contact op met Brother-support."
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Ready to sew"
 msgstr "Klaar om te borduren"
 
@@ -971,11 +983,11 @@ msgstr "Duw de draadinsteekhendel terug omhoog naar zijn ruststand."
 msgid "Trial run done"
 msgstr "Proefloop klaar"
 
-#: src/machine/protocol.rs src/studio/dock.rs
+#: src/machine/protocol.rs src/studio/dock.rs src/studio/rehearse.rs
 msgid "Sewing"
 msgstr "Borduren"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Finished"
 msgstr "Klaar"
 
@@ -983,15 +995,15 @@ msgstr "Klaar"
 msgid "Interrupted"
 msgstr "Onderbroken"
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Waiting for a thread change"
 msgstr "Wacht op garenwissel"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Paused"
 msgstr "Gepauzeerd"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/mod.rs src/machine/protocol.rs src/studio/browse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
 msgid "Stopped"
 msgstr "Gestopt"
 
@@ -1131,6 +1143,222 @@ msgstr "vlak logo"
 msgid "posterized"
 msgstr "geposteriseerd"
 
+#: src/document/patterns.rs
+msgid "Waves"
+msgstr "Golven"
+
+#: src/document/patterns.rs
+msgid "Borders"
+msgstr "Randen"
+
+#: src/document/patterns.rs
+msgid "Chevrons"
+msgstr "Visgraat"
+
+#: src/document/patterns.rs
+msgid "Geometric"
+msgstr "Geometrisch"
+
+#: src/document/patterns.rs
+msgid "Scallops"
+msgstr "Schulpen"
+
+#: src/document/patterns.rs
+msgid "Diamonds"
+msgstr "Ruiten"
+
+#: src/document/patterns.rs
+msgid "Hearts"
+msgstr "Harten"
+
+#: src/document/patterns.rs
+msgid "Decorative"
+msgstr "Decoratief"
+
+#: src/document/patterns.rs
+msgid "Stars"
+msgstr "Sterren"
+
+#: src/document/patterns.rs
+msgid "Daisies"
+msgstr "Madeliefjes"
+
+#: src/document/patterns.rs
+msgid "Floral"
+msgstr "Bloemen"
+
+#: src/document/patterns.rs
+msgid "Leaves"
+msgstr "Bladeren"
+
+#: src/document/patterns.rs
+msgid "Nature"
+msgstr "Natuur"
+
+#: src/document/patterns.rs
+msgid "Loops"
+msgstr "Lussen"
+
+#: src/document/patterns.rs src/studio/patterns.rs
+msgid "Texture"
+msgstr "Textuur"
+
+#: src/document/patterns.rs
+msgid "Bows"
+msgstr "Strikken"
+
+#: src/document/patterns.rs
+msgid "Tulips"
+msgstr "Tulpen"
+
+#: src/document/patterns.rs
+msgid "Sparkles"
+msgstr "Schitteringen"
+
+#: src/document/patterns.rs
+msgid "Rosebud"
+msgstr "Rozenknop"
+
+#: src/document/patterns.rs
+msgid "Lotus"
+msgstr "Lotus"
+
+#: src/document/patterns.rs
+msgid "Bellflower"
+msgstr "Klokjesbloem"
+
+#: src/document/patterns.rs
+msgid "Lavender"
+msgstr "Lavendel"
+
+#: src/document/patterns.rs
+msgid "Poppy"
+msgstr "Klaproos"
+
+#: src/document/patterns.rs
+msgid "Clover"
+msgstr "Klaver"
+
+#: src/document/patterns.rs
+msgid "Pebbles"
+msgstr "Kiezels"
+
+#: src/document/patterns.rs
+msgid "Ripples"
+msgstr "Rimpelingen"
+
+#: src/document/patterns.rs
+msgid "Herringbone"
+msgstr "Visgraatsteek"
+
+#: src/document/patterns.rs
+msgid "Basket weave"
+msgstr "Mandweefsel"
+
+#: src/document/patterns.rs
+msgid "Stipple"
+msgstr "Meanders"
+
+#: src/document/patterns.rs
+msgid "Cable"
+msgstr "Koord"
+
+#: src/document/patterns.rs
+msgid "Fish scales"
+msgstr "Visschubben"
+
+#: src/document/patterns.rs
+msgid "Hexagons"
+msgstr "Zeshoeken"
+
+#: src/document/patterns.rs
+msgid "Triangles"
+msgstr "Driehoeken"
+
+#: src/document/patterns.rs
+msgid "Hourglasses"
+msgstr "Zandlopers"
+
+#: src/document/patterns.rs
+msgid "Crosses"
+msgstr "Kruisen"
+
+#: src/document/patterns.rs
+msgid "Cubes"
+msgstr "Kubussen"
+
+#: src/document/patterns.rs
+msgid "Kites"
+msgstr "Vliegers"
+
+#: src/document/patterns.rs
+msgid "Mountains"
+msgstr "Bergen"
+
+#: src/document/patterns.rs
+msgid "Pines"
+msgstr "Dennen"
+
+#: src/document/patterns.rs
+msgid "Butterflies"
+msgstr "Vlinders"
+
+#: src/document/patterns.rs
+msgid "Feathers"
+msgstr "Veren"
+
+#: src/document/patterns.rs
+msgid "Sprigs"
+msgstr "Takjes"
+
+#: src/document/patterns.rs
+msgid "Suns"
+msgstr "Zonnen"
+
+#: src/document/patterns.rs
+msgid "Clouds"
+msgstr "Wolken"
+
+#: src/document/patterns.rs
+msgid "Greek key"
+msgstr "Griekse rand"
+
+#: src/document/patterns.rs
+msgid "Arches"
+msgstr "Bogen"
+
+#: src/document/patterns.rs
+msgid "Lace"
+msgstr "Kant"
+
+#: src/document/patterns.rs
+msgid "Vine"
+msgstr "Rank"
+
+#: src/document/patterns.rs
+msgid "Braids"
+msgstr "Vlechten"
+
+#: src/document/patterns.rs
+msgid "Pickets"
+msgstr "Hekwerk"
+
+#: src/document/patterns.rs
+msgid "Crowns"
+msgstr "Kronen"
+
+#: src/document/patterns.rs
+msgid "Snowflakes"
+msgstr "Sneeuwvlokken"
+
+#: src/document/patterns.rs
+msgid "Moons"
+msgstr "Manen"
+
+#: src/document/patterns.rs
+msgid "Ribbons"
+msgstr "Linten"
+
 #: src/studio/dock.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "Contour"
@@ -1140,16 +1368,8 @@ msgid "Meander"
 msgstr "Meander"
 
 #: src/studio/widgets.rs
-msgid "Ripple"
-msgstr "Golf"
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch"
 msgstr "Kruissteek"
-
-#: src/studio/dock.rs src/studio/widgets.rs
-msgid "Motif"
-msgstr "Motief"
 
 #: src/studio/widgets.rs
 msgid "Manual"
@@ -1255,7 +1475,7 @@ msgstr "Dikste garen"
 msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
 msgstr "Meer garen dan dit op een vierkante millimeter stapelt zich op: ongeveer vier lagen satijnsteek bij 20."
 
-#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs src/studio/rehearse.rs
 msgid "Hoop"
 msgstr "Raam"
 
@@ -1266,6 +1486,360 @@ msgstr "Ruimte tot rand"
 #: src/limits.rs
 msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
 msgstr "Ruimte tussen het ontwerp en de rand van het raam, zodat de persvoet vrij blijft van het raam."
+
+#: src/issue_text.rs
+msgid "{n} stitch too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop it."
+msgid_plural "{n} stitches too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop them."
+msgstr[0] "{n} steek te kort: onder {limit} mm (kortste {worst} mm, bij {x}, {y} mm). Een machine kan hem overslaan."
+msgstr[1] "{n} steken te kort: onder {limit} mm (kortste {worst} mm, bij {x}, {y} mm). Een machine kan ze overslaan."
+
+#: src/issue_text.rs
+msgid "{n} stitch too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgid_plural "{n} stitches too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgstr[0] "{n} steek te lang: boven {limit} mm (langste {worst} mm, bij {x}, {y} mm). Maak hem korter of zet Auto splitsen aan."
+msgstr[1] "{n} steken te lang: boven {limit} mm (langste {worst} mm, bij {x}, {y} mm). Maak ze korter of zet Auto splitsen aan."
+
+#: src/issue_text.rs
+msgid "{n} piece hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgid_plural "{n} pieces hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgstr[0] "{n} stuk garen moeilijk af te knippen: minder dan {few} steken of {limit} mm tussen twee knippen (kortste {worst} mm, bij {x}, {y} mm). Zet Verbind aan of maak het langer."
+msgstr[1] "{n} stukken garen moeilijk af te knippen: minder dan {few} steken of {limit} mm tussen twee knippen (kortste {worst} mm, bij {x}, {y} mm). Zet Verbind aan of maak ze langer."
+
+#: src/issue_text.rs
+msgid "Tiny stitches one after another in {n} place: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgid_plural "Tiny stitches one after another in {n} places: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgstr[0] "Veel kleine steekjes achter elkaar op {n} plek: {many}+ op rij onder {limit} mm (tot maar {worst} mm, bij {x}, {y} mm). Het garen rafelt en breekt. Verhoog Min. steek naar {limit} mm of maak dit groter."
+msgstr[1] "Veel kleine steekjes achter elkaar op {n} plekken: {many}+ op rij onder {limit} mm (tot maar {worst} mm, bij {x}, {y} mm). Het garen rafelt en breekt. Verhoog Min. steek naar {limit} mm of maak dit groter."
+
+#: src/issue_text.rs
+msgid "Needle holes bunched in {n} spot: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgid_plural "Needle holes bunched in {n} spots: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgstr[0] "Naaldgaatjes op een kluitje op {n} plek: {many}+ binnen {limit} mm (tot {worst}, bij {x}, {y} mm). Ze kunnen de stof doorsnijden. Spreid ze met korte steken of een bredere punt."
+msgstr[1] "Naaldgaatjes op een kluitje op {n} plekken: {many}+ binnen {limit} mm (tot {worst}, bij {x}, {y} mm). Ze kunnen de stof doorsnijden. Spreid ze met korte steken of een bredere punt."
+
+#: src/issue_text.rs
+msgid "Thread piles up over {area} mm²: up to {worst} mm of thread per mm² (at {x}, {y} mm). Stiff, and hard on needles. Open the spacing or cut back overlaps (View › Density Map)."
+msgstr "Garen hoopt zich op over {area} mm²: tot {worst} mm garen per mm² (bij {x}, {y} mm). Stijf, en zwaar voor naalden. Vergroot de rijafstand of verminder overlap (Weergave › Dichtheidskaart)."
+
+#: src/issue_text.rs
+msgid "Long jumps left uncut: {n} jump over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgid_plural "Long jumps left uncut: {n} jumps over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgstr[0] "Lange sprongen niet geknipt: {n} sprong boven {limit} mm (langste {worst} mm, bij {x}, {y} mm). Laat het garen daar knippen of borduur dichter bij elkaar."
+msgstr[1] "Lange sprongen niet geknipt: {n} sprongen boven {limit} mm (langste {worst} mm, bij {x}, {y} mm). Laat het garen daar knippen of borduur dichter bij elkaar."
+
+#: src/issue_text.rs
+msgid "Thread shows on top: it crosses {n} sewn stitch between parts of this object."
+msgid_plural "Thread shows on top: it crosses {n} sewn stitches between parts of this object."
+msgstr[0] "Garen zichtbaar bovenop: tussen delen van dit object kruist het {n} geborduurde steek."
+msgstr[1] "Garen zichtbaar bovenop: tussen delen van dit object kruist het {n} geborduurde steken."
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out. Redraw it over a like color, or clear it to cut."
+msgstr "Getekende garenroute zichtbaar: {seen} van de {all} mm steekt af. Teken hem opnieuw over een vergelijkbare kleur, of wis hem om het garen te laten knippen."
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out, {bare} mm of it on bare cloth. Redraw it over a like color, or clear it to cut."
+msgstr "Getekende garenroute zichtbaar: {seen} van de {all} mm steekt af, waarvan {bare} mm op kale stof. Teken hem opnieuw over een vergelijkbare kleur, of wis hem om het garen te laten knippen."
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm."
+msgstr "Ontwerp is {w} × {h} mm; het raam borduurt {hoop_w} × {hoop_h} mm."
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm. Turned a quarter turn, it fits."
+msgstr "Ontwerp is {w} × {h} mm; het raam borduurt {hoop_w} × {hoop_h} mm. Een kwartslag gedraaid past het wel."
+
+#: src/issue_text.rs
+msgid "Design fits the hoop but isn't centered in it."
+msgstr "Ontwerp past in het raam, maar is er niet in gecentreerd."
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: make it smaller, or use a bigger hoop."
+msgstr "Dicht bij de rand van het raam: {room} mm ervandaan; laat {limit} mm vrij voor de persvoet: maak het kleiner of gebruik een groter raam."
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: turn it a quarter turn, which leaves that."
+msgstr "Dicht bij de rand van het raam: {room} mm ervandaan; laat {limit} mm vrij voor de persvoet: draai het een kwartslag, dan blijft die ruimte over."
+
+#: src/issue_text.rs
+msgid "Covered by objects on top; it won't be sewn."
+msgstr "Bedekt door objecten erboven; het wordt niet geborduurd."
+
+#: src/issue_text.rs
+msgid "Too small to fill: {size} mm across. Make it bigger, or use Run."
+msgstr "Te klein om te vullen: {size} mm groot. Maak het groter of gebruik Rechte steek."
+
+#: src/issue_text.rs
+msgid "Looks like small lettering (under {limit} mm tall): fill won't read. Use Satin, or make it taller."
+msgstr "Lijkt op kleine letters (minder dan {limit} mm hoog): in vulsteek zijn ze niet leesbaar. Gebruik Satijnsteek of maak ze hoger."
+
+#: src/issue_text.rs
+msgid "Narrow for a fill: {size} mm wide. Satin looks cleaner."
+msgstr "Smal voor een vulsteek: {size} mm breed. Satijnsteek ziet er netter uit."
+
+#: src/issue_text.rs
+msgid "Gap under {limit} mm: thread will close it up."
+msgstr "Opening onder {limit} mm: het garen trekt hem dicht."
+
+#: src/issue_text.rs
+msgid "Sewn in rows that turn with it: up to {max} mm wide, so rows are split into stitches under {limit} mm."
+msgstr "Satijnsteek in rijen geborduurd die met de vorm meedraaien: tot {max} mm breed, dus de rijen zijn gesplitst in steken onder {limit} mm."
+
+#: src/issue_text.rs
+msgid "Long stitches split: up to {max} mm wide, split past {split} mm."
+msgstr "Lange satijnsteken gesplitst: tot {max} mm breed, gesplitst boven {split} mm."
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. Turn on auto split, or use Fill."
+msgstr "Satijnsteken te lang: deze satijnsteek is tot {max} mm breed; boven {limit} mm blijven de steken haken. Zet Auto splitsen aan of gebruik Vulsteek."
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. They're split only past {split} mm: split them sooner, or use Fill."
+msgstr "Satijnsteken te lang: deze satijnsteek is tot {max} mm breed; boven {limit} mm blijven de steken haken. Ze worden pas boven {split} mm gesplitst: splits ze eerder of gebruik Vulsteek."
+
+#: src/issue_text.rs
+msgid "Satin only {mean} mm wide on average: too thin to look smooth. Use Run."
+msgstr "Satijnsteek gemiddeld maar {mean} mm breed: te dun om glad te ogen. Gebruik Rechte steek."
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make it larger, or sew the thin parts as Run."
+msgstr "{share}% van deze satijnsteek is smaller dan {limit} mm (dunne lijnen, punten): daar rafelig. Maak hem groter of borduur de dunne delen als Rechte steek."
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make the letters taller, or use a heavier font."
+msgstr "{share}% van deze satijnsteek is smaller dan {limit} mm (dunne lijnen, punten): daar rafelig. Maak de letters hoger of gebruik een dikker lettertype."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has more than one hole, too many for one satin column."
+msgstr "Geborduurd als vulsteek, niet als satijnsteek: een deel van deze vorm heeft meer dan één gat, te veel voor één satijnkolom."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape branches or bends too much for satin; split it into simple strokes, or use Fill."
+msgstr "Geborduurd als vulsteek, niet als satijnsteek: een deel van deze vorm vertakt of buigt te veel voor satijn; splits de vorm in eenvoudige lijnen of gebruik Vulsteek."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape is {size} mm wide; satin stitches over {limit} mm snag. Narrow it, or use Fill."
+msgstr "Geborduurd als vulsteek, niet als satijnsteek: een deel van deze vorm is {size} mm breed; satijnsteken boven {limit} mm blijven haken. Maak het smaller of gebruik Vulsteek."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has a gap across the automatic column."
+msgstr "Geborduurd als vulsteek, niet als satijnsteek: een deel van deze vorm heeft een opening dwars door de automatische kolom."
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: {why}"
+msgstr "Geborduurd als vulsteek, niet als satijnsteek: {why}"
+
+#: src/issue_text.rs
+msgid "Couldn't work out this object's stitches ({error}); it's left out. Try another stitch type, Object › Path › Clean Up, or Simplify."
+msgstr "Kon de steken van dit object niet berekenen ({error}); het wordt weggelaten. Probeer een andere steeksoort, Object › Pad › Ruim op of Vereenvoudig."
+
+#: src/issue_text.rs
+msgid "Choose a swatch in Pattern Fill. Until then the shape uses a plain fill."
+msgstr "Kies een staal bij Patroonvulling. Tot die tijd krijgt de vorm een effen vulling."
+
+#: src/issue_text.rs
+msgid "Pattern skipped. Increase repeat spacing or simplify the swatch."
+msgstr "Patroon overgeslagen. Vergroot de herhaalafstand of vereenvoudig het staal."
+
+#: src/issue_text.rs
+msgid "The motif has no lines, or no size."
+msgstr "Het motief heeft geen lijnen of geen grootte."
+
+#: src/issue_text.rs
+msgid "The tile is too small: at {w} × {h} mm, the motif is lost in the stitches (it needs 1.5 mm)."
+msgstr "De tegel is te klein: bij {w} × {h} mm valt het motief weg tussen de steken (er is 1.5 mm nodig)."
+
+#: src/issue_text.rs
+msgid "{share}% of the motif runs along the fill's rows, and won't show: turn the fill's angle, or the motif."
+msgstr "{share}% van het motief loopt langs de rijen van de vulling en is niet te zien: draai de vulhoek of het motief."
+
+#: src/issue_text.rs
+msgid "The motif ends {gap} mm from where the next copy starts (its start, one tile to the right): a straight stitch joins them."
+msgstr "Het motief eindigt {gap} mm van waar de volgende kopie begint (het begin, één tegel naar rechts): een steek in rechte lijn verbindt ze."
+
+#: src/issue_text.rs
+msgid "Part of this shape is too small to fill with yarn, and isn't sewn. Choose Outline, or make it bigger."
+msgstr "Een deel van deze vorm is te klein om met garen te vullen en wordt niet geborduurd. Kies Omranding of maak de vorm groter."
+
+#: src/issue_text.rs
+msgid "This photo's picture isn't in the design, so it's filled instead: bring the picture back in with Trace Image."
+msgstr "De afbeelding van deze foto zit niet in het ontwerp, dus wordt hij gevuld: haal de afbeelding terug met Trek afbeelding over."
+
+#: src/issue_text.rs
+msgid "This photo isn't sewn: {why}."
+msgstr "Deze foto wordt niet geborduurd: {why}."
+
+#: src/issue_text.rs
+msgid "it has no frame"
+msgstr "hij heeft geen kader"
+
+#: src/issue_text.rs
+msgid "a photo is sewn 5 to 1000 mm across"
+msgstr "een foto wordt 5 tot 1000 mm groot geborduurd"
+
+#: src/issue_text.rs
+msgid "with its background gone there's nothing of the photo left to sew"
+msgstr "zonder de achtergrond blijft er niets van de foto over om te borduren"
+
+#: src/issue_text.rs
+msgid "there's too little inside its frame to sew"
+msgstr "er zit te weinig binnen het kader om te borduren"
+
+#: src/issue_text.rs
+msgid "that's {count} stitches: sew it smaller, or with its rows further apart"
+msgstr "dat zijn {count} steken: borduur hem kleiner of met de rijen verder uit elkaar"
+
+#: src/issue_text.rs
+msgid "that's over {most} stitches: sew it smaller, or with its rows further apart"
+msgstr "dat zijn meer dan {most} steken: borduur hem kleiner of met de rijen verder uit elkaar"
+
+#: src/issue_text.rs
+msgid "its picture isn't one kept in the design"
+msgstr "de afbeelding is er geen die in het ontwerp is bewaard"
+
+#: src/issue_text.rs
+msgid "its picture can't be read ({error})"
+msgstr "de afbeelding kan niet worden gelezen ({error})"
+
+#: src/issue_text.rs
+msgid "Some satin guides aren't used: {why}"
+msgstr "Sommige satijnhulplijnen worden niet gebruikt: {why}"
+
+#: src/issue_text.rs
+msgid "Region {region}: {why}"
+msgstr "Gebied {region}: {why}"
+
+#: src/issue_text.rs
+msgid "Satin controls need repositioning (invalid data or changed outline topology)."
+msgstr "Satijnhulplijnen moeten opnieuw worden geplaatst (ongeldige gegevens of gewijzigde opbouw van de omtrek)."
+
+#: src/issue_text.rs
+msgid "Guided satin needs closed outlines."
+msgstr "Satijn met hulplijnen heeft gesloten omtrekken nodig."
+
+#: src/issue_text.rs
+msgid "Guided satin needs simple outlines without crossings."
+msgstr "Satijn met hulplijnen heeft eenvoudige omtrekken zonder kruisingen nodig."
+
+#: src/issue_text.rs
+msgid "Add a virtual division across the hole to open it for satin."
+msgstr "Voeg een virtuele verdeling dwars door het gat toe om het voor satijn te openen."
+
+#: src/issue_text.rs
+msgid "Divisions must form connected regions."
+msgstr "Verdelingen moeten aaneengesloten gebieden vormen."
+
+#: src/issue_text.rs
+msgid "Divisions must form a connected sequence."
+msgstr "Verdelingen moeten een aaneengesloten reeks vormen."
+
+#: src/issue_text.rs
+msgid "Division {id} has an invalid bead."
+msgstr "Verdeling {id} heeft een ongeldige greep."
+
+#: src/issue_text.rs
+msgid "Division {id} crosses or touches another division."
+msgstr "Verdeling {id} kruist of raakt een andere verdeling."
+
+#: src/issue_text.rs
+msgid "Division {id} must cross exactly one region."
+msgstr "Verdeling {id} moet precies één gebied doorkruisen."
+
+#: src/issue_text.rs
+msgid "Division {id} only cuts off a sliver. Drag one end to the other side."
+msgstr "Deling {id} snijdt alleen een smal randje af. Sleep één uiteinde naar de andere kant."
+
+#: src/issue_text.rs
+msgid "Direction {id} has an invalid bead."
+msgstr "Richting {id} heeft een ongeldige greep."
+
+#: src/issue_text.rs
+msgid "Direction {id} must cross the shape."
+msgstr "Richting {id} moet de vorm doorkruisen."
+
+#: src/issue_text.rs
+msgid "Direction {id} crosses or touches another direction."
+msgstr "Richting {id} kruist of raakt een andere richting."
+
+#: src/issue_text.rs
+msgid "direction {id}: first bead must be on the same side as the other first beads."
+msgstr "richting {id}: de eerste greep moet aan dezelfde kant liggen als de andere eerste grepen."
+
+#: src/issue_text.rs
+msgid "direction {id}: second bead must be on the opposite side; swap its ends if needed."
+msgstr "richting {id}: de tweede greep moet aan de andere kant liggen; verwissel zo nodig de uiteinden."
+
+#: src/issue_text.rs
+msgid "add a stitch direction before generating satin."
+msgstr "voeg een steekrichting toe voordat je satijn maakt."
+
+#: src/issue_text.rs
+msgid "direction endpoints must follow opposite sides"
+msgstr "de eindpunten van richtingen moeten tegenoverliggende kanten volgen"
+
+#: src/issue_text.rs
+msgid "direction lines must advance along both sides."
+msgstr "richtingslijnen moeten langs beide kanten vooruitgaan."
+
+#: src/issue_text.rs
+msgid "place direction lines inside the column, away from its end caps."
+msgstr "plaats richtingslijnen binnen de kolom, niet bij de uiteinden ervan."
+
+#: src/issue_text.rs
+msgid "ambiguous end caps; divide the outline into simpler regions."
+msgstr "onduidelijke kolomuiteinden; verdeel de omtrek in eenvoudigere gebieden."
+
+#: src/issue_text.rs
+msgid "rows cross a gap. Add a virtual division at the base of the notch and direct each side."
+msgstr "rijen kruisen een opening. Voeg een virtuele verdeling toe onder in de inkeping en geef elke kant een richting."
+
+#: src/issue_text.rs
+msgid "directions would sew outside this region; add a virtual division or adjust the lines."
+msgstr "met deze richtingen wordt buiten dit gebied geborduurd; voeg een virtuele verdeling toe of pas de lijnen aan."
+
+#: src/issue_text.rs
+msgid "Satin rows cross this gap"
+msgstr "Satijnrijen kruisen deze opening"
+
+#: src/issue_text.rs
+msgid "Under {limit} mm wide here"
+msgstr "Hier smaller dan {limit} mm"
+
+#: src/issue_text.rs
+msgid "Crosses {n} stitch on top"
+msgid_plural "Crosses {n} stitches on top"
+msgstr[0] "Kruist {n} steek bovenop"
+msgstr[1] "Kruist {n} steken bovenop"
+
+#: src/issue_text.rs
+msgid "{seen} mm of route stands out"
+msgstr "{seen} mm route steekt af"
+
+#: src/issue_text.rs
+msgid "{n} stitch, {length} mm between cuts"
+msgid_plural "{n} stitches, {length} mm between cuts"
+msgstr[0] "{n} steek, {length} mm tussen knippen"
+msgstr[1] "{n} steken, {length} mm tussen knippen"
+
+#: src/issue_text.rs
+msgid "{length} mm stitch"
+msgstr "Steek van {length} mm"
+
+#: src/issue_text.rs
+msgid "{n} stitch under {limit} mm"
+msgid_plural "{n} stitches under {limit} mm"
+msgstr[0] "{n} steek onder {limit} mm"
+msgstr[1] "{n} steken onder {limit} mm"
+
+#: src/issue_text.rs
+msgid "{n} needle hole within {limit} mm"
+msgid_plural "{n} needle holes within {limit} mm"
+msgstr[0] "{n} naaldgaatje binnen {limit} mm"
+msgstr[1] "{n} naaldgaatjes binnen {limit} mm"
+
+#: src/issue_text.rs
+msgid "{length} mm jump, not cut"
+msgstr "Sprong van {length} mm, niet geknipt"
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1611,7 +2185,7 @@ msgctxt "tool"
 msgid "Pen"
 msgstr "Pen"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/dock.rs
 msgctxt "tool"
 msgid "Brush"
 msgstr "Penseel"
@@ -2074,7 +2648,7 @@ msgstr "Systeem"
 msgid "Chip"
 msgstr "Chip"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+#: src/studio/rehearse/live.rs src/studio/settings.rs src/studio/sew.rs src/studio/support.rs src/studio/trace_ui/models.rs
 msgid "Model"
 msgstr "Model"
 
@@ -2094,7 +2668,7 @@ msgstr "Schermschaal"
 msgid "Stitches drawn by"
 msgstr "Steken getekend door"
 
-#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine"
 msgstr "Machine"
 
@@ -2102,23 +2676,15 @@ msgstr "Machine"
 msgid "Language"
 msgstr "Taal"
 
-#: src/checks.rs
-msgid "Sewn as a fill, not satin"
-msgstr "Als vulling geborduurd in plaats van satijn"
-
-#: src/checks.rs
-msgid "Some satin guides aren't used"
-msgstr "Sommige satijnhulplijnen worden niet gebruikt"
-
 #: src/cloud/designs.rs
 msgid "Recent"
 msgstr "Recent"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/patterns.rs src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Name"
 msgstr "Naam"
 
-#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs src/studio/wlan/connect/list.rs
 msgid "Size"
 msgstr "Grootte"
 
@@ -2242,7 +2808,7 @@ msgstr "Proef · Goedgekeurd {when}"
 msgid "Proof · Changes asked for {when}"
 msgstr "Proef · Wijzigingen gevraagd {when}"
 
-#: src/editor/machines.rs
+#: src/editor/machines.rs src/studio/dock.rs src/studio/patterns.rs
 msgid "Custom"
 msgstr "Aangepast"
 
@@ -2308,6 +2874,22 @@ msgstr "Vorm de groene lijn om, en dan Object › Leid draad langs pad."
 msgid "Couldn't make its line: {error}"
 msgstr "Kon de lijn niet maken: {error}"
 
+#: src/editor/tools/brush.rs src/studio/layout.rs
+msgid "Round"
+msgstr "Rond"
+
+#: src/editor/tools/brush.rs
+msgid "Flat"
+msgstr "Plat"
+
+#: src/editor/tools/brush.rs
+msgid "Oval"
+msgstr "Ovaal"
+
+#: src/editor/tools/brush.rs
+msgid "Tapered"
+msgstr "Taps"
+
 #: src/editor/tools/brush.rs
 msgid "Draw a shape freehand: it's smoothed and filled, closed if you don't close it · Alt for a straight line"
 msgstr "Teken een vorm uit de hand: hij wordt gladgestreken en gevuld, en gesloten als je hem niet sluit · Alt voor een rechte lijn"
@@ -2348,13 +2930,29 @@ msgstr "Gevulde vorm getekend."
 msgid "Drew a running-stitch line."
 msgstr "Lijn in rechte steek getekend."
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/editor/tools/brush.rs
+msgid "Brush style"
+msgstr "Penseelstijl"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "Breedte"
 
 #: src/editor/tools/brush.rs
-msgid "Satin column width. Keep it under 7 mm."
-msgstr "Breedte van de satijnkolom. Houd die onder 7 mm."
+msgid "Satin column width. Keep it under {limit}."
+msgstr "Breedte van de satijnkolom. Houd die onder {limit}."
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Single"
+msgstr "Enkel"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Double"
+msgstr "Dubbel"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Triple"
+msgstr "Drievoudig"
 
 #: src/editor/tools/brush.rs src/editor/tools/build_tools.rs src/editor/tools/path_tools.rs
 msgid "Smoothness"
@@ -2644,13 +3242,13 @@ msgstr[1] "{n} objecten geselecteerd."
 msgid "Couldn't copy: {error}"
 msgstr "Kan niet kopiëren: {error}"
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Pasted {n} object."
 msgid_plural "Pasted {n} objects."
 msgstr[0] "{n} object geplakt."
 msgstr[1] "{n} objecten geplakt."
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Couldn't paste: {error}"
 msgstr "Kan niet plakken: {error}"
 
@@ -2793,6 +3391,10 @@ msgid "Radius {radius}"
 msgstr "Straal {radius}"
 
 #: src/editor/tools/path_edit.rs
+msgid "Select fewer points. An open path needs two points and a closed path needs three."
+msgstr "Selecteer minder punten. Een open pad heeft twee punten nodig en een gesloten pad drie."
+
+#: src/editor/tools/path_edit.rs
 msgid "Deleted {n} point."
 msgid_plural "Deleted {n} points."
 msgstr[0] "{n} punt verwijderd."
@@ -2933,12 +3535,16 @@ msgid "Click to set the reference point · drag to rotate · Shift: 45° steps �
 msgstr "Klik om het referentiepunt in te stellen · sleep om te roteren · Shift: stappen van 45° · Option: een kopie · Option-klik voor een exacte hoek"
 
 #: src/editor/tools/satin_guides.rs
-msgid "No room for a line here. Drag across the satin to set a direction."
-msgstr "Hier is geen ruimte voor een lijn. Sleep dwars over het satijn om een richting in te stellen."
+msgid "Drag a diamond to move the join · Option/Alt-drag to reshape the outline"
+msgstr "Sleep een ruit om de verbinding te verplaatsen · Sleep met Option/Alt om de omtrek te wijzigen"
 
 #: src/editor/tools/satin_guides.rs
 msgid "A division goes through the shape, from one side to the other."
 msgstr "Een verdeling loopt door de vorm, van de ene kant naar de andere."
+
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "Hier is geen ruimte voor een lijn. Sleep dwars over het satijn om een richting in te stellen."
 
 #: src/editor/tools/select.rs
 msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
@@ -3000,22 +3606,26 @@ msgstr "Kan de vorm niet toevoegen: {error}"
 msgid "Corners"
 msgstr "Hoeken"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Sides"
 msgstr "Zijden"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgctxt "star"
 msgid "Points"
 msgstr "Punten"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Inner"
 msgstr "Binnen"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Select one object to edit its stitches."
 msgstr "Selecteer één object om de steken ervan te bewerken."
+
+#: src/editor/tools/stitch_edit.rs src/studio/agent.rs src/studio/dock.rs
+msgid "Convert to Stitches"
+msgstr "Omzetten naar steken"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
@@ -3129,6 +3739,14 @@ msgstr "Het borduren eindigt hier. Sleep de markering om hem te verplaatsen."
 msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
 msgstr "A  {distance}\nHoek  {angle}°\nB  {width}    H  {height}"
 
+#: src/editor/tools/view_tools.rs
+msgid "Grouped layers by thread."
+msgstr "Lagen gegroepeerd op garen."
+
+#: src/editor/tools/view_tools.rs
+msgid "This file had no thread colors. Assign matching colors in Threads to group them."
+msgstr "Dit bestand bevatte geen garenkleuren. Geef de lagen die je wilt groeperen dezelfde kleur bij ‘Garens’."
+
 #: src/editor/workspace.rs
 msgid "Undone."
 msgstr "Hersteld."
@@ -3147,7 +3765,7 @@ msgstr[1] "De steekwijzigingen van {n} objecten zijn weg: de steken zijn opnieuw
 msgid "Version {version} · SVG to machine embroidery"
 msgstr "Versie {version} · SVG naar machineborduurwerk"
 
-#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
+#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
 msgid "OK"
 msgstr "OK"
 
@@ -3168,14 +3786,10 @@ msgid "Account"
 msgstr "Account"
 
 #: src/studio/account.rs
-msgid "Signed in as"
-msgstr "Ingelogd als"
-
-#: src/studio/account.rs
 msgid "Screen name"
 msgstr "Schermnaam"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/recolor_artwork.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "Annuleer"
 
@@ -3199,7 +3813,7 @@ msgstr "Log uit"
 msgid "Email"
 msgstr "E-mail"
 
-#: src/studio/account.rs src/studio/agent.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/wlan/connect.rs src/studio/wlan/queue.rs
 msgid "Sign In"
 msgstr "Log in"
 
@@ -3207,11 +3821,11 @@ msgstr "Log in"
 msgid "Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."
 msgstr "Log in om ontwerpen in de cloud te bewaren en ze op elke computer te openen, en om je gedeelde ontwerpen te wijzigen. We mailen je een code, geen wachtwoord."
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/wlan/connect.rs
 msgid "Code"
 msgstr "Code"
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/rehearse.rs
 msgid "Continue"
 msgstr "Ga door"
 
@@ -3726,7 +4340,7 @@ msgstr "Het installatieprogramma is klaar, maar ZigZag kan `{program}` nog niet 
 msgid "Install from a terminal instead"
 msgstr "Installeer liever vanuit een terminal"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/wlan.rs
 msgid "Check Again"
 msgstr "Controleer opnieuw"
 
@@ -3806,7 +4420,7 @@ msgstr "{agent} is geïnstalleerd. Log in met je {account}-account in je browser
 msgid "Installing"
 msgstr "Wordt geïnstalleerd"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/rehearse/live.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "Stuur"
 
@@ -3878,7 +4492,7 @@ msgstr "Menubalk niet beschikbaar: {error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "Open een SVG (of sleep er een naar het venster)."
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/browse.rs src/studio/trace_ui.rs
 msgid "Reading {file}…"
 msgstr "{file} wordt gelezen…"
 
@@ -4018,7 +4632,7 @@ msgstr "De vectorillustratie is geplaatst. Open de SVG om de referentieafbeeldin
 msgid "Couldn't place {file}: {error}"
 msgstr "Kan {file} niet plaatsen: {error}"
 
-#: src/studio/app.rs
+#: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} wordt gedownload…"
 
@@ -4071,8 +4685,8 @@ msgid "Lettering is edited with its text settings, not point by point."
 msgstr "Belettering wijzig je met de tekstinstellingen, niet punt voor punt."
 
 #: src/studio/app.rs
-msgid "Drag near the outline to add a line. Drag its handles to edit."
-msgstr "Sleep bij de omtrek om een lijn toe te voegen. Sleep de handgrepen om deze te bewerken."
+msgid "Drag a purple join to adjust it · Double-click inside or drag edge to edge to add a division"
+msgstr "Sleep een paarse verbinding om deze aan te passen · Dubbelklik binnen de vorm of sleep van rand tot rand om een verdeling toe te voegen"
 
 #: src/studio/app.rs
 msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
@@ -4099,6 +4713,10 @@ msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} werkt hier, vanuit de chat in “{document}”."
 
 #: src/studio/app.rs
+msgid "This artwork is still linked to its picture. Convert it to stitches to select and edit each part."
+msgstr "Dit ontwerp is nog gekoppeld aan de afbeelding. Zet het om naar steken om elk deel te selecteren en te bewerken."
+
+#: src/studio/app.rs
 msgid "Not all of these lines are used yet. {reason}"
 msgstr "Nog niet al deze lijnen worden gebruikt. {reason}"
 
@@ -4119,6 +4737,10 @@ msgid "Broke it into its placement line, tack-down and cover, sewn as before wit
 msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
 msgstr[0] "Opgesplitst in plaatsingslijn, rijgsteek en dekrand, geborduurd als voorheen met een stop na de eerste twee. Draad en instellingen van elke stap zijn eigen."
 msgstr[1] "{n} applicaties opgesplitst in plaatsingslijnen, rijgsteken en dekranden, geborduurd als voorheen. Draad en instellingen van elke stap zijn eigen."
+
+#: src/studio/applique_steps.rs
+msgid "The text is outlines now: Type › Convert to Text makes it one text again."
+msgstr "De tekst bestaat nu uit contouren: Tekst › Zet om in tekst maakt er weer één tekst van."
 
 #: src/studio/applique_steps.rs
 msgid "Couldn't break the appliqué apart: {error}"
@@ -4148,11 +4770,11 @@ msgstr "Kan dat niet bijvoegen: {error}"
 msgid "couldn't be read"
 msgstr "kon niet worden gelezen"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/connect/transfer.rs
 msgid "Too big to be a machine file."
 msgstr "Te groot voor een machinebestand."
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan.rs
+#: src/studio/browse.rs src/studio/library.rs src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/list.rs src/studio/wlan/connect/setup.rs
 msgid "Refresh"
 msgstr "Vernieuw"
 
@@ -4173,14 +4795,14 @@ msgid "Looking in the folder…"
 msgstr "Map wordt gelezen…"
 
 #: src/studio/browse.rs
-msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
-msgstr "Geen borduurbestanden hier. ZigZag toont PES-, PEC-, DST-, EXP-, JEF-, VP3- en CSE-bestanden, en de mappen waar ze in kunnen staan."
+msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
+msgstr "Geen borduurbestanden hier. ZigZag toont PES-, PEC-, DST-, EXP-, JEF-, VP3-, ZHS- en CSE-bestanden, en de mappen waar ze in kunnen staan."
 
 #: src/studio/browse.rs src/studio/library.rs
 msgid "Modified"
 msgstr "Gewijzigd"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "{n} design"
 msgid_plural "{n} designs"
 msgstr[0] "{n} ontwerp"
@@ -4195,6 +4817,14 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} map"
 msgstr[1] "{n} mappen"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} geselecteerd"
+
+#: src/studio/browse.rs
+msgid "Send to Device…"
+msgstr "Naar apparaat sturen…"
 
 #: src/studio/browse.rs
 msgid "Place in This Design"
@@ -4234,7 +4864,7 @@ msgstr[1] "{n} keer afknippen"
 msgid "Can't be read: {why}"
 msgstr "Niet leesbaar: {why}"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
 msgstr "Niet leesbaar"
 
@@ -4246,7 +4876,7 @@ msgstr "Waar Problemen de grens legt, voor elk ontwerp: wat over een limiet gaat
 msgid "usually {value}"
 msgstr "meestal {value}"
 
-#: src/studio/check_limits.rs src/studio/personalise.rs
+#: src/studio/check_limits.rs src/studio/personalise.rs src/studio/wlan/connect.rs
 msgid "None chosen"
 msgstr "Geen gekozen"
 
@@ -4306,7 +4936,7 @@ msgstr "Exporteer…"
 msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
 msgstr "Schrijf deze limieten en die van je machine naar een steeklimietenbestand, om te geven aan wie voor je digitaliseert."
 
-#: src/studio/check_limits.rs src/studio/dock.rs
+#: src/studio/check_limits.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Reset to Defaults"
 msgstr "Herstel standaardwaarden"
 
@@ -4338,7 +4968,7 @@ msgstr "Limieten geëxporteerd naar {file}."
 msgid "Couldn't write {file}: {error}."
 msgstr "Kan {file} niet schrijven: {error}."
 
-#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs src/studio/stitch_edit.rs
 msgid "Virtual Divisions"
 msgstr "Virtuele verdelingen"
 
@@ -4346,11 +4976,11 @@ msgstr "Virtuele verdelingen"
 msgid "Stitch Direction"
 msgstr "Steekrichting"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "Toon of verberg lagen"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "Toon of verberg panelen"
 
@@ -4402,6 +5032,14 @@ msgstr "ALLE"
 msgid "Every machine file, in a folder or .zip"
 msgstr "Elk machinebestand, in een map of .zip"
 
+#: src/studio/chrome.rs
+msgid "Send to Skitch"
+msgstr "Stuur naar Skitch"
+
+#: src/studio/chrome.rs
+msgid "Sew it on your Skitch"
+msgstr "Borduur het op je Skitch"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "Stuur naar machine"
@@ -4410,13 +5048,17 @@ msgstr "Stuur naar machine"
 msgid "Send it to your machine: over the network, or by its USB cable"
 msgstr "Stuur het naar je machine: via het netwerk, of via de USB-kabel"
 
-#: src/studio/chrome.rs
-msgid "Send to Skitch"
-msgstr "Stuur naar Skitch"
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Export PES…"
+msgstr "PES exporteren…"
 
 #: src/studio/chrome.rs
-msgid "Sew it on your Skitch"
-msgstr "Borduur het op je Skitch"
+msgid "Copy the PES file to a USB stick."
+msgstr "Kopieer het PES-bestand naar een USB-stick."
+
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Import the PES file in MyPatterns."
+msgstr "Importeer het PES-bestand in MyPatterns."
 
 #: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
@@ -4467,7 +5109,7 @@ msgstr "Terug naar het begin van deze stop (,)"
 msgid "On to where this stop ends, where the machine stops (.)"
 msgstr "Door naar het einde van deze stop, waar de machine stopt (.)"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/rehearse.rs
 msgid "Playback speed"
 msgstr "Afspeelsnelheid"
 
@@ -4587,7 +5229,7 @@ msgstr "Nieuw document."
 msgid "Designs"
 msgstr "Ontwerpen"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/patterns.rs
 msgid "SVG artwork"
 msgstr "SVG-illustraties"
 
@@ -4683,7 +5325,7 @@ msgstr "Een andere willekeurige schikking"
 msgid "Drag the corners."
 msgstr "Sleep de hoeken."
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Reset"
 msgstr "Herstel"
 
@@ -4699,7 +5341,7 @@ msgstr "Links trekt de punten naar buiten en de zijden naar binnen; rechts bolt 
 msgid "Bloat"
 msgstr "Opbollen"
 
-#: src/studio/distort.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/trace_ui/controls.rs
 msgid "Detail"
 msgstr "Detail"
 
@@ -4728,7 +5370,7 @@ msgstr "Verticaal"
 msgid "Move"
 msgstr "Verplaats"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "Hoek"
 
@@ -4835,6 +5477,10 @@ msgstr "Instellen"
 #: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "Paneel {panel}"
+
+#: src/studio/dock.rs
+msgid "Hide Agent"
+msgstr "Agent verbergen"
 
 #: src/studio/dock.rs
 msgid "Agent:"
@@ -4962,11 +5608,11 @@ msgstr "Pas alles aan {palette} aan"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "Wijzig elke kleur in het ontwerp in de dichtstbijzijnde kleur uit dit palet"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Expand"
 msgstr "Vouw uit"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Collapse"
 msgstr "Vouw samen"
 
@@ -5011,12 +5657,12 @@ msgid "Drop to attach"
 msgstr "Loslaten om toe te voegen"
 
 #: src/studio/dock.rs
-msgid "Always Show Trims"
-msgstr "Toon knippen altijd"
+msgid "Always Show Sewing Actions"
+msgstr "Borduuracties altijd tonen"
 
 #: src/studio/dock.rs
-msgid "Show on every row, all the time, what the thread does after its object: cut, sewn on, jumped, stopped. Off: the ones you set, and the rest for the row you point at or select."
-msgstr "Toont op elke rij, altijd, wat de draad na het object doet: geknipt, doorgestikt, sprong, stop. Uit: wat je zelf hebt ingesteld, en de rest voor de rij die je aanwijst of selecteert."
+msgid "Show planned actions on every row. When off, hover over or select a row to see them. Actions you set stay visible."
+msgstr "Toon geplande acties op elke rij. Als deze optie uitstaat, wijs je een rij aan of selecteer je deze om de acties te zien. Acties die je zelf instelt, blijven zichtbaar."
 
 #: src/studio/dock.rs
 msgid "{panel} panel height"
@@ -5253,12 +5899,12 @@ msgstr[0] "{n} wissel"
 msgstr[1] "{n} wissels"
 
 #: src/studio/dock.rs
-msgid "Showing every row's trims and stops. Click to show them only for the row you point at."
-msgstr "Knippen en stops van elke rij worden getoond. Klik om ze alleen te tonen voor de rij die je aanwijst."
+msgid "Click to show planned actions only on hover or selection."
+msgstr "Klik om geplande acties alleen te tonen als je een rij aanwijst of selecteert."
 
 #: src/studio/dock.rs
-msgid "Click to show every row's trims and stops all the time"
-msgstr "Klik om knippen en stops van elke rij altijd te tonen"
+msgid "Click to show planned actions on every row."
+msgstr "Klik om geplande acties op elke rij te tonen."
 
 #: src/studio/dock.rs
 msgid "Renamed to {name}."
@@ -5268,7 +5914,7 @@ msgstr "Hernoemd naar {name}."
 msgid "Couldn't rename it: {error}."
 msgstr "Kan de naam niet wijzigen: {error}."
 
-#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Stop"
 msgstr "Stop"
 
@@ -5306,7 +5952,7 @@ msgid_plural "No problems found ({n} hidden)."
 msgstr[0] "Geen problemen gevonden ({n} verborgen)."
 msgstr[1] "Geen problemen gevonden ({n} verborgen)."
 
-#: src/studio/dock.rs src/studio/issue_spot.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
 msgstr "Ontwerp"
 
@@ -5362,6 +6008,10 @@ msgid_plural "{count} stitches"
 msgstr[0] "{count} steek"
 msgstr[1] "{count} steken"
 
+#: src/studio/dock.rs src/studio/trace_ui/saved.rs
+msgid "Edit Trace"
+msgstr "Overtrek bewerken"
+
 #: src/studio/dock.rs
 msgid "The selected objects have different stitch types. Pick one to use it for all of them."
 msgstr "De geselecteerde objecten hebben verschillende steeksoorten. Kies er een voor allemaal."
@@ -5379,8 +6029,8 @@ msgid "Off: not stitched. Pick a stitch type to stitch it."
 msgstr "Uit: wordt niet geborduurd. Kies een steeksoort om het te borduren."
 
 #: src/studio/dock.rs
-msgid "Draw it in to {width} mm where it's wider, so one stitch goes right across it"
-msgstr "Versmalt hem tot {width} mm waar hij breder is, zodat één steek er helemaal overheen gaat"
+msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
+msgstr "Versmalt hem tot {width} waar hij breder is, zodat één steek er helemaal overheen gaat"
 
 #: src/studio/dock.rs
 msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
@@ -5467,39 +6117,6 @@ msgid "Extends rows at the edges to counter fabric pulling in"
 msgstr "Verlengt rijen aan de randen om het intrekken van de stof te compenseren"
 
 #: src/studio/dock.rs
-msgid "Edge walk"
-msgstr "Randsteek"
-
-#: src/studio/dock.rs
-msgid "A run just inside the edge: keeps the edges from curling"
-msgstr "Een lijn net binnen de rand: voorkomt dat de randen omkrullen"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Rows"
-msgstr "Rijen"
-
-#: src/studio/dock.rs
-msgid "Sparse rows across the fill's: hold the cloth flat under it"
-msgstr "Ruime rijen dwars op die van de vulling: houden de stof eronder vlak"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: an edge walk and rows"
-msgstr "Wat deze stof nodig heeft: randsteek en rijen"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: rows"
-msgstr "Wat deze stof nodig heeft: rijen"
-
-#: src/studio/dock.rs
-msgid "Inset"
-msgstr "Inzet"
-
-#: src/studio/dock.rs
-msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
-msgstr "Hoe ver binnen de rand de onderlaag loopt; 0 legt hem op de rand"
-
-#: src/studio/dock.rs
 msgid "Which way the rows run across the picture"
 msgstr "In welke richting de rijen over de afbeelding lopen"
 
@@ -5527,7 +6144,7 @@ msgstr "Licht"
 msgid "Dark"
 msgstr "Donker"
 
-#: src/studio/dock.rs src/studio/trace_ui.rs
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
 msgid "Remove background"
 msgstr "Verwijder achtergrond"
 
@@ -5543,11 +6160,15 @@ msgstr "Tolerantie"
 msgid "How much of the picture counts as its background: more, when it isn't quite plain"
 msgstr "Hoeveel van de afbeelding als achtergrond telt: meer, als die niet helemaal effen is"
 
+#: src/studio/dock.rs src/studio/swatches.rs
+msgid "Stitch length"
+msgstr "Steeklengte"
+
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "Langste steek langs het motief"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs
 msgid "Direction"
 msgstr "Richting"
 
@@ -5581,60 +6202,9 @@ msgid_plural "{n} lines"
 msgstr[0] "{n} lijn"
 msgstr[1] "{n} lijnen"
 
-#: src/studio/dock.rs
-msgid "Shape"
-msgstr "Vorm"
-
-#: src/studio/dock.rs
-msgid "Column"
-msgstr "Kolom"
-
-#: src/studio/dock.rs
-msgid "Border"
-msgstr "Rand"
-
-#: src/studio/dock.rs
-msgctxt "satin"
-msgid "Columns"
-msgstr "Kolommen"
-
-#: src/studio/dock.rs
-msgid "Strokes"
-msgstr "Lijnen"
-
-#: src/studio/dock.rs
-msgid "Overlapping"
-msgstr "Overlappend"
-
-#: src/studio/dock.rs
-msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
-msgstr "Deze tekst staat op overlappende lijnen, die niet meer worden aangeboden: ze geven meer naden en opgestapelde satijnsteek dan kolommen. Lijnen zet het terug."
-
-#: src/studio/dock.rs src/studio/trace_ui.rs
-msgid "Auto"
-msgstr "Auto"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Mitred"
-msgstr "Verstekhoek"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Cut"
-msgstr "Gesneden"
-
-#: src/studio/dock.rs
-msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
-msgstr "Verstekhoek: elke lijn van een letter is een eigen kolom, en waar twee elkaar in een hoek ontmoeten eindigen ze allebei op de lijn ertussen. Gesneden: de vorm wordt in kolommen gesneden waar de lijnen uiteengaan, met rechte hoeken, waarbij de ene lijn doorloopt en de andere ertegenaan eindigt. Auto: verstekhoek, tenzij een hoek te scherp is om netjes in verstek te borduren (de punt van een V) of een verbinding niet duidelijk te lezen is; dan gesneden. Gesneden is de standaard."
-
-#: src/studio/dock.rs
-msgid "S-stitch"
-msgstr "S-steek"
-
-#: src/studio/dock.rs
-msgid "Zig-zag"
-msgstr "Zigzag"
+#: src/studio/dock.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Thread color"
+msgstr "Garenkleur"
 
 #: src/studio/dock.rs
 msgid "Add a thread: the column is split across its width, one strip per thread"
@@ -5643,18 +6213,6 @@ msgstr "Voeg een garen toe: de kolom wordt over de breedte verdeeld, één stroo
 #: src/studio/dock.rs
 msgid "Remove the last thread"
 msgstr "Verwijder het laatste garen"
-
-#: src/studio/dock.rs
-msgid "one"
-msgstr "één"
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Position"
-msgstr "Positie"
-
-#: src/studio/dock.rs
-msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
-msgstr "Waar het satijn op de rand ligt: 0 helemaal buiten, 50 in het midden, 100 helemaal binnen. Bij een open lijn ligt 100 links van de richting waarin hij getekend is"
 
 #: src/studio/dock.rs
 msgid "Density"
@@ -5667,75 +6225,6 @@ msgstr "Afstand tussen zigzags (automatisch aangepast aan de breedte, tenzij ing
 #: src/studio/dock.rs
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "Extra breedte per kant; satijnsteken trekken smaller in dan getekend"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Center"
-msgstr "Midden"
-
-#: src/studio/dock.rs
-msgid "A run down the middle: anchors narrow columns"
-msgstr "Een rechte steek door het midden: verankert smalle kolommen"
-
-#: src/studio/dock.rs
-msgid "Runs just inside both edges: crisp edges on wide columns"
-msgstr "Rechte steken net binnen beide randen: strakke randen bij brede kolommen"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zigzag"
-
-#: src/studio/dock.rs
-msgid "Sparse zigzag: lifts and supports wide columns"
-msgstr "Losse zigzag: tilt brede kolommen op en ondersteunt ze"
-
-#: src/studio/dock.rs
-msgid "None under {width} mm on this fabric, center walk to 4 mm, contour + zigzag above"
-msgstr "Geen onder {width} mm op deze stof, middensteek tot 4 mm, contour + zigzag daarboven"
-
-#: src/studio/dock.rs
-msgid "Curves"
-msgstr "Bochten"
-
-#: src/studio/dock.rs
-msgid "Short stitches"
-msgstr "Korte steken"
-
-#: src/studio/dock.rs
-msgid "Shortens every other stitch on the inside of tight curves"
-msgstr "Verkort om de andere steek aan de binnenkant van krappe bochten"
-
-#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
-msgid "Stitches"
-msgstr "Steken"
-
-#: src/studio/dock.rs
-msgid "Even"
-msgstr "Gelijk"
-
-#: src/studio/dock.rs
-msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
-msgstr "Elke stap langs de kolom wordt verdeeld over de steek heen en de steek terug, zodat ze allebei even schuin staan. Uit: de ene steek gaat recht over en de volgende neemt de hele stap."
-
-#: src/studio/dock.rs
-msgid "Lean"
-msgstr "Helling"
-
-#: src/studio/dock.rs
-msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
-msgstr "Hoe ver de steken schuin staan ten opzichte van recht over de kolom. Een paar graden voorkomt dat ze tussen de rijen van tricot wegzakken; meer toont een schuine lijn, zoals de nerven van een blad."
-
-#: src/studio/dock.rs
-msgid "Auto split"
-msgstr "Auto splitsen"
-
-#: src/studio/dock.rs
-msgid "Split stitches longer than this so wide columns don't snag"
-msgstr "Splits steken die langer zijn dan dit, zodat brede kolommen niet blijven haken"
-
-#: src/studio/dock.rs
-msgid "Split length"
-msgstr "Splitslengte"
 
 #: src/studio/dock.rs src/studio/lettering.rs
 msgid "Style"
@@ -5764,6 +6253,10 @@ msgstr "Tand"
 #: src/studio/dock.rs
 msgid "Prong length"
 msgstr "Tandlengte"
+
+#: src/studio/dock.rs
+msgid "Shape"
+msgstr "Vorm"
 
 #: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
@@ -5796,6 +6289,10 @@ msgstr "Dekking"
 #: src/studio/dock.rs
 msgid "Satin cover width"
 msgstr "Breedte satijnen dekrand"
+
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "Positie"
 
 #: src/studio/dock.rs
 msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
@@ -5853,14 +6350,6 @@ msgstr "Rijafstand binnen elke streep"
 msgid "Passes"
 msgstr "Doorgangen"
 
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Single"
-msgstr "Enkel"
-
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Triple"
-msgstr "Drievoudig"
-
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "Dit object wordt niet geborduurd."
@@ -5879,16 +6368,16 @@ msgid "End"
 msgstr "Einde"
 
 #: src/studio/dock.rs
-msgid "Let the planner choose where to start and end"
-msgstr "Laat de planner kiezen waar het begint en eindigt"
-
-#: src/studio/dock.rs
 msgid "Set Start Point"
 msgstr "Beginpunt kiezen"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
 msgstr "Klik op de omtrek waar dit object moet beginnen met borduren (sleep de markering om hem te verplaatsen)"
+
+#: src/studio/dock.rs
+msgid "Clear Start Point"
+msgstr "Beginpunt wissen"
 
 #: src/studio/dock.rs
 msgid "Trim Before"
@@ -5899,16 +6388,28 @@ msgid "Cut before this object if a thread is running; turn off to let the planne
 msgstr "Knip af vóór dit object als er een draad loopt; zet uit om de planner te laten beslissen"
 
 #: src/studio/dock.rs
-msgid "As Planned"
-msgstr "Zoals gepland"
-
-#: src/studio/dock.rs
 msgid "Set End Point"
 msgstr "Eindpunt kiezen"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should finish (the thread goes on from there)"
 msgstr "Klik op de omtrek waar dit object moet eindigen (de draad gaat vanaf daar verder)"
+
+#: src/studio/dock.rs
+msgid "Clear End Point"
+msgstr "Eindpunt wissen"
+
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Connection"
+msgstr "Verbinding"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui/models.rs
+msgid "Automatic"
+msgstr "Automatisch"
+
+#: src/studio/dock.rs
+msgid "Let the planner choose the connection to the next object"
+msgstr "Laat de planner de verbinding met het volgende object kiezen"
 
 #: src/studio/dock.rs
 msgid "Cut the thread after this object, even if the next one is close"
@@ -5960,8 +6461,8 @@ msgid "Remove overlaps"
 msgstr "Verwijder overlap"
 
 #: src/studio/dock.rs
-msgid "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)"
-msgstr "Vul geen gebieden die door objecten erboven worden bedekt (houdt 0,5 mm overlap)"
+msgid "Don't fill areas that objects on top will cover (keeps {overlap} of overlap)"
+msgstr "Vul geen gebieden die door objecten erboven worden bedekt (houdt {overlap} overlap)"
 
 #: src/studio/dock.rs
 msgid "Group threads"
@@ -6033,37 +6534,275 @@ msgstr "Het laatste object in deze draad: de draad eindigt hier toch al"
 msgid "None"
 msgstr "Geen"
 
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Automatic"
-msgstr "Automatisch"
+#: src/studio/dock.rs
+msgid "Column"
+msgstr "Kolom"
 
 #: src/studio/dock.rs
-msgid "Pattern"
-msgstr "Patroon"
+msgid "Border"
+msgstr "Rand"
 
 #: src/studio/dock.rs
-msgid "Back to a plain fill"
-msgstr "Terug naar een gewone vulling"
+msgctxt "satin"
+msgid "Columns"
+msgstr "Kolommen"
 
 #: src/studio/dock.rs
-msgid "Take the motif off (it stops sewing)"
-msgstr "Haal het motief eraf (het wordt niet meer geborduurd)"
-
-#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
-msgid "Remove"
-msgstr "Verwijder"
+msgid "Strokes"
+msgstr "Lijnen"
 
 #: src/studio/dock.rs
-msgid "None. Draw a small line, select it with this shape, and choose Object › Use as Motif."
-msgstr "Geen. Teken een kleine lijn, selecteer die samen met deze vorm en kies Object › Gebruik als motief."
+msgid "Overlapping"
+msgstr "Overlappend"
+
+#: src/studio/dock.rs
+msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
+msgstr "Deze tekst staat op overlappende lijnen, die niet meer worden aangeboden: ze geven meer naden en opgestapelde satijnsteek dan kolommen. Lijnen zet het terug."
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Auto"
+
+#: src/studio/dock.rs
+msgctxt "corners"
+msgid "Mitred"
+msgstr "Verstekhoek"
+
+#: src/studio/dock.rs
+msgctxt "corners"
+msgid "Cut"
+msgstr "Gesneden"
+
+#: src/studio/dock.rs
+msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
+msgstr "Verstekhoek: elke lijn van een letter is een eigen kolom, en waar twee elkaar in een hoek ontmoeten eindigen ze allebei op de lijn ertussen. Gesneden: de vorm wordt in kolommen gesneden waar de lijnen uiteengaan, met rechte hoeken, waarbij de ene lijn doorloopt en de andere ertegenaan eindigt. Auto: verstekhoek, tenzij een hoek te scherp is om netjes in verstek te borduren (de punt van een V) of een verbinding niet duidelijk te lezen is; dan gesneden. Gesneden is de standaard."
+
+#: src/studio/dock.rs
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "Waar het satijn op de rand ligt: 0 helemaal buiten, 50 in het midden, 100 helemaal binnen. Bij een open lijn ligt 100 links van de richting waarin hij getekend is"
+
+#: src/studio/dock.rs
+msgid "S-stitch"
+msgstr "S-steek"
+
+#: src/studio/dock.rs
+msgid "Zig-zag"
+msgstr "Zigzag"
+
+#: src/studio/dock.rs
+msgid "Curves"
+msgstr "Bochten"
+
+#: src/studio/dock.rs
+msgid "Short stitches"
+msgstr "Korte steken"
+
+#: src/studio/dock.rs
+msgid "Shortens every other stitch on the inside of tight curves"
+msgstr "Verkort om de andere steek aan de binnenkant van krappe bochten"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
+msgid "Stitches"
+msgstr "Steken"
+
+#: src/studio/dock.rs
+msgid "Even"
+msgstr "Gelijk"
+
+#: src/studio/dock.rs
+msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
+msgstr "Elke stap langs de kolom wordt verdeeld over de steek heen en de steek terug, zodat ze allebei even schuin staan. Uit: de ene steek gaat recht over en de volgende neemt de hele stap."
+
+#: src/studio/dock.rs
+msgid "Lean"
+msgstr "Helling"
+
+#: src/studio/dock.rs
+msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
+msgstr "Hoe ver de steken schuin staan ten opzichte van recht over de kolom. Een paar graden voorkomt dat ze tussen de rijen van tricot wegzakken; meer toont een schuine lijn, zoals de nerven van een blad."
+
+#: src/studio/dock.rs
+msgid "Auto split"
+msgstr "Auto splitsen"
+
+#: src/studio/dock.rs
+msgid "Split stitches longer than this so wide columns don't snag"
+msgstr "Splits steken die langer zijn dan dit, zodat brede kolommen niet blijven haken"
+
+#: src/studio/dock.rs
+msgid "Split length"
+msgstr "Splitslengte"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Center"
+msgstr "Midden"
+
+#: src/studio/dock.rs
+msgid "A run down the middle: anchors narrow columns"
+msgstr "Een rechte steek door het midden: verankert smalle kolommen"
+
+#: src/studio/dock.rs
+msgid "Runs just inside both edges: crisp edges on wide columns"
+msgstr "Rechte steken net binnen beide randen: strakke randen bij brede kolommen"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zigzag"
+
+#: src/studio/dock.rs
+msgid "Sparse zigzag: lifts and supports wide columns"
+msgstr "Losse zigzag: tilt brede kolommen op en ondersteunt ze"
+
+#: src/studio/dock.rs
+msgid "None under {width} on this fabric, center walk to {limit}, contour + zigzag above"
+msgstr "Geen onder {width} op deze stof, middensteek tot {limit}, contour + zigzag daarboven"
+
+#: src/studio/dock.rs
+msgid "Edge walk"
+msgstr "Randsteek"
+
+#: src/studio/dock.rs
+msgid "A run just inside the edge: keeps the edges from curling"
+msgstr "Een lijn net binnen de rand: voorkomt dat de randen omkrullen"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Rows"
+msgstr "Rijen"
+
+#: src/studio/dock.rs
+msgid "Sparse rows across the fill's: hold the cloth flat under it"
+msgstr "Ruime rijen dwars op die van de vulling: houden de stof eronder vlak"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: an edge walk and rows"
+msgstr "Wat deze stof nodig heeft: randsteek en rijen"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: rows"
+msgstr "Wat deze stof nodig heeft: rijen"
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "Inzet"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "Hoe ver binnen de rand de onderlaag loopt; 0 legt hem op de rand"
+
+#: src/studio/dock.rs
+msgid "Zigzag gap"
+msgstr "Zigzagstap"
+
+#: src/studio/dock.rs
+msgid "Row gap"
+msgstr "Rijafstand"
+
+#: src/studio/dock.rs
+msgid "Smaller gaps make the underlay denser without changing the top stitches"
+msgstr "Kleinere afstanden maken de onderlaag dichter zonder de bovenste steken te veranderen"
+
+#: src/studio/dock.rs
+msgid "Coverage"
+msgstr "Dekking"
+
+#: src/studio/dock.rs
+msgid "Solid"
+msgstr "Dicht"
+
+#: src/studio/dock.rs
+msgctxt "coverage"
+msgid "Open"
+msgstr "Open"
+
+#: src/studio/dock.rs
+msgid "Fill Style"
+msgstr "Vulstijl"
+
+#: src/studio/dock.rs
+msgid "Tatami"
+msgstr "Tatami"
+
+#: src/studio/dock.rs
+msgid "Natural"
+msgstr "Natuurlijk"
+
+#: src/studio/dock.rs
+msgid "Fur"
+msgstr "Vacht"
+
+#: src/studio/dock.rs
+msgid "Thread Painting"
+msgstr "Schilderen met garen"
+
+#: src/studio/dock.rs
+msgid "Hide fill settings"
+msgstr "Vulinstellingen verbergen"
+
+#: src/studio/dock.rs
+msgid "Show fill settings"
+msgstr "Vulinstellingen tonen"
+
+#: src/studio/dock.rs
+msgid "Stagger"
+msgstr "Verspringing"
+
+#: src/studio/dock.rs
+msgid "Rows before the needle positions repeat"
+msgstr "Aantal rijen voordat de naaldposities zich herhalen"
+
+#: src/studio/dock.rs
+msgid "Randomness"
+msgstr "Variatie"
+
+#: src/studio/dock.rs
+msgid "Vary stitch lengths within each row"
+msgstr "Steeklengte binnen elke rij variëren"
+
+#: src/studio/dock.rs
+msgid "Feather"
+msgstr "Uitwaaieren"
+
+#: src/studio/dock.rs
+msgid "Vary how far the row ends reach inside or outside the shape"
+msgstr "Stel in hoe ver de uiteinden van de rijen binnen of buiten de vorm reiken"
+
+#: src/studio/dock.rs
+msgid "Edges"
+msgstr "Randen"
+
+#: src/studio/dock.rs
+msgid "Both"
+msgstr "Beide"
+
+#: src/studio/dock.rs
+msgid "Start and end follow the fill direction"
+msgstr "Begin en einde volgen de vulrichting"
+
+#: src/studio/dock.rs
+msgid "Inside"
+msgstr "Binnen"
+
+#: src/studio/dock.rs
+msgid "Outside"
+msgstr "Buiten"
+
+#: src/studio/dock.rs
+msgid "Increase Size or Repeat spacing to at least {size} in both directions."
+msgstr "Vergroot de grootte of herhaalafstand tot minstens {size} in beide richtingen."
 
 #: src/studio/dock.rs
 msgid "How big the motif is (its longer side)"
 msgstr "Hoe groot het motief is (de langste kant)"
 
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Layout"
+msgstr "Indeling"
+
 #: src/studio/dock.rs
-msgid "Tile"
-msgstr "Tegel"
+msgid "Repeat spacing"
+msgstr "Herhaalafstand"
 
 #: src/studio/dock.rs
 msgid "How far apart the copies are, across"
@@ -6074,16 +6813,8 @@ msgid "How far apart the rows of copies are"
 msgstr "Hoe ver de rijen kopieën uit elkaar staan"
 
 #: src/studio/dock.rs
-msgid "Fit"
-msgstr "Passend"
-
-#: src/studio/dock.rs
-msgid "Copies touching: the tile the motif's own size"
-msgstr "Kopieën raken elkaar: de tegel zo groot als het motief"
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Layout"
-msgstr "Indeling"
+msgid "Fit spacing to motif"
+msgstr "Afstand aanpassen aan het motief"
 
 #: src/studio/export_all.rs src/studio/file_dialog.rs
 msgid "Couldn't export {file}: {error}"
@@ -6207,7 +6938,7 @@ msgstr "Kan {font} niet downloaden"
 msgid "This lettering is set in {font}, which ZigZag couldn't download ({why}). It's shown, and would sew, in a stand-in font until {font} is here."
 msgstr "Deze belettering staat in {font}, dat ZigZag niet kon downloaden ({why}). Het wordt getoond, en zou worden geborduurd, in een vervangend lettertype tot {font} er is."
 
-#: src/studio/fonts.rs src/studio/sew.rs src/studio/update.rs
+#: src/studio/fonts.rs src/studio/sew.rs src/studio/trace_ui/models.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect/firmware.rs
 msgid "Try Again"
 msgstr "Probeer opnieuw"
 
@@ -6271,7 +7002,11 @@ msgstr "{n}% groter"
 msgid "Widen"
 msgstr "Verbreden"
 
-#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+#: src/studio/issue_spot.rs src/studio/patterns.rs src/studio/wlan.rs
+msgid "Remove"
+msgstr "Verwijder"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
 msgid "Connect"
 msgstr "Verbind"
 
@@ -6344,8 +7079,8 @@ msgid "Couldn't {operation}: {error}"
 msgstr "Kan {operation} niet uitvoeren: {error}"
 
 #: src/studio/layout.rs
-msgid "Offset by {distance} mm (the new shape is behind)."
-msgstr "Verschoven met {distance} mm (de nieuwe vorm ligt erachter)."
+msgid "Offset by {distance} (the new shape is behind)."
+msgstr "Verschoven met {distance} (de nieuwe vorm ligt erachter)."
 
 #: src/studio/layout.rs
 msgid "Couldn't offset: {error}"
@@ -6452,10 +7187,6 @@ msgid "Radius"
 msgstr "Straal"
 
 #: src/studio/layout.rs
-msgid "Round"
-msgstr "Rond"
-
-#: src/studio/layout.rs
 msgid "Inverted"
 msgstr "Omgekeerd"
 
@@ -6523,7 +7254,7 @@ msgstr "Roteer"
 msgid "Rotation angle"
 msgstr "Rotatiehoek"
 
-#: src/studio/layout.rs
+#: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "Pas toe"
 
@@ -6595,10 +7326,6 @@ msgstr "Vet"
 msgid "Italic"
 msgstr "Cursief"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Thread color"
-msgstr "Garenkleur"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "Hoogte"
@@ -6636,12 +7363,16 @@ msgid "How far apart letters may be and still be joined"
 msgstr "Hoe ver letters uit elkaar mogen staan om nog verbonden te worden"
 
 #: src/studio/lettering.rs
-msgid "By Letter"
-msgstr "Per letter"
+msgid "Convert"
+msgstr "Omzetten"
 
 #: src/studio/lettering.rs
-msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
-msgstr "Maakt van elke letter een eigen vorm, waarvan je de steekrichting instelt met de gele lijn erover. De tekst kun je daarna niet meer overtypen; Herstel brengt hem terug."
+msgid "Separate Letters"
+msgstr "Letters splitsen"
+
+#: src/studio/lettering.rs
+msgid "Convert text to separate shapes to adjust stitch directions. Use Undo or Type › Convert to Text to edit the words again. Changes to individual outlines won't carry over."
+msgstr "Zet tekst om in vormen om de steekrichting per letter aan te passen. Gebruik Herstel of Tekst › Zet om in tekst om de tekst weer te bewerken. Wijzigingen aan afzonderlijke contouren gaan verloren."
 
 #: src/studio/lettering.rs
 msgid "Kern"
@@ -6900,7 +7631,7 @@ msgstr "Deze kopie heeft wijzigingen die nog niet zijn geüpload: bewaar haar om
 msgid "This Computer"
 msgstr "Deze computer"
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/wlan.rs
 msgid "Cloud Designs"
 msgstr "Cloudontwerpen"
 
@@ -6916,7 +7647,7 @@ msgstr "Bewaar je ontwerpen in de cloud"
 msgid "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it."
 msgstr "Gratis met een zigzag.diy-account: {size} voor je ontwerpen, te openen op elke computer waarop je bent ingelogd."
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/settings.rs
 msgid "Sign In…"
 msgstr "Log in…"
 
@@ -7080,7 +7811,7 @@ msgstr "het gedeelde ontwerp"
 msgid "This build has no Bluetooth. Rebuild with --features gui,ble."
 msgstr "Deze build heeft geen Bluetooth. Bouw opnieuw met --features gui,ble."
 
-#: src/studio/machine.rs
+#: src/studio/machine.rs src/studio/wlan/connect/transfer.rs
 msgid "Not connected to the machine."
 msgstr "Niet verbonden met de machine."
 
@@ -7131,16 +7862,16 @@ msgid "Other"
 msgstr "Overig"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length} mm"
-msgstr "geen steek onder {length} mm"
+msgid "no stitch under {length}"
+msgstr "geen steek onder {length}"
 
 #: src/studio/machines.rs
 msgid "no locks"
 msgstr "geen afhechtingen"
 
 #: src/studio/machines.rs
-msgid "{count} × {length} mm locks"
-msgstr "{count} × {length} mm afhechtsteken"
+msgid "{count} × {length} locks"
+msgstr "{count} × {length} afhechtsteken"
 
 #: src/studio/machines.rs
 msgid "triangle locks"
@@ -7170,7 +7901,7 @@ msgstr "De machine waarvoor je ontwerpen maakt: de ramen, het bestand dat hij le
 msgid "Any machine"
 msgstr "Elke machine"
 
-#: src/studio/machines.rs src/studio/wlan.rs
+#: src/studio/machines.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine Settings…"
 msgstr "Machine-instellingen…"
 
@@ -7226,7 +7957,7 @@ msgstr "Draait niet"
 msgid "Running"
 msgstr "Draait"
 
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Connected"
 msgstr "Verbonden"
 
@@ -7250,7 +7981,7 @@ msgstr "De studio is gestart met --no-mcp. Start hem zonder die optie om agents 
 msgid "Agents can still work headless, on a document no one sees: zigzag-studio --mcp-stdio."
 msgstr "Agents kunnen nog steeds zonder venster werken, aan een document dat niemand ziet: zigzag-studio --mcp-stdio."
 
-#: src/studio/mcp_chip.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/wlan.rs
 msgid "Address"
 msgstr "Adres"
 
@@ -7460,7 +8191,7 @@ msgstr "Vereenvoudig"
 msgid "Fewer points"
 msgstr "Minder punten"
 
-#: src/studio/path_tools.rs
+#: src/studio/path_tools.rs src/studio/trace_ui/controls.rs
 msgid "Left for fewer points, right to keep closer to the original"
 msgstr "Links voor minder punten, rechts om dichter bij het origineel te blijven"
 
@@ -7529,6 +8260,106 @@ msgstr "Punten boven op elkaar, en punten midden op rechte lijnen"
 #: src/studio/path_tools.rs
 msgid "Couldn't clean up: {error}"
 msgstr "Kan niet opruimen: {error}"
+
+#: src/studio/patterns.rs
+msgid "My patterns"
+msgstr "Mijn patronen"
+
+#: src/studio/patterns.rs
+msgid "All"
+msgstr "Alle"
+
+#: src/studio/patterns.rs
+msgid "Pattern"
+msgstr "Patroon"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler drawing at least {size} across."
+msgstr "Kies een eenvoudigere tekening van minstens {size}."
+
+#: src/studio/patterns.rs src/studio/personalise.rs src/studio/settings.rs
+msgid "Choose…"
+msgstr "Kies…"
+
+#: src/studio/patterns.rs
+msgid "Edit Pattern"
+msgstr "Patroon bewerken"
+
+#: src/studio/patterns.rs
+msgid "Back to a plain fill"
+msgstr "Terug naar een gewone vulling"
+
+#: src/studio/patterns.rs
+msgid "Mode"
+msgstr "Modus"
+
+#: src/studio/patterns.rs
+msgid "Motif"
+msgstr "Motief"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler SVG with visible lines or shapes."
+msgstr "Kies een eenvoudiger SVG-bestand met zichtbare lijnen of vormen."
+
+#: src/studio/patterns.rs
+msgid "Click to add points. Drag to move them."
+msgstr "Klik om punten toe te voegen. Sleep ze om ze te verplaatsen."
+
+#: src/studio/patterns.rs
+msgid "Drag points to adjust the imported outlines."
+msgstr "Sleep de punten om de geïmporteerde contouren aan te passen."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit every use of this pattern in the design."
+msgstr "Sleep de punten om het patroon overal in het ontwerp te wijzigen."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit a copy. The original stays in the gallery."
+msgstr "Sleep de punten om een kopie te bewerken. Het origineel blijft in de galerij."
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit. The drawing on the canvas stays as it is."
+msgstr "Sleep de punten om te bewerken. De tekening op het doek blijft ongewijzigd."
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "Map"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG importeren…"
+
+#: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "Bewerken op canvas"
+
+#: src/studio/patterns.rs
+msgid "Opens a new tab. Save there to update the pattern in this design."
+msgstr "Opent een nieuw tabblad. Sla daar op om het patroon in dit ontwerp bij te werken."
+
+#: src/studio/patterns.rs
+msgid "Remove from gallery"
+msgstr "Uit galerij verwijderen"
+
+#: src/studio/patterns.rs
+msgid "Keep the stitches on each shape."
+msgstr "Behoud de steken op elke vorm."
+
+#: src/studio/patterns.rs
+msgid "Save and Apply"
+msgstr "Opslaan en toepassen"
+
+#: src/studio/patterns.rs
+msgid "Pattern saved. Select a shape and choose Pattern Fill."
+msgstr "Patroon opgeslagen. Selecteer een vorm en kies Patroonvulling."
+
+#: src/studio/patterns.rs
+msgid "The original pattern changed. Use Save As to keep this drawing."
+msgstr "Het oorspronkelijke patroon is gewijzigd. Kies Opslaan als om deze tekening te bewaren."
+
+#: src/studio/patterns.rs
+msgid "Pattern updated in {design}."
+msgstr "Patroon bijgewerkt in {design}."
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -7611,14 +8442,6 @@ msgstr "Werkblad voor elk"
 #: src/studio/personalise.rs
 msgid "A production worksheet (HTML) beside each file, with the name as its title"
 msgstr "Een werkblad (HTML) naast elk bestand, met de naam als titel"
-
-#: src/studio/personalise.rs
-msgid "Folder"
-msgstr "Map"
-
-#: src/studio/personalise.rs src/studio/settings.rs
-msgid "Choose…"
-msgstr "Kies…"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7810,6 +8633,134 @@ msgstr "Er wordt al een referentieafbeelding geïmporteerd. Wacht tot dit klaar 
 msgid "Reference image added and locked. Right-click it in Layers to unlock it or change its opacity."
 msgstr "Referentieafbeelding toegevoegd en vergrendeld. Klik er in Lagen met rechts op om deze te ontgrendelen of de dekking te wijzigen."
 
+#: src/studio/rehearse/live.rs
+msgid "Wi-Fi (experimental)"
+msgstr "Wifi (experimenteel)"
+
+#: src/studio/rehearse/live.rs src/studio/shortcuts.rs
+msgid "Search"
+msgstr "Zoeken"
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/transfer.rs
+msgid "Copy diagnostics"
+msgstr "Diagnosegegevens kopiëren"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect.rs
+msgid "Not connected"
+msgstr "Niet verbonden"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Sending…"
+msgstr "Versturen…"
+
+#: src/studio/rehearse/live.rs src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/setup.rs
+msgid "Connecting…"
+msgstr "Verbinden…"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Looking on this network"
+msgstr "Zoeken op dit netwerk"
+
+#: src/studio/rehearse/live.rs
+msgid "Transfer verified"
+msgstr "Overdracht gecontroleerd"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Not found on this network"
+msgstr "Niet gevonden op dit netwerk"
+
+#: src/studio/rehearse/live.rs
+msgid "Select"
+msgstr "Selecteren"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
+msgid "Firmware"
+msgstr "Firmware"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Hoop on the machine"
+msgstr "Raam op de machine"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Stitches sewn"
+msgstr "Geborduurde steken"
+
+#: src/studio/rehearse/live.rs
+msgid "The machine already has a design. Nothing was sent."
+msgstr "Er staat al een ontwerp op de machine. Er is niets verzonden."
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs
+msgid "The machine is not ready."
+msgstr "De machine is niet klaar."
+
+#: src/studio/rehearse/live.rs
+msgid "Send this experimental ZHS file to the machine? Check the design before sewing."
+msgstr "Dit experimentele ZHS-bestand naar de machine sturen? Controleer het ontwerp voor het borduren."
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect/setup.rs
+msgid "Back"
+msgstr "Terug"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs
+msgid "Choose a hoop for this machine."
+msgstr "Kies een borduurraam voor deze machine."
+
+#: src/studio/rehearse.rs
+msgid "Simulation only. Nothing is sent to your machine."
+msgstr "Dit is een simulatie. Er wordt niets naar je machine verzonden."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Trial run…"
+msgstr "Proefloop…"
+
+#: src/studio/rehearse.rs
+msgid "Simulation"
+msgstr "Simulatie"
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "There's nothing to sew yet."
+msgstr "Er is nog niets om te borduren."
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Too big for the hoop."
+msgstr "Te groot voor het raam."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "Een deel ervan valt buiten het raam: verplaats het naar binnen, of kies Gecentreerd."
+
+#: src/studio/rehearse.rs src/studio/remote.rs src/studio/sew.rs
+msgid "Disconnect"
+msgstr "Verbreek verbinding"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Connect to a Simulated Machine"
+msgstr "Verbind met een gesimuleerde machine"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Thread {k} of {total}"
+msgstr "Garen {k} van {total}"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "The needle goes around the outline without sewing, to check where it lands."
+msgstr "De naald gaat zonder te borduren langs de omtrek, om te controleren waar hij uitkomt."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Drag the bar to move the needle, then Resume."
+msgstr "Sleep de balk om de naald te verplaatsen en kies dan Hervat."
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Resume"
+msgstr "Hervat"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Sew Again"
+msgstr "Borduur opnieuw"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Start"
+
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
 msgstr "Uit zolang de AI-functies uit staan"
@@ -7817,10 +8768,6 @@ msgstr "Uit zolang de AI-functies uit staan"
 #: src/studio/remote.rs
 msgid "Sign in under Account to let agents in"
 msgstr "Log in onder Account om agents toe te laten"
-
-#: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
-msgid "Connecting…"
-msgstr "Verbinden…"
 
 #: src/studio/remote.rs
 msgid "Can't reach zigzag.diy ({error}). Trying again."
@@ -7837,10 +8784,6 @@ msgstr "Verbonden, wacht op een agent"
 #: src/studio/remote.rs src/studio/settings.rs
 msgid "Agents Elsewhere"
 msgstr "Agents op afstand"
-
-#: src/studio/remote.rs src/studio/sew.rs
-msgid "Disconnect"
-msgstr "Verbreek verbinding"
 
 #: src/studio/review.rs
 msgid "Annotate"
@@ -8016,6 +8959,34 @@ msgstr "Kopieer (maak een getransformeerde kopie)"
 msgid "Preview"
 msgstr "Voorvertoning"
 
+#: src/studio/rulers.rs
+msgid "Unlock guides in View to create a guide"
+msgstr "Ontgrendel hulplijnen in Weergave om een hulplijn te maken"
+
+#: src/studio/rulers.rs
+msgid "Drag onto the canvas to create a guide"
+msgstr "Sleep naar het canvas om een hulplijn te maken"
+
+#: src/studio/rulers.rs
+msgid "Drag to move · Shift-drag to rotate · Double-click for guide settings"
+msgstr "Sleep om te verplaatsen · Shift en sleep om te draaien · Dubbelklik voor instellingen"
+
+#: src/studio/rulers.rs
+msgid "Guide Settings"
+msgstr "Hulplijn instellen"
+
+#: src/studio/rulers.rs
+msgid "Origin X"
+msgstr "Oorsprong X"
+
+#: src/studio/rulers.rs
+msgid "Origin Y"
+msgstr "Oorsprong Y"
+
+#: src/studio/rulers.rs
+msgid "Delete Guide"
+msgstr "Hulplijn verwijderen"
+
 #: src/studio/satin_guides.rs
 msgid "No room for another line here. Drag across the satin to set a direction."
 msgstr "Hier is geen ruimte voor nog een lijn. Sleep dwars over het satijn om een richting in te stellen."
@@ -8096,7 +9067,7 @@ msgstr "Machinenaam"
 msgid "Rename {name}"
 msgstr "Wijzig naam van {name}"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "Gereed"
 
@@ -8165,6 +9136,10 @@ msgid "Settings"
 msgstr "Instellingen"
 
 #: src/studio/settings.rs
+msgid "Signed in as"
+msgstr "Ingelogd als"
+
+#: src/studio/settings.rs
 msgid "Your Machines"
 msgstr "Je machines"
 
@@ -8221,12 +9196,44 @@ msgid "By file"
 msgstr "Via bestand"
 
 #: src/studio/settings.rs
-msgid "Connection"
-msgstr "Verbinding"
-
-#: src/studio/settings.rs
 msgid "How a design gets to this machine. One ZigZag connects to has Send in the toolbar and the File menu; the rest take an exported file."
 msgstr "Hoe een ontwerp bij deze machine komt. Een machine waarmee ZigZag verbinding maakt heeft Stuur in de knoppenbalk en het menu Archief; de rest gebruikt een geëxporteerd bestand."
+
+#: src/studio/settings.rs
+msgid "Min stitch"
+msgstr "Min. steek"
+
+#: src/studio/settings.rs
+msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
+msgstr "Geen steek korter dan dit, voor machines die korte steken overslaan. Vulrijen die dichter bij elkaar liggen dan dit worden om de rij geborduurd en daarna de rijen ertussen, en andere korte steken worden samengevoegd met hun buren."
+
+#: src/studio/settings.rs
+msgid "The Skitch uses its own lock stitches."
+msgstr "De Skitch gebruikt eigen hechtsteken."
+
+#: src/studio/settings.rs
+msgid "On export, ZigZag adds short stitches to secure the thread at the start of each run and before each cut. Connected objects can share a run. Choose None to omit these stitches."
+msgstr "Bij het exporteren voegt ZigZag korte steken toe om de draad vast te zetten aan het begin van elke reeks steken en vóór elke knip. Verbonden objecten kunnen samen één reeks vormen. Kies ‘Geen’ om de hechtsteken weg te laten."
+
+#: src/studio/settings.rs
+msgid "Tie-ins & tie-offs"
+msgstr "Aan- en afhechten"
+
+#: src/studio/settings.rs
+msgid "How long each lock stitch is (never shorter than the shortest stitch)"
+msgstr "Hoe lang elke afhechtsteek is (nooit korter dan de kortste steek)"
+
+#: src/studio/settings.rs
+msgid "Lock stitch length"
+msgstr "Lengte afhechtsteek"
+
+#: src/studio/settings.rs
+msgid "How many lock stitches: twos back and forth, threes round a triangle"
+msgstr "Hoeveel afhechtsteken: per twee heen en weer, per drie rond een driehoek"
+
+#: src/studio/settings.rs
+msgid "Lock stitches"
+msgstr "Afhechtsteken"
 
 #: src/studio/settings.rs
 msgid "Hoops"
@@ -8263,38 +9270,6 @@ msgstr "Hoogte nieuw raam"
 #: src/studio/settings.rs
 msgid "Add Hoop"
 msgstr "Voeg raam toe"
-
-#: src/studio/settings.rs
-msgid "Min stitch"
-msgstr "Min. steek"
-
-#: src/studio/settings.rs
-msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
-msgstr "Geen steek korter dan dit, voor machines die korte steken overslaan. Vulrijen die dichter bij elkaar liggen dan dit worden om de rij geborduurd en daarna de rijen ertussen, en andere korte steken worden samengevoegd met hun buren."
-
-#: src/studio/settings.rs
-msgid "Locks"
-msgstr "Afhechten"
-
-#: src/studio/settings.rs
-msgid "The small stitches that hold the thread where sewing starts and before each cut, in the files you export. (The Skitch has locks of its own.)"
-msgstr "De kleine steken die de draad vastzetten waar het borduren begint en voor elke keer afknippen, in de bestanden die je exporteert. (De Skitch heeft eigen afhechtsteken.)"
-
-#: src/studio/settings.rs
-msgid "How long each lock stitch is (never shorter than the shortest stitch)"
-msgstr "Hoe lang elke afhechtsteek is (nooit korter dan de kortste steek)"
-
-#: src/studio/settings.rs
-msgid "Lock stitch length"
-msgstr "Lengte afhechtsteek"
-
-#: src/studio/settings.rs
-msgid "How many lock stitches: twos back and forth, threes round a triangle"
-msgstr "Hoeveel afhechtsteken: per twee heen en weer, per drie rond een driehoek"
-
-#: src/studio/settings.rs
-msgid "Lock stitches"
-msgstr "Afhechtsteken"
 
 #: src/studio/settings.rs src/studio/wlan.rs
 msgid "Connections"
@@ -8526,7 +9501,7 @@ msgstr "Bewaar de prompt bij wat de agent maakt"
 msgid "Saved in the design with each object the agent adds, so it can look back at what was asked for. Shared files carry them too."
 msgstr "Bewaard in het ontwerp bij elk object dat de agent toevoegt, zodat hij kan terugkijken wat er gevraagd werd. Gedeelde bestanden bevatten ze ook."
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/wlan/connect/transfer.rs
 msgid "History"
 msgstr "Geschiedenis"
 
@@ -8574,7 +9549,7 @@ msgstr "Voor Claude Code, Claude Desktop, Codex en andere agents op deze compute
 msgid "Port"
 msgstr "Poort"
 
-#: src/studio/settings.rs src/studio/share.rs
+#: src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Status"
 msgstr "Status"
 
@@ -8648,20 +9623,16 @@ msgid "Not paired"
 msgstr "Niet gekoppeld"
 
 #: src/studio/sew.rs
-msgid "Not connected"
-msgstr "Niet verbonden"
+msgid "Skitch Menu"
+msgstr "Skitch-menu"
+
+#: src/studio/sew.rs src/studio/share.rs
+msgid "More"
+msgstr "Meer"
 
 #: src/studio/sew.rs
 msgid "Minimize: it carries on, and the status bar shows how it's doing"
 msgstr "Minimaliseer: het gaat door, en de statusbalk toont de voortgang"
-
-#: src/studio/sew.rs
-msgid "Skitch Menu"
-msgstr "Skitch-menu"
-
-#: src/studio/sew.rs
-msgid "Connect to a Simulated Machine"
-msgstr "Verbind met een gesimuleerde machine"
 
 #: src/studio/sew.rs
 msgid "Try it without a Skitch: the simulated one does each step on the machine by itself"
@@ -8710,6 +9681,18 @@ msgstr "{done} / {total} steken"
 #: src/studio/sew.rs
 msgid "{time} left"
 msgstr "Nog {time}"
+
+#: src/studio/sew.rs
+msgid "Threaded with {thread}"
+msgstr "Ingeregen met {thread}"
+
+#: src/studio/sew.rs
+msgid "Threaded with the first color"
+msgstr "Ingeregen met de eerste kleur"
+
+#: src/studio/sew.rs src/studio/wlan/connect/setup.rs
+msgid "Use ZigZag Connect"
+msgstr "ZigZag Connect gebruiken"
 
 #: src/studio/sew.rs
 msgid "Pair the Skitch with this computer"
@@ -8779,25 +9762,9 @@ msgstr "Verbind met je Skitch"
 msgid "Turn the machine on."
 msgstr "Zet de machine aan."
 
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "Er is nog niets om te borduren."
-
-#: src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "Too big for this machine: it sews up to {size}."
 msgstr "Te groot voor deze machine: die borduurt tot {size}."
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "Te groot voor het raam."
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "Een deel ervan valt buiten het raam: verplaats het naar binnen, of kies Gecentreerd."
-
-#: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
-msgid "Sending…"
-msgstr "Versturen…"
 
 #: src/studio/sew.rs
 msgid "Send the design"
@@ -8828,16 +9795,8 @@ msgid "Send Design"
 msgstr "Stuur ontwerp"
 
 #: src/studio/sew.rs
-msgid "Thread {k} of {total}"
-msgstr "Garen {k} van {total}"
-
-#: src/studio/sew.rs
 msgid "Do a trial run"
 msgstr "Doe een proefloop"
-
-#: src/studio/sew.rs
-msgid "The needle goes around the outline without sewing, to check where it lands."
-msgstr "De naald gaat zonder te borduren langs de omtrek, om te controleren waar hij uitkomt."
 
 #: src/studio/sew.rs
 msgid "Press Accept on the machine"
@@ -8846,10 +9805,6 @@ msgstr "Druk op Accepteer op de machine"
 #: src/studio/sew.rs
 msgid "To start the trial run."
 msgstr "Om de proefloop te starten."
-
-#: src/studio/sew.rs
-msgid "Trial run…"
-msgstr "Proefloop…"
 
 #: src/studio/sew.rs
 msgid "Check the needle clears the frame's magnets, seams and the brim."
@@ -8888,10 +9843,6 @@ msgid "Thread this one, needle too."
 msgstr "Rijg dit garen in, ook de naald."
 
 #: src/studio/sew.rs
-msgid "Next: {thread}"
-msgstr "Volgende: {thread}"
-
-#: src/studio/sew.rs
 msgid "Clear the problem on the machine."
 msgstr "Verhelp het probleem op de machine."
 
@@ -8904,26 +9855,14 @@ msgid "Press Accept on the machine."
 msgstr "Druk op Accepteer op de machine."
 
 #: src/studio/sew.rs
-msgid "Drag the bar to move the needle, then Resume."
-msgstr "Sleep de balk om de naald te verplaatsen en kies dan Hervat."
-
-#: src/studio/sew.rs
 msgid "Moved back {n} stitch ({why})."
 msgid_plural "Moved back {n} stitches ({why})."
 msgstr[0] "{n} steek teruggegaan ({why})."
 msgstr[1] "{n} steken teruggegaan ({why})."
 
 #: src/studio/sew.rs
-msgid "Resume"
-msgstr "Hervat"
-
-#: src/studio/sew.rs
-msgid "Sew Again"
-msgstr "Borduur opnieuw"
-
-#: src/studio/sew.rs
-msgid "Start"
-msgstr "Start"
+msgid "Next: {thread}"
+msgstr "Volgende: {thread}"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -8932,6 +9871,10 @@ msgstr "Maakt de machine gereed: druk er daarna op Start"
 #: src/studio/sew.rs
 msgid "Pause with the Start/Stop button on the Skitch: it can't be paused over Bluetooth."
 msgstr "Pauzeer met de start/stop-knop op de Skitch: via Bluetooth kan hij niet worden gepauzeerd."
+
+#: src/studio/sew.rs
+msgid "End Job"
+msgstr "Beëindig taak"
 
 #: src/studio/sew.rs
 msgid "End the job: the design comes off the machine"
@@ -8948,10 +9891,6 @@ msgstr "Deze taak beëindigen?"
 #: src/studio/sew.rs
 msgid "The design comes off the machine. Send it again to start over."
 msgstr "Het ontwerp gaat van de machine af. Stuur het opnieuw om opnieuw te beginnen."
-
-#: src/studio/sew.rs
-msgid "End Job"
-msgstr "Beëindig taak"
 
 #: src/studio/sew.rs
 msgid "Trial Run"
@@ -9002,24 +9941,12 @@ msgid "Threads to have ready"
 msgstr "Garens om klaar te leggen"
 
 #: src/studio/sew.rs
-msgid "Threaded with {thread}"
-msgstr "Ingeregen met {thread}"
-
-#: src/studio/sew.rs
-msgid "Threaded with the first color"
-msgstr "Ingeregen met de eerste kleur"
-
-#: src/studio/sew.rs
 msgid "Bobbin wound and in"
 msgstr "Spoel opgewonden en geplaatst"
 
 #: src/studio/sew.rs
 msgid "Fabric hooped smooth and tight"
 msgstr "Stof glad en strak in het raam"
-
-#: src/studio/sew.rs
-msgid "Hoop on the machine"
-msgstr "Raam op de machine"
 
 #: src/studio/sew.rs
 msgid "Needle up"
@@ -9030,28 +9957,20 @@ msgid "Before you sew"
 msgstr "Voordat je borduurt"
 
 #: src/studio/sew.rs
-msgid "Machine details"
-msgstr "Machinegegevens"
-
-#: src/studio/sew.rs
 msgid "Serial"
 msgstr "Serienummer"
-
-#: src/studio/sew.rs
-msgid "Firmware"
-msgstr "Firmware"
 
 #: src/studio/sew.rs
 msgid "Sewing area"
 msgstr "Borduurgebied"
 
 #: src/studio/sew.rs
-msgid "Stitches sewn"
-msgstr "Geborduurde steken"
-
-#: src/studio/sew.rs
 msgid "Since service"
 msgstr "Sinds onderhoud"
+
+#: src/studio/sew.rs
+msgid "Machine details"
+msgstr "Machinegegevens"
 
 #: src/studio/sew.rs
 msgid "Change thread: {thread}"
@@ -9149,7 +10068,7 @@ msgstr "Behoud"
 msgid "The design's page"
 msgstr "De pagina van het ontwerp"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/wlan.rs
 msgid "Saving…"
 msgstr "Bewaren…"
 
@@ -9169,7 +10088,7 @@ msgstr "Zet het op zigzag.diy zoals hierboven ingesteld, en kopieer het adres"
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "Gedeeld door {by}. Log in als die persoon via Instellingen › Account om het te wijzigen."
 
-#: src/studio/share.rs src/studio/teach.rs
+#: src/studio/share.rs src/studio/teach.rs src/studio/wlan/connect/firmware.rs
 msgid "Update"
 msgstr "Werk bij"
 
@@ -9262,10 +10181,6 @@ msgid "Share"
 msgstr "Deel"
 
 #: src/studio/share.rs
-msgid "More"
-msgstr "Meer"
-
-#: src/studio/share.rs
 msgid "Anyone"
 msgstr "Iedereen"
 
@@ -9342,10 +10257,6 @@ msgid "Menu Commands"
 msgstr "Menuopdrachten"
 
 #: src/studio/shortcuts.rs
-msgid "Search"
-msgstr "Zoeken"
-
-#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "De naam van een opdracht, of de toetsen"
 
@@ -9405,7 +10316,7 @@ msgstr "Te behouden garens"
 msgid "all {total}"
 msgstr "alle {total}"
 
-#: src/studio/simplify.rs
+#: src/studio/simplify.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Details"
 msgstr "Details"
 
@@ -9678,6 +10589,14 @@ msgid "Leave this object's stitches (Esc)"
 msgstr "Verlaat de steken van dit object (Esc)"
 
 #: src/studio/stitch_edit.rs
+msgid "Leave needle points and edit the satin joins"
+msgstr "Verlaat de naaldpunten en bewerk de satijnverbindingen"
+
+#: src/studio/stitch_edit.rs
+msgid "Manual stitch edits are active. Undo them or use Discard Edits to return to automatic satin."
+msgstr "Er zijn handmatig steken bewerkt. Maak de wijzigingen ongedaan of kies ‘Verwerp wijzigingen’ om terug te keren naar automatische satijnsteken."
+
+#: src/studio/stitch_edit.rs
 msgid "+ add · − remove · right-click for more"
 msgstr "+ toevoegen · − weghalen · rechtsklik voor meer"
 
@@ -9743,14 +10662,10 @@ msgid "Sent with it: about this computer"
 msgstr "Gaat mee: over deze computer"
 
 #: src/studio/swatches.rs
-msgid "Stitch length"
-msgstr "Steeklengte"
-
-#: src/studio/swatches.rs
 msgid "Pull compensation"
 msgstr "Trekcompensatie"
 
-#: src/studio/swatches.rs
+#: src/studio/swatches.rs src/studio/trace_ui/controls.rs
 msgid "Satin width"
 msgstr "Satijnbreedte"
 
@@ -10491,9 +11406,201 @@ msgid_plural "Matched {n} objects to {name}."
 msgstr[0] "{n} object aangepast aan {name}."
 msgstr[1] "{n} objecten aangepast aan {name}."
 
-#: src/studio/trace_ui.rs
+#: src/studio/trace_ui/controls.rs
+msgid "Photo"
+msgstr "Foto"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Line Drawing"
+msgstr "Lijntekening"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Sew thin lines as lines"
+msgstr "Borduur dunne lijnen als lijnen"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Order for sewing"
+msgstr "Ordenen om te borduren"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
+msgstr "Eerst de vlakken, dan de omtrekken, dan de rand; elk garen in één keer en de stukken ervan één object: minder garenwissels en keren afknippen. Uit: elk overgetrokken stuk een eigen object, in de getrokken volgorde: het meeste detail, met meer wissels en afknippen."
+
+#: src/studio/trace_ui/controls.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "Eén garen in rijen over de foto: breed waar die donker is, een enkele lijn waar die licht is. Wijzig de grootte of deze instellingen in het paneel Steek, en hij wordt opnieuw geborduurd."
+
+#: src/studio/trace_ui/controls.rs
+msgid "No separate background found. The whole picture is kept."
+msgstr "Geen aparte achtergrond gevonden. De hele afbeelding blijft behouden."
+
+#: src/studio/trace_ui/controls.rs
+msgid "Mask"
+msgstr "Masker"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Clean up"
+msgstr "Opschonen"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Strength"
+msgstr "Sterkte"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Fill gaps"
+msgstr "Gaten vullen"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Keep detached parts"
+msgstr "Losse delen houden"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest"
+msgstr "Kleinste"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest part"
+msgstr "Kleinste deel"
+
+#: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+msgid "Threshold"
+msgstr "Drempel"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Colors"
+msgstr "Kleuren"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Ignore specks"
+msgstr "Negeer spikkels"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "Tot"
+
+#: src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Hue"
+msgstr "Tint"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Saturation"
+msgstr "Verzadiging"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Brightness"
+msgstr "Helderheid"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Edit image"
+msgstr "Afbeelding bewerken"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Method"
+msgstr "Methode"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Advanced"
+msgstr "Geavanceerd"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur"
+msgstr "Vervaging"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the picture is blurred first: less finds finer lines. (Pixels in a picture 600 pixels across.)"
+msgstr "Hoeveel de afbeelding eerst vervaagd wordt: minder vindt fijnere lijnen. (Pixels in een afbeelding van 600 pixels breed.)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur ratio"
+msgstr "Vervagingsverhouding"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How many times as much the second blur is: more makes wider lines."
+msgstr "Hoeveel keer zo sterk de tweede vervaging is: meer geeft bredere lijnen."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much darker an edge's side must be to be drawn: less draws fainter edges."
+msgstr "Hoeveel donkerder de kant van een rand moet zijn om getekend te worden: minder tekent vagere randen."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How dark a part must come out to be drawn: less fills in more."
+msgstr "Hoe donker een deel moet uitkomen om getekend te worden: minder vult meer in."
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong an edge must be to start a line: less draws fainter edges."
+msgstr "Hoe sterk een rand moet zijn om een lijn te beginnen: minder tekent vagere randen."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sharpness"
+msgstr "Scherpte"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the edges are sharpened: more makes bolder lines."
+msgstr "Hoeveel de randen verscherpt worden: meer geeft krachtigere lijnen."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Weak edges"
+msgstr "Zwakke randen"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong, as a share of Threshold, an edge must be to carry on a line: less joins up more."
+msgstr "Hoe sterk een rand moet zijn, als deel van de Drempel, om een lijn voort te zetten: minder verbindt meer."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sketch - (DoG)"
+msgstr "Schets - (DoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Ink - (XDoG)"
+msgstr "Inkt - (XDoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Outlines - (Canny)"
+msgstr "Omtrekken - (Canny)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Soft lines along light and dark, like a pencil sketch."
+msgstr "Zachte lijnen langs licht en donker, zoals een potloodschets."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Bold lines, with the darkest parts filled in, like an ink drawing."
+msgstr "Krachtige lijnen, met de donkerste delen ingevuld, zoals een inkttekening."
+
+#: src/studio/trace_ui/lines.rs
+msgid "One clean line along each edge, with few specks. Suits a running stitch."
+msgstr "Eén strakke lijn langs elke rand, met weinig spikkels. Past bij een rechte steek."
+
+#: src/studio/trace_ui/lines.rs
+msgid "Back to what Detail sets"
+msgstr "Terug naar wat Detail instelt"
+
+#: src/studio/trace_ui/models.rs
+msgid "Couldn't remove the background: {error}"
+msgstr "Kan de achtergrond niet verwijderen: {error}"
+
+#: src/studio/trace_ui/models.rs src/studio/update.rs
+msgid "Download"
+msgstr "Download"
+
+#: src/studio/trace_ui/models.rs
+msgid "Tiny and fast; rougher edges."
+msgstr "Klein en snel; ruwere randen."
+
+#: src/studio/trace_ui/models.rs
+msgid "The full U²-Net: smoother edges than U²-Netp."
+msgstr "Het volledige U²-Net: gladdere randen dan U²-Netp."
+
+#: src/studio/trace_ui/models.rs
+msgid "Sharper edges than U²-Net; slower."
+msgstr "Scherpere randen dan U²-Net; trager."
+
+#: src/studio/trace_ui/models.rs
+msgid "The sharpest edges and fine detail; the slowest."
+msgstr "De scherpste randen en fijne details; het traagst."
+
+#: src/studio/trace_ui.rs src/studio/trace_ui/saved.rs
+msgid "Couldn't open the trace: {error}"
+msgstr "Kan de overtrekking niet openen: {error}"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"
@@ -10524,8 +11631,20 @@ msgid "Traced"
 msgstr "Overgetrokken"
 
 #: src/studio/trace_ui.rs
+msgid "Edited"
+msgstr "Bewerkt"
+
+#: src/studio/trace_ui.rs
+msgid "Removing the background…"
+msgstr "Achtergrond verwijderen…"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing…"
 msgstr "Overtrekken…"
+
+#: src/studio/trace_ui.rs
+msgid "Drag the box or its handles, then choose Done."
+msgstr "Sleep het kader of de grepen en kies Gereed."
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -10544,46 +11663,6 @@ msgid "+{n}"
 msgstr "+{n}"
 
 #: src/studio/trace_ui.rs
-msgid "Photo"
-msgstr "Foto"
-
-#: src/studio/trace_ui.rs
-msgid "Colors"
-msgstr "Kleuren"
-
-#: src/studio/trace_ui.rs
-msgid "Ignore specks"
-msgstr "Negeer spikkels"
-
-#: src/studio/trace_ui.rs
-msgid "Remove white background"
-msgstr "Verwijder witte achtergrond"
-
-#: src/studio/trace_ui.rs
-msgid "Sew thin lines as lines"
-msgstr "Borduur dunne lijnen als lijnen"
-
-#: src/studio/trace_ui.rs
-msgid "Order for sewing"
-msgstr "Ordenen om te borduren"
-
-#: src/studio/trace_ui.rs
-msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
-msgstr "Eerst de vlakken, dan de omtrekken, dan de rand; elk garen in één keer en de stukken ervan één object: minder garenwissels en keren afknippen. Uit: elk overgetrokken stuk een eigen object, in de getrokken volgorde: het meeste detail, met meer wissels en afknippen."
-
-#: src/studio/trace_ui.rs
-msgid "Up to"
-msgstr "Tot"
-
-#: src/studio/trace_ui.rs
-msgid "mm wide"
-msgstr "mm breed"
-
-#: src/studio/trace_ui.rs
-msgid "Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."
-msgstr "Vlakke logo's laten zich het best overtrekken: een paar effen kleuren, scherpe randen. Foto's worden geposteriseerd."
-
-#: src/studio/trace_ui.rs
 msgid "Place"
 msgstr "Plaats"
 
@@ -10598,10 +11677,6 @@ msgstr "{file} ({stitches})"
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
 msgstr "{what} overgetrokken. Bewaar om het als SVG te behouden."
-
-#: src/studio/trace_ui.rs
-msgid "Couldn't open the trace: {error}"
-msgstr "Kan de overtrekking niet openen: {error}"
 
 #: src/studio/trace_ui.rs
 msgid "Placed traced {what}."
@@ -10643,7 +11718,7 @@ msgstr "De update kwam niet door zijn eigen controle op deze Mac, dus hij is nie
 msgid "This release needs macOS {need} or later, and this Mac has {have}, so it wasn't installed. Nothing was changed."
 msgstr "Deze versie heeft macOS {need} of nieuwer nodig, en deze Mac heeft {have}, dus ze is niet geïnstalleerd. Er is niets gewijzigd."
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "De handtekening van de update is ongeldig, dus hij is niet geïnstalleerd ({error})."
 
@@ -10759,7 +11834,7 @@ msgstr "ZigZag draait hier niet als app, dus het kan zichzelf niet vervangen."
 msgid "{got} of {total} MB"
 msgstr "{got} van {total} MB"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update to {version}"
 msgstr "Update naar {version}"
 
@@ -10779,7 +11854,7 @@ msgstr "Downloaden {percent}%"
 msgid "Downloading the update. ZigZag stays as it is until you relaunch."
 msgstr "De update wordt gedownload. ZigZag blijft zoals het is tot je herstart."
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "Controleren…"
 
@@ -10803,7 +11878,7 @@ msgstr "Stop om de update af te ronden"
 msgid "The update is in place: quit ZigZag and open it again"
 msgstr "De update staat op zijn plaats: stop ZigZag en open het opnieuw"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update Failed"
 msgstr "Update mislukt"
 
@@ -10839,7 +11914,7 @@ msgstr "Terug naar {version}"
 msgid "Skip This Version"
 msgstr "Sla deze versie over"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Updated to {version}"
 msgstr "Bijgewerkt naar {version}"
 
@@ -10920,10 +11995,6 @@ msgid "Downloads it, checks it's signed by ZigZag's developer, puts it in place 
 msgstr "Downloadt het, controleert of het door de ontwikkelaar van ZigZag is ondertekend, zet het in de plaats van deze versie en opent het. Je geopende documenten komen terug."
 
 #: src/studio/update.rs
-msgid "Download"
-msgstr "Download"
-
-#: src/studio/update.rs
 msgid "Later"
 msgstr "Later"
 
@@ -10959,21 +12030,21 @@ msgstr "ZigZag kon zichzelf niet opnieuw openen. Stop het en open het opnieuw om
 msgid "ZigZag {version} wasn't installed"
 msgstr "ZigZag {version} is niet geïnstalleerd"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Couldn't look for updates"
 msgstr "Kan niet naar updates zoeken"
 
 #: src/studio/widgets.rs
-msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)"
-msgstr "Tatamivulling: rijen steken die een vlak bedekken. Het best voor vormen breder dan ~7 mm. (F)"
+msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~{width}. (F)"
+msgstr "Tatamivulling: rijen steken die een vlak bedekken. Het best voor vormen breder dan ~{width}. (F)"
 
 #: src/studio/widgets.rs
 msgid "Satin column across the shape (narrow shapes, letters, rings), or a satin border along its outline. (S)"
 msgstr "Satijnkolom dwars over de vorm (smalle vormen, letters, ringen), of een satijnen rand langs de omtrek. (S)"
 
 #: src/studio/widgets.rs
-msgid "Satin column: smooth, shiny zigzag 1–7 mm wide. Great for lettering and borders. (S)"
-msgstr "Satijnkolom: gladde, glanzende zigzag van 1–7 mm breed. Ideaal voor belettering en randen. (S)"
+msgid "Satin column: smooth, shiny zigzag {width} wide. Great for lettering and borders. (S)"
+msgstr "Satijnkolom: gladde, glanzende zigzag van {width} breed. Ideaal voor belettering en randen. (S)"
 
 #: src/studio/widgets.rs
 msgid "Running stitch along the outline: a thin line. (R)"
@@ -11016,10 +12087,6 @@ msgid "Meander: one wandering line through the shape, quilting style. Light and 
 msgstr "Meander: één slingerende lijn door de vorm, in quiltstijl. Licht en zacht; goed op dunne stof en voor grote vlakken."
 
 #: src/studio/widgets.rs
-msgid "Ripple: open running-stitch rows following the outline, like ripples on water, or one spiral from the center."
-msgstr "Golf: open rijen rechte steek die de omtrek volgen, als rimpelingen op water, of één spiraal vanuit het midden."
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch: a grid of X's, like hand cross-stitch. Flat and blocky."
 msgstr "Kruissteek: een raster van X'en, zoals kruissteek met de hand. Vlak en blokkerig."
 
@@ -11028,8 +12095,8 @@ msgid "Tartan: woven stripes in several threads. Set the stripes below; each thr
 msgstr "Tartan: geweven strepen in meerdere garens. Stel de strepen hieronder in; elk garen borduurt als een eigen kleur."
 
 #: src/studio/widgets.rs
-msgid "Motif fill: your own small drawing repeated over the shape in rows of running stitch. Draw a line, select it with the shape, and choose Use as Motif."
-msgstr "Motiefvulling: je eigen kleine tekening herhaald over de vorm in rijen rechte steek. Teken een lijn, selecteer die samen met de vorm en kies Gebruik als motief."
+msgid "Texture marks a solid fill. Motif repeats the drawing in running stitches."
+msgstr "Textuur drukt de tekening in een effen vulling. Motief herhaalt de tekening met rijgsteken."
 
 #: src/studio/widgets.rs
 msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
@@ -11044,12 +12111,12 @@ msgid "Multiple"
 msgstr "Meerdere"
 
 #: src/studio/widgets.rs
-msgid "Rows of stitches covering an area wider than ~7 mm."
-msgstr "Rijen steken die een vlak breder dan ~7 mm bedekken."
+msgid "Rows of stitches covering an area wider than ~{width}."
+msgstr "Rijen steken die een vlak breder dan ~{width} bedekken."
 
 #: src/studio/widgets.rs
-msgid "Glossy columns 1–7 mm wide: borders, letters, rings."
-msgstr "Glanzende kolommen van 1–7 mm breed: randen, letters, ringen."
+msgid "Glossy columns {width} wide: borders, letters, rings."
+msgstr "Glanzende kolommen van {width} breed: randen, letters, ringen."
 
 #: src/studio/widgets.rs
 msgid "A line of stitches for details; triple run is bolder."
@@ -11080,20 +12147,12 @@ msgid "One wandering line, quilting style: light and soft."
 msgstr "Eén slingerende lijn, in quiltstijl: licht en zacht."
 
 #: src/studio/widgets.rs
-msgid "Open rows following the outline, or one spiral."
-msgstr "Open rijen die de omtrek volgen, of één spiraal."
-
-#: src/studio/widgets.rs
 msgid "A grid of X's, like hand cross-stitch."
 msgstr "Een raster van X'en, zoals kruissteek met de hand."
 
 #: src/studio/widgets.rs
 msgid "Woven stripes in several threads."
 msgstr "Geweven strepen in meerdere garens."
-
-#: src/studio/widgets.rs
-msgid "Your own motif repeated in rows of running stitch."
-msgstr "Je eigen motief herhaald in rijen rechte steek."
 
 #: src/studio/widgets.rs
 msgid "A picture sewn by its light and dark."
@@ -11107,9 +12166,313 @@ msgstr "Niet geborduurd."
 msgid "Saturation and brightness"
 msgstr "Verzadiging en helderheid"
 
-#: src/studio/widgets.rs
-msgid "Hue"
-msgstr "Tint"
+#: src/studio/wlan/connect/files.rs src/studio/wlan/queue.rs
+msgid "The file list changed. Refresh and try again."
+msgstr "De bestandslijst is gewijzigd. Vernieuw de lijst en probeer het opnieuw."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files"
+msgstr "Bestanden"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Manage files…"
+msgstr "Bestanden beheren…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files on stick"
+msgstr "Bestanden op de stick"
+
+#: src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Offline"
+msgstr "Offline"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Unverified files cannot be deleted."
+msgstr "Niet-geverifieerde bestanden kunnen niet worden verwijderd."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Only the first 200 files are listed."
+msgstr "Alleen de eerste 200 bestanden worden getoond."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete…"
+msgstr "Verwijderen…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All…"
+msgstr "Alles verwijderen…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete from stick?"
+msgstr "Van de stick verwijderen?"
+
+#: src/studio/wlan/connect/files.rs
+msgid "All {count} listed files will be deleted."
+msgstr "Alle {count} bestanden in de lijst worden verwijderd."
+
+#: src/studio/wlan/connect/files.rs
+msgid "This cannot be undone. Keep the machine idle until deletion finishes."
+msgstr "Dit kan niet ongedaan worden gemaakt. Laat de machine stilstaan tot het verwijderen is voltooid."
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All"
+msgstr "Alles verwijderen"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Updating…"
+msgstr "Bijwerken…"
+
+#: src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Waiting for the stick to confirm…"
+msgstr "Wachten op bevestiging van de stick…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Restarting…"
+msgstr "Opnieuw opstarten…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Up to date"
+msgstr "Bijgewerkt"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick restarted with its previous firmware."
+msgstr "De stick is opnieuw opgestart met de vorige firmware."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick did not confirm the update in time."
+msgstr "De stick heeft de update niet op tijd bevestigd."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick couldn't install the update. Check Wi-Fi and try again when the machine is idle."
+msgstr "De stick kon de update niet installeren. Controleer de wifi en probeer het opnieuw als de machine stilstaat."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "On slow Wi-Fi this can take a few minutes. If the stick was unplugged, plug it back in and the update continues."
+msgstr "Bij trage wifi kan dit een paar minuten duren. Is de stick losgekoppeld, sluit hem dan weer aan en de update gaat verder."
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick will restart and briefly disconnect from USB. Keep it plugged in."
+msgstr "De stick start opnieuw op en verbreekt kort de USB-verbinding. Laat de stick aangesloten."
+
+#: src/studio/wlan/connect/list.rs
+msgid "Time"
+msgstr "Tijd"
+
+#: src/studio/wlan/connect/list.rs
+msgid "No files on the stick."
+msgstr "Geen bestanden op de stick."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag account"
+msgstr "ZigZag-account"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Add ZigZag Connect"
+msgstr "ZigZag Connect toevoegen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect USB stick with a poppy on its screen"
+msgstr "ZigZag Connect USB-stick met een klaproos op het scherm"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send designs over Wi-Fi"
+msgstr "Ontwerpen via wifi verzenden"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect is a Wi-Fi USB stick that stays plugged into your embroidery machine. Designs you send from ZigZag appear in the machine’s USB menu."
+msgstr "ZigZag Connect is een USB-stick met wifi die in je borduurmachine blijft zitten. Ontwerpen die je vanuit ZigZag verzendt, verschijnen in het USB-menu van de machine."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Learn more about ZigZag Connect"
+msgstr "Meer over ZigZag Connect"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up ZigZag Connect"
+msgstr "ZigZag Connect instellen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up Wi-Fi"
+msgstr "Wifi instellen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on the stick with your phone and choose your 2.4 GHz Wi-Fi network."
+msgstr "Scan de QR-code op de stick met je telefoon en kies je 2,4GHz-wifinetwerk."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Hide setup help"
+msgstr "Hulp verbergen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Setup help"
+msgstr "Hulp bij instellen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Plug in the stick and join ZigZag-Setup on your phone. If setup doesn’t open, visit 192.168.4.1 on your phone."
+msgstr "Sluit de stick aan en verbind je telefoon met ZigZag-Setup. Opent de installatie niet? Ga dan op je telefoon naar 192.168.4.1."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Already see “Add to ZigZag” on the stick? Continue to the next step."
+msgstr "Zie je ‘Add to ZigZag’ al op de stick? Ga door naar de volgende stap."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to sign in"
+msgstr "Verder naar aanmelden"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to pairing"
+msgstr "Verder naar koppelen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify your email"
+msgstr "Verifieer je e-mailadres"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the sign-in code sent to {email}."
+msgstr "Vul de aanmeldcode in die naar {email} is gestuurd."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "You’ll use the code on your stick in the next step."
+msgstr "Bij de volgende stap gebruik je de code op de stick."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in or create an account"
+msgstr "Aanmelden of een account maken"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "We’ll email you a sign-in code."
+msgstr "We mailen je een aanmeldcode."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Email address"
+msgstr "E-mailadres"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Valid email format"
+msgstr "Geldig e-mailformaat"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify email"
+msgstr "E-mail verifiëren"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send sign-in code"
+msgstr "Aanmeldcode sturen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the pairing code"
+msgstr "Voer de koppelcode in"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Use the code shown on your stick under “Add to ZigZag”."
+msgstr "Gebruik de code onder ‘Add to ZigZag’ op de stick."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair device"
+msgstr "Apparaat koppelen"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in"
+msgstr "Aanmelden"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on your stick."
+msgstr "Scan de QR-code op je stick."
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Example pairing code on the stick"
+msgstr "Voorbeeld van een koppelcode op de stick"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Paired"
+msgstr "Gekoppeld"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Change machine…"
+msgstr "Machine wijzigen…"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair another device…"
+msgstr "Nog een apparaat koppelen…"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Delivery unconfirmed. Check the stick before sending again."
+msgstr "Ontvangst niet bevestigd. Controleer de stick voordat je opnieuw verzendt."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick is full. Free up space and try again."
+msgstr "De stick is vol. Maak ruimte vrij en probeer het opnieuw."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick already has {file}. Check it before sending again."
+msgstr "{file} staat al op de stick. Controleer het bestand voordat je het opnieuw verstuurt."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick couldn't save {file}."
+msgstr "De stick kon {file} niet opslaan."
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "View history…"
+msgstr "Geschiedenis bekijken…"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "No transfers yet"
+msgstr "Nog geen overdrachten"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Sent"
+msgstr "Verstuurd"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Failed"
+msgstr "Mislukt"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
+msgid "Sending"
+msgstr "Versturen"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Unconfirmed"
+msgstr "Onbevestigd"
+
+#: src/studio/wlan/connect.rs
+msgid "Unexpected response from ZigZag Connect."
+msgstr "Onverwacht antwoord van ZigZag Connect."
+
+#: src/studio/wlan/connect.rs
+msgid "What is ZigZag Connect?"
+msgstr "Wat is ZigZag Connect?"
+
+#: src/studio/wlan/connect.rs
+msgid "Pair a stick"
+msgstr "Stick koppelen"
+
+#: src/studio/wlan/connect.rs
+msgid "Connect the stick to Wi-Fi. Enter the six characters shown under “Add to ZigZag”."
+msgstr "Verbind de stick met wifi. Voer de zes tekens onder ‘Add to ZigZag’ in."
+
+#: src/studio/wlan/connect.rs
+msgid "Pair"
+msgstr "Koppelen"
+
+#: src/studio/wlan/connect.rs
+msgid "Sign in to pair a stick and see its status."
+msgstr "Meld je aan om een stick te koppelen en de status te zien."
+
+#: src/studio/wlan/connect.rs
+msgid "Online"
+msgstr "Online"
+
+#: src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Not found"
+msgstr "Niet gevonden"
+
+#: src/studio/wlan.rs
+msgid "Ejecting…"
+msgstr "Uitwerpen…"
+
+#: src/studio/wlan.rs
+msgid "It's sending already."
+msgstr "Het wordt al verstuurd."
 
 #: src/studio/wlan.rs
 msgid "Instructions"
@@ -11122,10 +12485,6 @@ msgstr "Toestemming lokaal netwerk"
 #: src/studio/wlan.rs
 msgid "Pick the drive to send to first."
 msgstr "Kies eerst de schijf om naar te sturen."
-
-#: src/studio/wlan.rs
-msgid "It's sending already."
-msgstr "Het wordt al verstuurd."
 
 #: src/studio/wlan.rs
 msgid "Pick the machine to send to first."
@@ -11148,12 +12507,12 @@ msgid "sending"
 msgstr "versturen"
 
 #: src/studio/wlan.rs
-msgid "connecting"
-msgstr "verbinden"
-
-#: src/studio/wlan.rs
 msgid "the last design didn't send"
 msgstr "het laatste ontwerp is niet verstuurd"
+
+#: src/studio/wlan.rs
+msgid "connecting"
+msgstr "verbinden"
 
 #: src/studio/wlan.rs
 msgid "connected"
@@ -11170,6 +12529,10 @@ msgstr "niet verbonden"
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine status"
 msgstr "Status wifimachine"
+
+#: src/studio/wlan.rs
+msgid "USB machine status"
+msgstr "Status van USB-machine"
 
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine: not connected. Click to find it on this network."
@@ -11236,6 +12599,10 @@ msgid "{thread} · {stitches} · sewn {times} times"
 msgstr "{thread} · {stitches} · {times} keer geborduurd"
 
 #: src/studio/wlan.rs
+msgid "Stopping…"
+msgstr "Stoppen…"
+
+#: src/studio/wlan.rs
 msgid "Sending to another machine…"
 msgstr "Versturen naar een andere machine…"
 
@@ -11256,20 +12623,12 @@ msgid "Looking on this network · {k} of {of} addresses"
 msgstr "Zoeken op dit netwerk · {k} van {of} adressen"
 
 #: src/studio/wlan.rs
-msgid "Looking on this network"
-msgstr "Zoeken op dit netwerk"
-
-#: src/studio/wlan.rs
 msgid "The machine to send to. Click to choose another"
 msgstr "De machine waarnaar wordt verzonden. Klik om een andere te kiezen"
 
 #: src/studio/wlan.rs
 msgid "0 of {n} found"
 msgstr "0 van {n} gevonden"
-
-#: src/studio/wlan.rs
-msgid "Not found"
-msgstr "Niet gevonden"
 
 #: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
@@ -11326,14 +12685,6 @@ msgstr[0] "Toon de verwijderde machine"
 msgstr[1] "Toon de {n} verwijderde machines"
 
 #: src/studio/wlan.rs
-msgid "Sending {file}…"
-msgstr "{file} wordt verstuurd…"
-
-#: src/studio/wlan.rs
-msgid "A machine asleep can take a little while to answer."
-msgstr "Een slapende machine kan even nodig hebben om te antwoorden."
-
-#: src/studio/wlan.rs
 msgid "Sent to {machine}"
 msgstr "Verstuurd naar {machine}"
 
@@ -11374,10 +12725,6 @@ msgid "Ejected: you can unplug the cable."
 msgstr "Uitgeworpen: je kunt de kabel loskoppelen."
 
 #: src/studio/wlan.rs
-msgid "Ejecting…"
-msgstr "Uitwerpen…"
-
-#: src/studio/wlan.rs
 msgid "Eject"
 msgstr "Werp uit"
 
@@ -11388,10 +12735,6 @@ msgstr "Kan het niet uitwerpen: {error}"
 #: src/studio/wlan.rs
 msgid "Didn't send: {error}"
 msgstr "Niet verstuurd: {error}"
-
-#: src/studio/wlan.rs
-msgid "Back"
-msgstr "Terug"
 
 #: src/studio/wlan.rs
 msgid "System Settings opens at Privacy & Security. Open Local Network there."
@@ -11422,14 +12765,6 @@ msgid "Local Network: ZigZag's switch turned on"
 msgstr "Lokaal netwerk: de schakelaar van ZigZag staat aan"
 
 #: src/studio/wlan.rs
-msgid "Sent"
-msgstr "Verstuurd"
-
-#: src/studio/wlan.rs
-msgid "Sending"
-msgstr "Versturen"
-
-#: src/studio/wlan.rs
 msgid "Look again for a machine"
 msgstr "Zoek opnieuw naar een machine"
 
@@ -11440,10 +12775,6 @@ msgstr "Nog geen machine om naar te sturen"
 #: src/studio/wlan.rs
 msgid "Didn't answer. Is it on and awake?"
 msgstr "Geen antwoord. Staat hij aan en is hij wakker?"
-
-#: src/studio/wlan.rs
-msgid "Not found on this network"
-msgstr "Niet gevonden op dit netwerk"
 
 #: src/studio/wlan.rs
 msgid "sews {size}"
@@ -11470,6 +12801,10 @@ msgid "USB cable"
 msgstr "USB-kabel"
 
 #: src/studio/wlan.rs
+msgid "Test Connection"
+msgstr "Verbinding testen"
+
+#: src/studio/wlan.rs
 msgid "Ask {host} again"
 msgstr "Vraag {host} opnieuw"
 
@@ -11492,4 +12827,3 @@ msgstr "Zoom %"
 #: src/studio/zoom.rs
 msgid "Zoom level"
 msgstr "Zoomniveau"
-

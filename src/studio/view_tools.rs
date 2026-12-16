@@ -455,7 +455,7 @@ mod tests {
         let at2 = zigzag::design::outline_at(&h.state().ed.doc.shapes[sun].geometry, t2).unwrap();
         assert!(at2.dist(P::new(b.max.x, b.center().y)) < 5.0, "{at2:?}");
         assert!(h.state().ed.modified);
-        // As Planned in each menu takes each away; the token round-trips
+        // Clear each point separately from its menu; the token round-trips
         // through the SVG.
         crate::dock::choose_in_sewing_menu(&mut h, "End", "Set End Point");
         click_at(&mut h, left);
@@ -463,10 +463,10 @@ mod tests {
         assert!(h.state().ed.doc.shapes[sun].params.end.is_some());
         let svg = h.state().ed.doc.to_svg().unwrap();
         assert!(svg.contains("st=") && svg.contains("en="), "{svg}");
-        crate::dock::choose_in_sewing_menu(&mut h, "Start", "As Planned");
+        crate::dock::choose_in_sewing_menu(&mut h, "Start", "Clear Start Point");
         let p = &h.state().ed.doc.shapes[sun].params;
         assert!(p.start.is_none() && p.end.is_some());
-        crate::dock::choose_in_sewing_menu(&mut h, "End", "As Planned");
+        crate::dock::choose_in_sewing_menu(&mut h, "End", "Clear End Point");
         let p = &h.state().ed.doc.shapes[sun].params;
         assert!(p.start.is_none() && p.end.is_none());
     }
@@ -506,6 +506,15 @@ mod tests {
         choose(&mut h, "End", "Run to Next");
         let p = &h.state().ed.doc.shapes[sun(&h)].params;
         assert_eq!((p.trim, p.join), (None, Some(zigzag::params::Join::Run)));
+        // Reselecting a radio keeps the choice. Automatic only resets the
+        // connection, leaving the independent stop and incoming trim alone.
+        choose(&mut h, "End", "Run to Next");
+        assert!(crate::dock::sewing_menu_has(&mut h, "End", "Run to Next"));
+        assert!(crate::dock::sewing_menu_has(&mut h, "End", "Stop"));
+        choose(&mut h, "End", "Automatic");
+        let p = &h.state().ed.doc.shapes[sun(&h)].params;
+        assert_eq!((p.trim, p.join, p.stop, p.trim_before), (None, None, Some(true), Some(true)));
+        assert!(crate::dock::sewing_menu_has(&mut h, "End", "Automatic"));
         choose(&mut h, "End", "Trim After");
         let p = &h.state().ed.doc.shapes[sun(&h)].params;
         assert_eq!((p.trim, p.join), (Some(true), None));
@@ -543,7 +552,7 @@ mod tests {
         // Choose the 4×4 from the menu: the design no longer fits.
         h.get_by_label("Hoop").click();
         h.run_steps(3);
-        h.get_by_label("4×4 in (100 × 100 mm) · Skitch / PE")
+        h.get_by_label("100 × 100 mm · Skitch / PE")
             .click();
         h.run_steps(4);
         assert_eq!(h.state().hoop_dims(), (100.0, 100.0));
@@ -610,7 +619,8 @@ mod tests {
         let tatami = h.state().ed.design.per_shape[disc];
         for (label, kind) in [
             ("Meander", Kind::Meander),
-            ("Ripple", Kind::Ripple),
+            ("Contour", Kind::Contour),
+            ("Open", Kind::Ripple),
             ("Cross-stitch", Kind::Cross),
             ("Tartan", Kind::Tartan),
         ] {

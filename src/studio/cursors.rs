@@ -129,7 +129,7 @@ pub fn paint(p: &egui::Painter, at: Pos2, g: Glyph) {
             fill(&front, INK);
             p.add(Shape::closed_line(front, Stroke::new(1.0, INK)));
         }
-        Glyph::Hollow(on_point) => {
+        Glyph::Hollow(_) | Glyph::DirectAnchorSelected | Glyph::CornerRadius => {
             let arrow: Vec<Pos2> = [
                 (0.0, 0.0),
                 (0.0, 16.0),
@@ -155,10 +155,23 @@ pub fn paint(p: &egui::Painter, at: Pos2, g: Glyph) {
                 Stroke::NONE,
             ));
             p.add(Shape::closed_line(arrow, Stroke::new(1.0, INK)));
-            if on_point {
-                let r = egui::Rect::from_min_size(at + Vec2::new(12.0, 13.0), Vec2::splat(5.0));
+            let badge = at + Vec2::new(12.0, 13.0);
+            if g == Glyph::CornerRadius {
+                let mut arc = vec![badge + Vec2::new(0.0, 7.0)];
+                for i in 0..=8 {
+                    let a = i as f32 * std::f32::consts::FRAC_PI_2 / 8.0;
+                    arc.push(badge + Vec2::new(5.0 - 5.0 * a.cos(), 5.0 - 5.0 * a.sin()));
+                }
+                arc.push(badge + Vec2::new(7.0, 0.0));
+                ink_line(p, arc, 1.5);
+            } else if g != Glyph::Hollow(false) {
+                let r = egui::Rect::from_min_size(badge, Vec2::splat(6.0));
                 p.rect_filled(r.expand(1.0), 0.0, HALO);
-                p.rect_stroke(r, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+                if g == Glyph::DirectAnchorSelected {
+                    p.rect_filled(r, 0.0, INK);
+                } else {
+                    p.rect_stroke(r, 0.0, Stroke::new(1.0, INK), egui::StrokeKind::Inside);
+                }
             }
         }
         Glyph::Convert => {

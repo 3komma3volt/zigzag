@@ -39,11 +39,11 @@ msgstr "配置…"
 msgid "Import Reference Image…"
 msgstr "参照画像を読み込む…"
 
-#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs
+#: src/studio/commands.rs src/studio/library.rs src/studio/personalise.rs src/studio/share.rs src/studio/threads.rs src/studio/update.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Close"
 msgstr "閉じる"
 
-#: src/studio/account.rs src/studio/commands.rs src/studio/tabs.rs
+#: src/studio/account.rs src/studio/commands.rs src/studio/patterns.rs src/studio/tabs.rs
 msgid "Save"
 msgstr "保存"
 
@@ -115,7 +115,7 @@ msgstr "名前を書き出す…"
 msgid "Print Worksheet…"
 msgstr "作業指示書をプリント…"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
 msgstr "ミシンに送信…"
 
@@ -123,7 +123,7 @@ msgstr "ミシンに送信…"
 msgid "Edit"
 msgstr "編集"
 
-#: src/studio/commands.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "取り消す"
 
@@ -151,11 +151,11 @@ msgstr "背面へペースト"
 msgid "Paste in Place"
 msgstr "同じ位置にペースト"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/layout.rs src/studio/satin_guides.rs src/studio/taskbar.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/satin_guides.rs src/studio/taskbar.rs
 msgid "Duplicate"
 msgstr "複製"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/library.rs src/studio/reference_images.rs src/studio/satin_guides.rs src/studio/share.rs src/studio/wlan/connect/files.rs
 msgid "Delete"
 msgstr "削除"
 
@@ -199,15 +199,15 @@ msgstr "オブジェクト"
 msgid "Stitch Type"
 msgstr "ステッチの種類"
 
-#: src/studio/commands.rs src/studio/widgets.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
 msgid "Fill"
 msgstr "タタミ"
 
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Satin"
 msgstr "サテン"
 
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/widgets.rs
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
 msgid "Run"
 msgstr "ランニング"
 
@@ -220,20 +220,12 @@ msgid "Blanket"
 msgstr "ブランケット"
 
 #: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "カウチング"
-
-#: src/studio/commands.rs src/studio/widgets.rs
 msgid "Appliqué"
 msgstr "アップリケ"
 
 #: src/studio/commands.rs
 msgid "Meander Fill"
 msgstr "メアンダーフィル"
-
-#: src/studio/commands.rs
-msgid "Ripple Fill"
-msgstr "リップルフィル"
 
 #: src/studio/commands.rs
 msgid "Cross-Stitch"
@@ -243,9 +235,13 @@ msgstr "クロスステッチ"
 msgid "Tartan"
 msgstr "タータン"
 
-#: src/studio/commands.rs
-msgid "Motif Fill"
-msgstr "モチーフフィル"
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "パターン縫い"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "カウチング"
 
 #: src/editor/tools/pen.rs src/studio/commands.rs
 msgid "Manual Stitches"
@@ -335,9 +331,9 @@ msgstr "すべての布を一度に"
 msgid "One Piece at a Time"
 msgstr "1枚ずつ"
 
-#: src/studio/commands.rs
-msgid "Use as Motif"
-msgstr "モチーフとして使用"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "パターンを作成…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -415,11 +411,11 @@ msgstr "刈り込み"
 msgid "Merge"
 msgstr "合流"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Crop"
 msgstr "切り抜き"
 
-#: src/document/pathfinder.rs src/studio/commands.rs
+#: src/document/pathfinder.rs src/studio/commands.rs src/studio/dock.rs
 msgid "Outline"
 msgstr "アウトライン"
 
@@ -603,13 +599,25 @@ msgstr "全体を表示"
 msgid "Actual Size"
 msgstr "実寸表示"
 
-#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui.rs
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs
 msgid "Shapes"
 msgstr "シェイプ"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "ステッチ線"
+
+#: src/studio/commands.rs
+msgid "Rulers"
+msgstr "定規"
+
+#: src/studio/commands.rs
+msgid "Guides"
+msgstr "ガイド"
+
+#: src/studio/commands.rs
+msgid "Lock Guides"
+msgstr "ガイドをロック"
 
 #: src/stitch/motif.rs src/studio/chrome.rs src/studio/commands.rs
 msgid "Grid"
@@ -727,7 +735,7 @@ msgstr "シーケンス"
 msgid "Issues"
 msgstr "問題"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
 msgid "Stitch"
 msgstr "ステッチ"
 
@@ -739,7 +747,7 @@ msgstr "変形"
 msgid "Lettering"
 msgstr "文字"
 
-#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs src/studio/sew.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs
 msgid "Threads"
 msgstr "糸"
 
@@ -808,6 +816,10 @@ msgid "Wi-Fi and USB cable (Brother, Baby Lock Wireless LAN)"
 msgstr "Wi-Fi と USB ケーブル（Brother、Baby Lock 無線 LAN）"
 
 #: src/machine/profile.rs
+msgid "Wi-Fi (Brother Wireless LAN)"
+msgstr "Wi-Fi（Brother Wireless LAN）"
+
+#: src/machine/profile.rs
 msgid "USB cable (Brother, Baby Lock)"
 msgstr "USB ケーブル（Brother、Baby Lock）"
 
@@ -859,7 +871,7 @@ msgstr "刺しゅう針を取り付け直してください。"
 msgid "Check that the bobbin is in the right way round."
 msgstr "ボビンの向きが正しいか確認してください。"
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse/live.rs
 msgid "Busy"
 msgstr "処理中"
 
@@ -923,7 +935,7 @@ msgstr "ミシンの電源を切ってから、再び入れてください。"
 msgid "If it keeps happening, note the error code and contact Brother support."
 msgstr "繰り返し起こる場合は、エラーコードを控えて Brother サポートに問い合わせてください。"
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Ready to sew"
 msgstr "縫製準備完了"
 
@@ -971,11 +983,11 @@ msgstr "糸通しレバーを元の位置まで押し上げてください。"
 msgid "Trial run done"
 msgstr "試し縫い完了"
 
-#: src/machine/protocol.rs src/studio/dock.rs
+#: src/machine/protocol.rs src/studio/dock.rs src/studio/rehearse.rs
 msgid "Sewing"
 msgstr "縫製中"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Finished"
 msgstr "完了"
 
@@ -983,15 +995,15 @@ msgstr "完了"
 msgid "Interrupted"
 msgstr "中断"
 
-#: src/machine/protocol.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs
 msgid "Waiting for a thread change"
 msgstr "糸替え待ち"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/protocol.rs src/studio/rehearse.rs src/studio/sew.rs
 msgid "Paused"
 msgstr "一時停止中"
 
-#: src/machine/protocol.rs src/studio/sew.rs
+#: src/machine/mod.rs src/machine/protocol.rs src/studio/browse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
 msgid "Stopped"
 msgstr "停止"
 
@@ -1131,6 +1143,222 @@ msgstr "フラットなロゴ"
 msgid "posterized"
 msgstr "ポスタリゼーション"
 
+#: src/document/patterns.rs
+msgid "Waves"
+msgstr "波"
+
+#: src/document/patterns.rs
+msgid "Borders"
+msgstr "縁飾り"
+
+#: src/document/patterns.rs
+msgid "Chevrons"
+msgstr "山形"
+
+#: src/document/patterns.rs
+msgid "Geometric"
+msgstr "幾何学"
+
+#: src/document/patterns.rs
+msgid "Scallops"
+msgstr "スカラップ"
+
+#: src/document/patterns.rs
+msgid "Diamonds"
+msgstr "ひし形"
+
+#: src/document/patterns.rs
+msgid "Hearts"
+msgstr "ハート"
+
+#: src/document/patterns.rs
+msgid "Decorative"
+msgstr "装飾"
+
+#: src/document/patterns.rs
+msgid "Stars"
+msgstr "星"
+
+#: src/document/patterns.rs
+msgid "Daisies"
+msgstr "デイジー"
+
+#: src/document/patterns.rs
+msgid "Floral"
+msgstr "花"
+
+#: src/document/patterns.rs
+msgid "Leaves"
+msgstr "葉"
+
+#: src/document/patterns.rs
+msgid "Nature"
+msgstr "自然"
+
+#: src/document/patterns.rs
+msgid "Loops"
+msgstr "ループ"
+
+#: src/document/patterns.rs src/studio/patterns.rs
+msgid "Texture"
+msgstr "質感"
+
+#: src/document/patterns.rs
+msgid "Bows"
+msgstr "リボン"
+
+#: src/document/patterns.rs
+msgid "Tulips"
+msgstr "チューリップ"
+
+#: src/document/patterns.rs
+msgid "Sparkles"
+msgstr "きらめき"
+
+#: src/document/patterns.rs
+msgid "Rosebud"
+msgstr "バラのつぼみ"
+
+#: src/document/patterns.rs
+msgid "Lotus"
+msgstr "ハス"
+
+#: src/document/patterns.rs
+msgid "Bellflower"
+msgstr "釣鐘草"
+
+#: src/document/patterns.rs
+msgid "Lavender"
+msgstr "ラベンダー"
+
+#: src/document/patterns.rs
+msgid "Poppy"
+msgstr "ポピー"
+
+#: src/document/patterns.rs
+msgid "Clover"
+msgstr "クローバー"
+
+#: src/document/patterns.rs
+msgid "Pebbles"
+msgstr "小石"
+
+#: src/document/patterns.rs
+msgid "Ripples"
+msgstr "さざ波"
+
+#: src/document/patterns.rs
+msgid "Herringbone"
+msgstr "ヘリンボーン"
+
+#: src/document/patterns.rs
+msgid "Basket weave"
+msgstr "かご編み"
+
+#: src/document/patterns.rs
+msgid "Stipple"
+msgstr "蛇行模様"
+
+#: src/document/patterns.rs
+msgid "Cable"
+msgstr "ケーブル"
+
+#: src/document/patterns.rs
+msgid "Fish scales"
+msgstr "うろこ"
+
+#: src/document/patterns.rs
+msgid "Hexagons"
+msgstr "六角形"
+
+#: src/document/patterns.rs
+msgid "Triangles"
+msgstr "三角形"
+
+#: src/document/patterns.rs
+msgid "Hourglasses"
+msgstr "砂時計"
+
+#: src/document/patterns.rs
+msgid "Crosses"
+msgstr "十字"
+
+#: src/document/patterns.rs
+msgid "Cubes"
+msgstr "立方体"
+
+#: src/document/patterns.rs
+msgid "Kites"
+msgstr "凧"
+
+#: src/document/patterns.rs
+msgid "Mountains"
+msgstr "山"
+
+#: src/document/patterns.rs
+msgid "Pines"
+msgstr "松"
+
+#: src/document/patterns.rs
+msgid "Butterflies"
+msgstr "蝶"
+
+#: src/document/patterns.rs
+msgid "Feathers"
+msgstr "羽根"
+
+#: src/document/patterns.rs
+msgid "Sprigs"
+msgstr "小枝"
+
+#: src/document/patterns.rs
+msgid "Suns"
+msgstr "太陽"
+
+#: src/document/patterns.rs
+msgid "Clouds"
+msgstr "雲"
+
+#: src/document/patterns.rs
+msgid "Greek key"
+msgstr "雷文"
+
+#: src/document/patterns.rs
+msgid "Arches"
+msgstr "アーチ"
+
+#: src/document/patterns.rs
+msgid "Lace"
+msgstr "レース"
+
+#: src/document/patterns.rs
+msgid "Vine"
+msgstr "つる草"
+
+#: src/document/patterns.rs
+msgid "Braids"
+msgstr "三つ編み"
+
+#: src/document/patterns.rs
+msgid "Pickets"
+msgstr "柵"
+
+#: src/document/patterns.rs
+msgid "Crowns"
+msgstr "王冠"
+
+#: src/document/patterns.rs
+msgid "Snowflakes"
+msgstr "雪の結晶"
+
+#: src/document/patterns.rs
+msgid "Moons"
+msgstr "月"
+
+#: src/document/patterns.rs
+msgid "Ribbons"
+msgstr "リボン飾り"
+
 #: src/studio/dock.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "輪郭"
@@ -1140,16 +1368,8 @@ msgid "Meander"
 msgstr "メアンダー"
 
 #: src/studio/widgets.rs
-msgid "Ripple"
-msgstr "リップル"
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch"
 msgstr "クロスステッチ"
-
-#: src/studio/dock.rs src/studio/widgets.rs
-msgid "Motif"
-msgstr "モチーフ"
 
 #: src/studio/widgets.rs
 msgid "Manual"
@@ -1255,7 +1475,7 @@ msgstr "最大糸量"
 msgid "More thread than this over a square millimetre piles up: about four layers of satin at 20."
 msgstr "1 平方ミリメートルあたりこれより多い糸は盛り上がります：20 でサテン約 4 層分です。"
 
-#: src/limits.rs src/studio/dock.rs src/studio/layout.rs
+#: src/limits.rs src/studio/dock.rs src/studio/layout.rs src/studio/rehearse.rs
 msgid "Hoop"
 msgstr "刺しゅう枠"
 
@@ -1266,6 +1486,349 @@ msgstr "端の余白"
 #: src/limits.rs
 msgid "Space to leave between the design and the hoop's edge, so the presser foot clears the frame."
 msgstr "押さえが枠に当たらないよう、デザインと刺しゅう枠の端の間に空けておく余白。"
+
+#: src/issue_text.rs
+msgid "{n} stitch too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop it."
+msgid_plural "{n} stitches too short: under {limit} mm (shortest {worst} mm, at {x}, {y} mm). A machine may drop them."
+msgstr[0] "短すぎる針目 {n} 個：{limit} mm 未満です（最短 {worst} mm、位置 {x}, {y} mm）。ミシンが飛ばすことがあります。"
+
+#: src/issue_text.rs
+msgid "{n} stitch too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgid_plural "{n} stitches too long: over {limit} mm (longest {worst} mm, at {x}, {y} mm). Shorten them, or turn on auto split."
+msgstr[0] "長すぎる針目 {n} 個：{limit} mm を超えています（最長 {worst} mm、位置 {x}, {y} mm）。短くするか、自動分割をオンにしてください。"
+
+#: src/issue_text.rs
+msgid "{n} piece hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgid_plural "{n} pieces hard to trim: under {few} stitches or {limit} mm between cuts (shortest {worst} mm, at {x}, {y} mm). Join with Connect, or make longer."
+msgstr[0] "糸切りしにくい部分 {n} か所：糸切りの間が {few} 針未満または {limit} mm 未満です（最短 {worst} mm、位置 {x}, {y} mm）。「つなぐ」でつなげるか、長くしてください。"
+
+#: src/issue_text.rs
+msgid "Tiny stitches one after another in {n} place: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgid_plural "Tiny stitches one after another in {n} places: {many}+ in a row under {limit} mm (down to {worst} mm, at {x}, {y} mm). The thread frays and breaks. Raise Min stitch to {limit} mm, or make this bigger."
+msgstr[0] "細かい針目が続く部分 {n} か所：{limit} mm 未満の針目が {many} 針以上連続しています（最短 {worst} mm、位置 {x}, {y} mm）。糸がほつれて切れます。最小針目を {limit} mm に上げるか、この部分を大きくしてください。"
+
+#: src/issue_text.rs
+msgid "Needle holes bunched in {n} spot: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgid_plural "Needle holes bunched in {n} spots: {many}+ within {limit} mm (up to {worst}, at {x}, {y} mm). They can cut the cloth. Spread them with short stitches or a wider tip."
+msgstr[0] "針穴が {n} か所に集中している：{limit} mm 以内に {many} 個以上あります（最多 {worst} 個、位置 {x}, {y} mm）。布が切れることがあります。ショートステッチを使うか先端の幅を広げて、針穴を分散させてください。"
+
+#: src/issue_text.rs
+msgid "Thread piles up over {area} mm²: up to {worst} mm of thread per mm² (at {x}, {y} mm). Stiff, and hard on needles. Open the spacing or cut back overlaps (View › Density Map)."
+msgstr "{area} mm² にわたって糸が重なりすぎる：1 mm² あたり最大 {worst} mm の糸があります（位置 {x}, {y} mm）。硬くなり、針にも負担がかかります。間隔を広げるか、重なりを減らしてください（表示 › 密度マップ）。"
+
+#: src/issue_text.rs
+msgid "Long jumps left uncut: {n} jump over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgid_plural "Long jumps left uncut: {n} jumps over {limit} mm (longest {worst} mm, at {x}, {y} mm). Let them be trimmed, or sew closer."
+msgstr[0] "長いジャンプが切られていない：{limit} mm を超えるジャンプが {n} 本あります（最長 {worst} mm、位置 {x}, {y} mm）。糸切りを入れるか、縫う位置を近づけてください。"
+
+#: src/issue_text.rs
+msgid "Thread shows on top: it crosses {n} sewn stitch between parts of this object."
+msgid_plural "Thread shows on top: it crosses {n} sewn stitches between parts of this object."
+msgstr[0] "糸が上に見える：このオブジェクトの部分間で、縫い終わったステッチ {n} 針の上を糸が渡っています。"
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out. Redraw it over a like color, or clear it to cut."
+msgstr "描いた糸の経路が見える：{all} mm のうち {seen} mm が目立っています。似た色の上に描き直すか、経路を消去して糸を切ってください。"
+
+#: src/issue_text.rs
+msgid "Drawn thread route shows: {seen} of its {all} mm stands out, {bare} mm of it on bare cloth. Redraw it over a like color, or clear it to cut."
+msgstr "描いた糸の経路が見える：{all} mm のうち {seen} mm が目立ち、そのうち {bare} mm は何もない布の上にあります。似た色の上に描き直すか、経路を消去して糸を切ってください。"
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm."
+msgstr "デザインが枠より大きい：デザインは {w} × {h} mm、枠で縫えるのは {hoop_w} × {hoop_h} mm です。"
+
+#: src/issue_text.rs
+msgid "Design is {w} × {h} mm; the hoop sews {hoop_w} × {hoop_h} mm. Turned a quarter turn, it fits."
+msgstr "デザインが枠より大きい：デザインは {w} × {h} mm、枠で縫えるのは {hoop_w} × {hoop_h} mm です。90 度回すと収まります。"
+
+#: src/issue_text.rs
+msgid "Design fits the hoop but isn't centered in it."
+msgstr "デザインは枠に収まっていますが、枠の中央にありません。"
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: make it smaller, or use a bigger hoop."
+msgstr "枠の端に近い：端まで {room} mm です。押さえのために {limit} mm 空けてください。デザインを小さくするか、大きい枠を使います。"
+
+#: src/issue_text.rs
+msgid "Close to the hoop's edge: {room} mm away; leave {limit} mm for the presser foot: turn it a quarter turn, which leaves that."
+msgstr "枠の端に近い：端まで {room} mm です。押さえのために {limit} mm 空けてください。90 度回すと、その余裕ができます。"
+
+#: src/issue_text.rs
+msgid "Covered by objects on top; it won't be sewn."
+msgstr "上のオブジェクトに隠れている：縫われません。"
+
+#: src/issue_text.rs
+msgid "Too small to fill: {size} mm across. Make it bigger, or use Run."
+msgstr "タタミには小さすぎる：大きさは {size} mm です。大きくするか、ランニングにしてください。"
+
+#: src/issue_text.rs
+msgid "Looks like small lettering (under {limit} mm tall): fill won't read. Use Satin, or make it taller."
+msgstr "小さい文字のようです（高さ {limit} mm 未満）：タタミでは読めません。サテンにするか、文字を大きくしてください。"
+
+#: src/issue_text.rs
+msgid "Narrow for a fill: {size} mm wide. Satin looks cleaner."
+msgstr "タタミには細い：幅は {size} mm です。サテンのほうがきれいに仕上がります。"
+
+#: src/issue_text.rs
+msgid "Gap under {limit} mm: thread will close it up."
+msgstr "すき間が {limit} mm 未満：糸でふさがってしまいます。"
+
+#: src/issue_text.rs
+msgid "Sewn in rows that turn with it: up to {max} mm wide, so rows are split into stitches under {limit} mm."
+msgstr "形に沿って曲がる列で縫われるサテン：幅が最大 {max} mm あるため、各列を {limit} mm 未満の針目に分割しています。"
+
+#: src/issue_text.rs
+msgid "Long stitches split: up to {max} mm wide, split past {split} mm."
+msgstr "長いサテンの針目を分割：幅が最大 {max} mm あるため、{split} mm を超える針目を分割しています。"
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. Turn on auto split, or use Fill."
+msgstr "サテンの針目が長すぎる：このサテンは幅が最大 {max} mm あります。{limit} mm を超えると引っかかります。自動分割をオンにするか、タタミにしてください。"
+
+#: src/issue_text.rs
+msgid "Stitches too long: this satin is up to {max} mm wide; over {limit} mm they snag. They're split only past {split} mm: split them sooner, or use Fill."
+msgstr "サテンの針目が長すぎる：このサテンは幅が最大 {max} mm あります。{limit} mm を超えると引っかかります。分割されるのは {split} mm を超える針目だけです。もっと短い長さで分割するか、タタミにしてください。"
+
+#: src/issue_text.rs
+msgid "Satin only {mean} mm wide on average: too thin to look smooth. Use Run."
+msgstr "サテンの平均幅が {mean} mm しかない：細すぎて、なめらかに見えません。ランニングにしてください。"
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make it larger, or sew the thin parts as Run."
+msgstr "このサテンの {share}% が {limit} mm 未満（細い線、とがった先端）：そこは端がギザギザになります。大きくするか、細い部分をランニングで縫ってください。"
+
+#: src/issue_text.rs
+msgid "{share}% of this satin is under {limit} mm (thin strokes, points): ragged there. Make the letters taller, or use a heavier font."
+msgstr "このサテンの {share}% が {limit} mm 未満（細い線、とがった先端）：そこは端がギザギザになります。文字を大きくするか、線の太いフォントを使ってください。"
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has more than one hole, too many for one satin column."
+msgstr "サテンでなくタタミで縫われた：この形の一部に穴が 2 つ以上あり、1 本のサテンコラムにはできません。"
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape branches or bends too much for satin; split it into simple strokes, or use Fill."
+msgstr "サテンでなくタタミで縫われた：この形の一部は、枝分かれや曲がりが多すぎてサテンにできません。単純な線に分けるか、タタミにしてください。"
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape is {size} mm wide; satin stitches over {limit} mm snag. Narrow it, or use Fill."
+msgstr "サテンでなくタタミで縫われた：この形の一部は幅が {size} mm あります。{limit} mm を超えるサテンの針目は引っかかります。細くするか、タタミにしてください。"
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: part of this shape has a gap across the automatic column."
+msgstr "サテンでなくタタミで縫われた：この形の一部に、自動で作ったコラムを横切るすき間があります。"
+
+#: src/issue_text.rs
+msgid "Sewn as a fill, not satin: {why}"
+msgstr "サテンでなくタタミで縫われた：{why}"
+
+#: src/issue_text.rs
+msgid "Couldn't work out this object's stitches ({error}); it's left out. Try another stitch type, Object › Path › Clean Up, or Simplify."
+msgstr "このオブジェクトのステッチを作れませんでした（{error}）。デザインから外されています。別のステッチの種類、オブジェクト › パス › クリーンアップ、または単純化を試してください。"
+
+#: src/issue_text.rs
+msgid "Choose a swatch in Pattern Fill. Until then the shape uses a plain fill."
+msgstr "パターン縫いの見本を選んでください。選ぶまでは通常のタタミ縫いになります。"
+
+#: src/issue_text.rs
+msgid "Pattern skipped. Increase repeat spacing or simplify the swatch."
+msgstr "パターンを省略しました。繰り返しの間隔を広げるか、見本を簡略化してください。"
+
+#: src/issue_text.rs
+msgid "The motif has no lines, or no size."
+msgstr "モチーフに線がないか、大きさがありません。"
+
+#: src/issue_text.rs
+msgid "The tile is too small: at {w} × {h} mm, the motif is lost in the stitches (it needs 1.5 mm)."
+msgstr "タイルが小さすぎます：{w} × {h} mm では、モチーフがステッチに埋もれます（1.5 mm 必要です）。"
+
+#: src/issue_text.rs
+msgid "{share}% of the motif runs along the fill's rows, and won't show: turn the fill's angle, or the motif."
+msgstr "モチーフの {share}% がタタミの列に沿っていて、見えません：タタミの角度を変えるか、モチーフを回してください。"
+
+#: src/issue_text.rs
+msgid "The motif ends {gap} mm from where the next copy starts (its start, one tile to the right): a straight stitch joins them."
+msgstr "モチーフの終わりが、次のコピーの始まりから {gap} mm 離れています（モチーフの始点から 1 タイル右）：その間はまっすぐな針目でつながります。"
+
+#: src/issue_text.rs
+msgid "Part of this shape is too small to fill with yarn, and isn't sewn. Choose Outline, or make it bigger."
+msgstr "この形の一部は毛糸で埋めるには小さすぎるため、縫われません。「アウトライン」を選ぶか、大きくしてください。"
+
+#: src/issue_text.rs
+msgid "This photo's picture isn't in the design, so it's filled instead: bring the picture back in with Trace Image."
+msgstr "この写真の画像がデザインにないため、タタミで縫われます：「画像トレース」で画像をもう一度読み込んでください。"
+
+#: src/issue_text.rs
+msgid "This photo isn't sewn: {why}."
+msgstr "この写真は縫われません：{why}。"
+
+#: src/issue_text.rs
+msgid "it has no frame"
+msgstr "フレームがありません"
+
+#: src/issue_text.rs
+msgid "a photo is sewn 5 to 1000 mm across"
+msgstr "写真を縫える大きさは 5～1000 mm です"
+
+#: src/issue_text.rs
+msgid "with its background gone there's nothing of the photo left to sew"
+msgstr "背景を取り除くと、写真に縫う部分が残りません"
+
+#: src/issue_text.rs
+msgid "there's too little inside its frame to sew"
+msgstr "フレームの中に縫える部分が少なすぎます"
+
+#: src/issue_text.rs
+msgid "that's {count} stitches: sew it smaller, or with its rows further apart"
+msgstr "{count} 針になります：小さくするか、列の間隔を広げてください"
+
+#: src/issue_text.rs
+msgid "that's over {most} stitches: sew it smaller, or with its rows further apart"
+msgstr "{most} 針を超えます：小さくするか、列の間隔を広げてください"
+
+#: src/issue_text.rs
+msgid "its picture isn't one kept in the design"
+msgstr "画像がデザインに保存されているものではありません"
+
+#: src/issue_text.rs
+msgid "its picture can't be read ({error})"
+msgstr "画像を読み込めません（{error}）"
+
+#: src/issue_text.rs
+msgid "Some satin guides aren't used: {why}"
+msgstr "使われていないサテンガイドがあります：{why}"
+
+#: src/issue_text.rs
+msgid "Region {region}: {why}"
+msgstr "部分 {region}：{why}"
+
+#: src/issue_text.rs
+msgid "Satin controls need repositioning (invalid data or changed outline topology)."
+msgstr "サテンのガイドの置き直しが必要です（データが無効か、輪郭の構造が変わっています）。"
+
+#: src/issue_text.rs
+msgid "Guided satin needs closed outlines."
+msgstr "ガイド付きのサテンには、閉じた輪郭が必要です。"
+
+#: src/issue_text.rs
+msgid "Guided satin needs simple outlines without crossings."
+msgstr "ガイド付きのサテンには、交差のない単純な輪郭が必要です。"
+
+#: src/issue_text.rs
+msgid "Add a virtual division across the hole to open it for satin."
+msgstr "穴を横切る仮想分割を追加して、サテンで縫えるように開いてください。"
+
+#: src/issue_text.rs
+msgid "Divisions must form connected regions."
+msgstr "分割線で分けた部分は、互いにつながっている必要があります。"
+
+#: src/issue_text.rs
+msgid "Divisions must form a connected sequence."
+msgstr "分割線で分けた部分は、順に一続きにつながっている必要があります。"
+
+#: src/issue_text.rs
+msgid "Division {id} has an invalid bead."
+msgstr "分割線 {id} に無効なハンドルがあります。"
+
+#: src/issue_text.rs
+msgid "Division {id} crosses or touches another division."
+msgstr "分割線 {id} が別の分割線と交差しているか、接しています。"
+
+#: src/issue_text.rs
+msgid "Division {id} must cross exactly one region."
+msgstr "分割線 {id} は、ちょうど 1 つの部分を横切る必要があります。"
+
+#: src/issue_text.rs
+msgid "Division {id} only cuts off a sliver. Drag one end to the other side."
+msgstr "分割 {id} は細い切れ端を切り取るだけです。片方の端を反対側にドラッグしてください。"
+
+#: src/issue_text.rs
+msgid "Direction {id} has an invalid bead."
+msgstr "方向線 {id} に無効なハンドルがあります。"
+
+#: src/issue_text.rs
+msgid "Direction {id} must cross the shape."
+msgstr "方向線 {id} は、形を横切る必要があります。"
+
+#: src/issue_text.rs
+msgid "Direction {id} crosses or touches another direction."
+msgstr "方向線 {id} が別の方向線と交差しているか、接しています。"
+
+#: src/issue_text.rs
+msgid "direction {id}: first bead must be on the same side as the other first beads."
+msgstr "方向線 {id}：1 つ目のハンドルは、ほかの線の 1 つ目のハンドルと同じ側に置いてください。"
+
+#: src/issue_text.rs
+msgid "direction {id}: second bead must be on the opposite side; swap its ends if needed."
+msgstr "方向線 {id}：2 つ目のハンドルは反対側に置いてください。必要なら両端を入れ替えます。"
+
+#: src/issue_text.rs
+msgid "add a stitch direction before generating satin."
+msgstr "サテンを作る前に、ステッチ方向を追加してください。"
+
+#: src/issue_text.rs
+msgid "direction endpoints must follow opposite sides"
+msgstr "方向線の両端は、向かい合う辺にそれぞれ沿っている必要があります"
+
+#: src/issue_text.rs
+msgid "direction lines must advance along both sides."
+msgstr "方向線は、両側の辺に沿って順に進むように並べてください。"
+
+#: src/issue_text.rs
+msgid "place direction lines inside the column, away from its end caps."
+msgstr "方向線は、コラムの内側で、両端から離して置いてください。"
+
+#: src/issue_text.rs
+msgid "ambiguous end caps; divide the outline into simpler regions."
+msgstr "コラムの端がはっきりしません。輪郭をもっと単純な部分に分けてください。"
+
+#: src/issue_text.rs
+msgid "rows cross a gap. Add a virtual division at the base of the notch and direct each side."
+msgstr "列がすき間を横切ります。切れ込みの付け根に仮想分割を追加し、両側それぞれに方向を設定してください。"
+
+#: src/issue_text.rs
+msgid "directions would sew outside this region; add a virtual division or adjust the lines."
+msgstr "この方向では、この部分の外側を縫ってしまいます。仮想分割を追加するか、線を調整してください。"
+
+#: src/issue_text.rs
+msgid "Satin rows cross this gap"
+msgstr "サテンの列がすき間を横切る"
+
+#: src/issue_text.rs
+msgid "Under {limit} mm wide here"
+msgstr "ここは幅 {limit} mm 未満"
+
+#: src/issue_text.rs
+msgid "Crosses {n} stitch on top"
+msgid_plural "Crosses {n} stitches on top"
+msgstr[0] "ステッチ {n} 針の上を渡る"
+
+#: src/issue_text.rs
+msgid "{seen} mm of route stands out"
+msgstr "経路の {seen} mm が目立つ"
+
+#: src/issue_text.rs
+msgid "{n} stitch, {length} mm between cuts"
+msgid_plural "{n} stitches, {length} mm between cuts"
+msgstr[0] "糸切り間 {n} 針、{length} mm"
+
+#: src/issue_text.rs
+msgid "{length} mm stitch"
+msgstr "{length} mm の針目"
+
+#: src/issue_text.rs
+msgid "{n} stitch under {limit} mm"
+msgid_plural "{n} stitches under {limit} mm"
+msgstr[0] "{limit} mm 未満の針目 {n} 個"
+
+#: src/issue_text.rs
+msgid "{n} needle hole within {limit} mm"
+msgid_plural "{n} needle holes within {limit} mm"
+msgstr[0] "{limit} mm 以内に針穴 {n} 個"
+
+#: src/issue_text.rs
+msgid "{length} mm jump, not cut"
+msgstr "{length} mm のジャンプ、糸切りなし"
 
 #: src/studio/distort.rs
 msgid "Free Distort"
@@ -1611,7 +2174,7 @@ msgctxt "tool"
 msgid "Pen"
 msgstr "ペン"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/dock.rs
 msgctxt "tool"
 msgid "Brush"
 msgstr "ブラシ"
@@ -2074,7 +2637,7 @@ msgstr "システム"
 msgid "Chip"
 msgstr "チップ"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/support.rs
+#: src/studio/rehearse/live.rs src/studio/settings.rs src/studio/sew.rs src/studio/support.rs src/studio/trace_ui/models.rs
 msgid "Model"
 msgstr "モデル"
 
@@ -2094,7 +2657,7 @@ msgstr "画面の拡大率"
 msgid "Stitches drawn by"
 msgstr "ステッチの描画"
 
-#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs
+#: src/studio/check_limits.rs src/studio/machines.rs src/studio/settings.rs src/studio/support.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine"
 msgstr "ミシン"
 
@@ -2102,23 +2665,15 @@ msgstr "ミシン"
 msgid "Language"
 msgstr "言語"
 
-#: src/checks.rs
-msgid "Sewn as a fill, not satin"
-msgstr "サテン縫いではなく塗りつぶし縫いで処理"
-
-#: src/checks.rs
-msgid "Some satin guides aren't used"
-msgstr "使われていないサテンガイドがあります"
-
 #: src/cloud/designs.rs
 msgid "Recent"
 msgstr "最近"
 
-#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/settings.rs src/studio/share.rs
+#: src/cloud/designs.rs src/studio/browse.rs src/studio/check_limits.rs src/studio/library.rs src/studio/patterns.rs src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Name"
 msgstr "名前"
 
-#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs
+#: src/cloud/designs.rs src/editor/tools/build_tools.rs src/studio/browse.rs src/studio/distort.rs src/studio/dock.rs src/studio/layout.rs src/studio/library.rs src/studio/wlan/connect/list.rs
 msgid "Size"
 msgstr "サイズ"
 
@@ -2238,7 +2793,7 @@ msgstr "校正 · 承認済み（{when}）"
 msgid "Proof · Changes asked for {when}"
 msgstr "校正 · 修正依頼あり（{when}）"
 
-#: src/editor/machines.rs
+#: src/editor/machines.rs src/studio/dock.rs src/studio/patterns.rs
 msgid "Custom"
 msgstr "カスタム"
 
@@ -2301,6 +2856,22 @@ msgstr "緑の線の形を整えてから、オブジェクト › パスに沿�
 msgid "Couldn't make its line: {error}"
 msgstr "線を作成できませんでした：{error}"
 
+#: src/editor/tools/brush.rs src/studio/layout.rs
+msgid "Round"
+msgstr "丸く"
+
+#: src/editor/tools/brush.rs
+msgid "Flat"
+msgstr "平筆"
+
+#: src/editor/tools/brush.rs
+msgid "Oval"
+msgstr "楕円"
+
+#: src/editor/tools/brush.rs
+msgid "Tapered"
+msgstr "両端を細く"
+
 #: src/editor/tools/brush.rs
 msgid "Draw a shape freehand: it's smoothed and filled, closed if you don't close it · Alt for a straight line"
 msgstr "フリーハンドで形を描く：滑らかにして塗りつぶします。閉じなくても閉じます · Alt で直線"
@@ -2341,13 +2912,29 @@ msgstr "塗りつぶした形を描きました。"
 msgid "Drew a running-stitch line."
 msgstr "ランニングステッチの線を描きました。"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/editor/tools/brush.rs
+msgid "Brush style"
+msgstr "ブラシの種類"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui.rs src/studio/trace_ui/controls.rs
 msgid "Width"
 msgstr "幅"
 
 #: src/editor/tools/brush.rs
-msgid "Satin column width. Keep it under 7 mm."
-msgstr "サテンコラムの幅。7 mm 未満にしてください。"
+msgid "Satin column width. Keep it under {limit}."
+msgstr "サテンコラムの幅。{limit} 未満にしてください。"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Single"
+msgstr "1 重"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Double"
+msgstr "2重"
+
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+msgid "Triple"
+msgstr "3 重"
 
 #: src/editor/tools/brush.rs src/editor/tools/build_tools.rs src/editor/tools/path_tools.rs
 msgid "Smoothness"
@@ -2623,12 +3210,12 @@ msgstr[0] "{n} 個のオブジェクトを選択しました。"
 msgid "Couldn't copy: {error}"
 msgstr "コピーできませんでした：{error}"
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Pasted {n} object."
 msgid_plural "Pasted {n} objects."
 msgstr[0] "{n} 個のオブジェクトをペーストしました。"
 
-#: src/editor/tools/layout.rs
+#: src/editor/tools/layout.rs src/studio/layout.rs
 msgid "Couldn't paste: {error}"
 msgstr "ペーストできませんでした：{error}"
 
@@ -2770,6 +3357,10 @@ msgid "Radius {radius}"
 msgstr "半径 {radius}"
 
 #: src/editor/tools/path_edit.rs
+msgid "Select fewer points. An open path needs two points and a closed path needs three."
+msgstr "選択するポイントを減らしてください。開いたパスには 2 点、閉じたパスには 3 点が必要です。"
+
+#: src/editor/tools/path_edit.rs
 msgid "Deleted {n} point."
 msgid_plural "Deleted {n} points."
 msgstr[0] "{n} 個のポイントを削除しました。"
@@ -2900,12 +3491,16 @@ msgid "Click to set the reference point · drag to rotate · Shift: 45° steps �
 msgstr "クリックで基準点を設定 · ドラッグで回転 · Shift：45° 単位 · Option：コピー · Option-クリックで正確な角度"
 
 #: src/editor/tools/satin_guides.rs
-msgid "No room for a line here. Drag across the satin to set a direction."
-msgstr "ここには線を置く余裕がありません。サテンを横切るようにドラッグして方向を設定してください。"
+msgid "Drag a diamond to move the join · Option/Alt-drag to reshape the outline"
+msgstr "ひし形をドラッグして接合部を移動 · Option/Alt を押しながらドラッグして輪郭を変更"
 
 #: src/editor/tools/satin_guides.rs
 msgid "A division goes through the shape, from one side to the other."
 msgstr "分割線は、形の片側から反対側まで横切るように引きます。"
+
+#: src/editor/tools/satin_guides.rs
+msgid "No room for a line here. Drag across the satin to set a direction."
+msgstr "ここには線を置く余裕がありません。サテンを横切るようにドラッグして方向を設定してください。"
 
 #: src/editor/tools/select.rs
 msgid "Drag a yellow line's point to turn the stitches. Drag across the satin to add a line."
@@ -2965,22 +3560,26 @@ msgstr "シェイプを追加できませんでした：{error}"
 msgid "Corners"
 msgstr "角"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Sides"
 msgstr "辺の数"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgctxt "star"
 msgid "Points"
 msgstr "点の数"
 
-#: src/editor/tools/shapes.rs
+#: src/editor/tools/shapes.rs src/studio/taskbar.rs
 msgid "Inner"
 msgstr "内側"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Select one object to edit its stitches."
 msgstr "ステッチを編集するには、オブジェクトを 1 つ選択します。"
+
+#: src/editor/tools/stitch_edit.rs src/studio/agent.rs src/studio/dock.rs
+msgid "Convert to Stitches"
+msgstr "ステッチに変換"
 
 #: src/editor/tools/stitch_edit.rs
 msgid "Text is edited as text. Type › Create Outlines makes shapes of it, whose stitches can be edited."
@@ -3092,6 +3691,14 @@ msgstr "ここで縫い終わります。マーカーをドラッグして移動
 msgid "D  {distance}\nAngle  {angle}°\nW  {width}    H  {height}"
 msgstr "距離  {distance}\n角度  {angle}°\nW  {width}    H  {height}"
 
+#: src/editor/tools/view_tools.rs
+msgid "Grouped layers by thread."
+msgstr "糸ごとにレイヤーをまとめました。"
+
+#: src/editor/tools/view_tools.rs
+msgid "This file had no thread colors. Assign matching colors in Threads to group them."
+msgstr "このファイルには糸色の情報がありません。「糸」でまとめたいレイヤーに同じ色を指定してください。"
+
 #: src/editor/workspace.rs
 msgid "Undone."
 msgstr "取り消しました。"
@@ -3109,7 +3716,7 @@ msgstr[0] "{n} 個のオブジェクトのステッチの編集は失われま�
 msgid "Version {version} · SVG to machine embroidery"
 msgstr "バージョン {version} · SVG からミシン刺しゅうへ"
 
-#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
+#: src/studio/about.rs src/studio/distort.rs src/studio/fonts.rs src/studio/layout.rs src/studio/path_tools.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/update.rs
 msgid "OK"
 msgstr "OK"
 
@@ -3130,14 +3737,10 @@ msgid "Account"
 msgstr "アカウント"
 
 #: src/studio/account.rs
-msgid "Signed in as"
-msgstr "サインイン中"
-
-#: src/studio/account.rs
 msgid "Screen name"
 msgstr "表示名"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/recolor_artwork.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -3161,7 +3764,7 @@ msgstr "サインアウト"
 msgid "Email"
 msgstr "メール"
 
-#: src/studio/account.rs src/studio/agent.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/wlan/connect.rs src/studio/wlan/queue.rs
 msgid "Sign In"
 msgstr "サインイン"
 
@@ -3169,11 +3772,11 @@ msgstr "サインイン"
 msgid "Sign in to save designs to the cloud and open them on any computer, and to change the designs you've shared. We'll email you a code; no password."
 msgstr "サインインすると、デザインをクラウドに保存してどのコンピュータでも開けるようになり、共有したデザインも変更できます。パスワードは不要で、メールでコードをお送りします。"
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/wlan/connect.rs
 msgid "Code"
 msgstr "コード"
 
-#: src/studio/account.rs
+#: src/studio/account.rs src/studio/rehearse.rs
 msgid "Continue"
 msgstr "続ける"
 
@@ -3685,7 +4288,7 @@ msgstr "インストーラは完了しましたが、ZigZag はまだ `{program}
 msgid "Install from a terminal instead"
 msgstr "代わりにターミナルからインストール"
 
-#: src/studio/agent.rs
+#: src/studio/agent.rs src/studio/wlan.rs
 msgid "Check Again"
 msgstr "再確認"
 
@@ -3765,7 +4368,7 @@ msgstr "{agent} はインストール済みです。ブラウザで {account} �
 msgid "Installing"
 msgstr "インストール中"
 
-#: src/studio/agent.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
+#: src/studio/agent.rs src/studio/rehearse/live.rs src/studio/review.rs src/studio/sew.rs src/studio/support.rs src/studio/teach.rs src/studio/wlan.rs
 msgid "Send"
 msgstr "送信"
 
@@ -3837,7 +4440,7 @@ msgstr "メニューバーを使用できません：{error}"
 msgid "Open an SVG (or drop one on the window)."
 msgstr "SVG を開いてください（またはウインドウにドロップ）。"
 
-#: src/studio/app.rs src/studio/trace_ui.rs
+#: src/studio/app.rs src/studio/browse.rs src/studio/trace_ui.rs
 msgid "Reading {file}…"
 msgstr "{file} を読み込み中…"
 
@@ -3971,7 +4574,7 @@ msgstr "ベクターアートを配置しました。参照画像を保持する
 msgid "Couldn't place {file}: {error}"
 msgstr "{file} を配置できませんでした：{error}"
 
-#: src/studio/app.rs
+#: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} をダウンロード中…"
 
@@ -4024,8 +4627,8 @@ msgid "Lettering is edited with its text settings, not point by point."
 msgstr "文字はポイント単位ではなく、テキスト設定で編集します。"
 
 #: src/studio/app.rs
-msgid "Drag near the outline to add a line. Drag its handles to edit."
-msgstr "輪郭の近くをドラッグして線を追加します。ハンドルをドラッグして編集します。"
+msgid "Drag a purple join to adjust it · Double-click inside or drag edge to edge to add a division"
+msgstr "紫の接合部をドラッグして調整 · 内側をダブルクリックするか、端から端までドラッグして分割線を追加"
 
 #: src/studio/app.rs
 msgid "Click the satin to add a line · Drag an end to turn it or the middle to move it · Esc to finish"
@@ -4052,6 +4655,10 @@ msgid "{agent} is working here, from the chat in “{document}”."
 msgstr "{agent} が「{document}」のチャットからここで作業しています。"
 
 #: src/studio/app.rs
+msgid "This artwork is still linked to its picture. Convert it to stitches to select and edit each part."
+msgstr "このデザインは元の画像とリンクしています。各部分を選択して編集するには、ステッチに変換してください。"
+
+#: src/studio/app.rs
 msgid "Not all of these lines are used yet. {reason}"
 msgstr "まだ使われていない線があります。{reason}"
 
@@ -4069,6 +4676,10 @@ msgstr[0] "{n} 個の工程をまとめて縫います：すべての配置線�
 msgid "Broke it into its placement line, tack-down and cover, sewn as before with a stop after the first two. Each step's thread and settings are its own."
 msgid_plural "Broke {n} appliqués into their placement lines, tack-downs and covers, sewn as before. Each step's thread and settings are its own."
 msgstr[0] "{n} 個のアップリケを配置線・仮止め・カバーに分解しました。これまでどおり、最初の 2 つの後で停止します。各工程の糸と設定は個別です。"
+
+#: src/studio/applique_steps.rs
+msgid "The text is outlines now: Type › Convert to Text makes it one text again."
+msgstr "テキストはアウトラインになりました。「書式 › テキストに変換」で元の1つのテキストに戻せます。"
 
 #: src/studio/applique_steps.rs
 msgid "Couldn't break the appliqué apart: {error}"
@@ -4098,11 +4709,11 @@ msgstr "添付できませんでした：{error}"
 msgid "couldn't be read"
 msgstr "読み込めませんでした"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/connect/transfer.rs
 msgid "Too big to be a machine file."
 msgstr "ミシン用ファイルにしては大きすぎます。"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan.rs
+#: src/studio/browse.rs src/studio/library.rs src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/list.rs src/studio/wlan/connect/setup.rs
 msgid "Refresh"
 msgstr "更新"
 
@@ -4123,14 +4734,14 @@ msgid "Looking in the folder…"
 msgstr "フォルダを読み込み中…"
 
 #: src/studio/browse.rs
-msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3 and CSE files, and the folders they may be in."
-msgstr "刺しゅうファイルがありません。ZigZag は PES、PEC、DST、EXP、JEF、VP3、CSE ファイルと、それらが入っているかもしれないフォルダを表示します。"
+msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
+msgstr "刺しゅうファイルがありません。ZigZag は PES、PEC、DST、EXP、JEF、VP3、ZHS、CSE ファイルと、それらが入っているかもしれないフォルダを表示します。"
 
 #: src/studio/browse.rs src/studio/library.rs
 msgid "Modified"
 msgstr "変更日"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "{n} design"
 msgid_plural "{n} designs"
 msgstr[0] "{n} 件のデザイン"
@@ -4143,6 +4754,14 @@ msgstr "{designs}、{folders}"
 msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} 個のフォルダ"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} 件選択中"
+
+#: src/studio/browse.rs
+msgid "Send to Device…"
+msgstr "デバイスに送信…"
 
 #: src/studio/browse.rs
 msgid "Place in This Design"
@@ -4179,7 +4798,7 @@ msgstr[0] "糸切り {n} 回"
 msgid "Can't be read: {why}"
 msgstr "読み込めません: {why}"
 
-#: src/studio/browse.rs
+#: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
 msgstr "読み込めません"
 
@@ -4191,7 +4810,7 @@ msgstr "すべてのデザインで「問題」が線を引く基準です。制
 msgid "usually {value}"
 msgstr "通常 {value}"
 
-#: src/studio/check_limits.rs src/studio/personalise.rs
+#: src/studio/check_limits.rs src/studio/personalise.rs src/studio/wlan/connect.rs
 msgid "None chosen"
 msgstr "未選択"
 
@@ -4251,7 +4870,7 @@ msgstr "書き出す…"
 msgid "Write these limits and your machine's to a stitch limits file, to give to whoever digitizes for you."
 msgstr "これらの制限とミシンの制限をステッチ制限ファイルに書き出し、デジタイズを頼む相手に渡せます。"
 
-#: src/studio/check_limits.rs src/studio/dock.rs
+#: src/studio/check_limits.rs src/studio/dock.rs src/studio/trace_ui.rs
 msgid "Reset to Defaults"
 msgstr "デフォルトに戻す"
 
@@ -4283,7 +4902,7 @@ msgstr "制限を {file} に書き出しました。"
 msgid "Couldn't write {file}: {error}."
 msgstr "{file} を書き込めませんでした：{error}。"
 
-#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs
+#: src/studio/chrome.rs src/studio/guide/workflows.rs src/studio/satin_guides.rs src/studio/stitch_edit.rs
 msgid "Virtual Divisions"
 msgstr "仮想分割"
 
@@ -4291,11 +4910,11 @@ msgstr "仮想分割"
 msgid "Stitch Direction"
 msgstr "ステッチ方向"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Layers"
 msgstr "レイヤーを表示/非表示"
 
-#: src/studio/chrome.rs src/studio/teach.rs
+#: src/studio/chrome.rs src/studio/dock.rs src/studio/teach.rs
 msgid "Show or Hide Panels"
 msgstr "パネルを表示/非表示"
 
@@ -4347,6 +4966,14 @@ msgstr "全形式"
 msgid "Every machine file, in a folder or .zip"
 msgstr "すべてのミシン用ファイルをフォルダーか .zip に"
 
+#: src/studio/chrome.rs
+msgid "Send to Skitch"
+msgstr "Skitch に送信"
+
+#: src/studio/chrome.rs
+msgid "Sew it on your Skitch"
+msgstr "Skitch で縫う"
+
 #: src/studio/chrome.rs src/studio/wlan.rs
 msgid "Send to Machine"
 msgstr "ミシンに送信"
@@ -4355,13 +4982,17 @@ msgstr "ミシンに送信"
 msgid "Send it to your machine: over the network, or by its USB cable"
 msgstr "ミシンに送信：ネットワーク経由、または USB ケーブルで"
 
-#: src/studio/chrome.rs
-msgid "Send to Skitch"
-msgstr "Skitch に送信"
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Export PES…"
+msgstr "PES を書き出す…"
 
 #: src/studio/chrome.rs
-msgid "Sew it on your Skitch"
-msgstr "Skitch で縫う"
+msgid "Copy the PES file to a USB stick."
+msgstr "PES ファイルを USB メモリにコピーします。"
+
+#: src/studio/chrome.rs src/studio/rehearse.rs
+msgid "Import the PES file in MyPatterns."
+msgstr "MyPatterns で PES ファイルを読み込みます。"
 
 #: src/studio/chrome.rs src/studio/flyout.rs
 msgctxt "tool"
@@ -4412,7 +5043,7 @@ msgstr "このストップの始めに戻る (,)"
 msgid "On to where this stop ends, where the machine stops (.)"
 msgstr "このストップの終わり、ミシンが止まる所へ進む (.)"
 
-#: src/studio/chrome.rs
+#: src/studio/chrome.rs src/studio/rehearse.rs
 msgid "Playback speed"
 msgstr "再生速度"
 
@@ -4530,7 +5161,7 @@ msgstr "新しい書類。"
 msgid "Designs"
 msgstr "デザイン"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/patterns.rs
 msgid "SVG artwork"
 msgstr "SVG アートワーク"
 
@@ -4626,7 +5257,7 @@ msgstr "別のランダムな配置にします"
 msgid "Drag the corners."
 msgstr "角をドラッグします。"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
 msgid "Reset"
 msgstr "リセット"
 
@@ -4642,7 +5273,7 @@ msgstr "左でポイントが外に、辺が内に寄ります。右で辺が外
 msgid "Bloat"
 msgstr "膨張"
 
-#: src/studio/distort.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/trace_ui/controls.rs
 msgid "Detail"
 msgstr "ディテール"
 
@@ -4671,7 +5302,7 @@ msgstr "垂直方向"
 msgid "Move"
 msgstr "移動"
 
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/shapes.rs src/studio/trace_ui.rs
+#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
 msgid "Angle"
 msgstr "角度"
 
@@ -4776,6 +5407,10 @@ msgstr "設定"
 #: src/studio/dock.rs src/studio/teach.rs
 msgid "{panel} panel"
 msgstr "{panel} パネル"
+
+#: src/studio/dock.rs
+msgid "Hide Agent"
+msgstr "エージェントを隠す"
 
 #: src/studio/dock.rs
 msgid "Agent:"
@@ -4902,11 +5537,11 @@ msgstr "すべてを {palette} に合わせる"
 msgid "Change every color in the design to the nearest one in this palette"
 msgstr "デザインのすべての色を、このパレットで最も近い色に変更します"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Expand"
 msgstr "展開"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/theme.rs
 msgid "Collapse"
 msgstr "折りたたむ"
 
@@ -4951,12 +5586,12 @@ msgid "Drop to attach"
 msgstr "ドロップして添付"
 
 #: src/studio/dock.rs
-msgid "Always Show Trims"
-msgstr "糸切りを常に表示"
+msgid "Always Show Sewing Actions"
+msgstr "縫製動作を常に表示"
 
 #: src/studio/dock.rs
-msgid "Show on every row, all the time, what the thread does after its object: cut, sewn on, jumped, stopped. Off: the ones you set, and the rest for the row you point at or select."
-msgstr "すべての行に、オブジェクトの後で糸がどうなるかを常に表示します：糸切り、縫い渡し、ジャンプ、停止。オフ：自分で設定したものだけを表示し、それ以外はポイントまたは選択した行に表示します。"
+msgid "Show planned actions on every row. When off, hover over or select a row to see them. Actions you set stay visible."
+msgstr "予定されている動作をすべての行に表示します。オフの場合は、行にポインターを合わせるか、行を選択すると表示されます。自分で設定した動作は常に表示されます。"
 
 #: src/studio/dock.rs
 msgid "{panel} panel height"
@@ -5188,12 +5823,12 @@ msgid_plural "{n} changes"
 msgstr[0] "{n} 回の変更"
 
 #: src/studio/dock.rs
-msgid "Showing every row's trims and stops. Click to show them only for the row you point at."
-msgstr "すべての行の糸切りと停止を表示中です。クリックすると、ポイントした行だけに表示します。"
+msgid "Click to show planned actions only on hover or selection."
+msgstr "クリックすると、行にポインターを合わせたときと行を選択したときだけ、予定されている動作が表示されます。"
 
 #: src/studio/dock.rs
-msgid "Click to show every row's trims and stops all the time"
-msgstr "クリックすると、すべての行の糸切りと停止を常に表示します"
+msgid "Click to show planned actions on every row."
+msgstr "クリックすると、予定されている動作がすべての行に表示されます。"
 
 #: src/studio/dock.rs
 msgid "Renamed to {name}."
@@ -5203,7 +5838,7 @@ msgstr "{name} に名前を変更しました。"
 msgid "Couldn't rename it: {error}."
 msgstr "名前を変更できませんでした：{error}。"
 
-#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs
+#: src/studio/dock.rs src/studio/personalise.rs src/studio/review.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Stop"
 msgstr "停止"
 
@@ -5240,7 +5875,7 @@ msgid "No problems found ({n} hidden)."
 msgid_plural "No problems found ({n} hidden)."
 msgstr[0] "問題は見つかりません（{n} 件を非表示）。"
 
-#: src/studio/dock.rs src/studio/issue_spot.rs
+#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/rehearse.rs src/studio/rehearse/live.rs
 msgid "Design"
 msgstr "デザイン"
 
@@ -5294,6 +5929,10 @@ msgid "{count} stitch"
 msgid_plural "{count} stitches"
 msgstr[0] "{count} 針"
 
+#: src/studio/dock.rs src/studio/trace_ui/saved.rs
+msgid "Edit Trace"
+msgstr "トレースを編集"
+
 #: src/studio/dock.rs
 msgid "The selected objects have different stitch types. Pick one to use it for all of them."
 msgstr "選択したオブジェクトのステッチの種類が異なります。1つ選ぶと、すべてに適用されます。"
@@ -5311,8 +5950,8 @@ msgid "Off: not stitched. Pick a stitch type to stitch it."
 msgstr "オフ：縫いません。縫うにはステッチの種類を選んでください。"
 
 #: src/studio/dock.rs
-msgid "Draw it in to {width} mm where it's wider, so one stitch goes right across it"
-msgstr "幅が広い部分を {width} mm に狭め、1 針で渡れるようにします"
+msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
+msgstr "幅が広い部分を {width} に狭め、1 針で渡れるようにします"
 
 #: src/studio/dock.rs
 msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
@@ -5399,39 +6038,6 @@ msgid "Extends rows at the edges to counter fabric pulling in"
 msgstr "布の縮みを打ち消すため、端で列を延長します"
 
 #: src/studio/dock.rs
-msgid "Edge walk"
-msgstr "エッジウォーク"
-
-#: src/studio/dock.rs
-msgid "A run just inside the edge: keeps the edges from curling"
-msgstr "縁のすぐ内側を縫う線：縁の反りを防ぎます"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Rows"
-msgstr "列"
-
-#: src/studio/dock.rs
-msgid "Sparse rows across the fill's: hold the cloth flat under it"
-msgstr "塗りの列と交差する粗い列：下の生地を平らに保ちます"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: an edge walk and rows"
-msgstr "この生地に必要なもの：エッジウォークと列"
-
-#: src/studio/dock.rs
-msgid "What this fabric needs: rows"
-msgstr "この生地に必要なもの：列"
-
-#: src/studio/dock.rs
-msgid "Inset"
-msgstr "内寄せ"
-
-#: src/studio/dock.rs
-msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
-msgstr "下縫いが縁からどれだけ内側を通るか。0 で縁の上"
-
-#: src/studio/dock.rs
 msgid "Which way the rows run across the picture"
 msgstr "列が画像を横切る向き"
 
@@ -5459,7 +6065,7 @@ msgstr "ライト"
 msgid "Dark"
 msgstr "ダーク"
 
-#: src/studio/dock.rs src/studio/trace_ui.rs
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
 msgid "Remove background"
 msgstr "背景を削除"
 
@@ -5475,11 +6081,15 @@ msgstr "許容範囲"
 msgid "How much of the picture counts as its background: more, when it isn't quite plain"
 msgstr "画像のどこまでを背景とみなすか。背景が完全な無地でないときは大きくします"
 
+#: src/studio/dock.rs src/studio/swatches.rs
+msgid "Stitch length"
+msgstr "針目の長さ"
+
 #: src/studio/dock.rs
 msgid "Longest stitch along the motif"
 msgstr "モチーフに沿った最長の針目"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs
 msgid "Direction"
 msgstr "方向"
 
@@ -5512,60 +6122,9 @@ msgid "{n} line"
 msgid_plural "{n} lines"
 msgstr[0] "{n} 本の線"
 
-#: src/studio/dock.rs
-msgid "Shape"
-msgstr "形状"
-
-#: src/studio/dock.rs
-msgid "Column"
-msgstr "コラム"
-
-#: src/studio/dock.rs
-msgid "Border"
-msgstr "縁取り"
-
-#: src/studio/dock.rs
-msgctxt "satin"
-msgid "Columns"
-msgstr "コラム"
-
-#: src/studio/dock.rs
-msgid "Strokes"
-msgstr "ストローク"
-
-#: src/studio/dock.rs
-msgid "Overlapping"
-msgstr "重ね"
-
-#: src/studio/dock.rs
-msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
-msgstr "このテキストは重ねたストロークに設定されていますが、この設定は提供を終了しました：コラムより継ぎ目や盛り上がったサテンが多くなるためです。「ストローク」で元に戻せます。"
-
-#: src/studio/dock.rs src/studio/trace_ui.rs
-msgid "Auto"
-msgstr "自動"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Mitred"
-msgstr "留め継ぎ"
-
-#: src/studio/dock.rs
-msgctxt "corners"
-msgid "Cut"
-msgstr "カット"
-
-#: src/studio/dock.rs
-msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
-msgstr "留め継ぎ：文字の各ストロークがそれぞれのコラムになり、角で 2 本が出会う場所では、両方がその間の線で終わります。カット：ストロークが分かれる場所でシェイプをコラムに切り分け、角は直角にして、一方のストロークを続け、もう一方をそれに突き当てて終えます。自動：通常は留め継ぎですが、角が鋭すぎて留め継ぎをきれいに縫えない場合（V の先端など）や、接合部がはっきり判別できない場合はカットにします。デフォルトはカットです。"
-
-#: src/studio/dock.rs
-msgid "S-stitch"
-msgstr "S ステッチ"
-
-#: src/studio/dock.rs
-msgid "Zig-zag"
-msgstr "ジグザグ"
+#: src/studio/dock.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Thread color"
+msgstr "糸の色"
 
 #: src/studio/dock.rs
 msgid "Add a thread: the column is split across its width, one strip per thread"
@@ -5574,18 +6133,6 @@ msgstr "糸を追加：コラムを幅方向に分け、糸ごとに 1 本の帯
 #: src/studio/dock.rs
 msgid "Remove the last thread"
 msgstr "最後の糸を削除"
-
-#: src/studio/dock.rs
-msgid "one"
-msgstr "1 本"
-
-#: src/studio/dock.rs src/studio/layout.rs
-msgid "Position"
-msgstr "位置"
-
-#: src/studio/dock.rs
-msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
-msgstr "サテンを縁のどこに置くか。0 で完全に外側、50 で中央、100 で完全に内側。開いた線では、100 は描いた向きの左側"
 
 #: src/studio/dock.rs
 msgid "Density"
@@ -5598,75 +6145,6 @@ msgstr "ジグザグの間隔（設定しない限り幅に合わせて自動調
 #: src/studio/dock.rs
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "片側ごとの追加幅。サテンは描いたより細く縮みます"
-
-#: src/studio/dock.rs
-msgctxt "underlay"
-msgid "Center"
-msgstr "中央"
-
-#: src/studio/dock.rs
-msgid "A run down the middle: anchors narrow columns"
-msgstr "中央に沿ったランニング：細いコラムを固定します"
-
-#: src/studio/dock.rs
-msgid "Runs just inside both edges: crisp edges on wide columns"
-msgstr "両端のすぐ内側を走るランニング：太いコラムの縁をくっきりさせます"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "ジグザグ"
-
-#: src/studio/dock.rs
-msgid "Sparse zigzag: lifts and supports wide columns"
-msgstr "粗いジグザグ：太いコラムを持ち上げて支えます"
-
-#: src/studio/dock.rs
-msgid "None under {width} mm on this fabric, center walk to 4 mm, contour + zigzag above"
-msgstr "この生地では {width} mm 未満はなし、4 mm まではセンターウォーク、それより上は輪郭＋ジグザグ"
-
-#: src/studio/dock.rs
-msgid "Curves"
-msgstr "カーブ"
-
-#: src/studio/dock.rs
-msgid "Short stitches"
-msgstr "ショートステッチ"
-
-#: src/studio/dock.rs
-msgid "Shortens every other stitch on the inside of tight curves"
-msgstr "きついカーブの内側で 1 針おきに短くします"
-
-#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
-msgid "Stitches"
-msgstr "ステッチ"
-
-#: src/studio/dock.rs
-msgid "Even"
-msgstr "均等"
-
-#: src/studio/dock.rs
-msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
-msgstr "コラムに沿った各送りを往きと復りの針目で分け合い、両方を同じ傾きにします。オフ：1 針はまっすぐ横切り、次の針で送り全体を進みます。"
-
-#: src/studio/dock.rs
-msgid "Lean"
-msgstr "傾き"
-
-#: src/studio/dock.rs
-msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
-msgstr "コラムを横切る針目を直角からどれだけ傾けるか。数度傾けるとニットの編み目の間に沈まなくなり、さらに傾けると葉脈のような斜めの模様になります。"
-
-#: src/studio/dock.rs
-msgid "Auto split"
-msgstr "自動分割"
-
-#: src/studio/dock.rs
-msgid "Split stitches longer than this so wide columns don't snag"
-msgstr "これより長い針目を分割し、太いコラムが引っかからないようにします"
-
-#: src/studio/dock.rs
-msgid "Split length"
-msgstr "分割の長さ"
 
 #: src/studio/dock.rs src/studio/lettering.rs
 msgid "Style"
@@ -5695,6 +6173,10 @@ msgstr "突起"
 #: src/studio/dock.rs
 msgid "Prong length"
 msgstr "突起の長さ"
+
+#: src/studio/dock.rs
+msgid "Shape"
+msgstr "形状"
 
 #: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
@@ -5727,6 +6209,10 @@ msgstr "カバー"
 #: src/studio/dock.rs
 msgid "Satin cover width"
 msgstr "サテンカバーの幅"
+
+#: src/studio/dock.rs src/studio/layout.rs
+msgid "Position"
+msgstr "位置"
 
 #: src/studio/dock.rs
 msgid "Where the cover sits on the cut edge: under 50 more outside, over 50 more inside. It always covers the raw edge and the tack-down"
@@ -5784,14 +6270,6 @@ msgstr "各ストライプ内の列間隔"
 msgid "Passes"
 msgstr "往復回数"
 
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Single"
-msgstr "1 重"
-
-#: src/studio/dock.rs src/studio/taskbar.rs
-msgid "Triple"
-msgstr "3 重"
-
 #: src/studio/dock.rs
 msgid "This object won't be stitched."
 msgstr "このオブジェクトは縫いません。"
@@ -5810,16 +6288,16 @@ msgid "End"
 msgstr "終点"
 
 #: src/studio/dock.rs
-msgid "Let the planner choose where to start and end"
-msgstr "始点と終点をプランナーに任せます"
-
-#: src/studio/dock.rs
 msgid "Set Start Point"
 msgstr "開始点を設定"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should start sewing (drag the marker to move it)"
 msgstr "このオブジェクトの縫い始め位置を輪郭上でクリック（マーカーをドラッグして移動）"
+
+#: src/studio/dock.rs
+msgid "Clear Start Point"
+msgstr "始点を解除"
 
 #: src/studio/dock.rs
 msgid "Trim Before"
@@ -5830,16 +6308,28 @@ msgid "Cut before this object if a thread is running; turn off to let the planne
 msgstr "糸が続いている場合、このオブジェクトの前で切ります。オフにするとプランナーが判断します"
 
 #: src/studio/dock.rs
-msgid "As Planned"
-msgstr "自動"
-
-#: src/studio/dock.rs
 msgid "Set End Point"
 msgstr "終了点を設定"
 
 #: src/studio/dock.rs
 msgid "Click on the outline where this object should finish (the thread goes on from there)"
 msgstr "このオブジェクトの縫い終わり位置を輪郭上でクリック（糸はそこから次へ進みます）"
+
+#: src/studio/dock.rs
+msgid "Clear End Point"
+msgstr "終点を解除"
+
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Connection"
+msgstr "接続"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/trace_ui/models.rs
+msgid "Automatic"
+msgstr "自動"
+
+#: src/studio/dock.rs
+msgid "Let the planner choose the connection to the next object"
+msgstr "次のオブジェクトへの接続方法を自動で選択"
 
 #: src/studio/dock.rs
 msgid "Cut the thread after this object, even if the next one is close"
@@ -5891,8 +6381,8 @@ msgid "Remove overlaps"
 msgstr "重なりを削除"
 
 #: src/studio/dock.rs
-msgid "Don't fill areas that objects on top will cover (keeps 0.5 mm of overlap)"
-msgstr "上に重なるオブジェクトで隠れる部分を塗りません（0.5 mm の重なりは残します）"
+msgid "Don't fill areas that objects on top will cover (keeps {overlap} of overlap)"
+msgstr "上に重なるオブジェクトで隠れる部分を塗りません（{overlap} の重なりは残します）"
 
 #: src/studio/dock.rs
 msgid "Group threads"
@@ -5961,37 +6451,275 @@ msgstr "この糸の最後のオブジェクト：糸はここで終わります
 msgid "None"
 msgstr "なし"
 
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Automatic"
+#: src/studio/dock.rs
+msgid "Column"
+msgstr "コラム"
+
+#: src/studio/dock.rs
+msgid "Border"
+msgstr "縁取り"
+
+#: src/studio/dock.rs
+msgctxt "satin"
+msgid "Columns"
+msgstr "コラム"
+
+#: src/studio/dock.rs
+msgid "Strokes"
+msgstr "ストローク"
+
+#: src/studio/dock.rs
+msgid "Overlapping"
+msgstr "重ね"
+
+#: src/studio/dock.rs
+msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
+msgstr "このテキストは重ねたストロークに設定されていますが、この設定は提供を終了しました：コラムより継ぎ目や盛り上がったサテンが多くなるためです。「ストローク」で元に戻せます。"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
 msgstr "自動"
 
 #: src/studio/dock.rs
-msgid "Pattern"
-msgstr "パターン"
+msgctxt "corners"
+msgid "Mitred"
+msgstr "留め継ぎ"
 
 #: src/studio/dock.rs
-msgid "Back to a plain fill"
-msgstr "通常のタタミに戻す"
+msgctxt "corners"
+msgid "Cut"
+msgstr "カット"
 
 #: src/studio/dock.rs
-msgid "Take the motif off (it stops sewing)"
-msgstr "モチーフを外します（縫われなくなります）"
-
-#: src/studio/dock.rs src/studio/issue_spot.rs src/studio/wlan.rs
-msgid "Remove"
-msgstr "削除"
+msgid "Mitred: each stroke of a letter is its own column, and where two meet at a corner both end on the line between them. Cut: the shape is cut into columns where its strokes part, corners squared, one stroke running on and the other ending against it. Auto: mitred, unless a corner is too sharp for a mitre to sew cleanly (the point of a V) or a join can't be read clearly, when it's cut. Cut is the default."
+msgstr "留め継ぎ：文字の各ストロークがそれぞれのコラムになり、角で 2 本が出会う場所では、両方がその間の線で終わります。カット：ストロークが分かれる場所でシェイプをコラムに切り分け、角は直角にして、一方のストロークを続け、もう一方をそれに突き当てて終えます。自動：通常は留め継ぎですが、角が鋭すぎて留め継ぎをきれいに縫えない場合（V の先端など）や、接合部がはっきり判別できない場合はカットにします。デフォルトはカットです。"
 
 #: src/studio/dock.rs
-msgid "None. Draw a small line, select it with this shape, and choose Object › Use as Motif."
-msgstr "なし。小さな線を描き、このシェイプと一緒に選択して、オブジェクト › モチーフとして使用 を選んでください。"
+msgid "Where the satin sits on the edge: 0 all outside, 50 centered, 100 all inside. On an open line, 100 is left of the way it was drawn"
+msgstr "サテンを縁のどこに置くか。0 で完全に外側、50 で中央、100 で完全に内側。開いた線では、100 は描いた向きの左側"
+
+#: src/studio/dock.rs
+msgid "S-stitch"
+msgstr "S ステッチ"
+
+#: src/studio/dock.rs
+msgid "Zig-zag"
+msgstr "ジグザグ"
+
+#: src/studio/dock.rs
+msgid "Curves"
+msgstr "カーブ"
+
+#: src/studio/dock.rs
+msgid "Short stitches"
+msgstr "ショートステッチ"
+
+#: src/studio/dock.rs
+msgid "Shortens every other stitch on the inside of tight curves"
+msgstr "きついカーブの内側で 1 針おきに短くします"
+
+#: src/studio/dock.rs src/studio/settings.rs src/studio/simplify.rs src/studio/stitch_edit.rs
+msgid "Stitches"
+msgstr "ステッチ"
+
+#: src/studio/dock.rs
+msgid "Even"
+msgstr "均等"
+
+#: src/studio/dock.rs
+msgid "Each step along the column is shared between the stitch over and the stitch back, so both slant the same. Off: one stitch goes straight across and the next takes the whole step."
+msgstr "コラムに沿った各送りを往きと復りの針目で分け合い、両方を同じ傾きにします。オフ：1 針はまっすぐ横切り、次の針で送り全体を進みます。"
+
+#: src/studio/dock.rs
+msgid "Lean"
+msgstr "傾き"
+
+#: src/studio/dock.rs
+msgid "How far the stitches lean from square across the column. A few degrees stops them sinking between a knit's rows; more shows a slant, like a leaf's veins."
+msgstr "コラムを横切る針目を直角からどれだけ傾けるか。数度傾けるとニットの編み目の間に沈まなくなり、さらに傾けると葉脈のような斜めの模様になります。"
+
+#: src/studio/dock.rs
+msgid "Auto split"
+msgstr "自動分割"
+
+#: src/studio/dock.rs
+msgid "Split stitches longer than this so wide columns don't snag"
+msgstr "これより長い針目を分割し、太いコラムが引っかからないようにします"
+
+#: src/studio/dock.rs
+msgid "Split length"
+msgstr "分割の長さ"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Center"
+msgstr "中央"
+
+#: src/studio/dock.rs
+msgid "A run down the middle: anchors narrow columns"
+msgstr "中央に沿ったランニング：細いコラムを固定します"
+
+#: src/studio/dock.rs
+msgid "Runs just inside both edges: crisp edges on wide columns"
+msgstr "両端のすぐ内側を走るランニング：太いコラムの縁をくっきりさせます"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "ジグザグ"
+
+#: src/studio/dock.rs
+msgid "Sparse zigzag: lifts and supports wide columns"
+msgstr "粗いジグザグ：太いコラムを持ち上げて支えます"
+
+#: src/studio/dock.rs
+msgid "None under {width} on this fabric, center walk to {limit}, contour + zigzag above"
+msgstr "この生地では {width} 未満はなし、{limit} まではセンターウォーク、それより上は輪郭＋ジグザグ"
+
+#: src/studio/dock.rs
+msgid "Edge walk"
+msgstr "エッジウォーク"
+
+#: src/studio/dock.rs
+msgid "A run just inside the edge: keeps the edges from curling"
+msgstr "縁のすぐ内側を縫う線：縁の反りを防ぎます"
+
+#: src/studio/dock.rs
+msgctxt "underlay"
+msgid "Rows"
+msgstr "列"
+
+#: src/studio/dock.rs
+msgid "Sparse rows across the fill's: hold the cloth flat under it"
+msgstr "塗りの列と交差する粗い列：下の生地を平らに保ちます"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: an edge walk and rows"
+msgstr "この生地に必要なもの：エッジウォークと列"
+
+#: src/studio/dock.rs
+msgid "What this fabric needs: rows"
+msgstr "この生地に必要なもの：列"
+
+#: src/studio/dock.rs
+msgid "Inset"
+msgstr "内寄せ"
+
+#: src/studio/dock.rs
+msgid "How far inside the edge the underlay runs; 0 puts it on the edge"
+msgstr "下縫いが縁からどれだけ内側を通るか。0 で縁の上"
+
+#: src/studio/dock.rs
+msgid "Zigzag gap"
+msgstr "ジグザグ間隔"
+
+#: src/studio/dock.rs
+msgid "Row gap"
+msgstr "行間隔"
+
+#: src/studio/dock.rs
+msgid "Smaller gaps make the underlay denser without changing the top stitches"
+msgstr "間隔を狭くすると、上縫いを変えずに下縫いの密度が上がります"
+
+#: src/studio/dock.rs
+msgid "Coverage"
+msgstr "密度感"
+
+#: src/studio/dock.rs
+msgid "Solid"
+msgstr "密"
+
+#: src/studio/dock.rs
+msgctxt "coverage"
+msgid "Open"
+msgstr "粗い"
+
+#: src/studio/dock.rs
+msgid "Fill Style"
+msgstr "塗りの種類"
+
+#: src/studio/dock.rs
+msgid "Tatami"
+msgstr "タタミ"
+
+#: src/studio/dock.rs
+msgid "Natural"
+msgstr "自然"
+
+#: src/studio/dock.rs
+msgid "Fur"
+msgstr "毛並み"
+
+#: src/studio/dock.rs
+msgid "Thread Painting"
+msgstr "糸絵"
+
+#: src/studio/dock.rs
+msgid "Hide fill settings"
+msgstr "塗りの設定を隠す"
+
+#: src/studio/dock.rs
+msgid "Show fill settings"
+msgstr "塗りの設定を表示"
+
+#: src/studio/dock.rs
+msgid "Stagger"
+msgstr "ずらし"
+
+#: src/studio/dock.rs
+msgid "Rows before the needle positions repeat"
+msgstr "針落ち位置が繰り返すまでの列数"
+
+#: src/studio/dock.rs
+msgid "Randomness"
+msgstr "ランダム"
+
+#: src/studio/dock.rs
+msgid "Vary stitch lengths within each row"
+msgstr "各列の中で縫い目の長さを変える"
+
+#: src/studio/dock.rs
+msgid "Feather"
+msgstr "ぼかし"
+
+#: src/studio/dock.rs
+msgid "Vary how far the row ends reach inside or outside the shape"
+msgstr "図形の内側または外側に列の端をどれだけずらすかを調整します"
+
+#: src/studio/dock.rs
+msgid "Edges"
+msgstr "端"
+
+#: src/studio/dock.rs
+msgid "Both"
+msgstr "両端"
+
+#: src/studio/dock.rs
+msgid "Start and end follow the fill direction"
+msgstr "始点と終点は面縫いの方向に従います"
+
+#: src/studio/dock.rs
+msgid "Inside"
+msgstr "内側"
+
+#: src/studio/dock.rs
+msgid "Outside"
+msgstr "外側"
+
+#: src/studio/dock.rs
+msgid "Increase Size or Repeat spacing to at least {size} in both directions."
+msgstr "「サイズ」または「繰り返し間隔」を縦横ともに{size}以上にしてください。"
 
 #: src/studio/dock.rs
 msgid "How big the motif is (its longer side)"
 msgstr "モチーフの大きさ（長い辺）"
 
+#: src/studio/dock.rs src/studio/settings.rs
+msgid "Layout"
+msgstr "レイアウト"
+
 #: src/studio/dock.rs
-msgid "Tile"
-msgstr "タイル"
+msgid "Repeat spacing"
+msgstr "繰り返し間隔"
 
 #: src/studio/dock.rs
 msgid "How far apart the copies are, across"
@@ -6002,16 +6730,8 @@ msgid "How far apart the rows of copies are"
 msgstr "コピーの列の間隔"
 
 #: src/studio/dock.rs
-msgid "Fit"
-msgstr "フィット"
-
-#: src/studio/dock.rs
-msgid "Copies touching: the tile the motif's own size"
-msgstr "コピーを接して並べる：タイルをモチーフと同じサイズに"
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Layout"
-msgstr "レイアウト"
+msgid "Fit spacing to motif"
+msgstr "間隔をモチーフに合わせる"
 
 #: src/studio/export_all.rs src/studio/file_dialog.rs
 msgid "Couldn't export {file}: {error}"
@@ -6134,7 +6854,7 @@ msgstr "{font} をダウンロードできませんでした"
 msgid "This lettering is set in {font}, which ZigZag couldn't download ({why}). It's shown, and would sew, in a stand-in font until {font} is here."
 msgstr "この文字は {font} で組まれていますが、ZigZag はダウンロードできませんでした（{why}）。{font} が用意できるまで、代替フォントで表示され、縫う場合も代替フォントになります。"
 
-#: src/studio/fonts.rs src/studio/sew.rs src/studio/update.rs
+#: src/studio/fonts.rs src/studio/sew.rs src/studio/trace_ui/models.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect/firmware.rs
 msgid "Try Again"
 msgstr "再試行"
 
@@ -6198,7 +6918,11 @@ msgstr "{n}% 大きく"
 msgid "Widen"
 msgstr "幅を広げる"
 
-#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
+#: src/studio/issue_spot.rs src/studio/patterns.rs src/studio/wlan.rs
+msgid "Remove"
+msgstr "削除"
+
+#: src/studio/issue_spot.rs src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/simplify.rs src/studio/wlan.rs
 msgid "Connect"
 msgstr "つなぐ"
 
@@ -6271,8 +6995,8 @@ msgid "Couldn't {operation}: {error}"
 msgstr "{operation}を実行できませんでした：{error}"
 
 #: src/studio/layout.rs
-msgid "Offset by {distance} mm (the new shape is behind)."
-msgstr "{distance} mm オフセットしました（新しいシェイプは背面にあります）。"
+msgid "Offset by {distance} (the new shape is behind)."
+msgstr "{distance} オフセットしました（新しいシェイプは背面にあります）。"
 
 #: src/studio/layout.rs
 msgid "Couldn't offset: {error}"
@@ -6371,10 +7095,6 @@ msgid "Radius"
 msgstr "半径"
 
 #: src/studio/layout.rs
-msgid "Round"
-msgstr "丸く"
-
-#: src/studio/layout.rs
 msgid "Inverted"
 msgstr "反転"
 
@@ -6438,7 +7158,7 @@ msgstr "回転"
 msgid "Rotation angle"
 msgstr "回転角度"
 
-#: src/studio/layout.rs
+#: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "適用"
 
@@ -6510,10 +7230,6 @@ msgstr "太字"
 msgid "Italic"
 msgstr "斜体"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Thread color"
-msgstr "糸の色"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "高さ"
@@ -6551,12 +7267,16 @@ msgid "How far apart letters may be and still be joined"
 msgstr "つなぐ文字どうしの最大の間隔"
 
 #: src/studio/lettering.rs
-msgid "By Letter"
-msgstr "文字ごと"
+msgid "Convert"
+msgstr "変換"
 
 #: src/studio/lettering.rs
-msgid "Make each letter a shape of its own, to set its stitch direction by the yellow line across it. Its words can't be typed over after; Undo brings the text back."
-msgstr "文字をそれぞれ独立した形にし、横切る黄色い線でステッチ方向を決められるようにします。その後は文字を打ち直せません。取り消すとテキストに戻ります。"
+msgid "Separate Letters"
+msgstr "文字を分割"
+
+#: src/studio/lettering.rs
+msgid "Convert text to separate shapes to adjust stitch directions. Use Undo or Type › Convert to Text to edit the words again. Changes to individual outlines won't carry over."
+msgstr "文字ごとの縫い方向を調整するためにテキストを個別の図形に変換します。取り消す または 書式 › テキストに変換 でテキストを再編集できます。個々の輪郭への変更は引き継がれません。"
 
 #: src/studio/lettering.rs
 msgid "Kern"
@@ -6813,7 +7533,7 @@ msgstr "このコピーにはまだアップロードされていない変更が
 msgid "This Computer"
 msgstr "このコンピュータ"
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/wlan.rs
 msgid "Cloud Designs"
 msgstr "クラウドのデザイン"
 
@@ -6829,7 +7549,7 @@ msgstr "デザインをクラウドに保存"
 msgid "Free with a zigzag.diy account: {size} for your designs, to open on any computer signed in to it."
 msgstr "zigzag.diy アカウントで無料: デザイン用に {size}。サインインしているどのコンピュータでも開けます。"
 
-#: src/studio/library.rs
+#: src/studio/library.rs src/studio/settings.rs
 msgid "Sign In…"
 msgstr "サインイン…"
 
@@ -6993,7 +7713,7 @@ msgstr "共有デザイン"
 msgid "This build has no Bluetooth. Rebuild with --features gui,ble."
 msgstr "このビルドには Bluetooth がありません。--features gui,ble でビルドし直してください。"
 
-#: src/studio/machine.rs
+#: src/studio/machine.rs src/studio/wlan/connect/transfer.rs
 msgid "Not connected to the machine."
 msgstr "ミシンに接続されていません。"
 
@@ -7044,16 +7764,16 @@ msgid "Other"
 msgstr "その他"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length} mm"
-msgstr "{length} mm 未満の針目なし"
+msgid "no stitch under {length}"
+msgstr "{length} 未満の針目なし"
 
 #: src/studio/machines.rs
 msgid "no locks"
 msgstr "止め縫いなし"
 
 #: src/studio/machines.rs
-msgid "{count} × {length} mm locks"
-msgstr "止め縫い {count} × {length} mm"
+msgid "{count} × {length} locks"
+msgstr "止め縫い {count} × {length}"
 
 #: src/studio/machines.rs
 msgid "triangle locks"
@@ -7083,7 +7803,7 @@ msgstr "デザインを作る対象のミシン：刺しゅう枠、読み込む
 msgid "Any machine"
 msgstr "すべてのミシン"
 
-#: src/studio/machines.rs src/studio/wlan.rs
+#: src/studio/machines.rs src/studio/wlan.rs src/studio/wlan/connect.rs
 msgid "Machine Settings…"
 msgstr "ミシンの設定…"
 
@@ -7139,7 +7859,7 @@ msgstr "停止中"
 msgid "Running"
 msgstr "実行中"
 
-#: src/studio/mcp_chip.rs src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan.rs
 msgid "Connected"
 msgstr "接続済み"
 
@@ -7163,7 +7883,7 @@ msgstr "スタジオは --no-mcp で起動されました。エージェント�
 msgid "Agents can still work headless, on a document no one sees: zigzag-studio --mcp-stdio."
 msgstr "エージェントは、誰にも見えない書類でヘッドレスに作業することもできます：zigzag-studio --mcp-stdio。"
 
-#: src/studio/mcp_chip.rs src/studio/wlan.rs
+#: src/studio/mcp_chip.rs src/studio/rehearse/live.rs src/studio/wlan.rs
 msgid "Address"
 msgstr "アドレス"
 
@@ -7369,7 +8089,7 @@ msgstr "単純化"
 msgid "Fewer points"
 msgstr "少ないポイント"
 
-#: src/studio/path_tools.rs
+#: src/studio/path_tools.rs src/studio/trace_ui/controls.rs
 msgid "Left for fewer points, right to keep closer to the original"
 msgstr "左でポイントを減らし、右で元の形に近く"
 
@@ -7435,6 +8155,106 @@ msgstr "重なったポイントと、直線の途中にあるポイント"
 #: src/studio/path_tools.rs
 msgid "Couldn't clean up: {error}"
 msgstr "クリーンアップできませんでした：{error}"
+
+#: src/studio/patterns.rs
+msgid "My patterns"
+msgstr "マイパターン"
+
+#: src/studio/patterns.rs
+msgid "All"
+msgstr "すべて"
+
+#: src/studio/patterns.rs
+msgid "Pattern"
+msgstr "パターン"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler drawing at least {size} across."
+msgstr "大きさが {size} 以上のシンプルな図を選んでください。"
+
+#: src/studio/patterns.rs src/studio/personalise.rs src/studio/settings.rs
+msgid "Choose…"
+msgstr "選ぶ…"
+
+#: src/studio/patterns.rs
+msgid "Edit Pattern"
+msgstr "パターンを編集"
+
+#: src/studio/patterns.rs
+msgid "Back to a plain fill"
+msgstr "通常のタタミに戻す"
+
+#: src/studio/patterns.rs
+msgid "Mode"
+msgstr "モード"
+
+#: src/studio/patterns.rs
+msgid "Motif"
+msgstr "モチーフ"
+
+#: src/studio/patterns.rs
+msgid "Choose a simpler SVG with visible lines or shapes."
+msgstr "線や図形が見えるシンプルな SVG を選んでください。"
+
+#: src/studio/patterns.rs
+msgid "Click to add points. Drag to move them."
+msgstr "クリックして点を追加し、ドラッグして移動します。"
+
+#: src/studio/patterns.rs
+msgid "Drag points to adjust the imported outlines."
+msgstr "点をドラッグして読み込んだ輪郭を調整します。"
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit every use of this pattern in the design."
+msgstr "点をドラッグすると、デザイン内の同じパターンがすべて変わります。"
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit a copy. The original stays in the gallery."
+msgstr "点をドラッグしてコピーを編集します。元のパターンはギャラリーに残ります。"
+
+#: src/studio/patterns.rs
+msgid "Drag points to edit. The drawing on the canvas stays as it is."
+msgstr "点をドラッグして編集します。キャンバスの図はそのまま残ります。"
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "フォルダ"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG を読み込む…"
+
+#: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "キャンバスで編集"
+
+#: src/studio/patterns.rs
+msgid "Opens a new tab. Save there to update the pattern in this design."
+msgstr "新しいタブが開きます。そこで保存すると、このデザインのパターンが更新されます。"
+
+#: src/studio/patterns.rs
+msgid "Remove from gallery"
+msgstr "ギャラリーから削除"
+
+#: src/studio/patterns.rs
+msgid "Keep the stitches on each shape."
+msgstr "各図形の縫い目は残します。"
+
+#: src/studio/patterns.rs
+msgid "Save and Apply"
+msgstr "保存して適用"
+
+#: src/studio/patterns.rs
+msgid "Pattern saved. Select a shape and choose Pattern Fill."
+msgstr "パターンを保存しました。図形を選び、パターン縫いを選んでください。"
+
+#: src/studio/patterns.rs
+msgid "The original pattern changed. Use Save As to keep this drawing."
+msgstr "元のパターンが変更されました。この図を残すには「名前を付けて保存」を選択してください。"
+
+#: src/studio/patterns.rs
+msgid "Pattern updated in {design}."
+msgstr "{design} のパターンを更新しました。"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -7512,14 +8332,6 @@ msgstr "それぞれに作業指示書"
 #: src/studio/personalise.rs
 msgid "A production worksheet (HTML) beside each file, with the name as its title"
 msgstr "各ファイルの横に作業指示書（HTML）を、名前をタイトルにして"
-
-#: src/studio/personalise.rs
-msgid "Folder"
-msgstr "フォルダ"
-
-#: src/studio/personalise.rs src/studio/settings.rs
-msgid "Choose…"
-msgstr "選ぶ…"
 
 #: src/studio/personalise.rs
 msgid "The files go here, each named after its name"
@@ -7708,6 +8520,134 @@ msgstr "参照画像をインポート中です。完了するまでお待ちく
 msgid "Reference image added and locked. Right-click it in Layers to unlock it or change its opacity."
 msgstr "参照画像を追加してロックしました。ロックの解除や不透明度の変更は、「レイヤー」で画像を右クリックしてください。"
 
+#: src/studio/rehearse/live.rs
+msgid "Wi-Fi (experimental)"
+msgstr "Wi-Fi（試験機能）"
+
+#: src/studio/rehearse/live.rs src/studio/shortcuts.rs
+msgid "Search"
+msgstr "検索"
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/transfer.rs
+msgid "Copy diagnostics"
+msgstr "診断情報をコピー"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect.rs
+msgid "Not connected"
+msgstr "接続されていません"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
+msgid "Sending…"
+msgstr "送信中…"
+
+#: src/studio/rehearse/live.rs src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/setup.rs
+msgid "Connecting…"
+msgstr "接続中…"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Looking on this network"
+msgstr "このネットワークを検索中"
+
+#: src/studio/rehearse/live.rs
+msgid "Transfer verified"
+msgstr "転送を確認しました"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs
+msgid "Not found on this network"
+msgstr "このネットワークで見つかりません"
+
+#: src/studio/rehearse/live.rs
+msgid "Select"
+msgstr "選択"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
+msgid "Firmware"
+msgstr "ファームウェア"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Hoop on the machine"
+msgstr "枠をミシンに取り付けました"
+
+#: src/studio/rehearse/live.rs src/studio/sew.rs
+msgid "Stitches sewn"
+msgstr "縫った針数"
+
+#: src/studio/rehearse/live.rs
+msgid "The machine already has a design. Nothing was sent."
+msgstr "ミシンにすでに模様があります。何も送信していません。"
+
+#: src/studio/rehearse/live.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/transfer.rs
+msgid "The machine is not ready."
+msgstr "ミシンの準備ができていません。"
+
+#: src/studio/rehearse/live.rs
+msgid "Send this experimental ZHS file to the machine? Check the design before sewing."
+msgstr "この試験用 ZHS ファイルをミシンに送信しますか？ 刺しゅうを始める前に模様を確認してください。"
+
+#: src/studio/rehearse/live.rs src/studio/wlan.rs src/studio/wlan/connect/setup.rs
+msgid "Back"
+msgstr "戻る"
+
+#: src/studio/rehearse.rs src/studio/rehearse/live.rs
+msgid "Choose a hoop for this machine."
+msgstr "このミシンに合う刺しゅう枠を選んでください。"
+
+#: src/studio/rehearse.rs
+msgid "Simulation only. Nothing is sent to your machine."
+msgstr "シミュレーションです。ミシンには何も送信されません。"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Trial run…"
+msgstr "試し縫い中…"
+
+#: src/studio/rehearse.rs
+msgid "Simulation"
+msgstr "シミュレーション"
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "There's nothing to sew yet."
+msgstr "まだ縫うものがありません。"
+
+#: src/studio/rehearse.rs src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Too big for the hoop."
+msgstr "枠に対して大きすぎます。"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Part of it is outside the hoop: move it in, or choose Centered."
+msgstr "一部が枠の外にあります：中に移動するか、「中央」を選んでください。"
+
+#: src/studio/rehearse.rs src/studio/remote.rs src/studio/sew.rs
+msgid "Disconnect"
+msgstr "接続解除"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Connect to a Simulated Machine"
+msgstr "シミュレーションのミシンに接続"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Thread {k} of {total}"
+msgstr "糸 {k} / {total}"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "The needle goes around the outline without sewing, to check where it lands."
+msgstr "針が縫わずに輪郭をなぞり、位置を確認します。"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Drag the bar to move the needle, then Resume."
+msgstr "バーをドラッグして針を移動し、「再開」を押してください。"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Resume"
+msgstr "再開"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Sew Again"
+msgstr "もう一度縫う"
+
+#: src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "スタート"
+
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
 msgstr "AI 機能がオフの間はオフ"
@@ -7715,10 +8655,6 @@ msgstr "AI 機能がオフの間はオフ"
 #: src/studio/remote.rs
 msgid "Sign in under Account to let agents in"
 msgstr "エージェントを受け入れるには「アカウント」でサインインしてください"
-
-#: src/studio/remote.rs src/studio/sew.rs src/studio/wlan.rs
-msgid "Connecting…"
-msgstr "接続中…"
 
 #: src/studio/remote.rs
 msgid "Can't reach zigzag.diy ({error}). Trying again."
@@ -7735,10 +8671,6 @@ msgstr "接続済み、エージェントを待っています"
 #: src/studio/remote.rs src/studio/settings.rs
 msgid "Agents Elsewhere"
 msgstr "リモートのエージェント"
-
-#: src/studio/remote.rs src/studio/sew.rs
-msgid "Disconnect"
-msgstr "接続解除"
 
 #: src/studio/review.rs
 msgid "Annotate"
@@ -7909,6 +8841,34 @@ msgstr "コピー（変形したコピーを作成）"
 msgid "Preview"
 msgstr "プレビュー"
 
+#: src/studio/rulers.rs
+msgid "Unlock guides in View to create a guide"
+msgstr "ガイドを作成するには「表示」でガイドのロックを解除してください"
+
+#: src/studio/rulers.rs
+msgid "Drag onto the canvas to create a guide"
+msgstr "キャンバスにドラッグしてガイドを作成"
+
+#: src/studio/rulers.rs
+msgid "Drag to move · Shift-drag to rotate · Double-click for guide settings"
+msgstr "ドラッグで移動 · Shift を押しながらドラッグで回転 · ダブルクリックで設定"
+
+#: src/studio/rulers.rs
+msgid "Guide Settings"
+msgstr "ガイド設定"
+
+#: src/studio/rulers.rs
+msgid "Origin X"
+msgstr "原点 X"
+
+#: src/studio/rulers.rs
+msgid "Origin Y"
+msgstr "原点 Y"
+
+#: src/studio/rulers.rs
+msgid "Delete Guide"
+msgstr "ガイドを削除"
+
 #: src/studio/satin_guides.rs
 msgid "No room for another line here. Drag across the satin to set a direction."
 msgstr "ここにはもう線を置く余裕がありません。サテンを横切るようにドラッグして方向を設定してください。"
@@ -7987,7 +8947,7 @@ msgstr "ミシン名"
 msgid "Rename {name}"
 msgstr "{name} の名前を変更"
 
-#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs
+#: src/studio/settings.rs src/studio/sew.rs src/studio/stitch_edit.rs src/studio/trace_ui/controls.rs src/studio/wlan/connect/firmware.rs
 msgid "Done"
 msgstr "完了"
 
@@ -8056,6 +9016,10 @@ msgid "Settings"
 msgstr "設定"
 
 #: src/studio/settings.rs
+msgid "Signed in as"
+msgstr "サインイン中"
+
+#: src/studio/settings.rs
 msgid "Your Machines"
 msgstr "あなたのミシン"
 
@@ -8112,12 +9076,44 @@ msgid "By file"
 msgstr "ファイル"
 
 #: src/studio/settings.rs
-msgid "Connection"
-msgstr "接続"
-
-#: src/studio/settings.rs
 msgid "How a design gets to this machine. One ZigZag connects to has Send in the toolbar and the File menu; the rest take an exported file."
 msgstr "デザインをこのミシンに送る方法。ZigZag が接続できるミシンでは、ツールバーとファイルメニューに「送信」が表示されます。それ以外は書き出したファイルを使います。"
+
+#: src/studio/settings.rs
+msgid "Min stitch"
+msgstr "最小針目"
+
+#: src/studio/settings.rs
+msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
+msgstr "短い針目を飛ばすミシン用に、これより短い針目を作りません。これより間隔の狭いタタミの列は 1 列おきに縫ってから間の列を縫い、その他の短い針目は隣の針目にまとめます。"
+
+#: src/studio/settings.rs
+msgid "The Skitch uses its own lock stitches."
+msgstr "Skitch は独自の止め縫いを行います。"
+
+#: src/studio/settings.rs
+msgid "On export, ZigZag adds short stitches to secure the thread at the start of each run and before each cut. Connected objects can share a run. Choose None to omit these stitches."
+msgstr "書き出し時に、ZigZag は一続きの縫いの始めと糸切りの直前に短い針目を入れ、糸を固定します。つながった複数のオブジェクトを一続きで縫うこともあります。止め縫いを省くには「なし」を選びます。"
+
+#: src/studio/settings.rs
+msgid "Tie-ins & tie-offs"
+msgstr "始めと終わりの止め縫い"
+
+#: src/studio/settings.rs
+msgid "How long each lock stitch is (never shorter than the shortest stitch)"
+msgstr "止め縫いの針目 1 つの長さ（最小針目より短くはなりません）"
+
+#: src/studio/settings.rs
+msgid "Lock stitch length"
+msgstr "止め縫いの針目の長さ"
+
+#: src/studio/settings.rs
+msgid "How many lock stitches: twos back and forth, threes round a triangle"
+msgstr "止め縫いの針数：2 針なら往復、3 針なら三角形"
+
+#: src/studio/settings.rs
+msgid "Lock stitches"
+msgstr "止め縫いの針数"
 
 #: src/studio/settings.rs
 msgid "Hoops"
@@ -8154,38 +9150,6 @@ msgstr "新しい枠の高さ"
 #: src/studio/settings.rs
 msgid "Add Hoop"
 msgstr "枠を追加"
-
-#: src/studio/settings.rs
-msgid "Min stitch"
-msgstr "最小針目"
-
-#: src/studio/settings.rs
-msgid "No stitch shorter than this, for machines that drop short stitches. Fill rows closer together than this are sewn every second row and then the rows between, and other short stitches are merged into their neighbours."
-msgstr "短い針目を飛ばすミシン用に、これより短い針目を作りません。これより間隔の狭いタタミの列は 1 列おきに縫ってから間の列を縫い、その他の短い針目は隣の針目にまとめます。"
-
-#: src/studio/settings.rs
-msgid "Locks"
-msgstr "止め縫い"
-
-#: src/studio/settings.rs
-msgid "The small stitches that hold the thread where sewing starts and before each cut, in the files you export. (The Skitch has locks of its own.)"
-msgstr "書き出すファイルで、縫い始めと各糸切りの前に糸を留める小さな針目です。（Skitch には独自の止め縫いがあります。）"
-
-#: src/studio/settings.rs
-msgid "How long each lock stitch is (never shorter than the shortest stitch)"
-msgstr "止め縫いの針目 1 つの長さ（最小針目より短くはなりません）"
-
-#: src/studio/settings.rs
-msgid "Lock stitch length"
-msgstr "止め縫いの針目の長さ"
-
-#: src/studio/settings.rs
-msgid "How many lock stitches: twos back and forth, threes round a triangle"
-msgstr "止め縫いの針数：2 針なら往復、3 針なら三角形"
-
-#: src/studio/settings.rs
-msgid "Lock stitches"
-msgstr "止め縫いの針数"
 
 #: src/studio/settings.rs src/studio/wlan.rs
 msgid "Connections"
@@ -8416,7 +9380,7 @@ msgstr "エージェントが作ったものにプロンプトを残す"
 msgid "Saved in the design with each object the agent adds, so it can look back at what was asked for. Shared files carry them too."
 msgstr "エージェントが追加する各オブジェクトと一緒にデザインに保存され、何を頼まれたかを後で振り返れます。共有ファイルにも含まれます。"
 
-#: src/studio/settings.rs
+#: src/studio/settings.rs src/studio/wlan/connect/transfer.rs
 msgid "History"
 msgstr "履歴"
 
@@ -8464,7 +9428,7 @@ msgstr "このコンピュータ上の Claude Code、Claude Desktop、Codex な�
 msgid "Port"
 msgstr "ポート"
 
-#: src/studio/settings.rs src/studio/share.rs
+#: src/studio/settings.rs src/studio/share.rs src/studio/wlan/connect/list.rs
 msgid "Status"
 msgstr "状態"
 
@@ -8538,20 +9502,16 @@ msgid "Not paired"
 msgstr "ペアリングされていません"
 
 #: src/studio/sew.rs
-msgid "Not connected"
-msgstr "接続されていません"
+msgid "Skitch Menu"
+msgstr "Skitch メニュー"
+
+#: src/studio/sew.rs src/studio/share.rs
+msgid "More"
+msgstr "その他"
 
 #: src/studio/sew.rs
 msgid "Minimize: it carries on, and the status bar shows how it's doing"
 msgstr "しまう：処理は続き、状態はステータスバーに表示されます"
-
-#: src/studio/sew.rs
-msgid "Skitch Menu"
-msgstr "Skitch メニュー"
-
-#: src/studio/sew.rs
-msgid "Connect to a Simulated Machine"
-msgstr "シミュレーションのミシンに接続"
 
 #: src/studio/sew.rs
 msgid "Try it without a Skitch: the simulated one does each step on the machine by itself"
@@ -8600,6 +9560,18 @@ msgstr "{done} / {total} 針"
 #: src/studio/sew.rs
 msgid "{time} left"
 msgstr "残り {time}"
+
+#: src/studio/sew.rs
+msgid "Threaded with {thread}"
+msgstr "{thread} を通しました"
+
+#: src/studio/sew.rs
+msgid "Threaded with the first color"
+msgstr "最初の色を通しました"
+
+#: src/studio/sew.rs src/studio/wlan/connect/setup.rs
+msgid "Use ZigZag Connect"
+msgstr "ZigZag Connect を使う"
 
 #: src/studio/sew.rs
 msgid "Pair the Skitch with this computer"
@@ -8669,25 +9641,9 @@ msgstr "Skitch に接続"
 msgid "Turn the machine on."
 msgstr "ミシンの電源を入れてください。"
 
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "There's nothing to sew yet."
-msgstr "まだ縫うものがありません。"
-
-#: src/studio/sew.rs src/studio/wlan.rs
+#: src/studio/sew.rs src/studio/wlan.rs src/studio/wlan/queue.rs
 msgid "Too big for this machine: it sews up to {size}."
 msgstr "このミシンには大きすぎます：縫えるのは {size} までです。"
-
-#: src/studio/sew.rs src/studio/wlan.rs
-msgid "Too big for the hoop."
-msgstr "枠に対して大きすぎます。"
-
-#: src/studio/sew.rs
-msgid "Part of it is outside the hoop: move it in, or choose Centered."
-msgstr "一部が枠の外にあります：中に移動するか、「中央」を選んでください。"
-
-#: src/studio/sew.rs src/studio/support.rs src/studio/wlan.rs
-msgid "Sending…"
-msgstr "送信中…"
 
 #: src/studio/sew.rs
 msgid "Send the design"
@@ -8718,16 +9674,8 @@ msgid "Send Design"
 msgstr "デザインを送信"
 
 #: src/studio/sew.rs
-msgid "Thread {k} of {total}"
-msgstr "糸 {k} / {total}"
-
-#: src/studio/sew.rs
 msgid "Do a trial run"
 msgstr "試し縫いをする"
-
-#: src/studio/sew.rs
-msgid "The needle goes around the outline without sewing, to check where it lands."
-msgstr "針が縫わずに輪郭をなぞり、位置を確認します。"
 
 #: src/studio/sew.rs
 msgid "Press Accept on the machine"
@@ -8736,10 +9684,6 @@ msgstr "ミシンの決定ボタンを押してください"
 #: src/studio/sew.rs
 msgid "To start the trial run."
 msgstr "試し縫いを開始します。"
-
-#: src/studio/sew.rs
-msgid "Trial run…"
-msgstr "試し縫い中…"
 
 #: src/studio/sew.rs
 msgid "Check the needle clears the frame's magnets, seams and the brim."
@@ -8778,10 +9722,6 @@ msgid "Thread this one, needle too."
 msgstr "この糸を針まで通してください。"
 
 #: src/studio/sew.rs
-msgid "Next: {thread}"
-msgstr "次：{thread}"
-
-#: src/studio/sew.rs
 msgid "Clear the problem on the machine."
 msgstr "ミシンの問題を解消してください。"
 
@@ -8794,25 +9734,13 @@ msgid "Press Accept on the machine."
 msgstr "ミシンの決定ボタンを押してください。"
 
 #: src/studio/sew.rs
-msgid "Drag the bar to move the needle, then Resume."
-msgstr "バーをドラッグして針を移動し、「再開」を押してください。"
-
-#: src/studio/sew.rs
 msgid "Moved back {n} stitch ({why})."
 msgid_plural "Moved back {n} stitches ({why})."
 msgstr[0] "{n} 針戻しました（{why}）。"
 
 #: src/studio/sew.rs
-msgid "Resume"
-msgstr "再開"
-
-#: src/studio/sew.rs
-msgid "Sew Again"
-msgstr "もう一度縫う"
-
-#: src/studio/sew.rs
-msgid "Start"
-msgstr "スタート"
+msgid "Next: {thread}"
+msgstr "次：{thread}"
 
 #: src/studio/sew.rs
 msgid "Readies the machine: then press Start on it"
@@ -8821,6 +9749,10 @@ msgstr "ミシンを準備します：その後、ミシンのスタートボタ
 #: src/studio/sew.rs
 msgid "Pause with the Start/Stop button on the Skitch: it can't be paused over Bluetooth."
 msgstr "一時停止は Skitch のスタート/ストップボタンで行ってください：Bluetooth では一時停止できません。"
+
+#: src/studio/sew.rs
+msgid "End Job"
+msgstr "ジョブを終了"
 
 #: src/studio/sew.rs
 msgid "End the job: the design comes off the machine"
@@ -8837,10 +9769,6 @@ msgstr "このジョブを終了しますか？"
 #: src/studio/sew.rs
 msgid "The design comes off the machine. Send it again to start over."
 msgstr "デザインがミシンから消去されます。最初からやり直すにはもう一度送信してください。"
-
-#: src/studio/sew.rs
-msgid "End Job"
-msgstr "ジョブを終了"
 
 #: src/studio/sew.rs
 msgid "Trial Run"
@@ -8891,24 +9819,12 @@ msgid "Threads to have ready"
 msgstr "用意する糸"
 
 #: src/studio/sew.rs
-msgid "Threaded with {thread}"
-msgstr "{thread} を通しました"
-
-#: src/studio/sew.rs
-msgid "Threaded with the first color"
-msgstr "最初の色を通しました"
-
-#: src/studio/sew.rs
 msgid "Bobbin wound and in"
 msgstr "ボビンを巻いてセットしました"
 
 #: src/studio/sew.rs
 msgid "Fabric hooped smooth and tight"
 msgstr "生地を枠にしわなくぴんと張りました"
-
-#: src/studio/sew.rs
-msgid "Hoop on the machine"
-msgstr "枠をミシンに取り付けました"
 
 #: src/studio/sew.rs
 msgid "Needle up"
@@ -8919,28 +9835,20 @@ msgid "Before you sew"
 msgstr "縫う前に"
 
 #: src/studio/sew.rs
-msgid "Machine details"
-msgstr "ミシンの詳細"
-
-#: src/studio/sew.rs
 msgid "Serial"
 msgstr "シリアル番号"
-
-#: src/studio/sew.rs
-msgid "Firmware"
-msgstr "ファームウェア"
 
 #: src/studio/sew.rs
 msgid "Sewing area"
 msgstr "縫製範囲"
 
 #: src/studio/sew.rs
-msgid "Stitches sewn"
-msgstr "縫った針数"
-
-#: src/studio/sew.rs
 msgid "Since service"
 msgstr "点検以降"
+
+#: src/studio/sew.rs
+msgid "Machine details"
+msgstr "ミシンの詳細"
 
 #: src/studio/sew.rs
 msgid "Change thread: {thread}"
@@ -9038,7 +9946,7 @@ msgstr "残す"
 msgid "The design's page"
 msgstr "デザインのページ"
 
-#: src/studio/share.rs
+#: src/studio/share.rs src/studio/wlan.rs
 msgid "Saving…"
 msgstr "保存中…"
 
@@ -9058,7 +9966,7 @@ msgstr "上の設定で zigzag.diy に載せ、アドレスをコピーします
 msgid "Shared from {by}. Sign in as them in Settings › Account to change it."
 msgstr "{by} から共有されています。変更するには、設定 › アカウント でその人としてサインインしてください。"
 
-#: src/studio/share.rs src/studio/teach.rs
+#: src/studio/share.rs src/studio/teach.rs src/studio/wlan/connect/firmware.rs
 msgid "Update"
 msgstr "更新"
 
@@ -9151,10 +10059,6 @@ msgid "Share"
 msgstr "共有"
 
 #: src/studio/share.rs
-msgid "More"
-msgstr "その他"
-
-#: src/studio/share.rs
 msgid "Anyone"
 msgstr "全員"
 
@@ -9231,10 +10135,6 @@ msgid "Menu Commands"
 msgstr "メニューコマンド"
 
 #: src/studio/shortcuts.rs
-msgid "Search"
-msgstr "検索"
-
-#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "コマンド名またはキー"
 
@@ -9294,7 +10194,7 @@ msgstr "残す糸の数"
 msgid "all {total}"
 msgstr "全 {total}"
 
-#: src/studio/simplify.rs
+#: src/studio/simplify.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/transfer.rs
 msgid "Details"
 msgstr "ディテール"
 
@@ -9563,6 +10463,14 @@ msgid "Leave this object's stitches (Esc)"
 msgstr "このオブジェクトのステッチから出る（Esc）"
 
 #: src/studio/stitch_edit.rs
+msgid "Leave needle points and edit the satin joins"
+msgstr "針落ち点の編集を終了してサテンの接合部を編集"
+
+#: src/studio/stitch_edit.rs
+msgid "Manual stitch edits are active. Undo them or use Discard Edits to return to automatic satin."
+msgstr "ステッチが手動で編集されています。自動サテンに戻すには、変更を元に戻すか「編集を破棄」を選択してください。"
+
+#: src/studio/stitch_edit.rs
 msgid "+ add · − remove · right-click for more"
 msgstr "+ 追加 · − 削除 · 右クリックでその他"
 
@@ -9628,14 +10536,10 @@ msgid "Sent with it: about this computer"
 msgstr "一緒に送信：このコンピュータについて"
 
 #: src/studio/swatches.rs
-msgid "Stitch length"
-msgstr "針目の長さ"
-
-#: src/studio/swatches.rs
 msgid "Pull compensation"
 msgstr "縮み補正"
 
-#: src/studio/swatches.rs
+#: src/studio/swatches.rs src/studio/trace_ui/controls.rs
 msgid "Satin width"
 msgstr "サテンの幅"
 
@@ -10367,9 +11271,201 @@ msgid "Matched {n} object to {name}."
 msgid_plural "Matched {n} objects to {name}."
 msgstr[0] "{n} 個のオブジェクトを {name} に合わせました。"
 
-#: src/studio/trace_ui.rs
+#: src/studio/trace_ui/controls.rs
+msgid "Photo"
+msgstr "写真"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Line Drawing"
+msgstr "線画"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Sew thin lines as lines"
+msgstr "細い線を線として縫う"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Order for sewing"
+msgstr "縫う順に並べる"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
+msgstr "面を先に、次に輪郭、最後に縁。糸ごとに一度で縫い、その部分を1つのオブジェクトにまとめます：糸替えと糸切りが減ります。オフ：トレースした部分ごとに別のオブジェクトで、トレース順のまま：最も細かく、糸替えと糸切りは増えます。"
+
+#: src/studio/trace_ui/controls.rs
 msgid "One thread in rows across the photo: wide where it's dark, a single line where it's light. Resize it or change these in the Stitch panel, and it's sewn again."
 msgstr "1本の糸で写真を横切る列を縫います。暗いところは幅広く、明るいところは1本の線になります。サイズを変えるか、「ステッチ」パネルでこれらの設定を変えると、縫い直されます。"
+
+#: src/studio/trace_ui/controls.rs
+msgid "No separate background found. The whole picture is kept."
+msgstr "背景を見分けられませんでした。画像全体を残します。"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Mask"
+msgstr "マスク"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Clean up"
+msgstr "調整"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Strength"
+msgstr "強さ"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Fill gaps"
+msgstr "隙間を埋める"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Keep detached parts"
+msgstr "離れた部分を残す"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest"
+msgstr "最小"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Smallest part"
+msgstr "最小の部分"
+
+#: src/studio/trace_ui/controls.rs src/studio/trace_ui/lines.rs
+msgid "Threshold"
+msgstr "しきい値"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Colors"
+msgstr "色数"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Ignore specks"
+msgstr "小点を無視"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Up to"
+msgstr "最大"
+
+#: src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Hue"
+msgstr "色相"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Saturation"
+msgstr "彩度"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Brightness"
+msgstr "明るさ"
+
+#: src/studio/trace_ui/controls.rs
+msgid "Edit image"
+msgstr "画像を編集"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Method"
+msgstr "方法"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Advanced"
+msgstr "詳細設定"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur"
+msgstr "ぼかし"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the picture is blurred first: less finds finer lines. (Pixels in a picture 600 pixels across.)"
+msgstr "最初に画像をどれだけぼかすか：少ないほど細かい線を見つけます。(幅600ピクセルの画像でのピクセル数。)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Blur ratio"
+msgstr "ぼかし比率"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How many times as much the second blur is: more makes wider lines."
+msgstr "2回目のぼかしが何倍か：多いほど線が太くなります。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much darker an edge's side must be to be drawn: less draws fainter edges."
+msgstr "エッジの片側がどれだけ暗ければ描くか：少ないほど薄いエッジも描きます。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How dark a part must come out to be drawn: less fills in more."
+msgstr "どれだけ暗くなった部分を描くか：少ないほど多く塗りつぶします。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong an edge must be to start a line: less draws fainter edges."
+msgstr "線を始めるのにエッジがどれだけ強い必要があるか：少ないほど薄いエッジも描きます。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sharpness"
+msgstr "シャープさ"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How much the edges are sharpened: more makes bolder lines."
+msgstr "エッジをどれだけシャープにするか：多いほど線が太くなります。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Weak edges"
+msgstr "弱いエッジ"
+
+#: src/studio/trace_ui/lines.rs
+msgid "How strong, as a share of Threshold, an edge must be to carry on a line: less joins up more."
+msgstr "線を続けるのにエッジがしきい値の何割の強さが必要か：少ないほど多くつながります。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Sketch - (DoG)"
+msgstr "スケッチ - (DoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Ink - (XDoG)"
+msgstr "インク - (XDoG)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Outlines - (Canny)"
+msgstr "輪郭 - (Canny)"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Soft lines along light and dark, like a pencil sketch."
+msgstr "明暗に沿ったやわらかい線。鉛筆スケッチのように。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Bold lines, with the darkest parts filled in, like an ink drawing."
+msgstr "太い線で、いちばん暗い部分は塗りつぶし。インク画のように。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "One clean line along each edge, with few specks. Suits a running stitch."
+msgstr "各エッジに沿ってきれいな線を1本、斑点は少なめ。ランニングステッチに向いています。"
+
+#: src/studio/trace_ui/lines.rs
+msgid "Back to what Detail sets"
+msgstr "ディテールの設定値に戻す"
+
+#: src/studio/trace_ui/models.rs
+msgid "Couldn't remove the background: {error}"
+msgstr "背景を削除できませんでした：{error}"
+
+#: src/studio/trace_ui/models.rs src/studio/update.rs
+msgid "Download"
+msgstr "ダウンロード"
+
+#: src/studio/trace_ui/models.rs
+msgid "Tiny and fast; rougher edges."
+msgstr "小さく高速。輪郭は粗め。"
+
+#: src/studio/trace_ui/models.rs
+msgid "The full U²-Net: smoother edges than U²-Netp."
+msgstr "フル版の U²-Net：U²-Netp より滑らかな輪郭。"
+
+#: src/studio/trace_ui/models.rs
+msgid "Sharper edges than U²-Net; slower."
+msgstr "U²-Net より鋭い輪郭。より遅い。"
+
+#: src/studio/trace_ui/models.rs
+msgid "The sharpest edges and fine detail; the slowest."
+msgstr "最も鋭い輪郭と細部。最も遅い。"
+
+#: src/studio/trace_ui.rs src/studio/trace_ui/saved.rs
+msgid "Couldn't open the trace: {error}"
+msgstr "トレースを開けませんでした：{error}"
 
 #: src/studio/trace_ui.rs
 msgid "Pasted image"
@@ -10400,8 +11496,20 @@ msgid "Traced"
 msgstr "トレース結果"
 
 #: src/studio/trace_ui.rs
+msgid "Edited"
+msgstr "編集後"
+
+#: src/studio/trace_ui.rs
+msgid "Removing the background…"
+msgstr "背景を削除中…"
+
+#: src/studio/trace_ui.rs
 msgid "Tracing…"
 msgstr "トレース中…"
+
+#: src/studio/trace_ui.rs
+msgid "Drag the box or its handles, then choose Done."
+msgstr "枠またはハンドルをドラッグし、「完了」を選びます。"
 
 #: src/studio/trace_ui.rs
 msgid "{n} shape"
@@ -10418,46 +11526,6 @@ msgid "+{n}"
 msgstr "+{n}"
 
 #: src/studio/trace_ui.rs
-msgid "Photo"
-msgstr "写真"
-
-#: src/studio/trace_ui.rs
-msgid "Colors"
-msgstr "色数"
-
-#: src/studio/trace_ui.rs
-msgid "Ignore specks"
-msgstr "小点を無視"
-
-#: src/studio/trace_ui.rs
-msgid "Remove white background"
-msgstr "白い背景を削除"
-
-#: src/studio/trace_ui.rs
-msgid "Sew thin lines as lines"
-msgstr "細い線を線として縫う"
-
-#: src/studio/trace_ui.rs
-msgid "Order for sewing"
-msgstr "縫う順に並べる"
-
-#: src/studio/trace_ui.rs
-msgid "Areas first, then outlines, then the border, each thread in one go and its pieces one object: fewer thread changes and trims. Off: every traced piece its own object, in the order traced: the most detail, and more changes and trims."
-msgstr "面を先に、次に輪郭、最後に縁。糸ごとに一度で縫い、その部分を1つのオブジェクトにまとめます：糸替えと糸切りが減ります。オフ：トレースした部分ごとに別のオブジェクトで、トレース順のまま：最も細かく、糸替えと糸切りは増えます。"
-
-#: src/studio/trace_ui.rs
-msgid "Up to"
-msgstr "最大"
-
-#: src/studio/trace_ui.rs
-msgid "mm wide"
-msgstr "mm 幅"
-
-#: src/studio/trace_ui.rs
-msgid "Flat logos trace best: a few solid colors, crisp edges. Photos are posterized."
-msgstr "フラットなロゴが最もきれいにトレースできます：少ない単色、くっきりした縁。写真はポスタリゼーションされます。"
-
-#: src/studio/trace_ui.rs
 msgid "Place"
 msgstr "配置"
 
@@ -10472,10 +11540,6 @@ msgstr "{file}（{stitches}）"
 #: src/studio/trace_ui.rs
 msgid "Traced {what}. Save to keep it as SVG."
 msgstr "{what}をトレースしました。SVG として残すには保存してください。"
-
-#: src/studio/trace_ui.rs
-msgid "Couldn't open the trace: {error}"
-msgstr "トレースを開けませんでした：{error}"
 
 #: src/studio/trace_ui.rs
 msgid "Placed traced {what}."
@@ -10517,7 +11581,7 @@ msgstr "アップデートがこの Mac での自己チェックに通らなか�
 msgid "This release needs macOS {need} or later, and this Mac has {have}, so it wasn't installed. Nothing was changed."
 msgstr "このリリースには macOS {need} 以降が必要ですが、この Mac は {have} のため、インストールしませんでした。何も変更していません。"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "アップデートの署名が無効なため、インストールしませんでした（{error}）。"
 
@@ -10633,7 +11697,7 @@ msgstr "ここでは ZigZag がアプリとして実行されていないため�
 msgid "{got} of {total} MB"
 msgstr "{got} / {total} MB"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update to {version}"
 msgstr "{version} にアップデート"
 
@@ -10653,7 +11717,7 @@ msgstr "ダウンロード中 {percent}%"
 msgid "Downloading the update. ZigZag stays as it is until you relaunch."
 msgstr "アップデートをダウンロード中です。再起動するまで ZigZag はそのままです。"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "確認中…"
 
@@ -10677,7 +11741,7 @@ msgstr "終了してアップデートを完了"
 msgid "The update is in place: quit ZigZag and open it again"
 msgstr "アップデートは適用済みです。ZigZag を終了して開き直してください"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Update Failed"
 msgstr "アップデート失敗"
 
@@ -10713,7 +11777,7 @@ msgstr "{version} に戻す"
 msgid "Skip This Version"
 msgstr "このバージョンをスキップ"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Updated to {version}"
 msgstr "{version} にアップデート済み"
 
@@ -10794,10 +11858,6 @@ msgid "Downloads it, checks it's signed by ZigZag's developer, puts it in place 
 msgstr "ダウンロードし、ZigZag の開発者の署名を確認し、このアプリと置き換えて開きます。開いている書類は元に戻ります。"
 
 #: src/studio/update.rs
-msgid "Download"
-msgstr "ダウンロード"
-
-#: src/studio/update.rs
 msgid "Later"
 msgstr "後で"
 
@@ -10833,21 +11893,21 @@ msgstr "ZigZag を自動で開き直せませんでした。終了してもう�
 msgid "ZigZag {version} wasn't installed"
 msgstr "ZigZag {version} はインストールされませんでした"
 
-#: src/studio/update.rs
+#: src/studio/update.rs src/studio/wlan/connect/firmware.rs
 msgid "Couldn't look for updates"
 msgstr "アップデートを確認できませんでした"
 
 #: src/studio/widgets.rs
-msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~7 mm. (F)"
-msgstr "タタミ：面を覆うステッチの列。幅約 7 mm 以上のシェイプに最適です。（F）"
+msgid "Tatami fill: rows of stitches that cover an area. Best for shapes wider than ~{width}. (F)"
+msgstr "タタミ：面を覆うステッチの列。幅約 {width} 以上のシェイプに最適です。（F）"
 
 #: src/studio/widgets.rs
 msgid "Satin column across the shape (narrow shapes, letters, rings), or a satin border along its outline. (S)"
 msgstr "シェイプを横切るサテンコラム（細いシェイプ、文字、リング）、または輪郭に沿ったサテンの縁取り。（S）"
 
 #: src/studio/widgets.rs
-msgid "Satin column: smooth, shiny zigzag 1–7 mm wide. Great for lettering and borders. (S)"
-msgstr "サテンコラム：幅 1〜7 mm の滑らかで光沢のあるジグザグ。文字や縁取りに最適です。（S）"
+msgid "Satin column: smooth, shiny zigzag {width} wide. Great for lettering and borders. (S)"
+msgstr "サテンコラム：幅 {width} の滑らかで光沢のあるジグザグ。文字や縁取りに最適です。（S）"
 
 #: src/studio/widgets.rs
 msgid "Running stitch along the outline: a thin line. (R)"
@@ -10890,10 +11950,6 @@ msgid "Meander: one wandering line through the shape, quilting style. Light and 
 msgstr "メアンダー：シェイプ内を蛇行する 1 本の線（キルティング風）。軽く柔らかく、薄い生地や広い面に適しています。"
 
 #: src/studio/widgets.rs
-msgid "Ripple: open running-stitch rows following the outline, like ripples on water, or one spiral from the center."
-msgstr "リップル：水面の波紋のように輪郭に沿ったランニングステッチの粗い列、または中心からの 1 本のスパイラル。"
-
-#: src/studio/widgets.rs
 msgid "Cross-stitch: a grid of X's, like hand cross-stitch. Flat and blocky."
 msgstr "クロスステッチ：手刺しゅうのクロスステッチのような X のグリッド。平らでブロック状です。"
 
@@ -10902,8 +11958,8 @@ msgid "Tartan: woven stripes in several threads. Set the stripes below; each thr
 msgstr "タータン：複数の糸で織ったようなストライプ。下でストライプを設定します。糸ごとにその色で縫います。"
 
 #: src/studio/widgets.rs
-msgid "Motif fill: your own small drawing repeated over the shape in rows of running stitch. Draw a line, select it with the shape, and choose Use as Motif."
-msgstr "モチーフフィル：自分で描いた小さな絵を、ランニングステッチの列でシェイプ全体に繰り返します。線を描き、シェイプと一緒に選択して「モチーフとして使用」を選んでください。"
+msgid "Texture marks a solid fill. Motif repeats the drawing in running stitches."
+msgstr "質感はタタミ縫いに模様を刻みます。モチーフは走り縫いで図を繰り返します。"
 
 #: src/studio/widgets.rs
 msgid "Photo: a picture sewn by its light and dark, in one thread. Resize it or change a setting and it's sewn again."
@@ -10918,12 +11974,12 @@ msgid "Multiple"
 msgstr "複数"
 
 #: src/studio/widgets.rs
-msgid "Rows of stitches covering an area wider than ~7 mm."
-msgstr "幅約 7 mm 以上の面を覆うステッチの列。"
+msgid "Rows of stitches covering an area wider than ~{width}."
+msgstr "幅約 {width} 以上の面を覆うステッチの列。"
 
 #: src/studio/widgets.rs
-msgid "Glossy columns 1–7 mm wide: borders, letters, rings."
-msgstr "幅 1〜7 mm の光沢のあるコラム：縁取り、文字、リング。"
+msgid "Glossy columns {width} wide: borders, letters, rings."
+msgstr "幅 {width} の光沢のあるコラム：縁取り、文字、リング。"
 
 #: src/studio/widgets.rs
 msgid "A line of stitches for details; triple run is bolder."
@@ -10954,20 +12010,12 @@ msgid "One wandering line, quilting style: light and soft."
 msgstr "蛇行する 1 本の線（キルティング風）：軽く柔らかい。"
 
 #: src/studio/widgets.rs
-msgid "Open rows following the outline, or one spiral."
-msgstr "輪郭に沿った粗い列、または 1 本のスパイラル。"
-
-#: src/studio/widgets.rs
 msgid "A grid of X's, like hand cross-stitch."
 msgstr "手刺しゅうのクロスステッチのような X のグリッド。"
 
 #: src/studio/widgets.rs
 msgid "Woven stripes in several threads."
 msgstr "複数の糸で織ったようなストライプ。"
-
-#: src/studio/widgets.rs
-msgid "Your own motif repeated in rows of running stitch."
-msgstr "自分のモチーフをランニングステッチの列で繰り返します。"
 
 #: src/studio/widgets.rs
 msgid "A picture sewn by its light and dark."
@@ -10981,9 +12029,313 @@ msgstr "縫いません。"
 msgid "Saturation and brightness"
 msgstr "彩度と明るさ"
 
-#: src/studio/widgets.rs
-msgid "Hue"
-msgstr "色相"
+#: src/studio/wlan/connect/files.rs src/studio/wlan/queue.rs
+msgid "The file list changed. Refresh and try again."
+msgstr "ファイル一覧が変更されました。更新してもう一度お試しください。"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files"
+msgstr "ファイル"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Manage files…"
+msgstr "ファイルを管理…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Files on stick"
+msgstr "スティック内のファイル"
+
+#: src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Offline"
+msgstr "オフライン"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Unverified files cannot be deleted."
+msgstr "未確認のファイルは削除できません。"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Only the first 200 files are listed."
+msgstr "最初の200件のみ表示しています。"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete…"
+msgstr "削除…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All…"
+msgstr "すべて削除…"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete from stick?"
+msgstr "スティックから削除しますか？"
+
+#: src/studio/wlan/connect/files.rs
+msgid "All {count} listed files will be deleted."
+msgstr "一覧の{count}件のファイルをすべて削除します。"
+
+#: src/studio/wlan/connect/files.rs
+msgid "This cannot be undone. Keep the machine idle until deletion finishes."
+msgstr "この操作は取り消せません。削除が完了するまでミシンを操作しないでください。"
+
+#: src/studio/wlan/connect/files.rs
+msgid "Delete All"
+msgstr "すべて削除"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Updating…"
+msgstr "更新中…"
+
+#: src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs
+msgid "Waiting for the stick to confirm…"
+msgstr "USB メモリの確認待ち…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Restarting…"
+msgstr "再起動中…"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "Up to date"
+msgstr "最新です"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick restarted with its previous firmware."
+msgstr "以前のファームウェアでスティックが再起動しました。"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick did not confirm the update in time."
+msgstr "制限時間内にスティックから更新完了の通知がありませんでした。"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick couldn't install the update. Check Wi-Fi and try again when the machine is idle."
+msgstr "スティックに更新をインストールできませんでした。Wi-Fi を確認し、ミシンが停止しているときに再試行してください。"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "On slow Wi-Fi this can take a few minutes. If the stick was unplugged, plug it back in and the update continues."
+msgstr "Wi-Fi が遅い場合は数分かかることがあります。スティックを抜いた場合は、もう一度挿すと更新が続きます。"
+
+#: src/studio/wlan/connect/firmware.rs
+msgid "The stick will restart and briefly disconnect from USB. Keep it plugged in."
+msgstr "スティックが再起動し、USB 接続が一時的に切れます。スティックは挿したままにしてください。"
+
+#: src/studio/wlan/connect/list.rs
+msgid "Time"
+msgstr "時刻"
+
+#: src/studio/wlan/connect/list.rs
+msgid "No files on the stick."
+msgstr "スティックにファイルがありません。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag account"
+msgstr "ZigZag アカウント"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Add ZigZag Connect"
+msgstr "ZigZag Connect を追加"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect USB stick with a poppy on its screen"
+msgstr "画面にポピーが表示された ZigZag Connect USB メモリ"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send designs over Wi-Fi"
+msgstr "Wi-Fi で図案を送信"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "ZigZag Connect is a Wi-Fi USB stick that stays plugged into your embroidery machine. Designs you send from ZigZag appear in the machine’s USB menu."
+msgstr "ZigZag Connect は刺しゅうミシンに挿したまま使える Wi-Fi 対応 USB メモリです。ZigZag から送った図案はミシンの USB メニューに表示されます。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Learn more about ZigZag Connect"
+msgstr "ZigZag Connect について詳しく見る"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up ZigZag Connect"
+msgstr "ZigZag Connect を設定"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Set up Wi-Fi"
+msgstr "Wi-Fi を設定"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on the stick with your phone and choose your 2.4 GHz Wi-Fi network."
+msgstr "スマートフォンで USB メモリの QR コードを読み取り、2.4 GHz の Wi-Fi ネットワークを選択します。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Hide setup help"
+msgstr "ヘルプを隠す"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Setup help"
+msgstr "設定のヘルプ"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Plug in the stick and join ZigZag-Setup on your phone. If setup doesn’t open, visit 192.168.4.1 on your phone."
+msgstr "USB メモリを挿し、スマートフォンを ZigZag-Setup に接続します。設定画面が開かない場合は、スマートフォンで 192.168.4.1 を開きます。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Already see “Add to ZigZag” on the stick? Continue to the next step."
+msgstr "すでに「Add to ZigZag」が表示されていれば、次へ進みます。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to sign in"
+msgstr "サインインに進む"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Continue to pairing"
+msgstr "ペアリングに進む"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify your email"
+msgstr "メールアドレスの確認"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the sign-in code sent to {email}."
+msgstr "{email} に送信されたサインインコードを入力してください。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "You’ll use the code on your stick in the next step."
+msgstr "USB メモリのコードは次の手順で使います。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in or create an account"
+msgstr "サインインまたはアカウント作成"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "We’ll email you a sign-in code."
+msgstr "サインインコードをメールで送信します。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Email address"
+msgstr "メールアドレス"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Valid email format"
+msgstr "正しいメール形式"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Verify email"
+msgstr "メールを確認"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Send sign-in code"
+msgstr "サインインコードを送信"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Enter the pairing code"
+msgstr "ペアリングコードを入力"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Use the code shown on your stick under “Add to ZigZag”."
+msgstr "USB メモリの「Add to ZigZag」の下に表示されたコードを使います。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair device"
+msgstr "機器をペアリング"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Sign in"
+msgstr "サインイン"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Scan the QR code on your stick."
+msgstr "USB メモリの QR コードを読み取ります。"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Example pairing code on the stick"
+msgstr "USB メモリに表示されるペアリングコードの例"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Paired"
+msgstr "ペアリング済み"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Change machine…"
+msgstr "ミシンを変更…"
+
+#: src/studio/wlan/connect/setup.rs
+msgid "Pair another device…"
+msgstr "別の機器をペアリング…"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Delivery unconfirmed. Check the stick before sending again."
+msgstr "受信を確認できません。再送信する前に USB メモリを確認してください。"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick is full. Free up space and try again."
+msgstr "USB メモリがいっぱいです。空き容量を増やしてから再試行してください。"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick already has {file}. Check it before sending again."
+msgstr "USB メモリに {file} がすでにあります。再送信する前に確認してください。"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "The stick couldn't save {file}."
+msgstr "USB メモリに {file} を保存できませんでした。"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "View history…"
+msgstr "履歴を表示…"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "No transfers yet"
+msgstr "転送履歴はありません"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs
+msgid "Sent"
+msgstr "送信済み"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Failed"
+msgstr "失敗"
+
+#: src/studio/wlan.rs src/studio/wlan/connect/transfer.rs src/studio/wlan/queue.rs
+msgid "Sending"
+msgstr "送信中"
+
+#: src/studio/wlan/connect/transfer.rs
+msgid "Unconfirmed"
+msgstr "未確認"
+
+#: src/studio/wlan/connect.rs
+msgid "Unexpected response from ZigZag Connect."
+msgstr "ZigZag Connect から予期しない応答がありました。"
+
+#: src/studio/wlan/connect.rs
+msgid "What is ZigZag Connect?"
+msgstr "ZigZag Connectとは？"
+
+#: src/studio/wlan/connect.rs
+msgid "Pair a stick"
+msgstr "USB メモリをペアリング"
+
+#: src/studio/wlan/connect.rs
+msgid "Connect the stick to Wi-Fi. Enter the six characters shown under “Add to ZigZag”."
+msgstr "USB メモリを Wi-Fi に接続し、「Add to ZigZag」の下に表示された 6 文字を入力します。"
+
+#: src/studio/wlan/connect.rs
+msgid "Pair"
+msgstr "ペアリング"
+
+#: src/studio/wlan/connect.rs
+msgid "Sign in to pair a stick and see its status."
+msgstr "サインインして USB メモリをペアリングし、状態を確認します。"
+
+#: src/studio/wlan/connect.rs
+msgid "Online"
+msgstr "オンライン"
+
+#: src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "Not found"
+msgstr "見つかりません"
+
+#: src/studio/wlan.rs
+msgid "Ejecting…"
+msgstr "取り出し中…"
+
+#: src/studio/wlan.rs
+msgid "It's sending already."
+msgstr "すでに送信中です。"
 
 #: src/studio/wlan.rs
 msgid "Instructions"
@@ -10996,10 +12348,6 @@ msgstr "ローカルネットワークのアクセス許可"
 #: src/studio/wlan.rs
 msgid "Pick the drive to send to first."
 msgstr "先に送信先のドライブを選択してください。"
-
-#: src/studio/wlan.rs
-msgid "It's sending already."
-msgstr "すでに送信中です。"
 
 #: src/studio/wlan.rs
 msgid "Pick the machine to send to first."
@@ -11022,12 +12370,12 @@ msgid "sending"
 msgstr "送信中"
 
 #: src/studio/wlan.rs
-msgid "connecting"
-msgstr "接続中"
-
-#: src/studio/wlan.rs
 msgid "the last design didn't send"
 msgstr "前回のデザインは送信されませんでした"
+
+#: src/studio/wlan.rs
+msgid "connecting"
+msgstr "接続中"
 
 #: src/studio/wlan.rs
 msgid "connected"
@@ -11044,6 +12392,10 @@ msgstr "未接続"
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine status"
 msgstr "Wi-Fi ミシンの状態"
+
+#: src/studio/wlan.rs
+msgid "USB machine status"
+msgstr "USB 接続ミシンの状態"
 
 #: src/studio/wlan.rs
 msgid "Wi-Fi machine: not connected. Click to find it on this network."
@@ -11110,6 +12462,10 @@ msgid "{thread} · {stitches} · sewn {times} times"
 msgstr "{thread} · {stitches} · {times} 回縫製"
 
 #: src/studio/wlan.rs
+msgid "Stopping…"
+msgstr "停止中…"
+
+#: src/studio/wlan.rs
 msgid "Sending to another machine…"
 msgstr "別のミシンに送信中…"
 
@@ -11130,20 +12486,12 @@ msgid "Looking on this network · {k} of {of} addresses"
 msgstr "このネットワークを検索中 · {of} 個中 {k} 個のアドレス"
 
 #: src/studio/wlan.rs
-msgid "Looking on this network"
-msgstr "このネットワークを検索中"
-
-#: src/studio/wlan.rs
 msgid "The machine to send to. Click to choose another"
 msgstr "送信先のミシン。クリックして別のミシンを選択"
 
 #: src/studio/wlan.rs
 msgid "0 of {n} found"
 msgstr "{n} 件中 0 件"
-
-#: src/studio/wlan.rs
-msgid "Not found"
-msgstr "見つかりません"
 
 #: src/studio/wlan.rs
 msgid "Every address on this computer's network was asked whether it's a machine that takes designs. A network searched a moment ago answers at once."
@@ -11199,14 +12547,6 @@ msgid_plural "Show the {n} machines removed"
 msgstr[0] "削除した {n} 台のミシンを表示"
 
 #: src/studio/wlan.rs
-msgid "Sending {file}…"
-msgstr "{file} を送信中…"
-
-#: src/studio/wlan.rs
-msgid "A machine asleep can take a little while to answer."
-msgstr "スリープ中のミシンは応答に少し時間がかかることがあります。"
-
-#: src/studio/wlan.rs
 msgid "Sent to {machine}"
 msgstr "{machine} に送信しました"
 
@@ -11247,10 +12587,6 @@ msgid "Ejected: you can unplug the cable."
 msgstr "取り出しました：ケーブルを抜いても大丈夫です。"
 
 #: src/studio/wlan.rs
-msgid "Ejecting…"
-msgstr "取り出し中…"
-
-#: src/studio/wlan.rs
 msgid "Eject"
 msgstr "取り出す"
 
@@ -11261,10 +12597,6 @@ msgstr "取り出せませんでした：{error}"
 #: src/studio/wlan.rs
 msgid "Didn't send: {error}"
 msgstr "送信しませんでした：{error}"
-
-#: src/studio/wlan.rs
-msgid "Back"
-msgstr "戻る"
 
 #: src/studio/wlan.rs
 msgid "System Settings opens at Privacy & Security. Open Local Network there."
@@ -11295,14 +12627,6 @@ msgid "Local Network: ZigZag's switch turned on"
 msgstr "ローカルネットワーク：ZigZag のスイッチをオン"
 
 #: src/studio/wlan.rs
-msgid "Sent"
-msgstr "送信済み"
-
-#: src/studio/wlan.rs
-msgid "Sending"
-msgstr "送信中"
-
-#: src/studio/wlan.rs
 msgid "Look again for a machine"
 msgstr "ミシンをもう一度探す"
 
@@ -11313,10 +12637,6 @@ msgstr "送信先のミシンがまだありません"
 #: src/studio/wlan.rs
 msgid "Didn't answer. Is it on and awake?"
 msgstr "応答がありません。電源が入っていて、スリープしていませんか？"
-
-#: src/studio/wlan.rs
-msgid "Not found on this network"
-msgstr "このネットワークで見つかりません"
 
 #: src/studio/wlan.rs
 msgid "sews {size}"
@@ -11343,6 +12663,10 @@ msgid "USB cable"
 msgstr "USB ケーブル"
 
 #: src/studio/wlan.rs
+msgid "Test Connection"
+msgstr "接続テスト"
+
+#: src/studio/wlan.rs
 msgid "Ask {host} again"
 msgstr "{host} にもう一度問い合わせる"
 
@@ -11365,4 +12689,3 @@ msgstr "ズーム %"
 #: src/studio/zoom.rs
 msgid "Zoom level"
 msgstr "ズーム倍率"
-

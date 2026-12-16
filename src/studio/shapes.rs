@@ -10,6 +10,22 @@ use zigzag::i18n::tr;
 pub use zigzag::editor::tools::shapes::*;
 
 impl Studio {
+    /// Shared by the Shape tool and the selection's contextual bar.
+    pub(crate) fn edit_radial(&mut self, i: usize, change: &crate::tool_options::Change) {
+        use crate::tool_options::Change;
+        let Some(mut shape) = self.ed.doc.radial_shape(i) else { return };
+        let before = shape;
+        match *change {
+            Change::Set("points", v) if shape.inner.is_some() && v.is_finite() => shape.count = v.round().clamp(3., 24.) as usize,
+            Change::Set("sides", v) if shape.inner.is_none() && v.is_finite() => shape.count = v.round().clamp(3., 24.) as usize,
+            Change::Set("inner", v) if shape.inner.is_some() && v.is_finite() => shape.inner = Some(v.clamp(10., 95.) / 100.),
+            _ => return,
+        }
+        if before != shape && let Err(e) = self.structural(|d| d.set_radial_shape(i, shape)) {
+            self.ws.status = e.to_string();
+        }
+    }
+
     /// Up/Down while dragging a polygon or star: more or fewer sides or
     /// points. Runs before the nudge shortcuts, which would otherwise move
     /// the selection.
@@ -151,6 +167,63 @@ mod tests {
         }
         h.drop_at(to);
         h.run_steps(3);
+    }
+
+    #[test]
+    fn dragging_the_point_count_edits_the_placed_star_in_one_step() {
+        let mut h = studio();
+        h.state_mut().set_tool(Tool::Shape);
+        h.state_mut().ws.shapes.kind = ShapeKind::Star;
+        h.run_steps(2);
+        let canvas = h.state().ws.canvas_rect;
+        drag(&mut h, canvas.center(), canvas.center() + Vec2::new(80., 30.));
+        let count = |h: &Harness<'_, Studio>| h.state().ed.doc.radial_shape(0).unwrap().count;
+        let before = count(&h);
+        let at = h.query_all_by_role(egui::accesskit::Role::SpinButton)
+            .map(|n| n.rect().center())
+            .filter(|p| canvas.contains(*p))
+            .min_by(|a, b| a.x.total_cmp(&b.x)).expect("point count");
+        drag(&mut h, at, at + Vec2::new(18., 0.));
+        assert!(count(&h) > before);
+        h.state_mut().run_action(crate::commands::Action::Undo);
+        h.run_steps(3);
+        assert_eq!(count(&h), before);
+    }
+
+    #[test]
+    fn placed_shapes_survive_save_and_become_paths_after_a_point_edit() {
+        use crate::tool_options::Change;
+        for (kind, id) in [(ShapeKind::Star, "points"), (ShapeKind::Polygon, "sides")] {
+            let mut h = studio();
+            h.state_mut().set_tool(Tool::Shape);
+            h.state_mut().ws.shapes.kind = kind;
+            h.run_steps(2);
+            let c = h.state().ws.canvas_rect.center();
+            drag(&mut h, c, c + Vec2::new(80., 30.));
+            let s = h.state_mut();
+            let uid = s.ed.doc.shapes[0].uid;
+            s.set_tool_option(&Change::Set(id, 8.));
+            assert_eq!(s.ed.doc.radial_shape(0).unwrap().count, 8);
+            s.set_tool(Tool::Select);
+            s.set_task_option(&egui::Context::default(), &Change::Set(id, 7.));
+            assert_eq!(s.ed.doc.shapes[0].uid, uid);
+            assert_eq!(s.ed.doc.radial_shape(0).unwrap().count, 7);
+            if kind == ShapeKind::Star {
+                s.set_task_option(&egui::Context::default(), &Change::Set("inner", 31.));
+                assert_eq!(s.ed.doc.radial_shape(0).unwrap().inner, Some(0.31));
+            }
+            let mut d = zigzag::document::Document::from_svg(&s.ed.doc.to_svg().unwrap(), "again", None).unwrap();
+            let mut shape = d.radial_shape(0).unwrap();
+            assert_eq!(shape.count, 7);
+            d.transform(&[0], [1.2, 0., 0., 0.7, 20., 15.]).unwrap();
+            shape.count = 9;
+            d.set_radial_shape(0, shape).unwrap();
+            let mut path = d.edit_path(0).unwrap();
+            assert_eq!(path[0].anchors.len(), if kind == ShapeKind::Star { 18 } else { 9 });
+            path[0].anchors[0].p.x += 5.;
+            d.set_path(0, &path).unwrap();
+            assert!(d.radial_shape(0).is_none());
+        }
     }
 
     #[test]

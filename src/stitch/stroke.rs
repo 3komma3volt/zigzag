@@ -504,6 +504,9 @@ mod tests {
         let line = vec![P::new(0.0, 0.0), P::new(100.0, 0.0)];
         let r = running(&line, false, 25.0, 1);
         assert_eq!(r.len(), 5);
+        let double = running(&line, false, 25.0, 2);
+        assert_eq!(double.len(), 9);
+        assert!(double.iter().eq(double.iter().rev()));
         let bean = running(&line, false, 25.0, 3);
         assert_eq!(bean.len(), 13);
         assert_eq!(bean.last().unwrap().x, 100.0);

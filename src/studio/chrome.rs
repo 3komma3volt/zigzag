@@ -98,6 +98,18 @@ impl Studio {
             if cfg!(target_os = "macos") {
                 // Past the window's own buttons, which share this strip.
                 ui.add_space((crate::lights::room() - ui.cursor().min.x).max(0.0));
+            }
+            // Only while there's a panel in the left dock to show: the
+            // Agent floating, it's empty (the tool strip's Agent button
+            // shows and hides the floating chat).
+            if !self.dock.left && !self.panels_in(crate::dock::Place::Left).is_empty()
+                && crate::theme::icon_control(ui, Icon::LeftPanel, tr("Show or Hide Layers"), false, 28.0)
+                    .on_hover_text(self.sidebar_tip(0))
+                    .clicked()
+            {
+                self.sidebar_button(0);
+            }
+            if cfg!(target_os = "macos") {
                 // The Mac's menus are the system's, over the window, where
                 // the teacher's pointer can't go: while a lesson uses a
                 // menu, they're here too for it to open (see `teach`).
@@ -109,31 +121,18 @@ impl Studio {
                 self.menu_bar(ui);
                 ui.add_space(4.0);
             }
-            // Only while there's a panel in the left dock to show: the
-            // Agent floating, it's empty (the tool strip's Agent button
-            // shows and hides the floating chat).
-            if !self.panels_in(crate::dock::Place::Left).is_empty()
-                && icon_button(ui, Icon::LeftPanel, tr("Show or Hide Layers"), false, 28.0)
-                    .on_hover_text(self.sidebar_tip(0))
-                    .clicked()
-            {
-                self.sidebar_button(0);
-            }
             // (No document name here: the tabs show it and its edited dot,
             // and the window's own title, for the Window menu and Mission
             // Control, is kept by `update_title`.)
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::RightPanel, tr("Show or Hide Panels"), false, 28.0)
+                if !self.dock.right && crate::theme::icon_control(ui, Icon::RightPanel, tr("Show or Hide Panels"), false, 28.0)
                     .on_hover_text(self.sidebar_tip(1))
                     .clicked()
                 {
                     self.sidebar_button(1);
                 }
                 ui.add_space(6.0);
-                // (Only for a machine ZigZag sends to.)
-                if self.sends_direct() {
-                    self.send_button(ui);
-                }
+                self.send_button(ui);
                 let share = icon_button(
                     ui,
                     Icon::Share,
@@ -244,19 +243,30 @@ impl Studio {
         }
     }
 
-    /// The toolbar's Send: the window for the document's machine (the
-    /// Skitch's, connecting to it, or the Wi-Fi one).
+    /// The toolbar's Send follows the same route as File › Send to Machine.
     fn send_button(&mut self, ui: &mut egui::Ui) {
-        let (label, hover, open) = if self.sends_by_window() {
-            (
+        use crate::machines::SendTarget;
+        let (label, hover, open) = match self.send_target() {
+            Some(SendTarget::Skitch) => {
+                (tr("Send to Skitch"), tr("Sew it on your Skitch"), self.machine.open)
+            }
+            Some(SendTarget::Transfer) => (
                 tr("Send to Machine"),
                 tr("Send it to your machine: over the network, or by its USB cable"),
                 self.wlan.open,
-            )
-        } else {
-            (tr("Send to Skitch"), tr("Sew it on your Skitch"), self.machine.open)
+            ),
+            Some(SendTarget::MyPatterns(_)) => {
+                (tr("Send to Machine…"), tr("Send to Machine…"), self.rehearsal.open)
+            }
+            Some(SendTarget::PesToUsb) => {
+                (tr("Export PES…"), tr("Copy the PES file to a USB stick."), false)
+            }
+            Some(SendTarget::PesToApp) => {
+                (tr("Export PES…"), tr("Import the PES file in MyPatterns."), false)
+            }
+            None => return,
         };
-        if icon_button(ui, Icon::Send, label, open, 28.0)
+        if crate::theme::icon_control(ui, Icon::Send, label, open, 28.0)
             .on_hover_text(hover)
             .clicked()
         {
@@ -291,7 +301,7 @@ impl Studio {
                         // Rotate comes after the drawing tools, as in
                         // Illustrator. (Not one of `TOOLS`: R alone is
                         // the Run stitch, so its key is Shift+R.)
-                        let r = icon_button(
+                        let r = crate::theme::icon_control(
                             ui,
                             Icon::RotateTool,
                             trc("tool", "Rotate"),
@@ -339,7 +349,7 @@ impl Studio {
                     "{label} ({})",
                     self.shortcut_label(crate::shortcuts::Target::Action(Action::Tool(t)))
                 );
-                let r = icon_button(ui, icon, label, self.ws.tool == t, 30.0).on_hover_text(tip);
+                let r = crate::theme::icon_control(ui, icon, label, self.ws.tool == t, 30.0).on_hover_text(tip);
                 if r.clicked() {
                     self.set_tool(t);
                 }
@@ -448,7 +458,7 @@ impl Studio {
                     self.agent.unread = false;
                 }
                 let name = self.agent.kind.name();
-                let r = icon_button(ui, Icon::Sparkle, tr("Agent"), on, 30.0).on_hover_text(
+                let r = crate::theme::icon_control(ui, Icon::Sparkle, tr("Agent"), on, 30.0).on_hover_text(
                     if self.agent.running() {
                         tr!("{agent} (Cmd+K) · working", agent = name)
                     } else {
@@ -503,7 +513,7 @@ impl Studio {
                 Icon::Play
             };
             ui.add_enabled_ui(total > 0, |ui| {
-                if icon_button(
+                if crate::theme::icon_control(
                     ui,
                     icon,
                     if self.playing { tr("Pause") } else { tr("Play") },
@@ -521,7 +531,7 @@ impl Studio {
             let pos = self.player.unwrap_or(total).min(total);
             ui.spacing_mut().item_spacing.x = 2.0;
             ui.add_enabled_ui(pos > 0, |ui| {
-                if icon_button(ui, Icon::ChevronLeft, tr("Previous Stop"), false, 20.0)
+                if crate::theme::icon_control(ui, Icon::ChevronLeft, tr("Previous Stop"), false, 20.0)
                     .on_hover_text(tr("Back to where this stop began (,)"))
                     .clicked()
                 {
@@ -531,7 +541,7 @@ impl Studio {
             self.stitch_bar(ui, 220.0);
             let pos = self.player.unwrap_or(total).min(total);
             ui.add_enabled_ui(pos < total, |ui| {
-                if icon_button(ui, Icon::ChevronRight, tr("Next Stop"), false, 20.0)
+                if crate::theme::icon_control(ui, Icon::ChevronRight, tr("Next Stop"), false, 20.0)
                     .on_hover_text(tr("On to where this stop ends, where the machine stops (.)"))
                     .clicked()
                 {
@@ -1005,7 +1015,7 @@ impl Studio {
 }
 
 impl Studio {
-    /// A toolbar sidebar button (`side`: 0 left, 1 right): its dock between
+    /// A sidebar button (`side`: 0 left, 1 right): its dock between
     /// all its panels and the strip of their icons, each opening beside it
     /// (the Window menu's Left Dock and Panels hide it outright). A dock
     /// that's hidden comes back with its panels.
@@ -1023,7 +1033,7 @@ impl Studio {
     }
 
     /// What that button does now.
-    fn sidebar_tip(&self, side: usize) -> &'static str {
+    pub(crate) fn sidebar_tip(&self, side: usize) -> &'static str {
         let shown = if side == 0 { self.dock.left } else { self.dock.right };
         if shown && !self.dock.iconic[side] { tr("Collapse to icons") } else { tr("Expand the panels") }
     }
