@@ -41,23 +41,6 @@ from ZigZag over Wi-Fi while the USB stick stays in your machine.
 
 https://github.com/user-attachments/assets/94812f25-82f4-429f-85db-5e20c1d5e723
 
-## See ZigZag in action
-
-**The five-minute introduction**
-
-<a href="https://www.youtube.com/watch?v=jHyS5McgbJA">
-  <img src="packaging/media/intro-video.jpg" alt="Watch the ZigZag introduction on YouTube (5 minutes)" width="720">
-</a>
-
-**Stitching on a Brother Skitch (PP1)**
-
-<a href="https://github.com/simpsoka/zigzag/raw/refs/heads/main/packaging/media/skitch-pp1-demo.mp4">
-  <img src="packaging/media/skitch-pp1-demo.jpg" alt="Download the video of ZigZag stitching a design on a Brother Skitch PP1" width="320">
-</a>
-
-[Download the video (MP4, 1080p)](https://github.com/simpsoka/zigzag/raw/refs/heads/main/packaging/media/skitch-pp1-demo.mp4)
-· [Original post on X](https://x.com/simpsoka/status/2115254318161182876).
-
 ## Download
 
 ### Mac
@@ -120,6 +103,23 @@ For Android 10 or later.
 
 [Release notes and checksums](https://github.com/simpsoka/zigzag/releases/latest)
 · [Changelog](CHANGELOG.md)
+
+## See ZigZag in action
+
+**The five-minute introduction**
+
+<a href="https://www.youtube.com/watch?v=jHyS5McgbJA">
+  <img src="packaging/media/intro-video.jpg" alt="Watch the ZigZag introduction on YouTube (5 minutes)" width="720">
+</a>
+
+**Stitching on a Brother Skitch (PP1)**
+
+<a href="https://github.com/simpsoka/zigzag/raw/refs/heads/main/packaging/media/skitch-pp1-demo.mp4">
+  <img src="packaging/media/skitch-pp1-demo.jpg" alt="Download the video of ZigZag stitching a design on a Brother Skitch PP1" width="320">
+</a>
+
+[Download the video (MP4, 1080p)](https://github.com/simpsoka/zigzag/raw/refs/heads/main/packaging/media/skitch-pp1-demo.mp4)
+· [Original post on X](https://x.com/simpsoka/status/2115254318161182876).
 
 ## Connect an agent
 
