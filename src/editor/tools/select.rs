@@ -6,7 +6,7 @@
 
 use crate::editor::Editor;
 use crate::editor::input::Button;
-use crate::editor::overlay::Overlay;
+use crate::editor::overlay::{Mark, Overlay};
 use crate::editor::workspace::Workspace;
 use crate::i18n::tr;
 use epaint::{Color32, Stroke, StrokeKind};
@@ -773,6 +773,42 @@ pub fn handle_positions(r: Rect) -> Vec<(Handle, Pos2)> {
 }
 
 impl Workspace {
+    /// Width above and height left of the selection, in the current display unit.
+    pub fn draw_selection_size(&self, ed: &Editor, overlay: &mut Overlay, rect: Rect) {
+        let bounds = self.selection_bounds(ed);
+        if bounds.is_empty() {
+            return;
+        }
+        let box_rect = Rect::from_two_pos(
+            self.view.to_screen(rect, bounds.min),
+            self.view.to_screen(rect, bounds.max),
+        )
+        .expand(4.0);
+        let mut label = |at, anchor, text| {
+            overlay.marks.push(Mark::Label {
+                at,
+                anchor,
+                text,
+                size: 11.0,
+                color: Color32::WHITE,
+                fill: Color32::from_black_alpha(190),
+                pad: Vec2::new(8.0, 4.0),
+                radius: 3.0,
+                keep_in: Some(rect.shrink(4.0)),
+            });
+        };
+        label(
+            box_rect.center_top() - Vec2::new(0.0, 6.0),
+            Align2::CENTER_BOTTOM,
+            crate::editor::units::fmt(bounds.width()),
+        );
+        label(
+            box_rect.left_center() - Vec2::new(6.0, 0.0),
+            Align2::RIGHT_CENTER,
+            crate::editor::units::fmt(bounds.height()),
+        );
+    }
+
     pub fn draw_selection_box(&self, ed: &Editor, overlay: &mut Overlay, rect: Rect) {
         let Some(r) = self.selection_screen_rect(ed, rect) else {
             return;
@@ -1027,6 +1063,9 @@ impl Workspace {
             self.draw_selection_box(ed, overlay, rect);
             self.draw_guides(overlay, rect);
         }
+        if !self.window().playing {
+            self.draw_selection_size(ed, overlay, rect);
+        }
         // The selection box being dragged out, and what it would select.
         if let Some((a, b)) = self.marquee {
             for i in self.in_box(ed, a, b) {
@@ -1080,6 +1119,7 @@ impl Workspace {
                             draw_rails(overlay, rect, &self.view, &info);
                         }
                     }
+
                     _ => {}
                 }
             }
@@ -1102,5 +1142,44 @@ impl Workspace {
         if self.tool == Tool::Direct {
             self.draw_guides(overlay, rect);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Document;
+    use crate::editor::units::{Unit, current, set_current};
+
+    #[test]
+    fn selection_size_uses_current_units_above_and_left() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20"><rect id="box" x="5" y="5" width="10" height="5" fill="#000"/></svg>"##;
+        let mut ed = Editor::new(Document::from_svg(svg, "size", None).unwrap());
+        ed.set_selection(&[0]);
+        let was = current();
+        set_current(Unit::Cm);
+
+        let rect = Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(400.0, 300.0));
+        let ws = Workspace::default();
+        let box_rect = ws.selection_screen_rect(&ed, rect).unwrap();
+        let mut overlay = Overlay::default();
+        ws.draw_selection_size(&ed, &mut overlay, rect);
+
+        let labels: Vec<_> = overlay
+            .marks
+            .iter()
+            .filter_map(|mark| match mark {
+                Mark::Label { at, anchor, text, .. } => Some((*at, *anchor, text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels.len(), 2);
+        assert_eq!(labels[0].1, Align2::CENTER_BOTTOM);
+        assert_eq!(labels[0].2, "1 cm");
+        assert!(labels[0].0.y < box_rect.top());
+        assert_eq!(labels[1].1, Align2::RIGHT_CENTER);
+        assert_eq!(labels[1].2, "0.5 cm");
+        assert!(labels[1].0.x < box_rect.left());
+        set_current(was);
     }
 }
