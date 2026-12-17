@@ -8,9 +8,8 @@
 //! Every object that shows is ink: a fill its area, a line the band its
 //! stroke covers. What's enclosed is each part of the plane outside all
 //! the ink that doesn't reach out past it. Gaps narrower than a set width
-//! are closed first (the ink is grown by half of it all round, and the
-//! area found is grown back by as much), so a hairline break in a traced
-//! outline doesn't let the paint out.
+//! are bridged first, so a hairline break in a traced outline doesn't let
+//! the paint out; the area's corners are left as sharp as the ink's.
 
 use super::Document;
 use super::build::{Made, area_of, extent, fit, meet, op, parts_kept, slight};
@@ -23,18 +22,60 @@ use anyhow::{Result, bail};
 /// between the two is the outside, which the bucket doesn't pour into.
 const MARGIN: f64 = 20.0;
 
+/// What closes the gaps under `gap` units in `ink` (clean rings): the
+/// pieces a closing (grow by half the gap, shrink back) adds that bridge a
+/// gap, touching the ink on two sides or more. The closing also fills in
+/// every inside corner of the ink, and a fill made of what's left would
+/// have its corners rounded off: those pieces touch the ink at one
+/// stretch only (the two edges either side of the corner), and are left.
+fn bridges(ink: &[Polyline], gap: f64) -> Vec<Polyline> {
+    let half = gap / 2.0;
+    if half <= 0.0 {
+        return Vec::new();
+    }
+    let grown = boolean::offset_round(ink, FillRule::EvenOdd, half);
+    let closing = boolean::offset_round(&grown, FillRule::EvenOdd, -half);
+    let added = boolean::difference(&closing, FillRule::EvenOdd, ink);
+    // How near a piece's edge the ink is taken to touch it (units).
+    const TOUCH: f64 = 0.5;
+    boolean::parts(&added, FillRule::EvenOdd)
+        .into_iter()
+        .filter(|piece| area_of(piece) > 0.5)
+        .filter(|piece| {
+            let (a, b) = extent(piece);
+            let pad = TOUCH + 1.0;
+            let near = boolean::clip_normalized_to_rect(
+                ink,
+                P::new(a.x - pad, a.y - pad),
+                P::new(b.x + pad, b.y + pad),
+            );
+            let band = boolean::offset(piece, FillRule::EvenOdd, TOUCH);
+            let contacts = boolean::parts(
+                &op(&band, &near, PathOp::Intersect),
+                FillRule::EvenOdd,
+            )
+            .into_iter()
+            .filter(|c| area_of(c) > 0.05)
+            .count();
+            contacts >= 2
+        })
+        .flatten()
+        .collect()
+}
+
 /// The areas the ink `inks` (each an area's rings, even-odd) encloses,
-/// with gaps under `gap` units closed: each one's outline, then its holes.
+/// with gaps under `gap` units closed (see [`bridges`]): each one's
+/// outline, then its holes.
 pub fn enclosed(inks: &[Vec<Polyline>], gap: f64) -> Vec<Vec<Polyline>> {
     let ink = boolean::union_normalized(inks);
     if ink.is_empty() {
         return Vec::new();
     }
-    let half = (gap / 2.0).max(0.0);
-    let closed = if half > 0.0 {
-        boolean::offset_round(&ink, FillRule::EvenOdd, half)
-    } else {
+    let bridged = bridges(&ink, gap);
+    let closed = if bridged.is_empty() {
         ink
+    } else {
+        boolean::union_normalized(&[ink, boolean::normalize(&bridged, FillRule::EvenOdd)])
     };
     let (lo, hi) = extent(&closed);
     let (lo, hi) = (
@@ -56,14 +97,6 @@ pub fn enclosed(inks: &[Vec<Polyline>], gap: f64) -> Vec<Vec<Polyline>> {
             a.x > lo.x + 1.0 && a.y > lo.y + 1.0 && b.x < hi.x - 1.0 && b.y < hi.y - 1.0
         })
         .filter(|part| !slight(part))
-        .flat_map(|part| {
-            let back = if half > 0.0 {
-                boolean::offset_round(&part, FillRule::EvenOdd, half)
-            } else {
-                part
-            };
-            parts_kept(&back)
-        })
         .collect()
 }
 
@@ -235,6 +268,28 @@ mod tests {
         // Grown back to the ink, near enough.
         let a = area_of(&areas[0]);
         assert!((a - 160.0 * 160.0).abs() < 400.0, "{a}");
+    }
+
+    #[test]
+    fn closing_gaps_leaves_the_corners_sharp() {
+        // A triangle's outline, a band 20 units wide; inside it a
+        // triangle with corners far sharper than the gap closed.
+        let tri = |k: f64| {
+            vec![P::new(0.0 + k, 0.0 + k * 0.5), P::new(600.0 - k * 3.2, 0.0 + k * 0.5), P::new(0.0 + k, 300.0 - k * 1.6)]
+        };
+        let mut inner = tri(20.0);
+        inner.reverse();
+        let ink = boolean::normalize(&[tri(0.0), inner.clone()], FillRule::EvenOdd);
+        let open = enclosed(std::slice::from_ref(&ink), 0.0);
+        let shut = enclosed(&[ink], 10.0);
+        assert_eq!(open.len(), 1);
+        assert_eq!(shut.len(), 1);
+        let (a, b) = (area_of(&open[0]), area_of(&shut[0]));
+        assert!((a - b).abs() < 2.0, "{a} {b}");
+        // Right into the sharpest corner.
+        let tip = inner[1];
+        let (lo, hi) = extent(&shut[0]);
+        assert!(hi.x > tip.x - 2.0, "{hi:?} for {tip:?} ({lo:?})");
     }
 
     #[test]
