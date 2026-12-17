@@ -2294,6 +2294,11 @@ msgstr "Concepteur de formes"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Pot de peinture"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "Gomme"
 
@@ -3115,6 +3120,34 @@ msgstr "Ces parties ont été retirées."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "Ces parties forment maintenant une seule forme."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Cliquez dans une zone entourée de formes ou de lignes pour en faire une forme remplie"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Zone fermée remplie avec une nouvelle forme."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Rien n’entoure cet endroit : cliquez dans un contour, ou fermez davantage ses trous."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Fermer les trous"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Les coupures du contour plus étroites que ceci sont fermées, pour que le remplissage reste à l’intérieur"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Chevauchement"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Jusqu’où le remplissage passe sous le contour, pour qu’aucun tissu ne se voie entre eux"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

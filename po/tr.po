@@ -2294,6 +2294,11 @@ msgstr "Şekil Oluşturucu"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Boya Kovası"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "Silgi"
 
@@ -3115,6 +3120,34 @@ msgstr "O parçalar çıkarıldı."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "O parçalardan tek şekil yapıldı."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Şekillerin veya çizgilerin çevrelediği bir alanın içine tıklayarak onu dolu bir şekle dönüştürün"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Kapalı alan yeni bir şekille dolduruldu."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Bu noktayı çevreleyen bir şey yok: bir dış hattın içine tıklayın veya daha fazla boşluğu kapatın."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Boşlukları kapat"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Dış hatta bundan dar kopukluklar kapatılır, böylece dolgu içeride kalır"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Bindirme"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Dolgunun dış hattın altına ne kadar girdiği, aralarında kumaş görünmesin diye"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

@@ -2294,6 +2294,11 @@ msgstr "Vormbouwer"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Verfemmer"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "Gum"
 
@@ -3115,6 +3120,34 @@ msgstr "Die delen zijn weggehaald."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "Eén vorm gemaakt van die delen."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Klik binnen een gebied dat vormen of lijnen omsluiten om er een gevulde vorm van te maken"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Het omsloten gebied gevuld met een nieuwe vorm."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Niets omsluit die plek: klik binnen een omtrek, of sluit meer van de gaten."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Gaten sluiten"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Onderbrekingen in een omtrek die smaller zijn worden gesloten, zodat de vulling binnen blijft"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Overlap"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Hoe ver de vulling onder de omtrek doorloopt, zodat er geen stof tussen zichtbaar is"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

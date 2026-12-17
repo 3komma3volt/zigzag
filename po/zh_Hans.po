@@ -2283,6 +2283,11 @@ msgstr "形状生成器"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "油漆桶"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "橡皮擦"
 
@@ -3094,6 +3099,34 @@ msgstr "已去除这些部分。"
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "已将这些部分合成一个形状。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "在由形状或线条围起的区域内单击，将其变成填充形状"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "已用新形状填充封闭区域。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "没有东西围住该处：请在轮廓内单击，或闭合更多缺口。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "闭合缺口"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "窄于此值的轮廓断口会被闭合，使填充留在内部"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "重叠"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "填充伸入周围轮廓下方的距离，使两者之间不露出布料"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

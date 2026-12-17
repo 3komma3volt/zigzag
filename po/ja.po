@@ -2283,6 +2283,11 @@ msgstr "シェイプ形成"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "塗りつぶし"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "消しゴム"
 
@@ -3094,6 +3099,34 @@ msgstr "それらの部分を削除しました。"
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "それらの部分を 1 つのシェイプにしました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "図形や線で囲まれた領域の内側をクリックして、塗りの図形にします"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "囲まれた領域を新しい図形で塗りつぶしました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "その場所を囲むものがありません：輪郭の内側をクリックするか、すき間をもっと閉じてください。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "すき間を閉じる"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "これより狭い輪郭の切れ目を閉じ、塗りが内側に収まるようにします"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "重なり"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "塗りが周りの輪郭の下にどれだけ入り込むか（間に生地が見えないように）"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

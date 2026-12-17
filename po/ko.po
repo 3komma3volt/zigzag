@@ -2283,6 +2283,11 @@ msgstr "도형 구성"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "페인트 통"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "지우개"
 
@@ -3094,6 +3099,34 @@ msgstr "해당 부분을 제거했습니다."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "해당 부분을 하나의 모양으로 만들었습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "도형이나 선으로 둘러싸인 영역 안을 클릭해 채워진 도형으로 만듭니다"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "둘러싸인 영역을 새 도형으로 채웠습니다."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "그 위치를 둘러싼 것이 없습니다: 윤곽선 안을 클릭하거나 틈을 더 닫으세요."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "틈 닫기"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "이보다 좁은 윤곽선의 끊김을 닫아 채우기가 안에 머물게 합니다"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "겹침"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "채우기가 둘레 윤곽선 아래로 들어가는 정도(사이로 원단이 보이지 않도록)"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

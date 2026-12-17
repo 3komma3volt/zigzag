@@ -2291,6 +2291,11 @@ msgstr ""
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr ""
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr ""
 
@@ -3111,6 +3116,34 @@ msgstr ""
 
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr ""
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
 msgstr ""
 
 #: src/editor/tools/column.rs

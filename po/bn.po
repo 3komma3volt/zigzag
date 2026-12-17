@@ -2294,6 +2294,11 @@ msgstr "শেপ বিল্ডার"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "রঙের বালতি"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "ইরেজার"
 
@@ -3115,6 +3120,34 @@ msgstr "অংশগুলো বাদ দেওয়া হয়েছে।
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "অংশগুলো মিলিয়ে একটি শেপ হয়েছে।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "আকার বা রেখা দিয়ে ঘেরা কোনো এলাকার ভেতরে ক্লিক করে সেটিকে ভরাট আকার বানান"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "ঘেরা এলাকাটি নতুন আকার দিয়ে ভরাট করা হয়েছে।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "ওই জায়গাটি কিছু দিয়ে ঘেরা নয়: কোনো আউটলাইনের ভেতরে ক্লিক করুন, বা আরও ফাঁক বন্ধ করুন।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "ফাঁক বন্ধ করুন"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "আউটলাইনে এর চেয়ে সরু ফাঁক বন্ধ করা হয়, যাতে ভরাট ভেতরে থাকে"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "ওভারল্যাপ"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "ভরাট চারপাশের আউটলাইনের নিচে কতটা যায়, যাতে মাঝে কাপড় দেখা না যায়"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"

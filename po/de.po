@@ -2292,6 +2292,11 @@ msgstr "Formerstellung"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Farbeimer"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Eraser"
 msgstr "Radiergummi"
 
@@ -3113,6 +3118,34 @@ msgstr "Diese Teile entfernt."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "Aus diesen Teilen eine Form gemacht."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Klicke in einen Bereich, den Formen oder Linien umschließen, um daraus eine gefüllte Form zu machen"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Den umschlossenen Bereich mit einer neuen Form gefüllt."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Diese Stelle ist nicht umschlossen: Klicke in einen Umriss oder schließe mehr Lücken."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Lücken schließen"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Unterbrechungen im Umriss, die schmaler sind, werden geschlossen, damit die Füllung drinnen bleibt"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Überlappung"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Wie weit die Füllung unter den Umriss läuft, damit dazwischen kein Stoff durchscheint"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
