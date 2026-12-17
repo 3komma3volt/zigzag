@@ -10947,6 +10947,10 @@ msgid "Link copied."
 msgstr "Посилання скопійовано."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Ігнорувати прилипання (утримуйте під час перетягування)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Усі команди"
 
@@ -10957,6 +10961,10 @@ msgstr "Із клавіатурним скороченням"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Змінені"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} не можна утримувати, щоб ігнорувати прилипання."
 
 #, python-brace-format
 #: src/studio/shortcuts.rs
@@ -10978,14 +10986,6 @@ msgstr "Інструменти"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Команди меню"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Ігнорувати прилипання (утримуйте під час перетягування)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "{key} не можна утримувати, щоб ігнорувати прилипання."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

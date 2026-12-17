@@ -10271,6 +10271,10 @@ msgid "Link copied."
 msgstr "링크를 복사했습니다."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "스냅 무시 (드래그하는 동안 누르기)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "모든 명령"
 
@@ -10281,6 +10285,10 @@ msgstr "단축키 있음"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "변경됨"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} 키로는 스냅을 무시할 수 없습니다."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10301,14 +10309,6 @@ msgstr "도구"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "메뉴 명령"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "스냅 무시 (드래그하는 동안 누르기)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "{key} 키로는 스냅을 무시할 수 없습니다."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

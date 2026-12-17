@@ -10393,6 +10393,10 @@ msgid "Link copied."
 msgstr "Lien copié."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Ignorer le magnétisme (maintenir en glissant)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Toutes les commandes"
 
@@ -10403,6 +10407,10 @@ msgstr "Avec raccourci"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Modifiés"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} ne peut pas être maintenu pour ignorer le magnétisme."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10423,14 +10431,6 @@ msgstr "Outils"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Commandes de menu"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Ignorer le magnétisme (maintenir en glissant)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "{key} ne peut pas être maintenu pour ignorer le magnétisme."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

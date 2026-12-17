@@ -10393,6 +10393,10 @@ msgid "Link copied."
 msgstr "Bağlantı kopyalandı."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Yaslamayı yok say (sürüklerken basılı tut)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Tüm komutlar"
 
@@ -10403,6 +10407,10 @@ msgstr "Kısayolu olanlar"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Değişenler"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "Yaslamayı yok saymak için {key} basılı tutulamaz."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10423,14 +10431,6 @@ msgstr "Araçlar"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Menü komutları"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Yaslamayı yok say (sürüklerken basılı tut)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "Yaslamayı yok saymak için {key} basılı tutulamaz."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

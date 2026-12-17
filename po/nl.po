@@ -10393,6 +10393,10 @@ msgid "Link copied."
 msgstr "Link gekopieerd."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Uitlijnen negeren (vasthouden tijdens slepen)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Alle opdrachten"
 
@@ -10403,6 +10407,10 @@ msgstr "Met sneltoets"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Gewijzigd"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} kan niet worden vastgehouden om uitlijnen te negeren."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10423,14 +10431,6 @@ msgstr "Gereedschappen"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Menuopdrachten"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Uitlijnen negeren (vasthouden tijdens slepen)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "{key} kan niet worden vastgehouden om uitlijnen te negeren."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

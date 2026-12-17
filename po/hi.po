@@ -10393,6 +10393,10 @@ msgid "Link copied."
 msgstr "लिंक कॉपी हुआ।"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "स्नैपिंग अनदेखा करें (खींचते समय दबाए रखें)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "सभी कमांड"
 
@@ -10403,6 +10407,10 @@ msgstr "शॉर्टकट वाले"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "बदले हुए"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "स्नैपिंग अनदेखा करने के लिए {key} दबाए नहीं रखा जा सकता।"
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10423,14 +10431,6 @@ msgstr "टूल"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "मेन्यू कमांड"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "स्नैपिंग अनदेखा करें (खींचते समय दबाए रखें)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "स्नैपिंग अनदेखा करने के लिए {key} दबाए नहीं रखा जा सकता।"
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

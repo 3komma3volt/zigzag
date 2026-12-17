@@ -10271,6 +10271,10 @@ msgid "Link copied."
 msgstr "链接已拷贝。"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "忽略吸附（拖动时按住）"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "所有命令"
 
@@ -10281,6 +10285,10 @@ msgstr "有快捷键"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "已更改"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "不能按住 {key} 来忽略吸附。"
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10301,14 +10309,6 @@ msgstr "工具"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "菜单命令"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "忽略吸附（拖动时按住）"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "不能按住 {key} 来忽略吸附。"
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

@@ -10390,6 +10390,10 @@ msgid "Link copied."
 msgstr ""
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr ""
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr ""
 
@@ -10399,6 +10403,10 @@ msgstr ""
 
 #: src/studio/shortcuts.rs
 msgid "Changed"
+msgstr ""
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
 msgstr ""
 
 #: src/studio/shortcuts.rs
@@ -10419,14 +10427,6 @@ msgstr ""
 
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
-msgstr ""
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr ""
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
 msgstr ""
 
 #: src/studio/shortcuts.rs

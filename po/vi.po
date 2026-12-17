@@ -10271,6 +10271,10 @@ msgid "Link copied."
 msgstr "Đã sao chép liên kết."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Bỏ qua bắt dính (giữ khi kéo)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Tất cả lệnh"
 
@@ -10281,6 +10285,10 @@ msgstr "Có phím tắt"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Đã đổi"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "Không thể giữ {key} để bỏ qua bắt dính."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10301,14 +10309,6 @@ msgstr "Công cụ"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Lệnh menu"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Bỏ qua bắt dính (giữ khi kéo)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "Không thể giữ {key} để bỏ qua bắt dính."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"

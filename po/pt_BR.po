@@ -10393,6 +10393,10 @@ msgid "Link copied."
 msgstr "Link copiado."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Ignorar encaixe (segure ao arrastar)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Todos os comandos"
 
@@ -10403,6 +10407,10 @@ msgstr "Com atalho"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Alterados"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} não pode ser segurado para ignorar o encaixe."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10423,14 +10431,6 @@ msgstr "Ferramentas"
 #: src/studio/shortcuts.rs
 msgid "Menu Commands"
 msgstr "Comandos de menu"
-
-#: src/studio/shortcuts.rs
-msgid "Ignore Snapping (hold while dragging)"
-msgstr "Ignorar encaixe (segure ao arrastar)"
-
-#: src/studio/shortcuts.rs
-msgid "{key} can't be held to ignore snapping."
-msgstr "{key} não pode ser segurado para ignorar o encaixe."
 
 #: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
