@@ -575,7 +575,7 @@ msgstr "Hizala"
 msgid "Left"
 msgstr "Sol"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Orta"
 
@@ -6100,50 +6100,6 @@ msgstr "Kapalı: işlenmez. İşlemek için bir dikiş türü seçin."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Daha geniş olduğu yerlerde {width}’ye daraltır; böylece tek dikiş boydan boya geçer"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Açıyı ayarlamak için şeklin üzerinde sürükleyin; nokta ekleyip bükmek için çizgisine tıklayın (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Düz Dik"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Çizgisiz, dolgu açısında düz sıralar"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Şekli İzle"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Çizgiyi şeklin ortasından geçirir: sıralar şeklin gittiği yönde, kıvrımlarında da ilerler"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Yay"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Yay sıralar: çizgi bir yandan öbür yana çember yayı olarak. Ters çevirmek için yeniden tıklayın"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Tepe"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "V sıralar: çizgi bir noktada buluşan iki yarım olarak. Ters çevirmek için yeniden tıklayın"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Dalga"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S sıralar: çizgi bir yandan öbür yana dalga olarak. Ters çevirmek için yeniden tıklayın"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Aralık"
@@ -6327,6 +6283,98 @@ msgid "Shape"
 msgstr "Şekil"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Şeklin dış hattı boyunca bir sıra iplik tutturur"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Şekli iplik sıralarıyla doldurur"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zikzak"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "İplik dış hattı izleyerek döne döne gider"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "İplik düz sıralarla gidip gelir"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Başlat"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Kenar"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Dış hattan başlar ve içe doğru sarılır"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Ortadan başlar ve dışa doğru sarılır"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "İlk sıranın başladığı köşe (sıralar açıyla döndürülmüş hâliyle)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Otomatik"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Sol üst"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Sağ üst"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Sol alt"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Sağ alt"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Şeklin parçaları arasında en az iplik bırakan köşeden başlar"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Bitiş"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Dışa doğru dolanıp kenarda biter"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "İçe doğru dolanıp ortada biter"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "İlk sıranın karşı tarafında biter"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Karşıda"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Başta"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Bazı sıraları giderken, kalanını dönerken diker; başladığı yerin yanında biter"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Yünü tutan üçgenler arası mesafe"
 
@@ -6430,10 +6478,6 @@ msgstr "Bu dikiş türü için kumaşın varsayılanlarına dön"
 msgctxt "marker"
 msgid "Start"
 msgstr "Başlangıç"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Bitiş"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6671,6 @@ msgstr "Örtüşen"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Bu metin artık sunulmayan örtüşen darbelere ayarlı: sütunlara göre daha fazla ek yeri ve üst üste binen saten bırakır. Darbeler eski hâline getirir."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Otomatik"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6715,10 +6755,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "İki kenarın hemen içinden geçen dikişler: geniş sütunlarda keskin kenarlar"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zikzak"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Seyrek zikzak: geniş sütunları kaldırır ve destekler"
 
@@ -6783,6 +6819,50 @@ msgstr "Dolu"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Seyrek"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Açıyı ayarlamak için şeklin üzerinde sürükleyin; nokta ekleyip bükmek için çizgisine tıklayın (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Düz Dik"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Çizgisiz, dolgu açısında düz sıralar"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Şekli İzle"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Çizgiyi şeklin ortasından geçirir: sıralar şeklin gittiği yönde, kıvrımlarında da ilerler"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Yay"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Yay sıralar: çizgi bir yandan öbür yana çember yayı olarak. Ters çevirmek için yeniden tıklayın"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Tepe"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "V sıralar: çizgi bir noktada buluşan iki yarım olarak. Ters çevirmek için yeniden tıklayın"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Dalga"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S sıralar: çizgi bir yandan öbür yana dalga olarak. Ters çevirmek için yeniden tıklayın"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8928,10 +9008,6 @@ msgstr "Sürdür"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Yeniden Dik"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Başlat"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

@@ -575,7 +575,7 @@ msgstr "整列"
 msgid "Left"
 msgstr "左"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "中央"
 
@@ -6021,50 +6021,6 @@ msgstr "オフ：縫いません。縫うにはステッチの種類を選んで
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "幅が広い部分を {width} に狭め、1 針で渡れるようにします"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "シェイプの上をドラッグして角度を設定。線をクリックしてポイントを追加し、曲げられます (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "まっすぐ縫う"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "線なしで、フィル角度のまっすぐな列"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "シェイプに沿う"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "シェイプの中央に線を引きます。列はシェイプの向きに、曲がりにも沿って進みます"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "円弧"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "弧の列：線を端から端までの円弧にします。もう一度クリックすると反転します"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "山形"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "山形の列：線を一点で合わさる二本の直線にします。もう一度クリックすると反転します"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "波"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S字の列：線を端から端までの波にします。もう一度クリックすると反転します"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "間隔"
@@ -6247,6 +6203,98 @@ msgid "Shape"
 msgstr "形状"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "形の輪郭に沿って糸を1本留めます"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "形を糸の列で埋めます"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "ジグザグ"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "糸が輪郭に沿ってぐるぐる回ります"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "糸がまっすぐな列で行き来します"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "スタート"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "外周"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "輪郭から始まり内側へ巻いていきます"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "中心から始まり外側へ巻いていきます"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "最初の列が始まる角(角度で回した列に対して)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "自動"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "左上"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "右上"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "左下"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "右下"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "形のパーツ間に渡る糸がいちばん少ない角から始めます"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "終点"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "外側へ巻いて輪郭で終わる"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "内側へ巻いて中央で終わる"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "最初の列と反対側で終わる"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "反対側"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "開始点"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "行きで一部の列、帰りで残りを縫い、開始点の隣で終わる"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "毛糸を押さえる三角形の間隔"
 
@@ -6350,10 +6398,6 @@ msgstr "このステッチの種類を生地のデフォルトに戻します"
 msgctxt "marker"
 msgid "Start"
 msgstr "始点"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "終点"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6588,6 @@ msgstr "重ね"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "このテキストは重ねたストロークに設定されていますが、この設定は提供を終了しました：コラムより継ぎ目や盛り上がったサテンが多くなるためです。「ストローク」で元に戻せます。"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "自動"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6632,10 +6672,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "両端のすぐ内側を走るランニング：太いコラムの縁をくっきりさせます"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "ジグザグ"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "粗いジグザグ：太いコラムを持ち上げて支えます"
 
@@ -6700,6 +6736,50 @@ msgstr "密"
 msgctxt "coverage"
 msgid "Open"
 msgstr "粗い"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "シェイプの上をドラッグして角度を設定。線をクリックしてポイントを追加し、曲げられます (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "まっすぐ縫う"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "線なしで、フィル角度のまっすぐな列"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "シェイプに沿う"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "シェイプの中央に線を引きます。列はシェイプの向きに、曲がりにも沿って進みます"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "円弧"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "弧の列：線を端から端までの円弧にします。もう一度クリックすると反転します"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "山形"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "山形の列：線を一点で合わさる二本の直線にします。もう一度クリックすると反転します"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S字の列：線を端から端までの波にします。もう一度クリックすると反転します"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8815,10 +8895,6 @@ msgstr "再開"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "もう一度縫う"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "スタート"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

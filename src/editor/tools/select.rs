@@ -144,11 +144,10 @@ impl Workspace {
         }
     }
 
+    /// The selected object, when it's sewn in rows at an angle: a fill,
+    /// or a shape couched in zigzag rows.
     pub fn selected_fill(&self, ed: &Editor) -> Option<usize> {
-        ed.sel_index().filter(|&i| {
-            ed.doc.shapes[i].params.kind.unwrap_or(Kind::Fill) == Kind::Fill
-                && matches!(ed.doc.shapes[i].geometry, Geometry::Fill { .. })
-        })
+        ed.sel_index().filter(|&i| sewn_at_an_angle(&ed.doc.shapes[i]))
     }
 
     /// Where that line is on the screen, and whether it's a line the rows
@@ -1067,9 +1066,7 @@ impl Workspace {
             let s = &ed.doc.shapes[i];
             if s.stitches.is_none() {
                 match s.params.kind.unwrap_or(Kind::Fill) {
-                    Kind::Fill if matches!(s.geometry, Geometry::Fill { .. }) => {
-                        self.draw_angle_indicator(ed, overlay, rect, i)
-                    }
+                    _ if sewn_at_an_angle(s) => self.draw_angle_indicator(ed, overlay, rect, i),
                     // (Not while typing into it: the rails of every letter
                     // would be found again at each keystroke.)
                     Kind::Satin if s.satin_guides.is_none()
@@ -1103,4 +1100,18 @@ impl Workspace {
             self.draw_guides(overlay, rect);
         }
     }
+}
+
+/// Whether `s` is sewn in rows at an angle the Fill Angle tool turns: a
+/// fill, or a filled shape couched in zigzag rows.
+pub(crate) fn sewn_at_an_angle(s: &Shape) -> bool {
+    matches!(s.geometry, Geometry::Fill { .. })
+        && match s.params.kind.unwrap_or(Kind::Fill) {
+            Kind::Fill => true,
+            Kind::Couching => {
+                s.params.couching_fills()
+                    && s.params.couching_order().sequence == crate::stitch::couching::Sequence::Zigzag
+            }
+            _ => false,
+        }
 }

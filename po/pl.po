@@ -575,7 +575,7 @@ msgstr "Wyrównaj"
 msgid "Left"
 msgstr "Do lewej"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Do środka"
 
@@ -6179,50 +6179,6 @@ msgstr "Wyłączone: bez haftu. Wybierz rodzaj ściegu, aby go wyhaftować."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Zwęża go do {width} tam, gdzie jest szerszy, aby jeden ścieg sięgał w poprzek"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Przeciągnij po kształcie, aby ustawić kąt; kliknij jego linię, aby dodać punkty i ją wygiąć (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Szyj prosto"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Proste rzędy pod kątem wypełnienia, bez linii"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Wzdłuż kształtu"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Kładzie linię środkiem kształtu: rzędy biegną tak jak kształt, także na zakrętach"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Łuk"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Rzędy w łuki: linia jako łuk okręgu od boku do boku. Kliknij ponownie, aby ją odwrócić"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Szpic"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "Rzędy w szewrony: linia jako dwie połowy schodzące się w szpicu. Kliknij ponownie, aby ją odwrócić"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Fala"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "Rzędy w kształt S: linia jako fala od boku do boku. Kliknij ponownie, aby ją odwrócić"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Odstęp"
@@ -6407,6 +6363,98 @@ msgid "Shape"
 msgstr "Kształt"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Przyszywa jedną linię przędzy wzdłuż konturu kształtu"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Wypełnia kształt rzędami przędzy"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zygzak"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Przędza biegnie w kółko wzdłuż konturu"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Przędza biegnie tam i z powrotem prostymi rzędami"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Start"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Krawędź"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Zaczyna od konturu i zwija się do środka"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Zaczyna w środku i zwija się na zewnątrz"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "Róg, w którym zaczyna się pierwszy rząd, wg kąta obrotu rzędów"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Auto"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Lewy górny"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Prawy górny"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Lewy dolny"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Prawy dolny"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Zaczyna od rogu, przy którym między częściami kształtu leży najmniej przędzy"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Koniec"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Kończy na obrysie, po zwinięciu na zewnątrz"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Kończy w środku, po zwinięciu do wewnątrz"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Kończy po przeciwnej stronie niż pierwszy rząd"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Naprzeciw"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Na starcie"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Kończy obok początku: część rzędów w tę stronę, reszta z powrotem"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Odstęp między trójkątami przytrzymującymi włóczkę"
 
@@ -6510,10 +6558,6 @@ msgstr "Wróć do domyślnych ustawień tkaniny dla tego rodzaju ściegu"
 msgctxt "marker"
 msgid "Start"
 msgstr "Początek"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Koniec"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6710,10 +6754,6 @@ msgstr "Nakładające się"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Ten tekst ma ustawione nakładające się pociągnięcia, które nie są już dostępne: zostawiają więcej szwów i spiętrzonej satyny niż kolumny. Pociągnięcia przywracają go."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Auto"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6798,10 +6838,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Ściegi tuż przy obu krawędziach: wyraźne krawędzie szerokich kolumn"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zygzak"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Rzadki zygzak: unosi i podtrzymuje szerokie kolumny"
 
@@ -6866,6 +6902,50 @@ msgstr "Pełne"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Luźne"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Przeciągnij po kształcie, aby ustawić kąt; kliknij jego linię, aby dodać punkty i ją wygiąć (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Szyj prosto"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Proste rzędy pod kątem wypełnienia, bez linii"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Wzdłuż kształtu"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Kładzie linię środkiem kształtu: rzędy biegną tak jak kształt, także na zakrętach"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Łuk"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Rzędy w łuki: linia jako łuk okręgu od boku do boku. Kliknij ponownie, aby ją odwrócić"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Szpic"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "Rzędy w szewrony: linia jako dwie połowy schodzące się w szpicu. Kliknij ponownie, aby ją odwrócić"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Fala"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "Rzędy w kształt S: linia jako fala od boku do boku. Kliknij ponownie, aby ją odwrócić"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -9041,10 +9121,6 @@ msgstr "Wznów"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Haftuj ponownie"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Start"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

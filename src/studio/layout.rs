@@ -108,6 +108,10 @@ pub struct LayoutState {
     pub swatch_dialog: Option<crate::swatches::SwatchDialog>,
     /// Edit › Copy Stitch Settings.
     pub settings_clip: Option<zigzag::params::Params>,
+    /// The spacing each object last had couched and not (by uid, and
+    /// whether couched), to have again when it's switched back: one is
+    /// a triangle's width, the other a fill's rows.
+    pub kind_spacing: std::collections::HashMap<(usize, bool), Option<f64>>,
     /// The Transform panel's reference point: (-1, 0, 1) per axis, as in
     /// Illustrator's 9-square locator. X/Y show this point; W/H scale about it.
     pub reference: (i8, i8),

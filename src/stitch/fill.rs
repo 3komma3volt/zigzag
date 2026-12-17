@@ -1251,6 +1251,41 @@ pub fn guided(rings: &[Polyline], rule: FillRule, p: &FillParams, line: &[P]) ->
     guided_at(rings, rule, p, line, 0.0)
 }
 
+/// The shape taken to where `line` is straight, as [`guided`] takes it,
+/// for rows laid there to follow the line: the shape there, the angle
+/// rows there run at, and the way back from there. None where the line
+/// is too short to follow.
+pub fn straightened_by(rings: &[Polyline], line: &[P]) -> Option<(Vec<Polyline>, f64, Box<dyn Fn(P) -> P>)> {
+    let along = |ease: usize| -> Option<(Vec<Polyline>, f64, Box<dyn Fn(P) -> P>)> {
+        let by = Along::new(line, ease)?;
+        let straight = by.straightened(rings)?;
+        Some((straight, 0.0, Box::new(move |q| by.back(q))))
+    };
+    if let Some(it) = along(ALONG_EASE[0]) {
+        return Some(it);
+    }
+    if leans_gently(line)
+        && let Some(bend) = Bend::new(line)
+    {
+        let straight: Vec<Polyline> = rings
+            .iter()
+            .map(|ring| {
+                let n = ring.len();
+                let mut out = Vec::with_capacity(n * 2);
+                for i in 0..n {
+                    let (a, b) = (ring[i], ring[(i + 1) % n]);
+                    let pieces = (a.dist(b) / BEND_PIECE).ceil().max(1.0) as usize;
+                    out.extend((0..pieces).map(|j| bend.straighten(a.lerp(b, j as f64 / pieces as f64))));
+                }
+                out
+            })
+            .collect();
+        let angle = bend.u.y.atan2(bend.u.x);
+        return Some((straight, angle, Box::new(move |q| bend.bend(q))));
+    }
+    ALONG_EASE[1..].iter().find_map(|&ease| along(ease))
+}
+
 /// [`guided`] with rows that cross the line at `across` (radians) all
 /// the way along it, instead of following it: square to it, the rows
 /// that lie under a fill that follows it (they cross its stitches

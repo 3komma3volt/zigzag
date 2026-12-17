@@ -14,7 +14,6 @@ use crate::editor::workspace::Workspace;
 use crate::i18n::tr;
 use crate::{trn};
 use epaint::{Color32, Shape, Stroke, StrokeKind};
-use crate::params::Kind;
 use crate::editor::tools::layout::DragMods;
 use crate::editor::cursor::Glyph;
 use crate::editor::input::Button;
@@ -377,12 +376,10 @@ impl Workspace {
         path
     }
 
-    /// Whether object `i` is sewn as a fill whose rows a line can lead.
+    /// Whether object `i` is sewn as a fill whose rows a line can lead
+    /// (or couched in zigzag rows, which its line turns).
     pub fn is_fill(&self, ed: &Editor, i: usize) -> bool {
-        ed.doc.shapes.get(i).is_some_and(|s| {
-            s.params.kind.unwrap_or(Kind::Fill) == Kind::Fill
-                && matches!(s.geometry, Geometry::Fill { .. })
-        })
+        ed.doc.shapes.get(i).is_some_and(crate::editor::tools::select::sewn_at_an_angle)
     }
 
     /// Whether the tool in hand edits a selected fill's direction line

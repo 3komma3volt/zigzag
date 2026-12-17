@@ -575,7 +575,7 @@ msgstr "정렬"
 msgid "Left"
 msgstr "왼쪽"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "가운데"
 
@@ -6021,50 +6021,6 @@ msgstr "끔: 수놓지 않습니다. 수놓으려면 스티치 유형을 선택�
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "넓은 곳을 {width}로 좁혀 한 땀이 끝까지 건너가게 합니다"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "모양 위를 드래그해 각도를 설정합니다. 선을 클릭해 점을 추가하고 구부릴 수 있습니다 (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "곧게 수놓기"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "선 없이 채우기 각도로 곧은 줄"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "모양 따르기"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "모양 가운데에 선을 놓습니다. 줄이 모양이 가는 방향대로, 굽은 곳도 따라갑니다"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "원호"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "호 모양 줄: 선을 한쪽에서 다른 쪽까지 원호로 놓습니다. 다시 누르면 뒤집힙니다"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "꺾쇠"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "꺾쇠 모양 줄: 선을 한 점에서 만나는 두 직선으로 놓습니다. 다시 누르면 뒤집힙니다"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "물결"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S자 줄: 선을 한쪽에서 다른 쪽까지 물결로 놓습니다. 다시 누르면 뒤집힙니다"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "간격"
@@ -6247,6 +6203,98 @@ msgid "Shape"
 msgstr "모양"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "도형의 윤곽을 따라 실 한 줄을 고정합니다"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "도형을 실 줄로 채웁니다"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "지그재그"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "실이 윤곽을 따라 빙글빙글 돕니다"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "실이 곧은 줄로 왔다 갔다 합니다"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "시작"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "가장자리"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "윤곽에서 시작해 안쪽으로 감깁니다"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "가운데에서 시작해 바깥쪽으로 감깁니다"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "첫 줄이 시작하는 모서리(각도로 돌린 줄 기준)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "자동"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "왼쪽 위"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "오른쪽 위"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "왼쪽 아래"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "오른쪽 아래"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "도형의 부분 사이에 놓이는 실이 가장 적은 모서리에서 시작합니다"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "끝"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "바깥으로 감아 윤곽에서 끝남"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "안쪽으로 감아 가운데에서 끝남"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "첫 줄의 반대쪽에서 끝남"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "반대편"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "시작점"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "갈 때 일부 줄, 돌아올 때 나머지를 박아 시작점 옆에서 끝남"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "털실을 고정하는 삼각형 사이의 거리"
 
@@ -6350,10 +6398,6 @@ msgstr "이 스티치 유형의 원단 기본값으로 되돌리기"
 msgctxt "marker"
 msgid "Start"
 msgstr "시작"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "끝"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6588,6 @@ msgstr "겹침"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "이 텍스트는 더 이상 제공되지 않는 겹친 획으로 설정되어 있습니다. 열보다 이음매와 쌓인 새틴이 더 많이 생깁니다. 획을 선택하면 되돌립니다."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "자동"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6632,10 +6672,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "양쪽 가장자리 바로 안쪽의 런: 넓은 열의 가장자리를 선명하게 합니다"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "지그재그"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "성긴 지그재그: 넓은 열을 들어 올려 받쳐 줍니다"
 
@@ -6700,6 +6736,50 @@ msgstr "촘촘"
 msgctxt "coverage"
 msgid "Open"
 msgstr "성김"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "모양 위를 드래그해 각도를 설정합니다. 선을 클릭해 점을 추가하고 구부릴 수 있습니다 (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "곧게 수놓기"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "선 없이 채우기 각도로 곧은 줄"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "모양 따르기"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "모양 가운데에 선을 놓습니다. 줄이 모양이 가는 방향대로, 굽은 곳도 따라갑니다"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "원호"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "호 모양 줄: 선을 한쪽에서 다른 쪽까지 원호로 놓습니다. 다시 누르면 뒤집힙니다"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "꺾쇠"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "꺾쇠 모양 줄: 선을 한 점에서 만나는 두 직선으로 놓습니다. 다시 누르면 뒤집힙니다"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "물결"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S자 줄: 선을 한쪽에서 다른 쪽까지 물결로 놓습니다. 다시 누르면 뒤집힙니다"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8815,10 +8895,6 @@ msgstr "다시 시작"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "다시 수놓기"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "시작"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

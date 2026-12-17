@@ -6458,117 +6458,14 @@ impl Studio {
                 if fm.basic() {
                     motif_rows(fm, pr, &mixed, &warnings);
                     repeat_spacing(fm, pr, &mixed, &warnings);
-                    fm.row(tr("Angle"), |ui, lid| {
-                        let shown = pr.angle.unwrap_or(defaults::FILL_ANGLE);
-                        let mut v = shown;
-                        // (As long as the others': the Angle tool's button
-                        // is past the value.)
-                        const TOOL: f32 = 22.0;
-                        ui.spacing_mut().slider_width = theme::slider_w(ui, 100.0, 0.0);
-                        let many = mixed.has(Setting::Angle);
-                        let r = theme::slider_of(ui, &mut v, many, -90.0..=90.0, 1.0).labelled_by(lid);
-                        let (d, typed) = theme::number_of(ui, &mut v, many, "°", |d| d.range(-90.0..=90.0));
-                        // Only a user's change counts: the slider snaps to whole
-                        // degrees, and a non-uniform scale leaves fractions.
-                        let touched = r.dragged()
-                            || r.clicked()
-                            || r.has_focus()
-                            || d.dragged()
-                            || d.has_focus()
-                            || d.lost_focus();
-                        let set = many && (theme::slid(&r) || typed);
-                        mixed.set(Setting::Angle, set);
-                        if set || ((r.changed() || d.changed()) && touched && v != shown) {
-                            // (A line laid across it goes round with it:
-                            // see `turn_line`, below.)
-                            pr.angle = Some(v);
-                        }
-                        let tip = tr("Drag across the shape to set the angle; click its line to add points and bend it (G)");
-                        let clicked = if theme::snug(ui) {
-                            // (Beside the value, or in what's left at the
-                            // panel's edge and a little of its margin,
-                            // clear of the value at its widest, -90°; in a
-                            // narrow panel always there,
-                            // so as not to move with the value. It's given
-                            // no room in the row, whose bar would be
-                            // shorter for it.)
-                            const SIDE: f32 = TOOL - 2.0;
-                            let beside = d.rect.right() + ui.spacing().item_spacing.x + SIDE / 2.0;
-                            let edge = ui.max_rect().right() - 2.0;
-                            let x = if theme::narrow(ui) { edge } else { beside.min(edge) };
-                            let at = Pos2::new(x, d.rect.center().y);
-                            let place = Rect::from_center_size(at, Vec2::splat(SIDE));
-                            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(place));
-                            icon_button(&mut over, Icon::Angle, tip, false, SIDE).clicked()
-                        } else {
-                            icon_button(ui, Icon::Angle, tip, false, TOOL).clicked()
-                        };
-                        if clicked {
-                            to_angle_tool = true;
-                        }
-                    });
+                    angle_row(fm, pr, &mixed, &mut to_angle_tool);
                     motif_warning(fm, &warnings, WarningAt::Angle);
                 }
                 // Its rows the way the shape goes, or along the line
                 // across it: a path, edited with the Fill Angle tool and
                 // the path tools. (Compact: with the advanced settings,
                 // unless the fill has a line.)
-                if fm.rare(pr.guide.is_some()) {
-                    fm.wide(|ui| {
-                        ui.horizontal(|ui| {
-                            use crate::icons::Rows;
-                            use zigzag::document::RowShape;
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            const SIDE: f32 = 28.0;
-                            let lined = pr.guide.is_some();
-                            let lit = |shape: RowShape| row_shape.filter(|r| r.0 == shape && lined);
-                            if crate::theme::icon_control(ui, Icon::Rows(Rows::Straight, false), &tr("Sew Straight"), !any_line, SIDE)
-                                .on_hover_text(tr("Rows straight across at the fill angle, with no line"))
-                                .clicked()
-                            {
-                                pr.guide = None;
-                                sew_straight = true;
-                            }
-                            if crate::theme::icon_control(ui, Icon::Rows(Rows::Follow, false), &tr("Follow Shape"), false, SIDE)
-                                .on_hover_text(tr(
-                                    "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends",
-                                ))
-                                .clicked()
-                            {
-                                follow_shape = true;
-                            }
-                            for (shape, icon, label, tip) in [
-                                (
-                                    RowShape::Arc,
-                                    Rows::Arc,
-                                    tr("Arc"),
-                                    tr("Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"),
-                                ),
-                                (
-                                    RowShape::Peak,
-                                    Rows::Peak,
-                                    tr("Peak"),
-                                    tr("Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"),
-                                ),
-                                (
-                                    RowShape::Wave,
-                                    Rows::Wave,
-                                    tr("Wave"),
-                                    tr("Rows in an S: the line laid as a wave from side to side. Click again to turn it over"),
-                                ),
-                            ] {
-                                let on = lit(shape);
-                                let over = on.is_some_and(|r| r.1);
-                                if crate::theme::icon_control(ui, Icon::Rows(icon, over), &label, on.is_some(), SIDE)
-                                    .on_hover_text(tip)
-                                    .clicked()
-                                {
-                                    lay_rows = Some(shape);
-                                }
-                            }
-                        });
-                    });
-                }
+                row_buttons(fm, pr, row_shape, any_line, &mut sew_straight, &mut follow_shape, &mut lay_rows);
                 if fm.basic() {
                     set_row(
                         fm,
@@ -6992,12 +6889,99 @@ impl Studio {
                 if filled {
                     fm.row(tr("Shape"), |ui, _| {
                         let mut fills = pr.couching_fills();
-                        if mixed_choice(&mixed, Setting::Border, |many| theme::segmented_of(
+                        if mixed_choice(&mixed, Setting::Border, |many| theme::segmented_tips_of(
                             ui,
                             "couching-shape",
                             &mut fills,
-                            &[(false, tr("Outline")), (true, tr("Fill"))], many)) {
+                            &[(false, tr("Outline")), (true, tr("Fill"))],
+                            &[
+                                tr("Couches one line of yarn round the shape's outline"),
+                                tr("Fills the shape with rows of yarn"),
+                            ],
+                            many)) {
                             pr.border = fills.then_some(false);
+                        }
+                    });
+                }
+                if filled && pr.couching_fills() {
+                    use zigzag::stitch::couching::{Sequence, Start};
+                    let o = pr.couching_order();
+                    fm.row(tr("Sequence"), |ui, _| {
+                        let mut q = o.sequence;
+                        if mixed_choice(&mixed, Setting::Sequence, |many| theme::segmented_tips_of(
+                            ui,
+                            "couching-sequence",
+                            &mut q,
+                            &[(Sequence::Spiral, tr("Spiral")), (Sequence::Zigzag, tr("Zigzag"))],
+                            &[
+                                tr("The yarn goes round and round, following the outline"),
+                                tr("The yarn goes back and forth in straight rows"),
+                            ],
+                            many)) {
+                            pr.sequence = (q != Sequence::default()).then_some(q);
+                        }
+                    });
+                    fm.row(tr("Start"), |ui, _| match o.sequence {
+                        Sequence::Spiral => {
+                            let mut center = o.start.spiral_from_center();
+                            if mixed_choice(&mixed, Setting::From, |many| theme::segmented_tips_of(
+                                ui,
+                                "couching-from",
+                                &mut center,
+                                &[(false, tr("Edge")), (true, tr("Center"))],
+                                &[
+                                    tr("Starts at the outline and winds inward"),
+                                    tr("Starts in the middle and winds outward"),
+                                ],
+                                many)) {
+                                pr.from = Some(if center { Start::Center } else { Start::Edge });
+                            }
+                        }
+                        Sequence::Zigzag => {
+                            let mut c = o.start.corner();
+                            let tip = tr("The corner the first row starts in, as the rows are turned by the angle");
+                            if mixed_choice(&mixed, Setting::From, |many| theme::segmented_tips_of(
+                                ui,
+                                "couching-corner",
+                                &mut c,
+                                &[
+                                    (Start::Auto, tr("Auto")),
+                                    (Start::TopLeft, tr("Top left")),
+                                    (Start::TopRight, tr("Top right")),
+                                    (Start::BottomLeft, tr("Bottom left")),
+                                    (Start::BottomRight, tr("Bottom right")),
+                                ],
+                                &[
+                                    tr("Starts at whichever corner lays the least yarn between the shape's parts"),
+                                    tip,
+                                    tip,
+                                    tip,
+                                    tip,
+                                ],
+                                many)) {
+                                pr.from = Some(c);
+                            }
+                        }
+                    });
+                    if o.sequence == Sequence::Zigzag {
+                        angle_row(fm, pr, &mixed, &mut to_angle_tool);
+                        row_buttons(fm, pr, row_shape, any_line, &mut sew_straight, &mut follow_shape, &mut lay_rows);
+                    }
+                    fm.row(tr("End"), |ui, _| {
+                        let mut back = o.back;
+                        let opposite = match o.sequence {
+                            Sequence::Spiral if o.start.spiral_from_center() => tr("Ends on the outline, after winding outward"),
+                            Sequence::Spiral => tr("Ends in the middle, after winding inward"),
+                            Sequence::Zigzag => tr("Ends at the far side of the shape from the first row"),
+                        };
+                        if mixed_choice(&mixed, Setting::Back, |many| theme::segmented_tips_of(
+                            ui,
+                            "couching-end",
+                            &mut back,
+                            &[(false, tr("Opposite")), (true, tr("At start"))],
+                            &[opposite, tr("Ends beside where it began, by sewing some rows on the way in and the rest on the way back")],
+                            many)) {
+                            pr.back = back.then_some(true);
                         }
                     });
                 }
@@ -15792,6 +15776,131 @@ fn coverage_row(fm: &mut Form, open: bool, many: bool, set: &mut Option<bool>) {
             *set = Some(v);
         }
     });
+}
+
+
+/// The Angle row Fill has (and couching in zigzag rows): a slider, the
+/// value, and the Fill Angle tool's button, which sets `to_tool`.
+fn angle_row(fm: &mut Form, pr: &mut Params, mixed: &Mixed, to_tool: &mut bool) {
+    fm.row(tr("Angle"), |ui, lid| {
+        let shown = pr.angle.unwrap_or(defaults::FILL_ANGLE);
+        let mut v = shown;
+        // (As long as the others': the Angle tool's button
+        // is past the value.)
+        const TOOL: f32 = 22.0;
+        ui.spacing_mut().slider_width = theme::slider_w(ui, 100.0, 0.0);
+        let many = mixed.has(Setting::Angle);
+        let r = theme::slider_of(ui, &mut v, many, -90.0..=90.0, 1.0).labelled_by(lid);
+        let (d, typed) = theme::number_of(ui, &mut v, many, "°", |d| d.range(-90.0..=90.0));
+        // Only a user's change counts: the slider snaps to whole
+        // degrees, and a non-uniform scale leaves fractions.
+        let touched = r.dragged()
+            || r.clicked()
+            || r.has_focus()
+            || d.dragged()
+            || d.has_focus()
+            || d.lost_focus();
+        let set = many && (theme::slid(&r) || typed);
+        mixed.set(Setting::Angle, set);
+        if set || ((r.changed() || d.changed()) && touched && v != shown) {
+            // (A line laid across it goes round with it:
+            // see `turn_line`, below.)
+            pr.angle = Some(v);
+        }
+        let tip = tr("Drag across the shape to set the angle; click its line to add points and bend it (G)");
+        let clicked = if theme::snug(ui) {
+            // (Beside the value, or in what's left at the
+            // panel's edge and a little of its margin,
+            // clear of the value at its widest, -90°; in a
+            // narrow panel always there,
+            // so as not to move with the value. It's given
+            // no room in the row, whose bar would be
+            // shorter for it.)
+            const SIDE: f32 = TOOL - 2.0;
+            let beside = d.rect.right() + ui.spacing().item_spacing.x + SIDE / 2.0;
+            let edge = ui.max_rect().right() - 2.0;
+            let x = if theme::narrow(ui) { edge } else { beside.min(edge) };
+            let at = Pos2::new(x, d.rect.center().y);
+            let place = Rect::from_center_size(at, Vec2::splat(SIDE));
+            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(place));
+            icon_button(&mut over, Icon::Angle, tip, false, SIDE).clicked()
+        } else {
+            icon_button(ui, Icon::Angle, tip, false, TOOL).clicked()
+        };
+        if clicked {
+            *to_tool = true;
+        }
+    });
+}
+
+
+/// Fill's row buttons (and couching in zigzag rows'): Sew Straight,
+/// Follow Shape, Arc, Peak and Wave, which lay a line its rows follow.
+fn row_buttons(
+    fm: &mut Form,
+    pr: &mut Params,
+    row_shape: Option<(zigzag::document::RowShape, bool)>,
+    any_line: bool,
+    sew_straight: &mut bool,
+    follow_shape: &mut bool,
+    lay_rows: &mut Option<zigzag::document::RowShape>,
+) {
+    if fm.rare(pr.guide.is_some()) {
+        fm.wide(|ui| {
+            ui.horizontal(|ui| {
+                use crate::icons::Rows;
+                use zigzag::document::RowShape;
+                ui.spacing_mut().item_spacing.x = 4.0;
+                const SIDE: f32 = 28.0;
+                let lined = pr.guide.is_some();
+                let lit = |shape: RowShape| row_shape.filter(|r| r.0 == shape && lined);
+                if crate::theme::icon_control(ui, Icon::Rows(Rows::Straight, false), &tr("Sew Straight"), !any_line, SIDE)
+                    .on_hover_text(tr("Rows straight across at the fill angle, with no line"))
+                    .clicked()
+                {
+                    pr.guide = None;
+                    *sew_straight = true;
+                }
+                if crate::theme::icon_control(ui, Icon::Rows(Rows::Follow, false), &tr("Follow Shape"), false, SIDE)
+                    .on_hover_text(tr(
+                        "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends",
+                    ))
+                    .clicked()
+                {
+                    *follow_shape = true;
+                }
+                for (shape, icon, label, tip) in [
+                    (
+                        RowShape::Arc,
+                        Rows::Arc,
+                        tr("Arc"),
+                        tr("Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"),
+                    ),
+                    (
+                        RowShape::Peak,
+                        Rows::Peak,
+                        tr("Peak"),
+                        tr("Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"),
+                    ),
+                    (
+                        RowShape::Wave,
+                        Rows::Wave,
+                        tr("Wave"),
+                        tr("Rows in an S: the line laid as a wave from side to side. Click again to turn it over"),
+                    ),
+                ] {
+                    let on = lit(shape);
+                    let over = on.is_some_and(|r| r.1);
+                    if crate::theme::icon_control(ui, Icon::Rows(icon, over), &label, on.is_some(), SIDE)
+                        .on_hover_text(tip)
+                        .clicked()
+                    {
+                        *lay_rows = Some(shape);
+                    }
+                }
+            });
+        });
+    }
 }
 
 fn mixed_choice(mixed: &Mixed, s: Setting, choose: impl FnOnce(bool) -> bool) -> bool {

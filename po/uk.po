@@ -581,7 +581,7 @@ msgstr "Вирівнювання"
 msgid "Left"
 msgstr "Ліворуч"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "По центру"
 
@@ -6423,50 +6423,6 @@ msgstr "Вишивання вимкнено. Виберіть тип стібк�
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Звузити до {width} у ширших місцях, щоб один стібок проходив через усю ширину"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Проведіть лінію через фігуру, щоб задати кут; клацніть на лінії, щоб додати точки та змінити її кривизну (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Вишивати прямо"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Прямі ряди під кутом заповнення, без напрямної лінії"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "За формою"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Прокладіть лінію посередині фігури: ряди стібків повторюватимуть її напрямок і вигини"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Дуга"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Дугоподібні ряди: напрямна лінія має форму дуги кола від одного краю до іншого. Клацніть повторно, щоб змінити напрямок вигину"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Вершина"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "V-подібні ряди: напрямна лінія складається з двох половин, що сходяться в одній точці. Клацніть повторно, щоб перевернути їх"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Хвиля"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S-подібні ряди: напрямна лінія має форму хвилі від одного краю до іншого. Клацніть повторно, щоб перевернути її"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Крок"
@@ -6652,6 +6608,98 @@ msgid "Shape"
 msgstr "Фігура"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Прикріплює одну нитку пряжі вздовж контуру форми"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Заповнює форму рядами пряжі"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Зигзаг"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Пряжа йде по колу, слідуючи контуру"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Пряжа йде вперед і назад прямими рядами"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Почати"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Край"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Починає від контуру і закручується всередину"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Починає з середини і закручується назовні"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "Кут, з якого починається перший ряд, після повороту рядів на кут"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Авто"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Угорі ліворуч"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Угорі праворуч"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Унизу ліворуч"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Унизу праворуч"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Починає з того кута, з якого між частинами форми лягає найменше пряжі"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Кінець"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Закінчується на контурі, закрутившись назовні"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Закінчується в середині, закрутившись всередину"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Закінчується на протилежному від першого ряду боці форми"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Навпроти"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "На початку"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Закінчується поруч із початком: частину рядів шиє туди, а решту на зворотному шляху"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Відстань між трикутниками, що притискають пряжу"
 
@@ -6755,10 +6803,6 @@ msgstr "Повернути типові параметри цього типу �
 msgctxt "marker"
 msgid "Start"
 msgstr "Початок"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Кінець"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6958,10 +7002,6 @@ msgstr "З перекриттям"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Для цього тексту використано застарілий режим штрихів із перекриттям: порівняно з колонками він утворює більше стиків і нашарувань сатину. Виберіть «Штрихи», щоб повернути цей режим."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Авто"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -7046,10 +7086,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Строчки вздовж внутрішніх країв контуру, що забезпечують чіткі краї широких колонок"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Зигзаг"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Розріджений зигзаг: піднімає й підтримує широкі колонки"
 
@@ -7114,6 +7150,50 @@ msgstr "Суцільне"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Розріджене"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Проведіть лінію через фігуру, щоб задати кут; клацніть на лінії, щоб додати точки та змінити її кривизну (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Вишивати прямо"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Прямі ряди під кутом заповнення, без напрямної лінії"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "За формою"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Прокладіть лінію посередині фігури: ряди стібків повторюватимуть її напрямок і вигини"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Дуга"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Дугоподібні ряди: напрямна лінія має форму дуги кола від одного краю до іншого. Клацніть повторно, щоб змінити напрямок вигину"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Вершина"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "V-подібні ряди: напрямна лінія складається з двох половин, що сходяться в одній точці. Клацніть повторно, щоб перевернути їх"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Хвиля"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S-подібні ряди: напрямна лінія має форму хвилі від одного краю до іншого. Клацніть повторно, щоб перевернути її"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -9417,10 +9497,6 @@ msgstr "Продовжити"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Вишити повторно"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Почати"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

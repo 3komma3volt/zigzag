@@ -24,6 +24,9 @@
 //!   border     satin on a filled shape follows its outline instead of filling it
 //!              (couching: border=0 fills the shape with rows of yarn)
 //!   spiral     contour fill as one spiral from the center (Ink/Stitch's circular fill)
+//!   seq=S      couching fill: spiral (round and round) or zigzag (back and forth rows)
+//!   from=F     couching fill starts: edge or center (spiral), auto, tl, tr, bl or br (zigzag)
+//!   back       couching fill ends where it started (back=0: not)
 //!   style=S    satin top stitches: satin, s (S-stitch) or zigzag
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
 //!   sett=LIST  tartan stripes: COLOR:MM+COLOR:MM… (mirrored to a symmetric sett)
@@ -408,6 +411,13 @@ pub struct Params {
     pub end: Option<f64>,
     /// Contour (and ripple) fill as a spiral out from the center, not rings.
     pub spiral: Option<bool>,
+    /// Couching fill: the way the yarn goes (see
+    /// [`crate::stitch::couching::Sequence`]).
+    pub sequence: Option<crate::stitch::couching::Sequence>,
+    /// Couching fill: where it starts.
+    pub from: Option<crate::stitch::couching::Start>,
+    /// Couching fill: it ends where it started.
+    pub back: Option<bool>,
     /// Satin top-stitch pattern.
     pub style: Option<crate::stitch::satin::SatinStyle>,
     /// Multicolor satin: the threads across the column, first at rail a.
@@ -766,6 +776,9 @@ impl Params {
             start,
             end,
             spiral,
+            sequence,
+            from,
+            back,
             style,
             colors,
             sett,
@@ -826,6 +839,9 @@ impl Params {
         hopt_f64(*start, h);
         hopt_f64(*end, h);
         spiral.hash(h);
+        sequence.hash(h);
+        from.hash(h);
+        back.hash(h);
         style.hash(h);
         colors.hash(h);
         sett.is_some().hash(h);
@@ -1045,6 +1061,24 @@ impl Params {
         let r = defaults::COUCHING_WIDTH_MM;
         self.width.unwrap_or(defaults::COUCHING_WIDTH).clamp(*r.start(), *r.end())
     }
+    /// How couching fills a shape: its sequence, where it starts, whether
+    /// it ends there, and zigzag rows' angle.
+    pub fn couching_order(&self) -> crate::stitch::couching::FillOrder {
+        crate::stitch::couching::FillOrder {
+            sequence: self.sequence.unwrap_or_default(),
+            start: self.from.unwrap_or_default(),
+            back: self.back.unwrap_or(false),
+            // (A line laid across it, as a fill's is, turns its rows: from
+            // its first point to its last.)
+            angle: match self.guide.as_ref().filter(|g| g.len() >= 2) {
+                Some(g) => {
+                    let (a, b) = (&g[0], &g[g.len() - 1]);
+                    (b.y - a.y).atan2(b.x - a.x)
+                }
+                None => self.fill_angle().to_radians(),
+            },
+        }
+    }
     pub fn satin_style(&self) -> crate::stitch::satin::SatinStyle {
         self.style.unwrap_or_default()
     }
@@ -1157,6 +1191,9 @@ impl Params {
             start: child.start.or(self.start),
             end: child.end.or(self.end),
             spiral: child.spiral.or(self.spiral),
+            sequence: child.sequence.or(self.sequence),
+            from: child.from.or(self.from),
+            back: child.back.or(self.back),
             style: child.style.or(self.style),
             colors: child.colors.clone().or_else(|| self.colors.clone()),
             sett: child.sett.clone().or_else(|| self.sett.clone()),
@@ -1243,6 +1280,10 @@ impl Params {
                 self.spiral = Some(true);
                 return;
             }
+            "back" => {
+                self.back = Some(true);
+                return;
+            }
             "stop" => {
                 self.stop = Some(true);
                 return;
@@ -1318,6 +1359,9 @@ impl Params {
             "spiral" => self.spiral = flag,
             "nib" => self.satin_brush = crate::stitch::satin::SatinBrush::parse(v),
             "nibturn" => self.satin_brush_turn = num.filter(|v| v.is_finite()).map(|v| v % 180.0),
+            "seq" => self.sequence = crate::stitch::couching::Sequence::parse(v),
+            "from" => self.from = crate::stitch::couching::Start::parse(v),
+            "back" => self.back = flag,
             "style" => self.style = crate::stitch::satin::SatinStyle::parse(v),
             "colors" => {
                 let cs: Option<Vec<[u8; 3]>> = v.split('+').map(parse_hex).collect();
@@ -1405,6 +1449,17 @@ impl Params {
         }
         if self.spiral == Some(true) {
             t.push("spiral".into());
+        }
+        if let Some(q) = self.sequence {
+            t.push(format!("seq={}", q.name()));
+        }
+        if let Some(f) = self.from {
+            t.push(format!("from={}", f.name()));
+        }
+        match self.back {
+            Some(true) => t.push("back".into()),
+            Some(false) => t.push("back=0".into()),
+            None => {}
         }
         if let Some(on) = self.trim_before {
             t.push(format!("trimbefore={}", u8::from(on)));
@@ -1708,6 +1763,7 @@ pub fn is_param_token(tok: &str) -> bool {
                 | "trim"
                 | "trimbefore"
                 | "spiral"
+                | "back"
                 | "stop"
                 | "even"
                 | "overlap"

@@ -575,7 +575,7 @@ msgstr "অ্যালাইন"
 msgid "Left"
 msgstr "বাঁয়ে"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "মাঝে"
 
@@ -6100,50 +6100,6 @@ msgstr "বন্ধ: সেলাই হয় না। সেলাই কর
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "যেখানে বেশি চওড়া, সেখানে {width}-এ সরু করুন, যাতে এক স্টিচেই এপার-ওপার হয়"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "অ্যাঙ্গেল ঠিক করতে শেপের আড়াআড়ি টানুন; পয়েন্ট যোগ করে বাঁকাতে লাইনে ক্লিক করুন (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "সোজা সেলাই"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "কোনো লাইন ছাড়া ফিল অ্যাঙ্গেলে সোজা সারি"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "শেপ অনুযায়ী"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "শেপের মাঝ বরাবর লাইন বসান: সারিগুলো শেপের বাঁক ধরে শেপের দিকেই চলে"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "আর্ক"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "আর্ক আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে বৃত্তের আর্ক হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "চূড়া"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "শেভরন আকারের সারি: লাইনের দুই অর্ধেক এক বিন্দুতে মেলে। উল্টাতে আবার ক্লিক করুন"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "ওয়েভ"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে ঢেউ হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "স্পেসিং"
@@ -6327,6 +6283,98 @@ msgid "Shape"
 msgstr "শেপ"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "আকৃতির আউটলাইন ঘিরে সুতোর একটি লাইন বসায়"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "আকৃতিটি সুতোর সারি দিয়ে ভরে"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "জিগজ্যাগ"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "সুতো আউটলাইন ধরে ঘুরে ঘুরে চলে"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "সুতো সোজা সারিতে এদিক-ওদিক চলে"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "শুরু"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "কিনারা"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "আউটলাইন থেকে শুরু করে ভেতরের দিকে ঘোরে"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "মাঝখান থেকে শুরু করে বাইরের দিকে ঘোরে"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "যে কোণে প্রথম সারি শুরু হয়, কোণ অনুযায়ী সারি ঘোরানোর পরে"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "অটো"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "উপরে বাঁয়ে"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "উপরে ডানে"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "নিচে বাঁয়ে"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "নিচে ডানে"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "যে কোণ থেকে আকৃতির অংশগুলোর মাঝে সবচেয়ে কম সুতো পড়ে, সেখান থেকে শুরু করে"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "শেষ"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "বাইরের দিকে ঘুরে আউটলাইনে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "ভেতরের দিকে ঘুরে মাঝখানে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "প্রথম সারির উল্টো দিকে আকৃতির শেষ প্রান্তে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "বিপরীত"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "শুরুতে"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "যেখানে শুরু করেছিল তার পাশে শেষ হয়: কিছু সারি যাওয়ার পথে, বাকিগুলো ফেরার পথে সেলাই করে"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "সুতো চেপে রাখা ত্রিভুজগুলোর মধ্যে দূরত্ব"
 
@@ -6430,10 +6478,6 @@ msgstr "এই স্টিচের ধরনে কাপড়ের ডি�
 msgctxt "marker"
 msgid "Start"
 msgstr "শুরু"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "শেষ"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6671,6 @@ msgstr "ওভারল্যাপ"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "এই টেক্সটে ওভারল্যাপ স্ট্রোক দেওয়া আছে, যা আর দেওয়া হয় না: কলামের চেয়ে এতে জোড়ের দাগ ও সাটিন জমা বেশি হয়। ‘স্ট্রোক’ দিলে আবার ফিরবে।"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "অটো"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6715,10 +6755,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "দুই কিনারার ঠিক ভেতরে রান: চওড়া কলামের কিনারা পরিষ্কার হয়"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "জিগজ্যাগ"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "পাতলা জিগজ্যাগ: চওড়া কলাম উঁচু করে ও ধরে রাখে"
 
@@ -6783,6 +6819,50 @@ msgstr "ঘন"
 msgctxt "coverage"
 msgid "Open"
 msgstr "ফাঁকা"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "অ্যাঙ্গেল ঠিক করতে শেপের আড়াআড়ি টানুন; পয়েন্ট যোগ করে বাঁকাতে লাইনে ক্লিক করুন (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "সোজা সেলাই"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "কোনো লাইন ছাড়া ফিল অ্যাঙ্গেলে সোজা সারি"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "শেপ অনুযায়ী"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "শেপের মাঝ বরাবর লাইন বসান: সারিগুলো শেপের বাঁক ধরে শেপের দিকেই চলে"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "আর্ক"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "আর্ক আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে বৃত্তের আর্ক হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "চূড়া"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "শেভরন আকারের সারি: লাইনের দুই অর্ধেক এক বিন্দুতে মেলে। উল্টাতে আবার ক্লিক করুন"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "ওয়েভ"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে ঢেউ হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8928,10 +9008,6 @@ msgstr "আবার চালান"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "আবার সেলাই"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "শুরু"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

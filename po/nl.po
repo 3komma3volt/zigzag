@@ -575,7 +575,7 @@ msgstr "Lijn uit"
 msgid "Left"
 msgstr "Links"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Midden"
 
@@ -6100,50 +6100,6 @@ msgstr "Uit: wordt niet geborduurd. Kies een steeksoort om het te borduren."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Versmalt hem tot {width} waar hij breder is, zodat één steek er helemaal overheen gaat"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Sleep over de vorm om de hoek in te stellen; klik op de lijn om punten toe te voegen en hem te buigen (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Recht borduren"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Rechte rijen in de vulhoek, zonder lijn"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Vorm volgen"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Legt de lijn door het midden van de vorm: de rijen lopen zoals de vorm loopt, ook door de bochten"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Boog"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Rijen in bogen: de lijn als cirkelboog van kant tot kant. Klik nog eens om hem om te draaien"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Punt"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "Rijen in punten: de lijn als twee helften die in een punt samenkomen. Klik nog eens om hem om te draaien"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Golf"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "Rijen in een S: de lijn als golf van kant tot kant. Klik nog eens om hem om te draaien"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Afstand"
@@ -6327,6 +6283,98 @@ msgid "Shape"
 msgstr "Vorm"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Legt één garenlijn langs de omtrek van de vorm"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Vult de vorm met rijen garen"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zigzag"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Het garen gaat rond en rond, langs de omtrek"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Het garen gaat heen en weer in rechte rijen"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Start"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Rand"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Begint bij de omtrek en draait naar binnen"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Begint in het midden en draait naar buiten"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "De hoek waar de eerste rij begint, zoals de hoek de rijen draait"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Auto"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Linksboven"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Rechtsboven"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Linksonder"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Rechtsonder"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Begint in de hoek die het minste garen tussen de delen van de vorm legt"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Einde"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Eindigt op de omtrek, na naar buiten te draaien"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Eindigt in het midden, na naar binnen te draaien"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Eindigt aan de andere kant van de vorm dan de eerste rij"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Tegenover"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Bij begin"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Eindigt naast waar hij begon, door een deel van de rijen heen en de rest terug te naaien"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Afstand tussen de driehoekjes die het garen vasthouden"
 
@@ -6430,10 +6478,6 @@ msgstr "Terug naar de standaardwaarden van de stof voor deze steeksoort"
 msgctxt "marker"
 msgid "Start"
 msgstr "Begin"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Einde"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6671,6 @@ msgstr "Overlappend"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Deze tekst staat op overlappende lijnen, die niet meer worden aangeboden: ze geven meer naden en opgestapelde satijnsteek dan kolommen. Lijnen zet het terug."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Auto"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6715,10 +6755,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Rechte steken net binnen beide randen: strakke randen bij brede kolommen"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zigzag"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Losse zigzag: tilt brede kolommen op en ondersteunt ze"
 
@@ -6783,6 +6819,50 @@ msgstr "Dicht"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Open"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Sleep over de vorm om de hoek in te stellen; klik op de lijn om punten toe te voegen en hem te buigen (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Recht borduren"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Rechte rijen in de vulhoek, zonder lijn"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Vorm volgen"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Legt de lijn door het midden van de vorm: de rijen lopen zoals de vorm loopt, ook door de bochten"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Boog"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Rijen in bogen: de lijn als cirkelboog van kant tot kant. Klik nog eens om hem om te draaien"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Punt"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "Rijen in punten: de lijn als twee helften die in een punt samenkomen. Klik nog eens om hem om te draaien"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Golf"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "Rijen in een S: de lijn als golf van kant tot kant. Klik nog eens om hem om te draaien"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8928,10 +9008,6 @@ msgstr "Hervat"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Borduur opnieuw"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Start"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

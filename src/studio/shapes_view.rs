@@ -46,6 +46,8 @@ fn look(s: &Shape) -> Option<Look> {
         (Geometry::Stroke { .. }, Kind::Satin) => Look::Columns,
         (Geometry::Fill { .. }, Kind::Satin) if s.params.is_border() => Look::Columns,
         (Geometry::Stroke { .. }, _) => Look::Line,
+        // Couching set to Fill covers the area with yarn.
+        (Geometry::Fill { .. }, Kind::Couching) if s.params.couching_fills() => Look::Area,
         (Geometry::Fill { .. }, Kind::Run | Kind::Blanket | Kind::Couching | Kind::Manual) => Look::Line,
         (Geometry::Fill { .. }, _) => Look::Area,
     })
@@ -633,6 +635,11 @@ mod tests {
         assert!((Outline::of(&d[band], Look::Columns).bounds.height() - 20.0).abs() < 0.5);
         d[frame].params.kind = Some(Kind::Run);
         assert_eq!(look(&d[frame]), Some(Look::Line), "a run round its edges");
+        d[frame].params.kind = Some(Kind::Couching);
+        assert_eq!(look(&d[frame]), Some(Look::Line), "couching round its edges");
+        d[frame].params.border = Some(false);
+        assert_eq!(look(&d[frame]), Some(Look::Area), "couching that fills it");
+        d[frame].params.border = None;
         d[frame].params.kind = Some(Kind::Skip);
         assert_eq!(look(&d[frame]), None, "not stitched");
         d[line].params.hide = Some(true);

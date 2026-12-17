@@ -575,7 +575,7 @@ msgstr "对齐"
 msgid "Left"
 msgstr "左"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "居中"
 
@@ -6021,50 +6021,6 @@ msgstr "关闭：不刺绣。选择一种针迹类型即可刺绣。"
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "在较宽处收窄到 {width}，使一针即可横跨"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "在形状上拖动以设置角度；点按其线条可添加点并使其弯曲 (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "直线绣"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "按填充角度的直行，无线条"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "跟随形状"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "将线条铺在形状中间：行顺着形状的走向，绕过弯处"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "圆弧"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "弧形行：将线条作为圆弧从一侧铺到另一侧。再次点击可翻转"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "尖角"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "人字形行：将线条作为在一点相交的两半。再次点击可翻转"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "波浪"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S 形行：将线条作为波浪从一侧铺到另一侧。再次点击可翻转"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "间距"
@@ -6247,6 +6203,98 @@ msgid "Shape"
 msgstr "形状"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "沿形状轮廓固定一条纱线"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "用纱线行填满形状"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "之字形"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "纱线沿轮廓一圈圈绕行"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "纱线以直行来回走"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "开始"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "边缘"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "从轮廓开始向内盘绕"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "从中心开始向外盘绕"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "第一行开始的角(按角度旋转后的行)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "自动"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "左上"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "右上"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "左下"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "右下"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "从使形状各部分之间纱线最少的角开始"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "终点"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "向外绕后在轮廓处结束"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "向内绕后在中心结束"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "在与第一行相对的一侧结束"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "对侧"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "起点"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "去程缝一部分行，回程缝其余行，在起点旁结束"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "固定毛线的三角形之间的距离"
 
@@ -6350,10 +6398,6 @@ msgstr "恢复此面料对该针迹类型的默认值"
 msgctxt "marker"
 msgid "Start"
 msgstr "起点"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "终点"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6588,6 @@ msgstr "重叠"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "此文字设为重叠笔画，该选项已不再提供：它比列产生更多接缝和堆叠的缎纹。选择“笔画”可将其恢复。"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "自动"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6632,10 +6672,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "紧贴两侧边缘内走线：让宽列边缘清晰"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "之字形"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "稀疏之字形：托起并支撑宽列"
 
@@ -6700,6 +6736,50 @@ msgstr "密实"
 msgctxt "coverage"
 msgid "Open"
 msgstr "稀疏"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "在形状上拖动以设置角度；点按其线条可添加点并使其弯曲 (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "直线绣"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "按填充角度的直行，无线条"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "跟随形状"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "将线条铺在形状中间：行顺着形状的走向，绕过弯处"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "圆弧"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "弧形行：将线条作为圆弧从一侧铺到另一侧。再次点击可翻转"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "尖角"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "人字形行：将线条作为在一点相交的两半。再次点击可翻转"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波浪"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "S 形行：将线条作为波浪从一侧铺到另一侧。再次点击可翻转"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8815,10 +8895,6 @@ msgstr "继续"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "再绣一次"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "开始"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

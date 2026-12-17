@@ -1774,6 +1774,18 @@ pub fn segmented_of<T: PartialEq + Copy>(
     options: &[(T, &str)],
     mixed: bool,
 ) -> bool {
+    segmented_tips_of(ui, id, value, options, &[], mixed)
+}
+
+/// [`segmented_of`], each option with hover text from `tips` (in order).
+pub fn segmented_tips_of<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+    tips: &[&str],
+    mixed: bool,
+) -> bool {
     let p = pal_ui(ui);
     let font = FontId::proportional(12.0);
     let text: Vec<f32> = options
@@ -1800,9 +1812,13 @@ pub fn segmented_of<T: PartialEq + Copy>(
                 .width(ui.available_width())
                 .truncate()
                 .show_value(ui, |ui| {
-                    for (v, label) in options {
+                    for (k, (v, label)) in options.iter().enumerate() {
                         let on = !mixed && *v == was;
-                        if ui.selectable_label(on, *label).clicked() && !on {
+                        let mut r = ui.selectable_label(on, *label);
+                        if let Some(t) = tips.get(k) {
+                            r = r.on_hover_text(*t);
+                        }
+                        if r.clicked() && !on {
                             *value = *v;
                             changed = true;
                         }
@@ -1827,7 +1843,10 @@ pub fn segmented_of<T: PartialEq + Copy>(
             Pos2::new(x, rect.top() + 2.0),
             Vec2::new(*w, rect.height() - 4.0),
         );
-        let resp = ui.interact(r, ui.make_persistent_id((id, k)), Sense::click());
+        let mut resp = ui.interact(r, ui.make_persistent_id((id, k)), Sense::click());
+        if let Some(t) = tips.get(k) {
+            resp = resp.on_hover_text(*t);
+        }
         let on = !mixed && *value == *v;
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, *label));
         if on {

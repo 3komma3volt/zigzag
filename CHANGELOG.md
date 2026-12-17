@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Couching** fills have a **Sequence**: **Spiral**, round and round
+  from the **Edge** in or the **Center** out, or **Zigzag**, rows back
+  and forth from a corner, or from whichever corner lays the least yarn
+  between the shape's parts (**Auto**). Zigzag rows have Fill's
+  **Angle** control, arrow and row buttons (**Follow Shape**, **Arc**,
+  **Peak**, **Wave**), and follow a bent line as a fill's rows do.
+  **End** picks where the yarn ends: **Opposite** its start, or **At
+  start** (`seq=spiral|zigzag`, `from=edge|center|auto|tl|tr|bl|br`,
+  `back`).
+- A shape that parts, like a letter M, is couched as one line of yarn:
+  zigzag fills it part by part in the order that lays the least yarn
+  between parts, and a spiral's rings follow each stroke, squeezed a
+  little where a stroke is narrow, stepping in to the smaller parts and
+  back out, with no runs across the letter.
+- The **Shapes** view draws a couched fill filled.
+- Switching between **Fill** and **Couching** gives each its own last
+  spacing, instead of carrying a fill's spacing to couching or back.
+
 ## 0.1.25 — 2026-12-16
 
 - **Font Explorer** compares stitched lettering side by side. It hides

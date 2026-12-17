@@ -3143,7 +3143,13 @@ fn couching_runs(shape: &Shape, geometry: &Geometry, notes: &mut Vec<String>) ->
         // Filled: rows of yarn round and round inward, a triangle's width
         // apart, so the triangles of one row meet the next's.
         Geometry::Fill { rings, rule } if p.couching_fills() => {
-            let (rows, narrow) = crate::stitch::couching::fill_lines(rings, *rule, w.max(mm(1.0)));
+            let gap = w.max(mm(1.0));
+            let rows = match fill_line(shape) {
+                // (Zigzag rows that follow a line laid across, as a fill's.)
+                Some(line) => crate::stitch::couching::fill_lines_along(rings, *rule, gap, &p.couching_order(), &line),
+                None => crate::stitch::couching::fill_lines_in(rings, *rule, gap, &p.couching_order()),
+            };
+            let narrow = crate::stitch::couching::narrow_parts(rings, *rule, gap);
             let mut lines: Vec<(Polyline, bool)> = rows.into_iter().map(|l| (l, false)).collect();
             for (part, alone) in narrow {
                 // (An end of a wider part that a row came short of is

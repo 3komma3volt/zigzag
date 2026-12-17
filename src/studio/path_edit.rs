@@ -1653,6 +1653,54 @@ mod tests {
         assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
     }
 
+    /// Switching between Fill and Couching doesn't carry the spacing
+    /// over: each has the one it last had, or its own default.
+    #[test]
+    fn couching_and_fill_keep_their_own_spacing() {
+        let mut h = square();
+        let spacing = |h: &Harness<Studio>| h.state().ed.doc.shapes[0].params.spacing;
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(0.6);
+        h.state_mut().set_kind_selected(Kind::Couching);
+        assert_eq!(spacing(&h), None, "couching's own default");
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(4.0);
+        h.state_mut().set_kind_selected(Kind::Fill);
+        assert_eq!(spacing(&h), Some(0.6), "the fill's again");
+        h.state_mut().set_kind_selected(Kind::Couching);
+        assert_eq!(spacing(&h), Some(4.0), "the couching's again");
+        h.state_mut().set_kind_selected(Kind::Satin);
+        assert_eq!(spacing(&h), Some(0.6), "not couched: the fill's");
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(0.5);
+        h.state_mut().set_kind_selected(Kind::Fill);
+        assert_eq!(spacing(&h), Some(0.5), "kept between the others");
+    }
+
+    /// A shape couched in zigzag rows has the fill's arrow, to turn its
+    /// rows with; couched round and round, or as an outline, it has none.
+    #[test]
+    fn zigzag_couching_has_the_angle_arrow() {
+        use zigzag::stitch::couching::Sequence;
+        let (mut h, _) = lined_square();
+        let rect = h.state().ws.canvas_rect;
+        let shown = |h: &Harness<Studio>| { let s = h.state(); s.ws.angle_indicator(&s.ed, rect, 0).is_some() && s.ws.selected_fill(&s.ed).is_some() };
+        {
+            let p = &mut h.state_mut().ed.doc.shapes[0].params;
+            p.kind = Some(Kind::Couching);
+            p.border = Some(false);
+            p.sequence = Some(Sequence::Zigzag);
+        }
+        h.run_steps(2);
+        assert!(shown(&h), "zigzag rows");
+        assert!(h.state().is_fill(0), "its line's ends taken hold of as a fill's are");
+        h.state_mut().ed.doc.shapes[0].params.sequence = Some(Sequence::Spiral);
+        h.run_steps(2);
+        assert!(!shown(&h), "round and round");
+        h.state_mut().ed.doc.shapes[0].params.sequence = Some(Sequence::Zigzag);
+        h.state_mut().ed.doc.shapes[0].params.border = None;
+        h.run_steps(2);
+        assert!(!shown(&h), "an outline");
+    }
+
     /// The Shapes view is the shapes alone: no direction line across a
     /// selected fill, to see or to take hold of. The Fill Angle tool is
     /// for the line, and has it there too.

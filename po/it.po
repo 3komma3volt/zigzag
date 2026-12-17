@@ -575,7 +575,7 @@ msgstr "Allinea"
 msgid "Left"
 msgstr "Sinistra"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Centro"
 
@@ -6100,50 +6100,6 @@ msgstr "Disattivato: non ricamato. Scegli un tipo di punto per ricamarlo."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "La restringe a {width} dove è più larga, così un solo punto la attraversa"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Trascina sulla forma per impostare l’angolo; fai clic sulla sua linea per aggiungere punti e curvarla (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Cuci dritto"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "File dritte all'angolo di riempimento, senza linea"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Segui forma"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Stende la linea al centro della forma: le sue file vanno come la forma, anche nelle curve"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Arco"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "File ad arco: la linea come arco di cerchio da un lato all'altro. Fai di nuovo clic per capovolgerla"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Punta"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "File a chevron: la linea come due metà che si incontrano in una punta. Fai di nuovo clic per capovolgerla"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Onda"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "File a S: la linea come un'onda da un lato all'altro. Fai di nuovo clic per capovolgerla"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Spaziatura"
@@ -6327,6 +6283,98 @@ msgid "Shape"
 msgstr "Forma"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Fissa una linea di filato lungo il contorno della forma"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Riempie la forma con file di filato"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zigzag"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Il filato gira tutto intorno seguendo il contorno"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Il filato va avanti e indietro in file dritte"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Avvia"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Bordo"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Parte dal contorno e si avvolge verso l’interno"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Parte dal centro e si avvolge verso l’esterno"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "L’angolo da cui parte la prima fila, con le file ruotate dall’angolo"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Auto"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Alto sinistra"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Alto destra"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Basso sinistra"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Basso destra"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Parte dall’angolo che lascia meno filato tra le parti della forma"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Fine"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Finisce sul contorno, dopo aver girato verso l’esterno"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Finisce al centro, dopo aver girato verso l’interno"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Finisce sul lato opposto alla prima fila"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Opposto"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "All’inizio"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Finisce accanto all’inizio: alcune file all’andata, le altre al ritorno"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Distanza tra i triangoli che fermano il filato"
 
@@ -6430,10 +6478,6 @@ msgstr "Torna ai valori predefiniti del tessuto per questo tipo di punto"
 msgctxt "marker"
 msgid "Start"
 msgstr "Inizio"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Fine"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6671,6 @@ msgstr "Sovrapposti"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Questo testo usa tratti sovrapposti, che non sono più disponibili: lasciano più giunture e punto piatto ammucchiato delle colonne. Tratti lo ripristina."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Auto"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6715,10 +6755,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Filze appena dentro entrambi i bordi: bordi netti sulle colonne larghe"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zigzag"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Zigzag rado: solleva e sostiene le colonne larghe"
 
@@ -6783,6 +6819,50 @@ msgstr "Piena"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Aperta"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Trascina sulla forma per impostare l’angolo; fai clic sulla sua linea per aggiungere punti e curvarla (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Cuci dritto"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "File dritte all'angolo di riempimento, senza linea"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Segui forma"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Stende la linea al centro della forma: le sue file vanno come la forma, anche nelle curve"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Arco"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "File ad arco: la linea come arco di cerchio da un lato all'altro. Fai di nuovo clic per capovolgerla"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Punta"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "File a chevron: la linea come due metà che si incontrano in una punta. Fai di nuovo clic per capovolgerla"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Onda"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "File a S: la linea come un'onda da un lato all'altro. Fai di nuovo clic per capovolgerla"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8928,10 +9008,6 @@ msgstr "Riprendi"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Ricama di nuovo"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Avvia"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"

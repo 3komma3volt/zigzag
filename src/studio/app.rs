@@ -1550,7 +1550,26 @@ impl Studio {
             .filter(|s| kind == Kind::Manual && is_photo(s))
             .map(|s| s.uid)
             .collect();
+        // (Couching's spacing is a triangle's width, a few times a fill's
+        // rows: one carried over to the other is far too wide or too
+        // narrow, so each has the one it last had, or its own default.)
+        let kept = &mut self.layout.kind_spacing;
+
+
+        let mut spacing: Vec<(usize, Option<f64>)> = Vec::new();
+        for &i in &idx {
+            let s = &self.ed.doc.shapes[i];
+            let was = s.params.kind.unwrap_or(Kind::Fill) == Kind::Couching;
+            let now = kind == Kind::Couching;
+            if was != now {
+                kept.insert((s.uid, was), s.params.spacing);
+                spacing.push((i, kept.get(&(s.uid, now)).copied().flatten()));
+            }
+        }
         let done = self.structural(|d| {
+            for &(i, v) in &spacing {
+                d.shapes[i].params.spacing = v;
+            }
             for i in idx {
                 if !photos.contains(&d.shapes[i].uid) {
                     let p = &mut d.shapes[i].params;
@@ -3829,6 +3848,9 @@ pub(crate) enum Setting {
     Lean,
     Even,
     Spiral,
+    Sequence,
+    From,
+    Back,
     Style,
     Colors,
     Sett,
@@ -3858,7 +3880,7 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 36] = [
+    pub(crate) const ALL: [Setting; 39] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -3869,6 +3891,9 @@ impl Setting {
         Setting::Lean,
         Setting::Even,
         Setting::Spiral,
+        Setting::Sequence,
+        Setting::From,
+        Setting::Back,
         Setting::Style,
         Setting::Colors,
         Setting::Sett,
@@ -3954,6 +3979,22 @@ impl Setting {
             Setting::Lean => p.satin_lean() != q.satin_lean(),
             Setting::Even => p.satin_even() != q.satin_even(),
             Setting::Spiral => (p.spiral == Some(true)) != (q.spiral == Some(true)),
+            // (Couching's way of filling a shape: as it's sewn.)
+            Setting::Sequence => {
+                both(&filled) && p.couching_order().sequence != q.couching_order().sequence
+            }
+            Setting::From => {
+                let (o, r) = (p.couching_order(), q.couching_order());
+                both(&filled)
+                    && o.sequence == r.sequence
+                    && match o.sequence {
+                        zigzag::stitch::couching::Sequence::Spiral => {
+                            o.start.spiral_from_center() != r.start.spiral_from_center()
+                        }
+                        zigzag::stitch::couching::Sequence::Zigzag => o.start.corner() != r.start.corner(),
+                    }
+            }
+            Setting::Back => both(&filled) && p.couching_order().back != q.couching_order().back,
             Setting::Style => p.satin_style() != q.satin_style(),
             Setting::Colors => p.colors != q.colors,
             Setting::Sett => {
@@ -4124,6 +4165,7 @@ pub(crate) fn share_changes_with(
         angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset,
         underlay_spacing: UnderlaySpacing, repeats: Repeats,
         short_stitches: ShortStitches, split: Split, lean: Lean, even: Even, spiral: Spiral,
+        sequence: Sequence, from: From, back: Back,
         style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade,
         stagger: Stagger, randomness: Randomness, feather: Feather, feather_side: FeatherSide,
         feather_position: FeatherPosition,

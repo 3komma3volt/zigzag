@@ -575,7 +575,7 @@ msgstr "Căn"
 msgid "Left"
 msgstr "Trái"
 
-#: src/studio/commands.rs src/studio/issue_spot.rs
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
 msgid "Center"
 msgstr "Giữa"
 
@@ -6021,50 +6021,6 @@ msgstr "Tắt: không thêu. Chọn một kiểu mũi để thêu."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Thu vào còn {width} ở chỗ rộng hơn, để một mũi đi hết bề ngang"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Kéo ngang qua hình để đặt góc; nhấp vào đường của nó để thêm điểm và uốn (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Thêu thẳng"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Các hàng thẳng ngang theo góc mũi, không có đường hướng"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Theo hình"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Đặt đường hướng dọc giữa hình: các hàng chạy theo dáng hình, uốn theo chỗ cong"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Vòng cung"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Hàng hình vòng cung: đường hướng là một cung tròn từ bên này sang bên kia. Nhấp lần nữa để lật"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Đỉnh nhọn"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "Hàng hình chữ V: đường hướng gồm hai nửa gặp nhau ở đỉnh. Nhấp lần nữa để lật"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Lượn sóng"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "Hàng hình chữ S: đường hướng lượn như sóng từ bên này sang bên kia. Nhấp lần nữa để lật"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Khoảng cách"
@@ -6247,6 +6203,98 @@ msgid "Shape"
 msgstr "Hình"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Đính một sợi dọc theo viền của hình"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Lấp đầy hình bằng các hàng sợi"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zích zắc"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Sợi đi vòng quanh theo viền"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Sợi đi qua lại theo các hàng thẳng"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Bắt đầu"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Mép"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Bắt đầu từ viền và cuộn vào trong"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Bắt đầu từ giữa và cuộn ra ngoài"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "Góc mà hàng đầu tiên bắt đầu, sau khi xoay các hàng theo góc"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Tự động"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Trên trái"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Trên phải"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Dưới trái"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Dưới phải"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Bắt đầu từ góc nào để ít sợi nằm giữa các phần của hình nhất"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Cuối"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Kết thúc ở viền, sau khi cuộn ra ngoài"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Kết thúc ở giữa, sau khi cuộn vào trong"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Kết thúc ở phía bên kia của hình so với hàng đầu tiên"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Đối diện"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Tại điểm đầu"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Kết thúc cạnh nơi bắt đầu: may một số hàng khi đi và các hàng còn lại khi quay về"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Khoảng cách giữa các tam giác giữ sợi len"
 
@@ -6350,10 +6398,6 @@ msgstr "Về mặc định của loại vải cho kiểu mũi này"
 msgctxt "marker"
 msgid "Start"
 msgstr "Đầu"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Cuối"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6588,6 @@ msgstr "Chồng nhau"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Chữ này đặt kiểu nét chồng nhau, kiểu không còn được hỗ trợ: nó để lại nhiều đường nối và satin cộm hơn kiểu cột. Chọn Nét để đưa trở lại."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Tự động"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6632,10 +6672,6 @@ msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Đường chạy ngay trong hai mép: mép sắc nét cho cột rộng"
 
 #: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zích zắc"
-
-#: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
 msgstr "Zích zắc thưa: nâng và đỡ các cột rộng"
 
@@ -6700,6 +6736,50 @@ msgstr "Kín"
 msgctxt "coverage"
 msgid "Open"
 msgstr "Thưa"
+
+#: src/studio/dock.rs
+msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
+msgstr "Kéo ngang qua hình để đặt góc; nhấp vào đường của nó để thêm điểm và uốn (G)"
+
+#: src/studio/dock.rs
+msgid "Sew Straight"
+msgstr "Thêu thẳng"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Các hàng thẳng ngang theo góc mũi, không có đường hướng"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Theo hình"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Đặt đường hướng dọc giữa hình: các hàng chạy theo dáng hình, uốn theo chỗ cong"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Vòng cung"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
+msgstr "Hàng hình vòng cung: đường hướng là một cung tròn từ bên này sang bên kia. Nhấp lần nữa để lật"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Đỉnh nhọn"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
+msgstr "Hàng hình chữ V: đường hướng gồm hai nửa gặp nhau ở đỉnh. Nhấp lần nữa để lật"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Lượn sóng"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
+msgstr "Hàng hình chữ S: đường hướng lượn như sóng từ bên này sang bên kia. Nhấp lần nữa để lật"
 
 #: src/studio/dock.rs
 msgid "Fill Style"
@@ -8815,10 +8895,6 @@ msgstr "Thêu tiếp"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Thêu lại"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Bắt đầu"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
