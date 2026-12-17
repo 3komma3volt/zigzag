@@ -35,7 +35,7 @@ pub struct ToolEntry {
 
 /// The tool strip's tools, top to bottom, each group's in its flyout's
 /// order.
-pub const TOOLS: [Tool; 27] = [
+pub const TOOLS: [Tool; 28] = [
     Tool::Select,
     Tool::Direct,
     Tool::Lasso,
@@ -55,6 +55,7 @@ pub const TOOLS: [Tool; 27] = [
     Tool::Shape,
     Tool::Rotate,
     Tool::ShapeBuilder,
+    Tool::PaintBucket,
     Tool::Eraser,
     Tool::Scissors,
     Tool::Knife,
@@ -288,6 +289,17 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "Hold {alt} and drag across a part to take it away.",
             ],
         ),
+        Tool::PaintBucket => (
+            "Paint Bucket",
+            "Shift+K",
+            BUILD,
+            "Fill an area that shapes or lines enclose, as a new shape.",
+            &[
+                "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",
+                "What lies inside it, an eye say, is left out as a hole; set the new shape's stitch in the Stitch panel.",
+                "Close gaps in the bar keeps the fill in where the outline has a small break; Overlap runs it under the outline.",
+            ],
+        ),
         Tool::Knife => (
             "Knife",
             "K",
@@ -418,6 +430,7 @@ pub fn icon(t: Tool) -> Icon {
         Tool::Shape => Icon::ShapeRect,
         Tool::Rotate => Icon::RotateTool,
         Tool::ShapeBuilder => Icon::ShapeBuilder,
+        Tool::PaintBucket => Icon::PaintBucket,
         Tool::Knife => Icon::Knife,
         Tool::Scissors => Icon::Scissors,
         Tool::Eraser => Icon::Eraser,

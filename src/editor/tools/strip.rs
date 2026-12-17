@@ -42,10 +42,11 @@ pub const BRUSH_GROUP: [Entry; 6] = [
     (Tool::Join, "Join", "", Icon::Join),
 ];
 
-/// The tools that make shapes out of shapes: joining their parts, and
-/// cutting them.
-pub const BUILD_GROUP: [Entry; 4] = [
+/// The tools that make shapes out of shapes: joining their parts, filling
+/// what they enclose, and cutting them.
+pub const BUILD_GROUP: [Entry; 5] = [
     (Tool::ShapeBuilder, "Shape Builder", "Shift+M", Icon::ShapeBuilder),
+    (Tool::PaintBucket, "Paint Bucket", "Shift+K", Icon::PaintBucket),
     (Tool::Eraser, "Eraser", "Shift+E", Icon::Eraser),
     (Tool::Scissors, "Scissors", "", Icon::Scissors),
     (Tool::Knife, "Knife", "K", Icon::Knife),

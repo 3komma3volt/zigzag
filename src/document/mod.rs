@@ -14,6 +14,7 @@ use crate::svg::{self, Geometry, PX_TO_UNITS, Part, Shape};
 use anyhow::{Context, Result, anyhow, bail};
 
 mod applique;
+mod bucket;
 mod build;
 mod carry;
 mod cleanup;
@@ -40,6 +41,7 @@ mod uses;
 pub use stitches::NoStitchEdit;
 pub use applique::Sewn;
 pub use build::Face;
+pub use bucket::{area_at as bucket_area_at, enclosed};
 pub use cleanup::{CleanUp, CleanUpReport};
 pub use cut::Erased;
 pub use edit::Fragment;

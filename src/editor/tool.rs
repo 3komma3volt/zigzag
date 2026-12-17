@@ -43,6 +43,10 @@ pub enum Tool {
     /// Shape Builder (Shift+M): drag across the parts of overlapping
     /// shapes to make one shape of them; Alt takes a part away.
     ShapeBuilder,
+    /// Paint Bucket (Shift+K): click inside an area that shapes or lines
+    /// enclose (a face inside a traced outline) to make a filled shape of
+    /// it, as Photoshop's bucket pours into it.
+    PaintBucket,
     /// Knife (K): draw a cut across shapes, open lines or satin columns.
     Knife,
     /// Scissors: click a path to cut it there.

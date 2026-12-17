@@ -24,6 +24,12 @@
 //!   that area, lines are cut where it passes (`erase`). The selected
 //!   objects, or with nothing selected, any. Alt at the press rubs out a
 //!   box instead (Shift: a square). `[` and `]` change its size.
+//! - **Paint Bucket (Shift+K)**: click inside an area that shapes or
+//!   lines enclose (a face inside a traced outline) and it becomes a
+//!   filled shape of its own (`paint_bucket`), as Photoshop's bucket pours
+//!   into it: what lies inside it (an eye) is a hole in it, small breaks
+//!   in the outline are closed, and it runs a little under the outline
+//!   and is sewn before it.
 //! - **Scissors**: click a path to cut it there (`scissors`): a closed one
 //!   opens, an open one becomes two. The cut snaps to a point of the path
 //!   near the click.
@@ -692,5 +698,49 @@ mod tests {
         let path = s.ed.doc.edit_path(0).unwrap();
         assert!(!path[0].closed, "opened");
         assert!(path[0].anchors[0].p.dist(P::new(-200.0, -200.0)) < 3.0);
+    }
+
+    #[test]
+    fn shift_k_and_a_click_fill_what_four_bars_enclose() {
+        let mut h = studio(&[]);
+        // Four bars round a square 400 units across, and a dot inside.
+        for (x, y, w, ht) in [
+            (-250.0, -250.0, 500.0, 50.0),
+            (-250.0, 200.0, 500.0, 50.0),
+            (-250.0, -250.0, 50.0, 500.0),
+            (200.0, -250.0, 50.0, 500.0),
+            (90.0, 90.0, 20.0, 20.0),
+        ] {
+            let pts = [P::new(x, y), P::new(x + w, y), P::new(x + w, y + ht), P::new(x, y + ht)];
+            h.state_mut()
+                .structural(|d| d.add_drawing(&pts, true, [20, 20, 20], Kind::Fill).map(|_| ()))
+                .unwrap();
+        }
+        h.state_mut().set_selection(&[]);
+        h.state_mut().request_fit();
+        h.run_steps(4);
+        h.key_press_modifiers(egui::Modifiers::SHIFT, Key::K);
+        h.run_steps(2);
+        assert_eq!(h.state().ws.tool, Tool::PaintBucket);
+        // Outside them all: nothing.
+        let undo = h.state().ed.undo.len();
+        click(&mut h, P::new(400.0, 400.0));
+        assert_eq!(h.state().ed.undo.len(), undo);
+        assert_eq!(h.state().ed.doc.shapes.len(), 5);
+        click(&mut h, P::new(0.0, 0.0));
+        let s = h.state();
+        assert_eq!(s.ed.undo.len(), undo + 1);
+        assert_eq!(s.ed.doc.shapes.len(), 6);
+        let sel = s.sel_indices();
+        assert_eq!(sel.len(), 1);
+        let new = &s.ed.doc.shapes[sel[0]];
+        assert!(matches!(new.geometry, Geometry::Fill { .. }));
+        // Sewn before the bars round it, the dot a hole in it.
+        assert_eq!(sel[0], 0);
+        let b = shape_bounds(new);
+        assert!(b.width() > 400.0 && b.width() < 420.0, "{b:?}");
+        let Geometry::Fill { rings, rule } = &new.geometry else { unreachable!() };
+        assert!(zigzag::geom::point_inside(rings, *rule, P::new(0.0, 0.0)));
+        assert!(!zigzag::geom::point_inside(rings, *rule, P::new(100.0, 100.0)));
     }
 }

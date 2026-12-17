@@ -478,6 +478,7 @@ impl Workspace {
                     | Tool::Eraser
                     | Tool::Scissors
                     | Tool::ShapeBuilder
+                    | Tool::PaintBucket
                     | Tool::Lasso
                     | Tool::Eyedropper
                     | Tool::Shape
@@ -506,6 +507,7 @@ impl Workspace {
             Tool::Scissors => self.scissors_canvas(ed, input, overlay, rect),
             Tool::Blob => self.blob_canvas(ed, input, overlay, rect),
             Tool::ShapeBuilder => self.builder_canvas(ed, input, overlay, rect),
+            Tool::PaintBucket => self.bucket_canvas(ed, input, overlay, rect),
             Tool::Text | Tool::TypeOnPath => self.draw_path_to_type_on(ed, input, overlay, rect),
             Tool::Shape => self.shapes(ed, input, rect, overlay),
             Tool::Rotate => self.draw_rotate(ed, overlay, rect, input.interact_pointer_pos()),

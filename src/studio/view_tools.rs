@@ -61,6 +61,7 @@ impl Studio {
         let bar = match self.ws.tool {
             Tool::Eraser => Some("eraser-options"),
             Tool::Blob => Some("blob-options"),
+            Tool::PaintBucket => Some("bucket-options"),
             Tool::Shape => Some("shape-options"),
             Tool::Brush => Some("brush-options"),
             Tool::Pencil => Some("pencil-options"),

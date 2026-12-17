@@ -369,6 +369,19 @@
     {
       "group": "Shape Builder Tools",
       "how": [
+        "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",
+        "What lies inside it, an eye say, is left out as a hole; set the new shape's stitch in the Stitch panel.",
+        "Close gaps in the bar keeps the fill in where the outline has a small break; Overlap runs it under the outline."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"2.88,10.08 11.04,2.4 19.2,10.56 11.04,18.72\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"6.96,6.24 8.64,1.44 13.44,0.96 15.12,6.48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"19.2,10.56 21.6,13.44 22.08,17.76 20.16,20.16 18.24,17.76 18.72,13.92\" fill=\"currentColor\"/></svg>",
+      "id": "paintbucket",
+      "key": "Shift+K",
+      "name": "Paint Bucket",
+      "summary": "Fill an area that shapes or lines enclose, as a new shape."
+    },
+    {
+      "group": "Shape Builder Tools",
+      "how": [
         "Drag over what you want gone: fills lose that area, lines are cut where it passes.",
         "Use Object › Pathfinder › Divide to separate the remaining sections of a line or curve.",
         "Drag across both edges of a satin column to separate the pieces immediately.",

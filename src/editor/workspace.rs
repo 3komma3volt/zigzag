@@ -326,6 +326,7 @@ impl Workspace {
         self.view_tools.build.scissors_path = None;
         self.view_tools.build.scissors_boxes = None;
         self.view_tools.build.faces = None;
+        self.view_tools.build.bucket = None;
         self.view_tools.rotate = Default::default();
     }
 
@@ -336,6 +337,7 @@ impl Workspace {
             Tool::Brush => Some(self.brush_bar()),
             Tool::Smooth => Some(self.smooth_bar()),
             Tool::Blob => Some(self.blob_bar()),
+            Tool::PaintBucket => Some(self.bucket_bar()),
             Tool::Eraser => Some(self.eraser_bar()),
             Tool::Shape => Some(self.shape_bar()),
             _ => None,
@@ -349,6 +351,7 @@ impl Workspace {
             Tool::Brush => self.set_brush_option(change),
             Tool::Smooth => self.set_smooth_option(change),
             Tool::Blob => self.set_blob_option(change),
+            Tool::PaintBucket => self.set_bucket_option(change),
             Tool::Eraser => self.set_eraser_option(change),
             Tool::Shape => self.set_shape_option(change),
             _ => {}

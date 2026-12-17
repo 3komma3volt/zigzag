@@ -42,6 +42,12 @@ pub struct BuildTools {
     pub scissors_boxes: Option<(u64, Arc<Vec<crate::geom::Bounds>>)>,
     /// The Shape Builder's faces, as last found.
     pub faces: Option<FaceMap>,
+    /// The Paint Bucket's options: gaps narrower than this are closed
+    /// (mm), and how far the new fill runs under what's round it (mm).
+    pub bucket_gap_mm: f64,
+    pub bucket_overlap_mm: f64,
+    /// The areas the Paint Bucket can fill, as last found.
+    pub bucket: Option<BucketMap>,
 }
 
 impl Default for BuildTools {
@@ -55,6 +61,9 @@ impl Default for BuildTools {
             scissors_path: None,
             scissors_boxes: None,
             faces: None,
+            bucket_gap_mm: 0.5,
+            bucket_overlap_mm: 0.3,
+            bucket: None,
         }
     }
 }
@@ -75,6 +84,15 @@ impl BuildTools {
 /// without a new revision) they were found for, the shapes they're of
 /// (indices, back to front), and the faces.
 pub type FaceMap = ((u64, Vec<(usize, usize)>), Arc<[usize]>, Arc<[Face]>);
+
+/// The Paint Bucket's areas: the document revision, the gap closed (its
+/// bits) and the objects that show (uids) they were found for, and the
+/// areas (each its outline, then its holes).
+pub type BucketMap = ((u64, u64, Vec<usize>), Arc<[Vec<Polyline>]>);
+
+/// The Paint Bucket's gap and overlap, smallest and largest (mm).
+pub const BUCKET_GAP_MM: std::ops::RangeInclusive<f64> = 0.0..=5.0;
+pub const BUCKET_OVERLAP_MM: std::ops::RangeInclusive<f64> = 0.0..=2.0;
 
 pub const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
 pub const RED: Color32 = Color32::from_rgb(255, 42, 42);
@@ -887,6 +905,136 @@ impl Workspace {
             } else {
                 tr("Made one shape of those parts.").into()
             };
+        }
+    }
+
+    /// The objects the Paint Bucket pours between: all that show.
+    pub fn bucket_among(&self, ed: &Editor) -> Vec<usize> {
+        (0..ed.doc.shapes.len())
+            .filter(|&i| !ed.doc.shapes[i].params.hidden())
+            .collect()
+    }
+
+    /// The areas the Paint Bucket can fill: found once for a document,
+    /// what shows of it and the gap.
+    pub fn bucket_areas(&mut self, ed: &Editor) -> Arc<[Vec<Polyline>]> {
+        let among = self.bucket_among(ed);
+        let gap = self.view_tools.build.bucket_gap_mm * 10.0;
+        let key = (
+            ed.doc.rev(),
+            gap.to_bits(),
+            among.iter().map(|&i| ed.doc.shapes[i].uid).collect::<Vec<_>>(),
+        );
+        if let Some((k, areas)) = &self.view_tools.build.bucket
+            && *k == key
+        {
+            return areas.clone();
+        }
+        let areas: Arc<[Vec<Polyline>]> = ed.doc.bucket_areas(&among, gap).into();
+        self.view_tools.build.bucket = Some((key, areas.clone()));
+        areas
+    }
+
+    /// Canvas input and drawing for the Paint Bucket: the area under the
+    /// pointer hatched, and a click fills it.
+    pub fn bucket_canvas(
+        &mut self,
+        ed: &mut Editor,
+        input: &crate::editor::input::CanvasInput,
+        overlay: &mut Overlay,
+        rect: Rect,
+    ) {
+        self.want_cursor(Glyph::Cross(Some(Icon::PaintBucket)));
+        let areas = self.bucket_areas(ed);
+        if input.clicked()
+            && let Some(pos) = input.interact_pointer_pos()
+        {
+            let at = self.view.to_design(rect, pos);
+            self.finish_bucket(ed, at);
+            return;
+        }
+        if let Some(at) = input.hover_pos() {
+            let p = self.view.to_design(rect, at);
+            if let Some(k) = crate::document::bucket_area_at(&areas, p) {
+                let rings: Vec<Vec<Pos2>> = areas[k]
+                    .iter()
+                    .map(|r| r.iter().map(|&p| self.view.to_screen(rect, p)).collect())
+                    .collect();
+                for seg in hatch(&rings, 5.0) {
+                    overlay.line_segment(seg, Stroke::new(1.0, BLUE));
+                }
+                for r in rings {
+                    overlay.add(loop_line(r, Stroke::new(1.5, BLUE)));
+                }
+            }
+        }
+        self.hint(tr("Click inside an area that shapes or lines enclose to make a filled shape of it"));
+    }
+
+    /// Fill the enclosed area at `at`: a new filled shape, selected.
+    pub fn finish_bucket(&mut self, ed: &mut Editor, at: P) {
+        let among = self.bucket_among(ed);
+        let b = &self.view_tools.build;
+        let (gap, overlap) = (b.bucket_gap_mm * 10.0, b.bucket_overlap_mm * 10.0);
+        let color = ed.new_shape_color();
+        let mut idx = 0;
+        match self.edit(ed, |d| {
+            idx = d.paint_bucket(&among, at, gap, overlap, color)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                ed.set_selection(&[idx]);
+                self.status = tr("Filled the enclosed area with a new shape.").into();
+            }
+            Err(_) => {
+                self.status = tr("Nothing encloses that spot: click inside an outline, or close more of its gaps.").into();
+            }
+        }
+    }
+
+    /// The Paint Bucket's bar: the gaps it closes, and how far the fill
+    /// runs under what's round it.
+    pub fn bucket_bar(&self) -> crate::editor::bars::Bar {
+        let b = &self.view_tools.build;
+        crate::editor::bars::Bar {
+            id: "bucket",
+            items: vec![
+                crate::editor::bars::Item::Number(crate::editor::bars::Number {
+                    id: "gap",
+                    label: tr("Close gaps").into(),
+                    value: b.bucket_gap_mm,
+                    range: (*BUCKET_GAP_MM.start(), *BUCKET_GAP_MM.end()),
+                    speed: 0.05,
+                    unit: crate::editor::bars::Unit::Mm,
+                    tip: Some(tr("Breaks in an outline narrower than this are closed, so the fill stays inside").into()),
+                    name: None,
+                    late: false,
+                }),
+                crate::editor::bars::Item::Number(crate::editor::bars::Number {
+                    id: "overlap",
+                    label: tr("Overlap").into(),
+                    value: b.bucket_overlap_mm,
+                    range: (*BUCKET_OVERLAP_MM.start(), *BUCKET_OVERLAP_MM.end()),
+                    speed: 0.05,
+                    unit: crate::editor::bars::Unit::Mm,
+                    tip: Some(tr("How far the fill runs under the outline round it, so no fabric shows between them").into()),
+                    name: None,
+                    late: false,
+                }),
+            ],
+        }
+    }
+
+    pub fn set_bucket_option(&mut self, change: &crate::editor::bars::Change) {
+        let b = &mut self.view_tools.build;
+        match *change {
+            crate::editor::bars::Change::Set("gap", v) if v.is_finite() => {
+                b.bucket_gap_mm = v.clamp(*BUCKET_GAP_MM.start(), *BUCKET_GAP_MM.end());
+            }
+            crate::editor::bars::Change::Set("overlap", v) if v.is_finite() => {
+                b.bucket_overlap_mm = v.clamp(*BUCKET_OVERLAP_MM.start(), *BUCKET_OVERLAP_MM.end());
+            }
+            _ => {}
         }
     }
 }

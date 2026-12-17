@@ -178,6 +178,8 @@ pub enum Icon {
     Eraser,
     /// Two rings overlapping, where they overlap filled: the Shape Builder.
     ShapeBuilder,
+    /// A bucket tipped over, paint pouring from its lip: the Paint Bucket.
+    PaintBucket,
     /// A brush over the blob it has painted: the Blob Brush.
     BlobBrush,
     /// A speech bubble with one pointed corner: comment on the canvas for
@@ -320,6 +322,7 @@ impl Icon {
             "Scissors" => Icon::Scissors,
             "Eraser" => Icon::Eraser,
             "ShapeBuilder" => Icon::ShapeBuilder,
+            "PaintBucket" => Icon::PaintBucket,
             "BlobBrush" => Icon::BlobBrush,
             "Comment" => Icon::Comment,
             "Paperclip" => Icon::Paperclip,
@@ -1258,6 +1261,19 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
                 }))
                 .collect();
             p.add(Shape::convex_polygon(lens, c, Stroke::NONE));
+        }
+        Icon::PaintBucket => {
+            // The bucket tipped to the right, its handle over the top, and
+            // the paint running off its lip into a drop below.
+            closed(
+                &[(0.12, 0.42), (0.46, 0.1), (0.8, 0.44), (0.46, 0.78)],
+                None,
+            );
+            line(&[(0.29, 0.26), (0.36, 0.06), (0.56, 0.04), (0.63, 0.27)]);
+            closed(
+                &[(0.8, 0.44), (0.9, 0.56), (0.92, 0.74), (0.84, 0.84), (0.76, 0.74), (0.78, 0.58)],
+                Some(c),
+            );
         }
         Icon::BlobBrush => {
             // The brush, smaller and to the right; the blob it's painting
