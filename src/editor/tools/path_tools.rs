@@ -264,7 +264,7 @@ impl Workspace {
             self.status = tr("Select a path first (or start the drag on one).").into();
             return;
         }
-        let uids: Vec<usize> = idx.iter().map(|&i| ed.doc.shapes[i].uid).collect();
+        let mut uids: Vec<usize> = idx.iter().map(|&i| ed.doc.shapes[i].uid).collect();
         let was_modified = ed.modified;
         let mut result = (0, 0);
         let r = match tool {
@@ -280,8 +280,10 @@ impl Workspace {
                 let near = near_trail(trail, ERASE_REACH / px);
                 let min_len = 2.0 / px;
                 self.structural_keeping_redo(ed, |d| {
-                    result =
-                        d.edit_paths_with(&idx, |p| pathtools::erase_near(p, &near, min_len))?;
+                    let band = crate::boolean::brush_area(trail, 2.0 * ERASE_REACH / px);
+                    let erased = d.erase_paths_in(&idx, &band, &near, min_len)?;
+                    result = (erased.changed, erased.gone);
+                    uids = erased.objects.iter().map(|&i| d.shapes[i].uid).collect();
                     Ok(())
                 })
             }

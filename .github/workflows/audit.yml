@@ -1,0 +1,41 @@
+name: Dependency audit
+
+# Known security problems in the crates ZigZag uses (rustsec.org): when they
+# change, and once a week for what's been found out since. Apart from the
+# tests, so a new advisory doesn't stop a pull request that has nothing to
+# do with it.
+
+on:
+  push:
+    branches: [main, "[0-9]+.[0-9]+.[0-9]+"]
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  pull_request:
+    paths: [Cargo.lock, .github/workflows/audit.yml]
+  schedule:
+    - cron: "0 14 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo audit
+    # (Not once a week in every fork.)
+    if: github.event_name != 'schedule' || github.repository == 'simpsoka/zigzag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cargo-audit
+        run: cargo install --locked cargo-audit
+
+      - name: Audit
+        run: cargo audit

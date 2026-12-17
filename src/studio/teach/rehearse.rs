@@ -562,13 +562,15 @@ impl Studio {
             COUNT.fetch_add(1, Ordering::Relaxed)
         ));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut make = std::fs::DirBuilder::new();
+        let make = std::fs::DirBuilder::new();
         // (The design is the person's: not for others on the computer.)
         #[cfg(unix)]
-        {
+        let make = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut make = make;
             make.mode(0o700);
-        }
+            make
+        };
         make.create(&dir)?;
         let made = (|| {
             let config = dir.join("config");

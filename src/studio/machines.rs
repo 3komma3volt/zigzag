@@ -7,6 +7,7 @@ use crate::app::{HOOPS, Studio, standard_hoop};
 pub use zigzag::editor::machines::{Machines, YOURS};
 use crate::theme::Form;
 use eframe::egui;
+use std::cmp::Ordering;
 use zigzag::document::{DEFAULT_MIN_STITCH_MM, Document};
 // (The tests' too.)
 #[allow(unused_imports)]
@@ -165,7 +166,7 @@ impl Studio {
         let p = self.send_profile()?;
         match p.based_on.as_deref().unwrap_or(&p.id) {
             "necchi-nch05ax" => Some(SendTarget::MyPatterns(p)),
-            "necchi-c2000" | "veritas-isabelle" if p.format == Some("pes") => {
+            "brother-innov-is-750e" | "necchi-c2000" | "veritas-isabelle" if p.format == Some("pes") => {
                 Some(SendTarget::PesToUsb)
             }
             "veritas-florence" if p.format == Some("pes") => Some(SendTarget::PesToApp),
@@ -461,14 +462,12 @@ impl Studio {
             d.get_temp_mut_or_insert_with(open_id, || on_brand.iter().cloned().collect::<Vec<String>>())
                 .clone()
         });
-        let mut brands: Vec<String> = Vec::new();
-        for p in profile::builtin().iter().filter(listed) {
-            let b = self.ws.machines.brand_of(p);
-            if !brands.contains(&b) {
-                brands.push(b);
-            }
-        }
-        for b in brands {
+        let entries = profile::builtin()
+            .iter()
+            .filter(listed)
+            .map(|p| (self.ws.machines.brand_of(p), p.model().to_string(), p))
+            .collect();
+        for (b, models) in by_brand_and_model(entries) {
             let is_open = open.contains(&b);
             if brand_row(ui, &b, is_open, false) {
                 if is_open {
@@ -480,10 +479,7 @@ impl Studio {
             if !is_open {
                 continue;
             }
-            for p in profile::builtin().iter().filter(listed) {
-                if self.ws.machines.brand_of(p) != b {
-                    continue;
-                }
+            for p in models {
                 let here = on == Some(p.id.as_str());
                 let clicked = ui
                     .horizontal(|ui| {
@@ -538,10 +534,115 @@ impl Studio {
     }
 }
 
+/// Order by letters without regard to case, and a run of digits by its
+/// value, so "PE535" comes before "PE800" and "XJ2" before "XJ10".
+fn natural_cmp(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let digits = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut run = String::new();
+                    while let Some(c) = it.next_if(char::is_ascii_digit) {
+                        run.push(c);
+                    }
+                    run.trim_start_matches('0').to_string()
+                };
+                let (x, y) = (digits(&mut a), digits(&mut b));
+                // Longer without its leading zeros is the bigger number.
+                let by_value = x.len().cmp(&y.len()).then_with(|| x.cmp(&y));
+                if by_value != Ordering::Equal {
+                    return by_value;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let by_letter = x.to_lowercase().cmp(y.to_lowercase());
+                if by_letter != Ordering::Equal {
+                    return by_letter;
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+/// `(brand, model, machine)` entries as the menu lists them: brands in
+/// order, each with its models in order. Your own machines' group, if
+/// listed, goes first and "Other" last, wherever they'd fall by name.
+fn by_brand_and_model<T>(entries: Vec<(String, String, T)>) -> Vec<(String, Vec<T>)> {
+    let mut entries = entries;
+    entries.sort_by(|a, b| natural_cmp(&a.1, &b.1));
+    let mut brands: Vec<(String, Vec<T>)> = Vec::new();
+    for (brand, _, item) in entries {
+        match brands.iter_mut().find(|(b, _)| *b == brand) {
+            Some((_, models)) => models.push(item),
+            None => brands.push((brand, vec![item])),
+        }
+    }
+    let rank = |b: &str| match b {
+        YOURS => 0,
+        "Other" => 2,
+        _ => 1,
+    };
+    brands.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| natural_cmp(&a.0, &b.0)));
+    brands
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use eframe::egui::Vec2;
+
+    #[test]
+    fn names_order_by_letters_without_case_and_numbers_by_value() {
+        let less = |a, b| natural_cmp(a, b) == Ordering::Less;
+        assert!(less("Brother PE535", "Brother PE800"));
+        assert!(less("Brother PE800", "Brother PR1055X"));
+        assert!(less("4×4", "5×7"));
+        assert!(less("XJ1", "XJ2"));
+        assert!(less("XJ2", "XJ10"));
+        assert!(less("Baby Lock", "BERNINA"));
+        assert!(less("bernette", "BERNINA"));
+        assert!(less("Elna", "Elna 2"));
+        assert_eq!(natural_cmp("PFAFF", "pfaff"), Ordering::Equal);
+        assert_eq!(natural_cmp("PE007", "PE7"), Ordering::Equal);
+    }
+
+    #[test]
+    fn brands_and_their_models_are_listed_in_order() {
+        let entry = |brand: &str, model: &str| (brand.to_string(), model.to_string(), model.to_string());
+        let listed = by_brand_and_model(vec![
+            entry("Other", "Zed"),
+            entry("Singer", "XL-420"),
+            entry("Brother", "PR1055X"),
+            entry("bernette", "b79"),
+            entry(YOURS, "Zzz"),
+            entry("Brother", "PE800"),
+            entry("Brother", "pe535"),
+            entry("BERNINA", "790"),
+        ]);
+        let brands: Vec<&str> = listed.iter().map(|(b, _)| b.as_str()).collect();
+        assert_eq!(brands, [YOURS, "bernette", "BERNINA", "Brother", "Singer", "Other"]);
+        let brother = &listed.iter().find(|(b, _)| b == "Brother").unwrap().1;
+        assert_eq!(brother, &["pe535", "PE800", "PR1055X"]);
+    }
+
+    #[test]
+    fn the_built_in_machines_list_in_order() {
+        let entries = profile::builtin()
+            .iter()
+            .map(|p| (p.brand.clone(), p.model().to_string(), p.model().to_string()))
+            .collect();
+        let listed = by_brand_and_model(entries);
+        assert!(listed.windows(2).all(|w| natural_cmp(&w[0].0, &w[1].0) != Ordering::Greater));
+        for (_, models) in &listed {
+            assert!(models.windows(2).all(|w| natural_cmp(&w[0], &w[1]) != Ordering::Greater));
+        }
+    }
 
     #[test]
     fn one_of_yours_that_zigzag_now_comes_with_stays_among_yours() {
@@ -650,6 +751,10 @@ mod tests {
         h.state_mut().choose_machine(Some("melco-summit"));
         h.run_steps(3);
         assert!(!h.state().sends_direct() && !offered(&h));
+        // The 750E reads PES from a stick, without a direct connection.
+        h.state_mut().choose_machine(Some("brother-innov-is-750e"));
+        assert!(matches!(h.state().send_target(), Some(SendTarget::PesToUsb)));
+        assert_eq!(h.state().usb_format(), None);
         // A Brother on its USB cable: Send to Machine.
         h.state_mut().choose_machine(Some("brother-4x4"));
         h.run_steps(3);
@@ -979,8 +1084,12 @@ mod tests {
         assert!(after.y0 - before.y0 < 40.0, "{before:?} → {after:?}");
         h.get_by_label("Brother").click();
         h.run_steps(3);
+        h.get_by_label("Janome").scroll_to_me();
+        h.run_steps(20);
         h.get_by_label("Janome").click();
         h.run_steps(3);
+        h.get_by_label("Memory Craft 550E").scroll_to_me();
+        h.run_steps(20);
         h.get_by_label("Memory Craft 550E").click();
         h.run_steps(4);
         let second = h.state().settings_ui.machine.clone().unwrap();
@@ -1047,6 +1156,8 @@ mod tests {
         h.get_by_label("Show advanced settings").click();
         h.run_steps(3);
         assert!(h.state().prefs.advanced);
+        h.get_by_label("Dark").scroll_to_me();
+        h.run_steps(20);
         h.get_by_label("Dark").click();
         h.run_steps(3);
         assert_eq!(
@@ -1062,6 +1173,8 @@ mod tests {
             h.query_by_label("Keep a log of what agents do").is_some()
                 && h.query_by_label("Show Log").is_some()
         );
+        h.get_by_label("Let agents connect").scroll_to_me();
+        h.run_steps(20);
         h.get_by_label("Let agents connect").click();
         h.run_steps(3);
         assert_eq!(h.state().prefs.agent_port(), None);

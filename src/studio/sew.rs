@@ -678,7 +678,7 @@ impl Studio {
         } else {
             tr("More")
         };
-        let more = icon_button(ui, Icon::More, menu, false, size);
+        let more = icon_button(ui, Icon::Menu, menu, false, size);
         if crate::theme::icon_control(ui, Icon::Minus, tr("Minimize"), false, size)
             .on_hover_text(tr("Minimize: it carries on, and the status bar shows how it's doing"))
             .clicked()
@@ -832,7 +832,7 @@ impl Studio {
         let opts = DrawOptions {
             show_jumps: false,
             limit: usize::MAX,
-            thread_mm: 0.4,
+            thread_mm: self.prefs.preview_thread_mm as f32,
             view: self.ws.view_tools.stitch_view.of_stitches(),
             background: cloth,
             moving: None,

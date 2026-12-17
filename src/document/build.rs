@@ -433,15 +433,33 @@ impl Document {
     /// [`Document::insert_shapes`], each new object placed as its [`Made`]
     /// says, batched into one XML parse and one linear-time edit pass.
     pub(super) fn insert_made(&mut self, made: Vec<Made>, gone: &[usize]) -> Result<Vec<usize>> {
-        // Where each is to be sewn: just before the object it's beside,
-        // or, that one being about to go, before the next that stays.
+        // A cut must keep every surviving section. A zero-length path or
+        // an SVG style can make a replacement disappear during import.
+        if made.iter().any(|m| m.line.is_some()) {
+            let mut next = self.clone();
+            let count = made.len();
+            let pieces = next.replace_made(made, gone)?;
+            if pieces.len() != count {
+                bail!("couldn't preserve every piece of the cut");
+            }
+            *self = next;
+            Ok(pieces)
+        } else {
+            self.replace_made(made, gone)
+        }
+    }
+
+    fn replace_made(&mut self, made: Vec<Made>, gone: &[usize]) -> Result<Vec<usize>> {
+        // (Taking one path of a live trace away takes all of it.)
+        self.require_editable_paths(gone.iter().copied())?;
+        // Compute each next surviving neighbour once, including long
+        // stretches replaced in their entirety by Divide.
         let gone_set: HashSet<usize> = gone.iter().copied().collect();
-        let before = |i: usize| -> Option<usize> {
-            (i..self.shapes.len())
-                .find(|j| !gone_set.contains(j))
-                .map(|j| self.shapes[j].uid)
-        };
-        let slots: Vec<Option<usize>> = made.iter().map(|m| before(m.beside)).collect();
+        let mut before = vec![None; self.shapes.len() + 1];
+        for i in (0..self.shapes.len()).rev() {
+            before[i] = if gone_set.contains(&i) { before[i + 1] } else { Some(self.shapes[i].uid) };
+        }
+        let slots: Vec<_> = made.iter().map(|m| before.get(m.beside).copied().flatten()).collect();
         let mut looks: Vec<(String, [u8; 3], Params)> = Vec::with_capacity(made.len());
         if !made.is_empty() {
             let base_m = self.mm_to_user()?;
@@ -452,9 +470,9 @@ impl Document {
                 let mut used: HashSet<String> = by_id.keys().map(|s| (*s).to_string()).collect();
                 let mut next_suffix: HashMap<String, usize> = HashMap::new();
                 for m in made {
-                    let paint = match m.line {
+                    let mut paint = match m.line {
                         Some(w) => format!(
-                            "fill=\"none\" stroke=\"#000\" stroke-width=\"{w:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\""
+                            "fill=\"none\" stroke=\"#000\" stroke-width=\"{w}\" stroke-linejoin=\"round\" stroke-linecap=\"round\""
                         ),
                         None => "fill=\"#000\" fill-rule=\"evenodd\"".to_string(),
                     };
@@ -477,6 +495,16 @@ impl Document {
                     let orig = *by_id
                         .get(s.id.as_str())
                         .ok_or_else(|| anyhow!("element {} not found", s.id))?;
+                    // A split stroke inherits the file's thread, including
+                    // its original shades. Recolouring is checked at planning.
+                    if m.line.is_some() && s.part == Part::Stroke {
+                        use crate::formats::read::{THREAD_ATTR, VP3_ATTR};
+                        for attr in [THREAD_ATTR, VP3_ATTR] {
+                            if let Some(value) = orig.attribute(attr) {
+                                paint.push_str(&format!(r#" {attr}="{}""#, super::xml_escape(value)));
+                            }
+                        }
+                    }
                     // What holds it at the depth it's to go in: the element itself,
                     // or the ancestor just inside the last group kept.
                     let n = match m.keep {
@@ -558,26 +586,35 @@ impl Document {
                 None => uids.push(None),
             }
         }
-        // In a design with a sewing order of its own (an `o=` in every
-        // id), what's new has none, and has been read in as sewn last:
-        // each goes to its place. The last first, so that those beside
-        // one object stay in the order they were made.
-        let mut slot_of: HashMap<Option<usize>, usize> = HashMap::new();
-        for (uid, slot) in uids.iter().zip(&slots).rev() {
-            let Some(uid) = *uid else { continue };
-            let Some(at) = self.shapes.iter().position(|s| s.uid == uid) else {
-                continue;
-            };
-            // Before the one made after it for the same place, if any.
-            let next = slot_of.get(slot).copied().or(*slot);
-            let to = next
-                .and_then(|n| self.shapes.iter().position(|s| s.uid == n))
-                .unwrap_or(self.shapes.len());
-            if at + 1 != to {
-                let s = self.shapes.remove(at);
-                self.shapes.insert(if at < to { to - 1 } else { to }, s);
+        // A custom sewing order can put all new paths last. Collect them
+        // in creation order and splice each group before its neighbour.
+        let mut created: HashMap<_, _> = uids.iter().flatten().map(|&uid| (uid, None)).collect();
+        let mut kept = Vec::with_capacity(self.shapes.len());
+        for shape in std::mem::take(&mut self.shapes) {
+            if let Some(piece) = created.get_mut(&shape.uid) {
+                *piece = Some(shape);
+            } else {
+                kept.push(shape);
             }
-            slot_of.insert(*slot, uid);
+        }
+        let mut groups: HashMap<Option<usize>, Vec<_>> = HashMap::new();
+        for (uid, slot) in uids.iter().zip(slots) {
+            if let Some(uid) = uid && let Some(Some(shape)) = created.remove(uid) {
+                groups.entry(slot).or_default().push(shape);
+            }
+        }
+        self.shapes.reserve(kept.len() + uids.len());
+        for shape in kept {
+            if let Some(batch) = groups.remove(&Some(shape.uid)) {
+                self.shapes.extend(batch);
+            }
+            self.shapes.push(shape);
+        }
+        if let Some(batch) = groups.remove(&None) {
+            self.shapes.extend(batch);
+        }
+        if !groups.is_empty() {
+            bail!("a neighbouring shape disappeared during the edit");
         }
         self.sync()?;
         let uids: Vec<usize> = uids.into_iter().flatten().collect();
@@ -610,27 +647,54 @@ impl Document {
         }
     }
 
-    /// The Knife: cut the filled shapes among `indices` along `cut`, a
+    /// The Knife: cut fills, open lines and satin columns along `cut`, a
     /// line drawn across them (design units). A shape the line parts is
     /// replaced by its pieces, each sewn as it was; one the line only
     /// enters, or misses, is left as it is. (Of a shape in several parts,
     /// those the line doesn't part stay together, as one of the pieces.)
-    /// Returns the pieces' indices.
+    /// Returns the pieces' indices. (A live trace is one thing, made again
+    /// from its picture: it's left whole, as text is.)
     pub fn knife(&mut self, indices: &[usize], cut: &[P]) -> Result<Vec<usize>> {
         if cut.len() < 2 {
             bail!("draw the cut across a shape");
         }
         let uids: Vec<usize> = indices
             .iter()
-            .filter(|&&i| self.builds(i))
+            .filter(|&&i| self.trace_id(i).is_none())
+            .filter(|&&i| {
+                self.builds(i)
+                    || self.shapes.get(i).is_some_and(|s| {
+                        s.part == Part::Stroke && !s.outline && self.lettering(i).is_none()
+                    })
+            })
             .map(|&i| self.shapes[i].uid)
             .collect();
         self.sync()?;
         let line = [cut.to_vec()];
+        let (lo, hi) = extent(&line);
+        let pad = P::new(1., 1.); // allow for the flattened stroke's tolerance
+        let mut paths = None;
         let mut made = Vec::new();
         let mut gone = Vec::new();
         let on_cut = |p: P| cut.windows(2).any(|w| off_segment(p, w[0], w[1]) <= SAME);
         for i in self.uid_indices(&uids) {
+            if self.shapes[i].part == Part::Stroke {
+                // Skip strokes whose bounds miss the drag, even when
+                // nothing is selected and the entire design is in scope.
+                let bounds = crate::svg::shapes_bounds(std::slice::from_ref(&self.shapes[i]));
+                if !meet((lo - pad, hi + pad), (bounds.min, bounds.max)) {
+                    continue;
+                }
+                let paths = paths.get_or_insert_with(|| self.all_edit_paths());
+                if let Some(path) = &paths[i] {
+                    let pieces = self.knife_stroke(i, path, cut);
+                    if !pieces.is_empty() {
+                        made.extend(pieces);
+                        gone.push(i);
+                    }
+                }
+                continue;
+            }
             let (rings, rule) = self.area(i);
             let whole = boolean::parts(&rings, rule);
             let pieces: Vec<Vec<Polyline>> = boolean::slice(&rings, rule, &line);
@@ -642,8 +706,7 @@ impl Document {
             // pieces, the size it was) stay one piece together.
             let size = |p: &[Polyline]| (area_of(p), p.len());
             let mut uncut: Vec<(f64, usize)> = whole.iter().map(|p| size(p)).collect();
-            let (mut together, mut apart): (Vec<Polyline>, Vec<Vec<Polyline>>) =
-                (Vec::new(), Vec::new());
+            let (mut together, mut apart): (Vec<Polyline>, Vec<Vec<Polyline>>) = (Vec::new(), Vec::new());
             for piece in pieces {
                 let (a, n) = size(&piece);
                 match uncut
@@ -664,8 +727,7 @@ impl Document {
             if !together.is_empty() {
                 apart.push(together);
             }
-            let (color, params, name) =
-                (self.shapes[i].color, self.made_params(i), self.name_of(i));
+            let (color, params, name) = (self.shapes[i].color, self.made_params(i), self.name_of(i));
             let mut corners = self.corners_of(i);
             let before = made.len();
             for piece in apart {
@@ -680,21 +742,29 @@ impl Document {
                 }
                 let path = fit(&piece, &corners);
                 if !path.is_empty() {
-                    made.push((path, i, color, params.clone(), name.clone()));
+                    made.push(Made {
+                        path,
+                        beside: i,
+                        color,
+                        params: params.clone(),
+                        name: name.clone(),
+                        keep: None,
+                        line: None,
+                    });
                 }
             }
             if made.len() - before >= 2 {
                 // (A trim or a stop after the shape comes after the last
                 // of its pieces.)
                 let own = &self.shapes[i].params;
-                made[before].3.trim_before = own.trim_before;
+                made[before].params.trim_before = own.trim_before;
                 // (And a way drawn to the shape is the way to the first
                 // of them: the rest are come to from the piece before.)
                 for m in &mut made[before + 1..] {
-                    m.3.via = None;
+                    m.params.via = None;
                 }
                 if let Some(last) = made.last_mut() {
-                    (last.3.trim, last.3.stop, last.3.join) = (own.trim, own.stop, own.join);
+                    (last.params.trim, last.params.stop, last.params.join) = (own.trim, own.stop, own.join);
                 }
                 gone.push(i);
             } else {
@@ -702,11 +772,12 @@ impl Document {
             }
         }
         if made.is_empty() {
-            bail!("the cut has to go right across a filled shape");
+            self.require_editable_paths(self.traces_in(indices, (lo, hi)))?;
+            bail!("draw the cut across a shape, an open path or both edges of a satin column");
         }
         // (With their outlines: those ran round the shapes as they were.)
         let gone = self.with_outlines(&gone);
-        self.insert_shapes(made, &gone)
+        self.insert_made(made, &gone)
     }
 
     /// The fills a Blob Brush stroke of `color` covering `region` joins,

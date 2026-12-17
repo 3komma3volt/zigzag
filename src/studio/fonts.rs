@@ -981,7 +981,7 @@ mod tests {
         assert!(menu.iter().any(|f| f.name == "Hershey Ruun" && f.embroidery));
         let mut spec = s.ed.doc.lettering(i).unwrap();
         spec.font = "Hershey Ruun".into();
-        crate::lettering::picked_font(&mut spec, &menu);
+        crate::lettering::picked_font(&mut spec, "", &menu);
         s.update_lettering(i, &spec).unwrap();
         wait_for_fonts(&mut s);
         // Drawn in it once it came, and still a run (not the satin it

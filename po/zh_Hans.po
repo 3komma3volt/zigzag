@@ -111,9 +111,17 @@ msgstr "导出所有格式…"
 msgid "Export Names…"
 msgstr "导出姓名…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "打印"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "打印工单…"
+msgid "Worksheet…"
+msgstr "工单…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "模板…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -532,6 +540,10 @@ msgid "Add Text…"
 msgstr "添加文字…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "字体浏览器…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "路径文字"
 
@@ -583,15 +595,15 @@ msgstr "转换为文字"
 msgid "View"
 msgstr "显示"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "放大"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "缩小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "缩放以适合"
 
@@ -607,7 +619,7 @@ msgstr "形状"
 msgid "Stitch Lines"
 msgstr "针迹线"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "标尺"
 
@@ -1359,7 +1371,7 @@ msgstr "月亮"
 msgid "Ribbons"
 msgstr "飘带"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "轮廓"
 
@@ -1379,7 +1391,7 @@ msgstr "手动"
 msgid "Off"
 msgstr "关"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "矩形"
 
@@ -2301,8 +2313,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "差集：保留奇数个重叠的地方"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "分割：按彼此切开的每个部分生成形状（选中的线条也会参与切割，并保留）"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "分割重叠的形状，或分离切开后路径的各个部分"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2956,7 +2968,7 @@ msgstr "宽度"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "缎纹列宽度。保持在 {limit}以下。"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "单遍"
 
@@ -2977,8 +2989,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "去除多少手抖"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "在填充形状上横向画一道切口 · Alt 画直线切口（Shift：45° 步进）"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "横切形状、开放线条或缎纹柱 · Alt 画直线切口（Shift：45° 步进）"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3032,8 +3044,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "点按路径的轮廓即在该处剪开。"
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "点按线条将其一分为二，或点按形状的轮廓在该处打开"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "单击线条或缎纹柱的边缘将其切成两段，或单击形状轮廓在该处将其断开"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3772,7 +3784,7 @@ msgstr "账户"
 msgid "Screen name"
 msgstr "昵称"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "取消"
 
@@ -4606,6 +4618,10 @@ msgstr "已置入矢量图形。打开 SVG 以保留其参考图像。"
 msgid "Couldn't place {file}: {error}"
 msgstr "无法置入 {file}：{error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} 可能已损坏或不完整，部分针迹可能缺失。"
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "正在下载 {name}…"
@@ -4975,6 +4991,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "绣线粗细"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "仅用于预览。针迹间距和机器文件保持不变。"
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "重置"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "面料颜色"
 
@@ -5288,10 +5316,6 @@ msgstr "换一种随机排列"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "拖移各个角。"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "重置"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6190,7 +6214,7 @@ msgstr "之字之间的距离（未设定时随宽度自动调整）"
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "每侧额外的宽度；缎纹绣出来会比绘制的窄"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "样式"
 
@@ -6218,7 +6242,7 @@ msgstr "齿"
 msgid "Prong length"
 msgstr "齿长"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "形状"
 
@@ -6830,6 +6854,130 @@ msgstr "拖出：将工具组作为单独的工具栏"
 msgid "Close {group}"
 msgstr "关闭{group}"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "你好"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "无法更新文字：{error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "预览文字"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "输入文字"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "搜索字体"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "字体名称"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "类别"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "所有字体"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "衬线体"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "无衬线体"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "手写体"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "装饰字体"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "等宽字体"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "刺绣字体"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "显示不兼容的字体"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "字体浏览器"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "并排"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "使用字体"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "预览高度"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "这台电脑上没有字体 {font}：显示的是替代字体。"
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "缺少字形"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "拖动以平移视图"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "针"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "仅文字"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "字母高度"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "正在读取字体类别…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "没有匹配的字体"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "常规"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "粗体"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "斜体"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "粗斜体"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "没有用于存放字体的文件夹"
@@ -6849,10 +6997,6 @@ msgstr "正在下载字体 {font}…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font} 没有 {list}：留空，或显示为该字体的空框。"
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "这台电脑上没有字体 {font}：显示的是替代字体。"
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7223,10 +7367,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "光标处或所选字母之间的间距（光标处可用 {keys}）"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "搜索字体"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BX 字体：字母按数字化时的针迹绣制"
 
@@ -7245,10 +7385,6 @@ msgstr "选择时从 zigzag.diy 下载"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "这些字母按 {size} 高数字化：与此相差这么多，针迹会被拉长或挤密。"
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "无法更新文字：{error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7270,21 +7406,9 @@ msgstr "添加字体"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "添加字体文件：BX、TTF 或 OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "粗体"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "斜体"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "高度"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "字母高度"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8752,10 +8876,6 @@ msgstr "之前"
 #: src/studio/review.rs
 msgid "After"
 msgstr "之后"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "并排"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10661,7 +10781,7 @@ msgstr "无法生成样片：{error}"
 msgid "select the object to test first"
 msgstr "请先选择要测试的对象"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "未命名"
 
@@ -11200,6 +11320,82 @@ msgstr "已完成 {percent}%"
 msgid "You"
 msgstr "你"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "contour"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "rectangle"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "Print at actual size (100%). Check the scale on the rulers."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "没有可打印的内容：图案没有针。"
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "边距必须在 0 到 {max} mm 之间。"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "{paper} 放不下：请选择 {other}。"
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "要在 {paper} 上放下模板和标尺，请将边距减至 {margin} 毫米或更小。"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "加上必需的标尺后，{paper} 纸张放不下模板。"
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "打印模板"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "边距"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "纸张"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "彩色"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "黑白"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "按实际大小（100%）打印，然后将十字对准绣框的中心标记。"
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "存储 PDF…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "已存储模板：{file}"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "无法存储模板：{error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11568,10 +11764,6 @@ msgstr[0] "{n} 个形状"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "换线 {n} 次"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "拖动以平移视图"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

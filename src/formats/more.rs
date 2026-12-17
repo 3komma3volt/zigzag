@@ -267,9 +267,11 @@ pub(super) fn vp3_from_stream(d: &Design, cmds: &[Cmd]) -> anyhow::Result<Vec<u8
             f.extend_from_slice(&u.to_be_bytes());
         }
     }
-    fn str8(f: &mut Vec<u8>, s: &str) {
-        f.extend_from_slice(&(s.len() as u16).to_be_bytes());
+    fn str8(f: &mut Vec<u8>, s: &str) -> anyhow::Result<()> {
+        let n = u16::try_from(s.len()).map_err(|_| anyhow::anyhow!("VP3 thread label too long"))?;
+        f.extend_from_slice(&n.to_be_bytes());
         f.extend_from_slice(s.as_bytes());
+        Ok(())
     }
     fn patch(f: &mut [u8], at: usize) {
         let dist = (f.len() - at - 4) as u32;
@@ -330,6 +332,9 @@ pub(super) fn vp3_from_stream(d: &Design, cmds: &[Cmd]) -> anyhow::Result<Vec<u8
     f.extend_from_slice(b"xxPP\x01\x00");
     str16(&mut f, "Produced by     Software Ltd");
     be16(&mut f, i64::from(count));
+    // The stream has no color changes until the first finite needle
+    // position. Any preceding empty blocks have no entry in the stream.
+    let first = d.blocks.len().saturating_sub(blocks.len());
     for (bi, block) in blocks.iter().enumerate() {
         f.extend_from_slice(&[0x00, 0x05, 0x00]);
         let color_block = f.len();
@@ -341,16 +346,25 @@ pub(super) fn vp3_from_stream(d: &Design, cmds: &[Cmd]) -> anyhow::Result<Vec<u8
         let (lx, ly) = block.last().map(|c| (c.x, c.y)).unwrap_or((0.0, 0.0));
         be32(&mut f, units(fx - cx));
         be32(&mut f, units(cy - fy));
-        let color = d.blocks.get(bi).map(|b| b.color).unwrap_or([0, 0, 0]);
-        f.extend_from_slice(&[
-            0x01, 0x00, color[0], color[1], color[2], 0, 0, 0, 0x05, 0x28,
-        ]);
-        str8(&mut f, "");
-        str8(
-            &mut f,
-            &format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]),
-        );
-        str8(&mut f, "");
+        let index = first + bi;
+        let color = d.blocks.get(index).map(|b| b.color).unwrap_or([0, 0, 0]);
+        let original = d.vp3_threads.get(&index).filter(|t| t.color() == color);
+        if let Some(thread) = original {
+            f.extend_from_slice(thread.bytes());
+        } else {
+            f.extend_from_slice(&[
+                0x01, 0x00, color[0], color[1], color[2], 0, 0, 0, 0x05, 0x28,
+            ]);
+        }
+        if let Some(label) = original.and_then(|t| t.label.as_ref()) {
+            str8(&mut f, &label.number)?;
+            str8(&mut f, &label.name)?;
+            str8(&mut f, &label.brand)?;
+        } else {
+            str8(&mut f, "")?;
+            str8(&mut f, &format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2]))?;
+            str8(&mut f, "")?;
+        }
         be32(&mut f, units(lx - fx));
         be32(&mut f, units(fy - ly));
         // Stitches.

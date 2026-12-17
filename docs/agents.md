@@ -25,6 +25,8 @@ With `"args": ["--headless"]` it works without the app open: the same tools on a
 document no one is watching (`zigzag-studio --mcp-stdio`), kept only when the
 agent saves or exports it.
 
+For a single stitch image, pass `thread_mm` (0.05 to 2.00) to `render_preview`. If omitted, it uses the Studio preview preference, initially 0.40 mm. Use 0.38 for the old MCP appearance. The override leaves the preference, artwork view and design unchanged.
+
 Tools:
 - `get_design`, `add_svg` (place/scale artwork in mm), `set_object`, `delete_object`, `move_object`, `rename_object`
 - `transform_objects` (size, scale, rotate, mirror, move), `duplicate_objects`, `align_objects`, `combine_shapes` (Pathfinder)

@@ -89,6 +89,14 @@ impl Document {
         indices: &[usize],
         mut f: impl FnMut(&BezPath) -> Option<BezPath>,
     ) -> Result<(usize, usize)> {
+        self.edit_shape_paths(indices, |_, path| f(path))
+    }
+
+    pub(super) fn edit_shape_paths(
+        &mut self,
+        indices: &[usize],
+        mut f: impl FnMut(&crate::svg::Shape, &BezPath) -> Option<BezPath>,
+    ) -> Result<(usize, usize)> {
         let uids = self.editable_uids(indices);
         let paths = self.all_edit_paths();
         let mut edits = Vec::new();
@@ -98,7 +106,7 @@ impl Document {
                 continue;
             };
             let Some(path) = &paths[i] else { continue };
-            match f(path) {
+            match f(&self.shapes[i], path) {
                 Some(p) if p.iter().all(|sp| sp.anchors.len() < 2) => gone.push(uid),
                 Some(p) => edits.push((i, p)),
                 None => {}

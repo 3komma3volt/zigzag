@@ -2889,7 +2889,8 @@ mod tests {
     }
 
     fn settle(h: &mut egui_kittest::Harness<'_, Studio>) {
-        for _ in 0..300 {
+        // (Windows takes seconds to say a server that's gone isn't there.)
+        for _ in 0..3000 {
             h.run_steps(1);
             let s = h.state();
             if s.account.busy.is_none() && s.sync.busy.is_none() {

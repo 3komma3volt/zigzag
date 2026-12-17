@@ -448,8 +448,25 @@ impl Editor {
         if b.is_empty() {
             return false;
         }
+        let within = |b: &crate::geom::Bounds, m: f64| {
+            p.x >= b.min.x - m && p.x <= b.max.x + m && p.y >= b.min.y - m && p.y <= b.max.y + m
+        };
         let m = tol.max(10.0);
-        p.x >= b.min.x - m && p.x <= b.max.x + m && p.y >= b.min.y - m && p.y <= b.max.y + m
+        if within(&b, m) {
+            return true;
+        }
+        // The space a font leaves either side of a letter is the text's too:
+        // in big letters, more than that. (Never as much as the text's height
+        // and width: the letters aren't looked at for a point further off.)
+        if !within(&b, m + (b.max.x - b.min.x).max(b.max.y - b.min.y)) {
+            return false;
+        }
+        let mut all = b;
+        for g in self.doc.glyph_boxes(i) {
+            all.add(g.left_mid());
+            all.add(g.right_mid());
+        }
+        within(&all, m)
     }
 }
 

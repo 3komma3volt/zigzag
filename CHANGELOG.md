@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+## 0.1.25 — 2026-12-16
+
+- **Font Explorer** compares stitched lettering side by side. It hides
+  fonts that lack characters in the preview text unless you select
+  **Show incompatible fonts**. BX fonts start at their digitized height.
+  The preview and **Use Font** follow your edits, with a warning when
+  the scale may affect stitch quality. Drag the bar between the preview
+  and the list to make either taller; double-click it to put it back.
+  The list is in name order and stays put when you pick a font, and
+  shows running stitch as it's sewn.
+  Text in a font you don't have keeps it until you pick another.
+- Changing text from a single-line font to an ordinary one sews it in
+  satin again, not as a run around its letters.
+- **Knife** and **Eraser** split satin columns across both rails and
+  keep the rungs with their sections. **Divide** separates the remaining
+  sections of a path in sewing order. Cutting preserves fine running
+  stitches and their thread information.
+- **VP3** import, editing, repair and export keep thread codes, shades,
+  brands, names and catalog numbers. Cloud plans carry that information
+  too. Opening a file keeps close trims and same-thread stops, and reads
+  every design in it.
+- A machine file that's damaged or cut short opens as far as it can be
+  read, and ZigZag says stitches could be missing.
+- **Knife** and **Eraser** leave a live trace whole. Cutting across one
+  used to delete all of it. Convert it to stitches to cut it.
+- The machine list is alphabetical and includes the **Brother Innov-is
+  750E** with single-position hoops and PES export. Headless planning
+  uses the selected machine's hoop and limits. Studio and agent previews
+  share a thread width setting that leaves the stitches unchanged.
+- Lettering in a single-line font can be one straight stroke: "I", "l"
+  or "-" on its own is drawn and sewn like any other word.
+- The **Shapes** view no longer draws long spikes out of the hair-thin
+  tips a traced image can have.
+- The Skitch and Send windows' menu has the same ≡ button as the panels.
+- **View Options** (above the canvas) has **Rulers**, as the View menu does.
+- Windows file dialogs open over Studio. Move between open menus by
+  moving the pointer over their titles.
+- Quit works while a dialog is open, and asks about unsaved changes.
+- On Linux, text in a font you don't have is always drawn in a stand-in. It
+  could be missing altogether.
+- **File › Print** offers **Worksheet…** (⌘P) and **Template…**. Save
+  an A4 or Letter PDF with a contour or rectangle, a cross at the
+  hoop's center and rulers to check the scale. The black-and-white preview reuses its
+  silhouette on repaint. PDF titles use local font outlines for scripts
+  outside Latin-1. Agents can export the same template.
+
 ## 0.1.24 — 2026-12-15
 
 A small update to 0.1.23. See [0.1.23](#0123--2026-12-15) for ZigZag

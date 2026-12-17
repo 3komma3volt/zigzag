@@ -1929,7 +1929,7 @@ impl Studio {
         let opts = DrawOptions {
             show_jumps: self.prefs.show_jumps,
             limit: usize::MAX,
-            thread_mm: 0.4,
+            thread_mm: self.prefs.preview_thread_mm as f32,
             view: self.ws.view_tools.stitch_view.of_stitches(),
             background: cloth,
             hidden: None,
@@ -2023,11 +2023,11 @@ impl Studio {
                     if variants { tr("Original") } else { tr("Before") }.into(),
                     &t.before.design,
                     t.before.generation,
-                    2,
+                    4,
                 ),
                 Pane::After => {
                     let a = t.after.as_ref().unwrap_or(&t.before);
-                    (tr("After").into(), &a.design, a.generation, 3)
+                    (tr("After").into(), &a.design, a.generation, 5)
                 }
                 Pane::Variant(i) => {
                     let v = &t.variants[i];
@@ -2035,7 +2035,7 @@ impl Studio {
                         format!("{} · {}", letter(i), v.label),
                         &v.design,
                         v.generation,
-                        3 + i,
+                        5 + i,
                     )
                 }
                 Pane::Live => (

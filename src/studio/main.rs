@@ -45,6 +45,7 @@ mod export_all;
 mod file_dialog;
 mod film;
 mod flyout;
+mod font_explorer;
 mod fonts;
 // (Read by the agent's guide to the window, its tests and, through
 // docs/glossary.json, the website.)
@@ -80,6 +81,7 @@ mod planner;
 mod platform;
 mod popup_order;
 mod profile;
+mod preview_zoom;
 mod recent;
 mod remote;
 mod reference_images;
@@ -115,6 +117,7 @@ mod threads;
 mod tool_options;
 mod tools;
 mod touch;
+mod template_ui;
 mod trace_ui;
 mod ui_scale;
 mod update;
@@ -274,15 +277,16 @@ fn main() -> eframe::Result {
     std::thread::spawn(|| {
         zigzag::svg::fontdb();
     });
-    if headless && !settings::Prefs::load().ai {
-        eprintln!("{}", ai::OFF);
-        std::process::exit(1);
-    }
     if headless {
-        // No window: the same tools, on a document only the agent sees.
-        let mut studio = app::Studio::with_file(paths.into_iter().next(), select);
+        let prefs = settings::Prefs::load();
+        if !prefs.ai {
+            eprintln!("{}", ai::OFF);
+            std::process::exit(1);
+        }
+        let mut studio = app::Studio::with_file(None, None);
+        studio.prefs = prefs;
         studio.load_machines();
-        studio.prefs = settings::Prefs::load();
+        studio.start_headless(paths.into_iter().next(), select);
         studio.apply_agent_log();
         let instructions = format!(
             "{} Headless: no one is watching this document and nothing is kept unless you save or export it.",

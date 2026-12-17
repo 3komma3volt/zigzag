@@ -240,7 +240,11 @@ pub fn tool(t: Tool) -> ToolEntry {
             "",
             BRUSH,
             "Rub out part of a path.",
-            &["Select a path, then drag across the part you don't want."],
+            &[
+                "Select a path, then drag across the part you don't want.",
+                "Use Object › Pathfinder › Divide to separate the remaining sections of a line or curve.",
+                "Drag across both edges of a satin column to separate the pieces immediately.",
+            ],
         ),
         Tool::Join => (
             "Join",
@@ -288,9 +292,9 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Knife",
             "K",
             BUILD,
-            "Cut filled shapes in two.",
+            "Cut shapes, open paths and satin columns into pieces.",
             &[
-                "Draw a cut right across a filled shape to part it.",
+                "Draw a cut right across a shape or line. For a satin column, cross both edges.",
                 "Hold {alt} as you start for a straight cut.",
                 "With shapes selected it cuts only those; with nothing selected, anything it crosses.",
             ],
@@ -302,6 +306,8 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Rub out part of shapes and lines.",
             &[
                 "Drag over what you want gone: fills lose that area, lines are cut where it passes.",
+                "Use Object › Pathfinder › Divide to separate the remaining sections of a line or curve.",
+                "Drag across both edges of a satin column to separate the pieces immediately.",
                 "With shapes selected it rubs out only those; with nothing selected, anything under it.",
                 "Hold {alt} as you start to rub out everything inside a box.",
                 "{[} and {]} make the eraser smaller and bigger.",
@@ -314,6 +320,7 @@ pub fn tool(t: Tool) -> ToolEntry {
             "Cut a path at a point.",
             &[
                 "Click a line to cut it in two there: the second piece is sewn straight after the first.",
+                "Click either edge of an open satin column to split both edges together.",
                 "Click a closed shape's outline to open it there, so a run around it starts and ends at that point.",
             ],
         ),

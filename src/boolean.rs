@@ -239,6 +239,18 @@ pub fn offset(rings: &[Polyline], r: FillRule, d: f64) -> Vec<Polyline> {
     from_shapes(shapes.outline(&style))
 }
 
+/// Arcs in steps of a fifth of the radius: 0.1 mm on a 1 mm brush.
+const ARC: f64 = 0.2;
+
+/// Like [`offset`], with round joins (arcs in steps of [`ARC`]).
+pub fn offset_round(rings: &[Polyline], r: FillRule, d: f64) -> Vec<Polyline> {
+    if d.abs() < 1e-9 {
+        return from_shapes(normalized(rings, r));
+    }
+    let style = OutlineStyle::new(d).line_join(LineJoin::Round(ARC));
+    from_shapes(normalized(rings, r).outline(&style))
+}
+
 /// Area covered by stroking `lines` with `width` (round-ish joins, butt caps).
 pub fn stroke_area(lines: &[(Polyline, bool)], width: f64) -> Vec<Polyline> {
     let mut out = Vec::new();
@@ -256,8 +268,6 @@ pub fn stroke_area(lines: &[(Polyline, bool)], width: f64) -> Vec<Polyline> {
 /// The area a round brush `width` across covers, drawn along `line`: round
 /// at both ends and at every turn (a dab, for a line of one point).
 pub fn brush_area(line: &[P], width: f64) -> Vec<Polyline> {
-    // (Arcs in steps of a fifth of the radius: 0.1 mm on a 1 mm brush.)
-    const ARC: f64 = 0.2;
     let mut path: Vec<[f64; 2]> = Vec::with_capacity(line.len());
     for p in line {
         if path

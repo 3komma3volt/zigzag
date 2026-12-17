@@ -106,7 +106,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("undo", "**Edit › Undo**."),
     ("redo", "**Edit › Redo**."),
     ("save", "**File › Save**, or **File › Save As…** for a new file."),
-    ("export", "**File › Export**, then the machine's format, or **File › Export › Export All Formats…** for every one at once in a folder or .zip. **File › Print Worksheet…** prints the worksheet."),
+    ("export", "**File › Export**, then the machine's format, or **File › Export › Export All Formats…** for every one at once in a folder or .zip. **File › Print › Worksheet…** prints the worksheet. **File › Print › Template…** saves a PDF sheet at actual size, with the design (in color or black and white), its outline and center cross, to place the hoop by."),
     ("export_names", "**File › Export Names…**: paste the names (or open a CSV), choose the text, the format and a folder, and Export."),
     ("place_file", "**File › Place…**"),
     ("reference_shapes", "**File › Import Reference Image…** puts a picture under the canvas, faded and locked, to draw over by hand: a part at a time, back to front, with the **Shapes** tool (its ellipse or rectangle) or point by point with **Curvature** (Alt-click for a corner), each part's thread picked as it's drawn."),

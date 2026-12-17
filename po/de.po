@@ -109,9 +109,17 @@ msgstr "Alle Formate exportieren…"
 msgid "Export Names…"
 msgstr "Namen exportieren…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "Drucken"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "Arbeitsblatt drucken…"
+msgid "Worksheet…"
+msgstr "Arbeitsblatt…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "Vorlage…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -530,6 +538,10 @@ msgid "Add Text…"
 msgstr "Text hinzufügen…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "Schriftenbrowser…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "Text auf Pfad"
 
@@ -581,15 +593,15 @@ msgstr "In Text umwandeln"
 msgid "View"
 msgstr "Ansicht"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "Vergrößern"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "Verkleinern"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Einpassen"
 
@@ -605,7 +617,7 @@ msgstr "Formen"
 msgid "Stitch Lines"
 msgstr "Stichlinien"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "Lineale"
 
@@ -1357,7 +1369,7 @@ msgstr "Monde"
 msgid "Ribbons"
 msgstr "Bänder"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "Kontur"
 
@@ -1377,7 +1389,7 @@ msgstr "Manuell"
 msgid "Off"
 msgstr "Aus"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "Rechteck"
 
@@ -2310,8 +2322,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "Schnittmenge entfernen: wo sich eine ungerade Anzahl überlappt"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "Unterteilen: eine Form aus jedem Teil, in den sie sich gegenseitig schneiden (ausgewählte Linien schneiden mit und bleiben)"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "Überlappende Formen unterteilen oder die Abschnitte eines geschnittenen Pfads trennen"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2972,7 +2984,7 @@ msgstr "Breite"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "Breite der Satinsäule. Bleib unter {limit}."
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "Einfach"
 
@@ -2993,8 +3005,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "Wie viel vom Zittern der Hand herausgenommen wird"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "Zeichne einen Schnitt quer durch eine gefüllte Form · Alt für einen geraden Schnitt (Umschalt: 45°-Schritte)"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "Schneide quer durch eine Form, eine offene Linie oder eine Satinsäule · Alt für einen geraden Schnitt (Umschalt: 45°-Schritte)"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3051,8 +3063,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "Klicke auf den Umriss eines Pfads, um ihn dort zu schneiden."
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "Klicke auf eine Linie, um sie zu teilen, oder auf den Umriss einer Form, um sie dort zu öffnen"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "Klicke zum Teilen auf eine Linie oder den Rand einer Satinsäule oder zum Öffnen auf den Umriss einer Form"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3819,7 +3831,7 @@ msgstr "Konto"
 msgid "Screen name"
 msgstr "Anzeigename"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -4662,6 +4674,10 @@ msgstr "Die Vektorgrafik wurde platziert. Öffne die SVG-Datei, um ihre Referenz
 msgid "Couldn't place {file}: {error}"
 msgstr "{file} konnte nicht platziert werden: {error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} ist möglicherweise beschädigt oder unvollständig. Es könnten Stiche fehlen."
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} wird geladen…"
@@ -5039,6 +5055,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "Nur wenn Stiche mit der GPU gezeichnet werden (Einstellungen › Allgemein)."
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "Fadenbreite"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "Nur Vorschau. Stichabstand und Maschinendateien bleiben gleich."
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "Zurücksetzen"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "Stofffarbe"
 
@@ -5354,10 +5382,6 @@ msgstr "Eine andere zufällige Anordnung"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "Zieh die Ecken."
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "Zurücksetzen"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6268,7 +6292,7 @@ msgstr "Abstand zwischen den Zickzackstichen (automatisch an die Breite angepass
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "Zusätzliche Breite pro Seite; Satinstiche ziehen sich schmaler zusammen als gezeichnet"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "Stil"
 
@@ -6296,7 +6320,7 @@ msgstr "Zacke"
 msgid "Prong length"
 msgstr "Zackenlänge"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "Form"
 
@@ -6912,6 +6936,130 @@ msgstr "Abreißen: die Gruppe als eigene Werkzeugleiste"
 msgid "Close {group}"
 msgstr "{group} schließen"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "Hallo"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "Beschriftung konnte nicht aktualisiert werden: {error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "Vorschautext"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "Wort eingeben"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "Schrift suchen"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "Schriftname"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "Kategorie"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "Alle Schriften"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "Serifen"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "Serifenlos"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "Schreibschrift"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "Dekorativ"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "Nichtproportional"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "Stickschriften"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "Inkompatible Schriften anzeigen"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "Schriftenbrowser"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "Nebeneinander"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "Schrift verwenden"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "Vorschauhöhe"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "Die Schrift {font} ist nicht auf diesem Computer: Eine Ersatzschrift wird gezeigt."
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "Fehlende Zeichen"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "Zum Verschieben ziehen"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "Stiche"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "Nur Schriftzug"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "Buchstabenhöhe"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "Schriftkategorien werden geladen…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "Keine passenden Schriften"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "Normal"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "Fett"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "Kursiv"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "Fett kursiv"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "Es gibt keinen Ordner für Schriften"
@@ -6931,10 +7079,6 @@ msgstr "Schrift {font} wird geladen…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font} hat kein {list}: Es bleibt leer oder erscheint als leeres Kästchen der Schrift."
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "Die Schrift {font} ist nicht auf diesem Computer: Eine Ersatzschrift wird gezeigt."
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7317,10 +7461,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "Abstand zwischen den Buchstaben am Cursor oder den ausgewählten ({keys} am Cursor)"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "Schrift suchen"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BX-Schrift: Die Buchstaben werden so gestickt, wie sie digitalisiert wurden"
 
@@ -7339,10 +7479,6 @@ msgstr "Wird beim Auswählen von zigzag.diy geladen"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "Die Buchstaben wurden {size} hoch digitalisiert: So weit davon entfernt werden die Stiche zu lang oder zu dicht."
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "Beschriftung konnte nicht aktualisiert werden: {error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7364,21 +7500,9 @@ msgstr "Schriften hinzufügen"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "Eine Schriftdatei hinzufügen: BX, TTF oder OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "Fett"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "Kursiv"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "Höhe"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "Buchstabenhöhe"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8864,10 +8988,6 @@ msgstr "Vorher"
 #: src/studio/review.rs
 msgid "After"
 msgstr "Nachher"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "Nebeneinander"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10786,7 +10906,7 @@ msgstr "Proben konnten nicht erstellt werden: {error}"
 msgid "select the object to test first"
 msgstr "Wähle zuerst das Objekt aus, das du testen willst"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "Ohne Titel"
 
@@ -11327,6 +11447,82 @@ msgstr "{percent} % fertig"
 msgid "You"
 msgstr "Du"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "Kontur"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "Rechteck"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · Rand {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "In Originalgröße drucken (100 %). Maßstab an den Linealen prüfen."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "Nichts zu drucken: Das Design hat keine Stiche."
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "Der Rand muss zwischen 0 und {max} mm liegen."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "Passt nicht auf {paper}: Wähle {other}."
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "Verringere den Rand auf höchstens {margin} mm, damit die Vorlage mit Lineal auf {paper} passt."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "Passt mit dem erforderlichen Lineal nicht auf {paper}."
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "Vorlage drucken"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "Rand"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "Papier"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "Farbe"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "Schwarzweiß"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "In Originalgröße (100 %) drucken, dann das Kreuz an den Mittelmarkierungen des Rahmens ausrichten."
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "PDF sichern…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "Vorlage gesichert unter {file}"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "Vorlage konnte nicht gesichert werden: {error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11703,10 +11899,6 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} Garnwechsel"
 msgstr[1] "{n} Garnwechsel"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "Zum Verschieben ziehen"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

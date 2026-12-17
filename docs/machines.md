@@ -160,9 +160,9 @@ on the left, what to do on the right, and the steps across the top
   what it's doing and how far, with a small bar (click it to bring the
   window back). The window comes back by itself when the machine needs you:
   a thread change, an error, or the end.
-- The ••• menu also links to **Brother's Skitch how-to videos** (threading,
+- The ≡ menu also links to **Brother's Skitch how-to videos** (threading,
   the bobbin, the frame, a thread break, tension, cleaning).
-- The window's ••• menu can **connect to a simulated machine**, which does
+- The window's ≡ menu can **connect to a simulated machine**, which does
   each step on the machine by itself, to try it all without a Skitch.
 
 Agents can `send_to_skitch` and follow along with `machine_status`. The
@@ -174,12 +174,12 @@ Choose a machine in Settings › Machines and open a design. For the
 **Necchi Logica NCH05AX**, the toolbar’s Send icon opens the same window
 as the Brother Skitch PP1. The steps depend on the connection.
 
-To practise offline, open **••• › Connect to a Simulated Machine**. The
+To practise offline, open **≡ › Connect to a Simulated Machine**. The
 title shows **Simulation**. Check placement and send a copy to the simulator.
 Try a trial run, start, pause, move along the timeline and change threads.
-**•••** holds playback speed and the design and hoop views. The status bar
+**≡** holds playback speed and the design and hoop views. The status bar
 brings the window back while the simulation runs. End the job and choose
-**••• › Disconnect** to return to the machine. A simulation never sends
+**≡ › Disconnect** to return to the machine. A simulation never sends
 commands to hardware.
 
 ### Testing MyPatterns Wi-Fi
@@ -194,12 +194,12 @@ software receivers. Firmware compatibility and sew-out are unverified.
    (experimental)** to search automatically. Allow local network access if
    the system asks. No address entry is needed. If no machine answers,
    ZigZag checks again every 20 seconds for up to ten minutes while the
-   window is open. **Refresh** tries again immediately. Use **••• › Search**
+   window is open. **Refresh** tries again immediately. Use **≡ › Search**
    to start a new search after a machine has answered.
 2. Choose **Test Connection** on the matching address. ZigZag checks the
    machine identity again and reads its status, hoop, stored design and,
    when available, current stitch. Expand **Machine details** for firmware,
-   address and hoop. **••• › Refresh** repeats the check. A matching
+   address and hoop. **≡ › Refresh** repeats the check. A matching
    protocol reply is not proof of a physical machine or of its model.
 3. Use an empty machine and a small test design. Choose the matching
    120 × 180 or 50 × 70 mm hoop. **Send Design** prepares a preview and
@@ -214,13 +214,13 @@ software receivers. Firmware compatibility and sew-out are unverified.
 
 The experimental encoder makes HSING12 in memory with a 1 MiB limit.
 Runs stay separate. Explicit trims and a thumbnail are omitted. Use
-**••• › Export PES…** to save a file to import in MyPatterns.
+**≡ › Export PES…** to save a file to import in MyPatterns.
 
 Discovery uses two limited IPv4 broadcasts on the active local network
 to UDP 8888. Replies arrive on UDP 8889. Only matching replies with the
 current client identity appear. Networks with client isolation, a VPN,
 blocked broadcasts or a different reply format may show no matches.
-**••• › Copy diagnostics** copies a bounded log of protocol events for testing.
+**≡ › Copy diagnostics** copies a bounded log of protocol events for testing.
 It excludes packet contents, file names, addresses and device identifiers.
 
 ### Sending a file

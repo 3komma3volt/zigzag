@@ -330,9 +330,9 @@ impl Studio {
                 let Some(mut spec) = self.ed.doc.lettering(i) else { return };
                 match change {
                     Change::Text(_, font) => {
-                        spec.font = font.clone();
+                        let was = std::mem::replace(&mut spec.font, font.clone());
                         let fonts = self.fonts();
-                        crate::lettering::picked_font(&mut spec, &fonts);
+                        crate::lettering::picked_font(&mut spec, &was, &fonts);
                     }
                     Change::Set(_, v) => spec.size_mm = *v,
                     Change::Toggle("bold", on) => spec.bold = *on,
