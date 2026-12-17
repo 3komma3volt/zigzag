@@ -22,45 +22,140 @@ use anyhow::{Result, bail};
 /// between the two is the outside, which the bucket doesn't pour into.
 const MARGIN: f64 = 20.0;
 
-/// What closes the gaps under `gap` units in `ink` (clean rings): the
-/// pieces a closing (grow by half the gap, shrink back) adds that bridge a
-/// gap, touching the ink on two sides or more. The closing also fills in
-/// every inside corner of the ink, and a fill made of what's left would
-/// have its corners rounded off: those pieces touch the ink at one
-/// stretch only (the two edges either side of the corner), and are left.
-fn bridges(ink: &[Polyline], gap: f64) -> Vec<Polyline> {
-    let half = gap / 2.0;
-    if half <= 0.0 {
+/// The nearest points of two areas' outlines (units): one on each.
+fn nearest(a: &[Polyline], b: &[Polyline]) -> Option<(P, P)> {
+    let mut best: Option<(f64, P, P)> = None;
+    let mut from = |x: &[Polyline], y: &[Polyline], flip: bool| {
+        for &p in x.iter().flatten() {
+            for r in y {
+                for k in 0..r.len() {
+                    let (s, e) = (r[k], r[(k + 1) % r.len()]);
+                    let se = e - s;
+                    let l2 = se.dot(se);
+                    let t = if l2 > 0.0 { ((p - s).dot(se) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                    let q = s + se * t;
+                    let d = p.dist(q);
+                    if best.is_none_or(|b| d < b.0) {
+                        best = Some(if flip { (d, q, p) } else { (d, p, q) });
+                    }
+                }
+            }
+        }
+    };
+    from(a, b, false);
+    from(b, a, true);
+    best.map(|(_, p, q)| (p, q))
+}
+
+/// How near the ink is taken to touch an area (units).
+const TOUCH: f64 = 0.5;
+
+/// How wide a bridge across a gap is (units).
+const BRIDGE: f64 = 2.0;
+
+/// The bridges across the gaps (under `gap` units) that the ink round
+/// `zone` leaves, ink within `reach` of it: a thin straight line across
+/// from one side to the other where they come nearest, for each two
+/// stretches of ink round it.
+fn bridges_round(zone: &[Polyline], ink: &[Polyline], reach: f64, gap: f64) -> Vec<Polyline> {
+    let (a, b) = extent(zone);
+    let pad = reach + 1.0;
+    let near = boolean::clip_normalized_to_rect(
+        ink,
+        P::new(a.x - pad, a.y - pad),
+        P::new(b.x + pad, b.y + pad),
+    );
+    if near.is_empty() {
         return Vec::new();
     }
-    let grown = boolean::offset_round(ink, FillRule::EvenOdd, half);
-    let closing = boolean::offset_round(&grown, FillRule::EvenOdd, -half);
-    let added = boolean::difference(&closing, FillRule::EvenOdd, ink);
-    // How near a piece's edge the ink is taken to touch it (units).
-    const TOUCH: f64 = 0.5;
-    boolean::parts(&added, FillRule::EvenOdd)
-        .into_iter()
-        .filter(|piece| area_of(piece) > 0.5)
-        .filter(|piece| {
-            let (a, b) = extent(piece);
-            let pad = TOUCH + 1.0;
-            let near = boolean::clip_normalized_to_rect(
-                ink,
-                P::new(a.x - pad, a.y - pad),
-                P::new(b.x + pad, b.y + pad),
-            );
-            let band = boolean::offset(piece, FillRule::EvenOdd, TOUCH);
-            let contacts = boolean::parts(
-                &op(&band, &near, PathOp::Intersect),
-                FillRule::EvenOdd,
-            )
+    let around = boolean::offset_round(zone, FillRule::EvenOdd, reach);
+    let sides: Vec<Vec<Polyline>> =
+        boolean::parts(&op(&around, &near, PathOp::Intersect), FillRule::EvenOdd)
             .into_iter()
             .filter(|c| area_of(c) > 0.05)
-            .count();
-            contacts >= 2
-        })
-        .flatten()
-        .collect()
+            .collect();
+    let mut out = Vec::new();
+    for i in 0..sides.len() {
+        for j in i + 1..sides.len() {
+            let Some((p, q)) = nearest(&sides[i], &sides[j]) else {
+                continue;
+            };
+            if p.dist(q) > gap + 2.0 {
+                continue;
+            }
+            // (From inside the ink on one side to inside it on the other,
+            // so nothing leaks past either end.)
+            let along = q - p;
+            let over = along * (BRIDGE / along.len().max(1e-9));
+            out.extend(boolean::brush_area(&[p - over, q + over], BRIDGE));
+        }
+    }
+    out
+}
+
+/// What closes the gaps under `gap` units in `ink` (clean rings): a thin
+/// straight bridge across each, where its two sides come nearest, and
+/// nothing more. (Ink grown and shrunk back would close them too, but
+/// would round off every inside corner of the ink with them.)
+///
+/// Where the gaps are: grown by half the gap, the ink leaves the plane in
+/// cores, each the middle of an area it will enclose once its gaps are
+/// closed. Each core grown back by as much is that area, less its
+/// corners. Where two of those meet, or where what's between them and the
+/// ink touches the ink at two stretches (two lines that don't quite meet
+/// at a corner), there's a gap; what touches it at one (the two edges
+/// either side of a corner) is a corner, and is left open.
+fn bridges(ink: &[Polyline], gap: f64) -> Vec<Polyline> {
+    if gap <= 0.0 {
+        return Vec::new();
+    }
+    // (A little over half: the arcs are flattened inside the true circle,
+    // and a gap just the width set should close.)
+    let half = gap / 2.0 + 1.0;
+    let grown = boolean::offset_round(ink, FillRule::EvenOdd, half);
+    let (lo, hi) = extent(&grown);
+    let frame = vec![vec![
+        P::new(lo.x - MARGIN, lo.y - MARGIN),
+        P::new(hi.x + MARGIN, lo.y - MARGIN),
+        P::new(hi.x + MARGIN, hi.y + MARGIN),
+        P::new(lo.x - MARGIN, hi.y + MARGIN),
+    ]];
+    let free = boolean::difference(&frame, FillRule::EvenOdd, ink);
+    let areas: Vec<Vec<Polyline>> = boolean::parts(
+        &boolean::difference(&frame, FillRule::EvenOdd, &grown),
+        FillRule::EvenOdd,
+    )
+    .into_iter()
+    .map(|core| op(&boolean::offset_round(&core, FillRule::EvenOdd, half), &free, PathOp::Intersect))
+    .filter(|a| !a.is_empty())
+    .collect();
+    let mut out = Vec::new();
+    // Where two areas meet.
+    let wide: Vec<Vec<Polyline>> = areas
+        .iter()
+        .map(|a| boolean::offset(a, FillRule::EvenOdd, TOUCH))
+        .collect();
+    let boxes: Vec<(P, P)> = wide.iter().map(|a| extent(a)).collect();
+    for i in 0..wide.len() {
+        for j in i + 1..wide.len() {
+            if !meet(boxes[i], boxes[j]) {
+                continue;
+            }
+            for zone in boolean::parts(&op(&wide[i], &wide[j], PathOp::Intersect), FillRule::EvenOdd) {
+                out.extend(bridges_round(&zone, ink, half + 2.0, gap));
+            }
+        }
+    }
+    // What's between the areas and the ink.
+    let all = boolean::union_normalized(&areas);
+    let left = boolean::difference(&free, FillRule::EvenOdd, &all);
+    for zone in boolean::parts(&left, FillRule::EvenOdd) {
+        if area_of(&zone) <= 0.5 {
+            continue;
+        }
+        out.extend(bridges_round(&zone, ink, TOUCH, gap));
+    }
+    out
 }
 
 /// The areas the ink `inks` (each an area's rings, even-odd) encloses,
@@ -108,13 +203,37 @@ pub fn area_at(areas: &[Vec<Polyline>], p: P) -> Option<usize> {
 }
 
 impl Document {
+    /// Object `i`'s ink: its area, a line's with round ends.
+    pub fn bucket_ink(&self, i: usize) -> Vec<Polyline> {
+        match &self.shapes[i].geometry {
+            // A line's ink is round at its ends, as the thread lies:
+            // two lines drawn to meet at a corner then meet, where a
+            // square end would leave a notch beside the other line.
+            crate::svg::Geometry::Stroke { lines, width } => {
+                let w = width.max(1.0);
+                let all: Vec<(Vec<Polyline>, FillRule)> = lines
+                    .iter()
+                    .map(|(l, closed)| {
+                        let mut l = l.clone();
+                        if *closed && let Some(&first) = l.first() {
+                            l.push(first);
+                        }
+                        (boolean::brush_area(&l, w), FillRule::NonZero)
+                    })
+                    .collect();
+                boolean::union(&all)
+            }
+            _ => self.clean_area(i),
+        }
+    }
+
     /// The ink of objects `among` (see the module's notes): each one's
     /// area, even-odd, design units.
     pub fn bucket_inks(&self, among: &[usize]) -> Vec<Vec<Polyline>> {
         among
             .iter()
             .filter(|&&i| i < self.shapes.len())
-            .map(|&i| self.clean_area(i))
+            .map(|&i| self.bucket_ink(i))
             .filter(|a| !a.is_empty())
             .collect()
     }
@@ -159,7 +278,7 @@ impl Document {
             .iter()
             .copied()
             .filter(|&i| {
-                let ink = self.clean_area(i);
+                let ink = self.bucket_ink(i);
                 !ink.is_empty()
                     && meet(extent(&ink), reach_box)
                     && !parts_kept(&op(&ink, &reach, PathOp::Intersect)).is_empty()
@@ -290,6 +409,28 @@ mod tests {
         let tip = inner[1];
         let (lo, hi) = extent(&shut[0]);
         assert!(hi.x > tip.x - 2.0, "{hi:?} for {tip:?} ({lo:?})");
+    }
+
+    #[test]
+    fn lines_that_nearly_meet_close_at_the_gap_and_keep_their_corner() {
+        // Three lines round a triangle, 5 units wide: open 20 units at the
+        // top, and at the bottom right the bottom line stops 3 units short
+        // of the right one (whose middle is at x = 55.45 there).
+        let line = |a: P, b: P| boolean::brush_area(&[a, b], 5.0);
+        let inks = vec![
+            line(P::new(-12.5, 0.0), P::new(-100.0, 300.0)),
+            line(P::new(12.5, 0.0), P::new(60.0, 330.0)),
+            line(P::new(-100.0, 300.0), P::new(47.45, 300.0)),
+        ];
+        assert!(enclosed(&inks, 0.0).is_empty(), "leaks");
+        assert!(enclosed(&inks, 16.0).is_empty(), "a 2 mm gap shouldn't close at 1.6");
+        let areas = enclosed(&inks, 20.0);
+        assert_eq!(areas.len(), 1, "a 2 mm gap closes at 2 mm");
+        // Right into the bottom right corner: not rounded off.
+        let k = area_at(&areas, P::new(0.0, 200.0)).unwrap();
+        assert!(point_inside(&areas[k], FillRule::EvenOdd, P::new(50.0, 296.0)));
+        // Nor the top left one, where two lines do meet.
+        assert!(point_inside(&areas[k], FillRule::EvenOdd, P::new(-92.0, 296.0)));
     }
 
     #[test]
