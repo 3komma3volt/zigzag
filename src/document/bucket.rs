@@ -433,6 +433,60 @@ mod tests {
         assert!(point_inside(&areas[k], FillRule::EvenOdd, P::new(-92.0, 296.0)));
     }
 
+
+    /// A line's ink: a band `w` wide from `a` to `b`, butt ends.
+    fn band(a: P, b: P, w: f64) -> Vec<Polyline> {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let l = (dx * dx + dy * dy).sqrt();
+        let (nx, ny) = (-dy / l * w / 2.0, dx / l * w / 2.0);
+        boolean::normalize(
+            &[vec![
+                P::new(a.x + nx, a.y + ny),
+                P::new(b.x + nx, b.y + ny),
+                P::new(b.x - nx, b.y - ny),
+                P::new(a.x - nx, a.y - ny),
+            ]],
+            FillRule::EvenOdd,
+        )
+    }
+
+    #[test]
+    fn three_lines_with_a_gap_as_wide_as_the_setting_fill_to_their_corners() {
+        // As drawn: three lines round a long, thin triangle, open at the
+        // top by 20 units (2 mm) between their ends, the two at the
+        // bottom right crossing at a sharp corner.
+        let w = 3.5;
+        let left = band(P::new(-42.0, -40.0), P::new(-90.0, 140.0), w);
+        let right = band(P::new(-20.0, -40.0), P::new(30.0, 185.0), w);
+        let bottom = band(P::new(-92.0, 138.0), P::new(33.0, 188.0), w);
+        let inks = [left, right, bottom];
+        assert!(enclosed(&inks, 0.0).is_empty(), "leaks at the top");
+        // The ends' inner edges are 22 - 3.5 units apart, near enough.
+        let areas = enclosed(&inks, 20.0);
+        assert_eq!(areas.len(), 1, "closed by a setting of 2 mm");
+        let fill = &areas[0];
+        // Into the sharp bottom-right corner, right to its tip...
+        let tip = P::new(23.0, 180.0);
+        assert!(point_inside(fill, FillRule::EvenOdd, tip), "the corner's tip");
+        // ...the bottom-left one...
+        assert!(point_inside(fill, FillRule::EvenOdd, P::new(-80.0, 134.0)));
+        // ...and up to the gap, not stopping short where the lines are
+        // still a gap apart.
+        let (a, _) = extent(fill);
+        assert!(a.y < -30.0, "the top: {a:?}");
+    }
+
+
+    #[test]
+    fn a_gap_between_two_enclosed_areas_keeps_them_apart() {
+        // Two rooms in one ring, the wall between them with a 10-unit
+        // door: closing 2 mm gaps, they're two areas, not one.
+        let wall = |y0: f64, y1: f64| boolean::normalize(&[square(-10.0, 0.0, 20.0).into_iter().map(|p| P::new(p.x, if p.y > 0.0 { y1 } else { y0 })).collect()], FillRule::EvenOdd);
+        let inks = vec![ring(-200.0, 0.0, 400.0, 20.0), wall(10.0, 195.0), wall(205.0, 390.0)];
+        assert_eq!(enclosed(&inks, 0.0).len(), 1, "one room through the door");
+        assert_eq!(enclosed(&inks, 20.0).len(), 2);
+    }
+
     #[test]
     fn the_bucket_makes_a_fill_sewn_before_the_outline_round_it() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
