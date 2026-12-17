@@ -2291,6 +2291,11 @@ msgstr "Пензель-пляма"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Заливка"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Згладити"
 
@@ -2308,11 +2313,6 @@ msgstr "З’єднати"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Побудова фігур"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Заливка"
 
 #: src/studio/commands.rs
 msgctxt "tool"

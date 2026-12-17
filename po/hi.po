@@ -2274,6 +2274,11 @@ msgstr "ब्लॉब ब्रश"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "पेंट बकेट"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "स्मूद"
 
@@ -2291,11 +2296,6 @@ msgstr "जॉइन"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "शेप बिल्डर"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "पेंट बकेट"
 
 #: src/studio/commands.rs
 msgctxt "tool"

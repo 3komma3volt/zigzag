@@ -2274,6 +2274,11 @@ msgstr "Forme de tache"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Pot de peinture"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Arrondi"
 
@@ -2291,11 +2296,6 @@ msgstr "Joindre"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Concepteur de formes"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Pot de peinture"
 
 #: src/studio/commands.rs
 msgctxt "tool"

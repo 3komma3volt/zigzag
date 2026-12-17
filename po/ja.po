@@ -2263,6 +2263,11 @@ msgstr "塗りブラシ"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "塗りつぶし"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "スムーズ"
 
@@ -2280,11 +2285,6 @@ msgstr "連結"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "シェイプ形成"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "塗りつぶし"
 
 #: src/studio/commands.rs
 msgctxt "tool"

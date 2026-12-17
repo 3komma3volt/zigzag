@@ -2271,6 +2271,11 @@ msgstr ""
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr ""
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr ""
 
@@ -2287,11 +2292,6 @@ msgstr ""
 #: src/studio/commands.rs
 msgctxt "tool"
 msgid "Shape Builder"
-msgstr ""
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
 msgstr ""
 
 #: src/studio/commands.rs

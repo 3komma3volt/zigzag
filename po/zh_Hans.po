@@ -2263,6 +2263,11 @@ msgstr "斑点画笔"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "油漆桶"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "平滑"
 
@@ -2280,11 +2285,6 @@ msgstr "连接"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "形状生成器"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "油漆桶"
 
 #: src/studio/commands.rs
 msgctxt "tool"

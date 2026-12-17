@@ -2272,6 +2272,11 @@ msgstr "Tropfenpinsel"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Farbeimer"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Glätten"
 
@@ -2289,11 +2294,6 @@ msgstr "Zusammenfügen"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Formerstellung"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Farbeimer"
 
 #: src/studio/commands.rs
 msgctxt "tool"

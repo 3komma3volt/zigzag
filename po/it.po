@@ -2274,6 +2274,11 @@ msgstr "Pennello tracciato chiuso"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Secchiello"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Arrotonda"
 
@@ -2291,11 +2296,6 @@ msgstr "Unisci"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Generatore forme"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Secchiello"
 
 #: src/studio/commands.rs
 msgctxt "tool"

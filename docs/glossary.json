@@ -293,6 +293,19 @@
     {
       "group": "Brush Tools",
       "how": [
+        "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",
+        "What lies inside it, an eye say, is left out as a hole; set the new shape's stitch in the Stitch panel.",
+        "Close gaps in the bar keeps the fill in where the outline has a small break; Overlap runs it under the outline."
+      ],
+      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"2.88,10.08 11.04,2.4 19.2,10.56 11.04,18.72\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"6.96,6.24 8.64,1.44 13.44,0.96 15.12,6.48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"19.2,10.56 21.6,13.44 22.08,17.76 20.16,20.16 18.24,17.76 18.72,13.92\" fill=\"currentColor\"/></svg>",
+      "id": "paintbucket",
+      "key": "Shift+K",
+      "name": "Paint Bucket",
+      "summary": "Fill an area that shapes or lines enclose, as a new shape."
+    },
+    {
+      "group": "Brush Tools",
+      "how": [
         "Select a path, then drag along it. Go over it again for smoother still."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"22.77,1.23 16.63,7.37\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/><polygon points=\"16.32,6.45 17.55,7.68 15.71,9.52 14.48,8.29\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1\"/><polygon points=\"14.48,8.29 15.71,9.52 13.86,12.29 10.48,13.82 11.71,10.44\" fill=\"currentColor\"/><polyline points=\"1.44,20.16 2.64,18.96 3.84,18.08 5.04,17.76 6.24,18.08 7.44,18.96 8.64,20.16 9.84,21.36 11.04,22.24 12.24,22.56 13.44,22.24 14.64,21.36 15.84,20.16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
@@ -365,19 +378,6 @@
       "key": "Shift+M",
       "name": "Shape Builder",
       "summary": "Make one shape out of overlapping ones."
-    },
-    {
-      "group": "Shape Builder Tools",
-      "how": [
-        "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",
-        "What lies inside it, an eye say, is left out as a hole; set the new shape's stitch in the Stitch panel.",
-        "Close gaps in the bar keeps the fill in where the outline has a small break; Overlap runs it under the outline."
-      ],
-      "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"2.88,10.08 11.04,2.4 19.2,10.56 11.04,18.72\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"6.96,6.24 8.64,1.44 13.44,0.96 15.12,6.48\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"19.2,10.56 21.6,13.44 22.08,17.76 20.16,20.16 18.24,17.76 18.72,13.92\" fill=\"currentColor\"/></svg>",
-      "id": "paintbucket",
-      "key": "Shift+K",
-      "name": "Paint Bucket",
-      "summary": "Fill an area that shapes or lines enclose, as a new shape."
     },
     {
       "group": "Shape Builder Tools",

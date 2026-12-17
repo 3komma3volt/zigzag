@@ -2274,6 +2274,11 @@ msgstr "ব্লব ব্রাশ"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "রঙের বালতি"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "স্মুথ"
 
@@ -2291,11 +2296,6 @@ msgstr "জয়েন"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "শেপ বিল্ডার"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "রঙের বালতি"
 
 #: src/studio/commands.rs
 msgctxt "tool"

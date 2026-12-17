@@ -2285,6 +2285,11 @@ msgstr "Pędzel plamowy"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Wiadro z farbą"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Wygładzanie"
 
@@ -2302,11 +2307,6 @@ msgstr "Złącz"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Konstruowanie kształtów"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Wiadro z farbą"
 
 #: src/studio/commands.rs
 msgctxt "tool"

@@ -2263,6 +2263,11 @@ msgstr "Cọ mảng"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Thùng sơn"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Làm mượt"
 
@@ -2280,11 +2285,6 @@ msgstr "Nối"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Dựng hình"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Thùng sơn"
 
 #: src/studio/commands.rs
 msgctxt "tool"

@@ -2274,6 +2274,11 @@ msgstr "Kabarcık Fırça"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Boya Kovası"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Düzgünleştir"
 
@@ -2291,11 +2296,6 @@ msgstr "Birleştir"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Şekil Oluşturucu"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Boya Kovası"
 
 #: src/studio/commands.rs
 msgctxt "tool"

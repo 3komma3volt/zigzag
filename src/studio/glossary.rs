@@ -49,13 +49,13 @@ pub const TOOLS: [Tool; 28] = [
     Tool::Brush,
     Tool::Pencil,
     Tool::Blob,
+    Tool::PaintBucket,
     Tool::Smooth,
     Tool::PathEraser,
     Tool::Join,
     Tool::Shape,
     Tool::Rotate,
     Tool::ShapeBuilder,
-    Tool::PaintBucket,
     Tool::Eraser,
     Tool::Scissors,
     Tool::Knife,
@@ -292,7 +292,7 @@ pub fn tool(t: Tool) -> ToolEntry {
         Tool::PaintBucket => (
             "Paint Bucket",
             "Shift+K",
-            BUILD,
+            BRUSH,
             "Fill an area that shapes or lines enclose, as a new shape.",
             &[
                 "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",

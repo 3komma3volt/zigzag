@@ -2263,6 +2263,11 @@ msgstr "물방울 브러시"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "페인트 통"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "매끄럽게"
 
@@ -2280,11 +2285,6 @@ msgstr "연결"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "도형 구성"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "페인트 통"
 
 #: src/studio/commands.rs
 msgctxt "tool"

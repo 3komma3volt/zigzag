@@ -2274,6 +2274,11 @@ msgstr "Pincel de manchas"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Bote de pintura"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Suavizar"
 
@@ -2291,11 +2296,6 @@ msgstr "Unir"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Generador de formas"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Bote de pintura"
 
 #: src/studio/commands.rs
 msgctxt "tool"

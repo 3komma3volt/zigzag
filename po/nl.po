@@ -2274,6 +2274,11 @@ msgstr "Klodderpenseel"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Verfemmer"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Vloeien"
 
@@ -2291,11 +2296,6 @@ msgstr "Verbind"
 msgctxt "tool"
 msgid "Shape Builder"
 msgstr "Vormbouwer"
-
-#: src/studio/commands.rs
-msgctxt "tool"
-msgid "Paint Bucket"
-msgstr "Verfemmer"
 
 #: src/studio/commands.rs
 msgctxt "tool"
