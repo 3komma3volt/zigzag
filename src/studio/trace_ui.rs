@@ -205,6 +205,9 @@ pub struct TraceUi {
     // If a cutout couldn't be sewn, use the same unmasked edits for the
     // preview and placement. Keep the mask cached for the next settings.
     whole: Option<Prepared>,
+    /// The Edited view's picture as last shown: kept while new edits are
+    /// prepared, so the uncropped original doesn't flash in meanwhile.
+    edited_shown: Option<egui::TextureHandle>,
     edits: ImageEdits,
     /// Whether the background can go by its color, in Shapes (white) and
     /// in Photo (plain). Otherwise the subject is looked for.
@@ -271,6 +274,17 @@ fn initial_options(image: &Image, width_mm: f64, dark_fabric: bool) -> (TraceOpt
 impl TraceUi {
     fn source(&self) -> Option<&Prepared> {
         self.whole.as_ref().or_else(|| self.prepared.get()?.as_ref().ok())
+    }
+
+    /// What the Edited view shows: the edited picture, or the original
+    /// when there's nothing edited (or it couldn't be). While new edits
+    /// are being prepared it's the last one shown.
+    fn edited_texture(&mut self) -> Option<&egui::TextureHandle> {
+        let preparing = self.whole.is_none() && self.prepared.get().is_none();
+        if !preparing {
+            self.edited_shown = self.source().and_then(|s| s.thumbnail.clone());
+        }
+        self.edited_shown.as_ref().or(self.original.as_ref())
     }
 
     fn remove_background(&self) -> bool {
@@ -636,6 +650,7 @@ impl Studio {
             prepared: Arc::default(),
             blurs: Arc::default(),
             whole: None,
+            edited_shown: None,
             edits: ImageEdits::default(),
             plain: (opts.remove_background, flash.remove_background),
             drawing: false,
@@ -1010,8 +1025,7 @@ impl Studio {
                         let first = busy && t.view == View::Result && t.preview.is_none();
                         let tex = match t.view {
                             View::Result if !first => t.preview.as_ref(),
-                            View::Edited => t.source()
-                                .and_then(|s| s.thumbnail.as_ref()).or(t.original.as_ref()),
+                            View::Edited => t.edited_texture(),
                             _ => t.original.as_ref(),
                         };
                         if let Some((id, size)) = tex.map(|tex| (tex.id(), tex.size_vec2())) {
@@ -2433,6 +2447,48 @@ mod tests {
         assert!(Arc::ptr_eq(&raw, &t.mask));
         assert_eq!(t.source().unwrap().image.rgba()[3], 0);
         assert_eq!(t.source().unwrap().image.rgba()[399], 255);
+    }
+
+    #[test]
+    fn the_edited_view_keeps_its_crop_while_new_edits_are_prepared() {
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.state_mut().open_pasted_image(&egui::ColorImage::filled([100, 80], Color32::RED));
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.choose_model(Some(&crate::matte::U2NETP));
+        t.opts.remove_background = true;
+        let alpha = (0..8000).map(|i| if i % 100 < 30 { 70 } else { 255 }).collect();
+        t.mask.raw.set(Ok(Some(alpha))).unwrap();
+        t.set_crop(Some([10, 0, 90, 80]));
+        t.view = View::Edited;
+        wait_for_trace(&mut h);
+        let drawn = |h: &Harness<'_, Studio>, id: egui::TextureId| {
+            h.output().shapes.iter().any(|s| s.shape.texture_id() == id)
+        };
+        let t = h.state().trace.as_ref().unwrap();
+        let (edited, original) = (
+            t.source().unwrap().thumbnail.as_ref().unwrap().id(),
+            t.original.as_ref().unwrap().id(),
+        );
+        h.run_steps(1);
+        assert!(drawn(&h, edited));
+        // Dragging Strength prepares the cutout anew. Until it's ready the
+        // view keeps the last cropped picture, not the whole original.
+        let t = h.state_mut().trace.as_mut().unwrap();
+        t.cleanup.as_mut().unwrap().strength = 100.;
+        t.traced = Some(t.want());
+        t.prepared = Arc::default();
+        h.run_steps(1);
+        assert!(!drawn(&h, original), "the uncropped original flashed in");
+        assert!(drawn(&h, edited));
+        // Once it's ready the new picture is shown.
+        h.state_mut().trace.as_mut().unwrap().traced = None;
+        wait_for_trace(&mut h);
+        h.run_steps(1);
+        let t = h.state().trace.as_ref().unwrap();
+        let now = t.source().unwrap().thumbnail.as_ref().unwrap().id();
+        assert!(now != edited && drawn(&h, now));
     }
 
     #[test]
