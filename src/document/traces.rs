@@ -66,6 +66,20 @@ impl Document {
         Ok(())
     }
 
+    /// Those of `indices` in a live trace whose box meets `area`.
+    pub(super) fn traces_in(&self, indices: &[usize], area: (P, P)) -> Vec<usize> {
+        let (lo, hi) = area;
+        indices
+            .iter()
+            .copied()
+            .filter(|&i| self.trace_id(i).is_some())
+            .filter(|&i| {
+                let b = svg::shapes_bounds(std::slice::from_ref(&self.shapes[i]));
+                b.min.x <= hi.x && lo.x <= b.max.x && b.min.y <= hi.y && lo.y <= b.max.y
+            })
+            .collect()
+    }
+
     pub fn trace_members(&self, id: &str) -> Vec<usize> {
         (0..self.shapes.len())
             .filter(|&i| self.trace_id(i) == Some(id))
@@ -358,6 +372,45 @@ mod tests {
     use crate::geom::{P, rotate_about, scale_about, translation};
 
     use super::fixture::{ART, add};
+
+    /// The Knife and the Eraser cut what's beside a live trace and leave
+    /// the trace whole; over nothing else, they say to convert it.
+    #[test]
+    fn cutting_across_a_live_trace_keeps_it() {
+        let mut d = Document::empty();
+        let traced = add(&mut d, None);
+        let trace = d.trace_id(traced[0]).unwrap().to_string();
+        let b = svg::shapes_bounds(&d.shapes);
+        let y = b.center().y;
+        let all = |d: &Document| (0..d.shapes.len()).collect::<Vec<_>>();
+        let cut = [P::new(b.min.x - 20., y), P::new(b.max.x + 20., y)];
+        let band = |a: P, b: P| vec![vec![a, P::new(b.x, a.y), b, P::new(a.x, b.y)]];
+        let rub = band(P::new(b.min.x - 20., y - 10.), P::new(b.max.x + 20., y + 10.));
+        d.sync().unwrap();
+        let xml = d.xml.clone();
+        let e = d.knife(&all(&d), &cut).unwrap_err().to_string();
+        assert!(e.contains("Convert the trace"), "{e}");
+        let e = d.erase(&all(&d), &rub, &|_| true, 1.).unwrap_err().to_string();
+        assert!(e.contains("Convert the trace"), "{e}");
+        assert_eq!((d.trace_members(&trace).len(), &d.xml), (2, &xml));
+        // A cut clear of the trace says nothing of it.
+        let off = [P::new(b.min.x, b.max.y + 90.), P::new(b.max.x, b.max.y + 90.)];
+        assert!(!d.knife(&all(&d), &off).unwrap_err().to_string().contains("trace"));
+        // Another shape under the same strokes is cut and rubbed out.
+        for knife in [true, false] {
+            let mut d = d.clone();
+            let square = r##"<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 10 10"><path id="sq" fill="#0000ff" d="M0 0H10V10H0Z"/></svg>"##;
+            let place = crate::document::Placement { center_mm: Some((b.center().x / 10., y / 10.)), ..Default::default() };
+            d.add_svg(square, place).unwrap();
+            if knife {
+                assert_eq!(d.knife(&all(&d), &cut).unwrap().len(), 2);
+            } else {
+                assert_eq!(d.erase(&all(&d), &rub, &|_| true, 1.).unwrap().changed, 1);
+            }
+            assert_eq!(d.trace_members(&trace).len(), 2, "knife {knife}");
+            assert_eq!(d.shapes.len(), 4, "knife {knife}");
+        }
+    }
 
     #[test]
     fn live_trace_moves_as_one_and_replaces_in_place() {

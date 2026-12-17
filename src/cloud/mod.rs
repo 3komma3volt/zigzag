@@ -346,6 +346,18 @@ impl Api {
         }
     }
 
+    fn put_plan(&self, id: &str, etag: &str, plan: &[u8]) -> Result<(), Refused> {
+        let path = format!("/v1/assets/{id}/plan");
+        send_plan(plan, |bytes| {
+            self.call(
+                "PUT",
+                &path,
+                Some(("application/octet-stream", bytes)),
+                &[("X-Design-Etag", etag)],
+            ).map(|_| ())
+        })
+    }
+
     /// A file's bytes (a design, a picture), or why not.
     pub fn fetch(&self, path: &str) -> Result<Vec<u8>, Refused> {
         self.fetch_with_headers(path, &[])
@@ -551,9 +563,70 @@ pub struct Upload {
     pub plan: Option<Vec<u8>>,
 }
 
+/// Older exporters reject extra bytes after the geometry. Only for that
+/// refusal, retry the same revision with the original plan layout. The
+/// editable SVG always keeps the full thread records.
+fn send_plan(plan: &[u8], mut put: impl FnMut(&[u8]) -> Result<(), Refused>) -> Result<(), Refused> {
+    let mut current = std::borrow::Cow::Borrowed(plan);
+    loop {
+        match put(&current) {
+            Err(e) if e.status == 400 && e.code == "plan"
+                && e.message.ends_with("the plan file has more after its end") => {
+                let Some(legacy) = crate::formats::plan::older_vp3_plan(&current) else {
+                    return Err(e);
+                };
+                current = std::borrow::Cow::Owned(legacy);
+            }
+            result => return result,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vp3_plan_retries_only_the_legacy_exporters_trailing_data_error() {
+        use crate::design::{Block, Design};
+        use crate::formats::{ExportOptions, plan, read::Vp3Thread};
+        let mut d = Design::default();
+        let t = Vp3Thread::parse("AgESNnICAFqbNlEDASoHHg==").unwrap();
+        d.blocks.push(Block { color: t.color(), runs: Vec::new() });
+        let opt = ExportOptions::default();
+        let plain = plan::write(&d, &opt);
+        d.vp3_threads.insert(0, t);
+        let full = plan::write(&d, &opt);
+        let refusal = |status| Refused {
+            status,
+            code: "plan".into(),
+            message: "That isn't a stitch plan: the plan file has more after its end".into(),
+        };
+        let mut sent = Vec::new();
+        send_plan(&full, |b| {
+            sent.push(b.to_vec());
+            if b == full { Err(refusal(400)) } else { Ok(()) }
+        }).unwrap();
+        assert_eq!(sent, [full.clone(), plain.clone()]);
+        d.vp3_threads.get_mut(&0).unwrap().label = Some(crate::formats::read::FileThread {
+            number: "123".into(), ..Default::default()
+        });
+        let named = plan::write(&d, &opt);
+        sent.clear();
+        send_plan(&named, |b| {
+            sent.push(b.to_vec());
+            if b == plain { Ok(()) } else { Err(refusal(400)) }
+        }).unwrap();
+        assert_eq!(sent, [named, full.clone(), plain.clone()]);
+        for (bytes, status) in [(&full, 412), (&plain, 400)] {
+            let mut tries = 0;
+            let err = send_plan(bytes, |_| {
+                tries += 1;
+                Err(refusal(status))
+            }).unwrap_err();
+            assert_eq!((tries, err.status), (1, status));
+        }
+    }
 
     /// A secret's file is written whole, for this user only, never through
     /// a link put in its place, and leaves no temporary file behind.

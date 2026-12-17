@@ -1,0 +1,50 @@
+exclude: '^vendor/'
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Keep generated tables and binary assets out of the two fixers.
+      - id: trailing-whitespace
+        exclude: &preserve '^(po/.*\.(po|pot)$|packaging/windows/messages/.*\.isl$|.*\.(tsv|zzplan|pes|pec|dst|exp|jef|vp3|pen|zhs|cse|ttf|otf|icns|ico|png|jpg|jpeg|gif|mp4)$)'
+      - id: end-of-file-fixer
+        exclude: *preserve
+      - id: check-yaml
+        args: ["--unsafe"]
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: check-case-conflict
+
+  - repo: local
+    hooks:
+      # These check the whole workspace, including existing formatting
+      # and lint findings outside the commit. Run them explicitly.
+      - id: cargo-fmt
+        stages: [manual]
+        name: cargo fmt
+        description: Check Rust workspace formatting without changing files.
+        entry: cargo fmt
+        language: system
+        types: [rust]
+        args: ["--all", "--", "--check"]
+        pass_filenames: false
+
+      - id: cargo-clippy
+        stages: [manual]
+        name: cargo clippy
+        description: Lint Rust workspace sources.
+        entry: cargo clippy
+        language: system
+        args: ["--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]
+        types_or: [rust, toml]
+        pass_filenames: false
+
+      - id: cargo-test
+        name: cargo test
+        description: Run core workspace tests (skips editor/GUI tests).
+        entry: cargo test
+        language: system
+        args: ["--locked", "--workspace"]
+        types_or: [rust, toml]
+        pass_filenames: false

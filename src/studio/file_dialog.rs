@@ -22,13 +22,23 @@
 //! meanwhile but Esc, and Esc lets go of a chooser that never came.
 //!
 //! On Windows the blocking dialog runs its own loop over our window, which
-//! goes on drawing: it stays as it was (answered the same frame).
+//! goes on drawing. Given no owner it opened on the primary monitor, or
+//! wherever Windows last put it, not over ZigZag; owned by our window it
+//! is modal to it, but Windows still puts it where it was last shown, or
+//! near its owner's top-left. So a window hook on the UI thread (see
+//! `centre`) waits for the first visible position change, then centres it
+//! on ZigZag's window within that monitor's work area. The window is only at
+//! hand once a frame is running, so the dialog is shown from the next frame
+//! (as on Linux) and answered there.
 
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Wake, Waker};
+
+#[cfg(any(windows, test))]
+mod centre;
 
 use crate::app::Studio;
 use zigzag::i18n::tr;
@@ -62,6 +72,8 @@ pub(crate) enum Then {
     /// one.
     ImportLimits,
     ExportLimits,
+    /// File › Print › Template: where the PDF goes.
+    Template { tab: u32 },
 }
 
 /// How this system shows a panel.
@@ -69,7 +81,8 @@ pub(crate) enum Then {
 enum Shown {
     /// A sheet on our window (macOS), answered later.
     Sheet,
-    /// A dialog that blocks until it's answered (Windows).
+    /// A dialog that blocks until it's answered, owned by our window
+    /// (Windows).
     Blocking,
     /// Another program's window (the desktop's chooser, on Linux and the
     /// like), answered later.
@@ -136,9 +149,12 @@ impl Request {
         self
     }
 
-    /// The blocking dialog (Windows only: see the module notes).
-    fn run(self) -> Option<PathBuf> {
-        let mut d = rfd::FileDialog::new();
+    /// The blocking dialog, owned by `parent` (Windows only: see the module
+    /// notes).
+    fn run(self, parent: &eframe::Frame) -> Option<PathBuf> {
+        #[cfg(windows)]
+        let _centring = window_of(parent).and_then(centre::Centring::over);
+        let mut d = rfd::FileDialog::new().set_parent(parent);
         for (name, exts) in &self.filters {
             d = d.add_filter(name, exts);
         }
@@ -187,6 +203,15 @@ impl Request {
     }
 }
 
+#[cfg(windows)]
+fn window_of(frame: &eframe::Frame) -> Option<windows_sys::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get() as _),
+        _ => None,
+    }
+}
+
 type Waiting = Pin<Box<dyn Future<Output = Option<PathBuf>>>>;
 
 /// A panel on screen, or one answered and not yet acted on.
@@ -199,9 +224,8 @@ pub(crate) struct Pending {
 }
 
 enum Answer {
-    Ready(Option<PathBuf>),
     /// Not shown yet: it's shown from the next frame, which has the window
-    /// it's kept in front of.
+    /// it's kept in front of (or owned by, on Windows).
     Asked(Request),
     Waiting(Waiting),
 }
@@ -245,7 +269,12 @@ impl Studio {
         let mut status = None;
         let answer = match SHOWN {
             Shown::Sheet => Answer::Waiting(req.begin(None)),
-            Shown::Blocking => Answer::Ready(req.run()),
+            Shown::Blocking => {
+                if let Some(ctx) = &self.egui_ctx {
+                    ctx.request_repaint();
+                }
+                Answer::Asked(req)
+            }
             Shown::Apart => {
                 status = Some(std::mem::replace(&mut self.ws.status, chooser_open().to_string()));
                 if let Some(ctx) = &self.egui_ctx {
@@ -270,8 +299,10 @@ impl Studio {
             return;
         };
         let mut waiting = match answer {
-            Answer::Ready(path) => return self.file_chosen(then, path, status),
             Answer::Asked(req) => match window {
+                Some(window) if SHOWN == Shown::Blocking => {
+                    return self.file_chosen(then, req.run(window), status);
+                }
                 Some(window) => req.begin(Some(window)),
                 None => {
                     let answer = Answer::Asked(req);
@@ -360,6 +391,7 @@ impl Studio {
         let changes = !matches!(
             then,
             Then::Export(_)
+                | Then::Template { .. }
                 | Then::LessonVideo
                 | Then::NamesFolder
                 | Then::NamesList
@@ -398,6 +430,12 @@ impl Studio {
                     Ok(()) => tr!("Exported {file}", file = path.display()),
                     Err(e) => tr!("Couldn't export {file}: {error}", file = path.display(), error = e),
                 };
+            }
+            Then::Template { tab } => {
+                // As for Save As, the picker can outlive the tab.
+                if self.session.rec == tab {
+                    self.save_template(&path);
+                }
             }
             Then::LessonVideo => self.teach_film(path),
             Then::NamesFolder => self.names_folder_chosen(path),
@@ -500,7 +538,7 @@ mod tests {
     #[test]
     fn a_cancelled_chooser_leaves_no_trace() {
         let mut s = choosing();
-        s.file_dialog.as_mut().unwrap().answer = Answer::Ready(None);
+        s.file_dialog.as_mut().unwrap().answer = Answer::Waiting(Box::pin(std::future::ready(None)));
         s.poll_file_dialog(None);
         assert!(!s.file_dialog_open());
         assert_eq!(s.ws.status, "Before.");

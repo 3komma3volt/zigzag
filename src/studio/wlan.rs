@@ -4105,6 +4105,8 @@ mod tests {
             h.get_by_label(crate::machines::brand_shown(&brand)).click();
             h.run_steps(3);
         }
+        h.get_by_label(skitch.model()).scroll_to_me();
+        h.run_steps(20);
         h.get_by_label(skitch.model()).click();
         h.run_steps(4);
         assert_eq!(h.state().ed.doc.settings.machine.as_deref(), Some(skitch.id.as_str()));

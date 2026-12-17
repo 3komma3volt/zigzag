@@ -304,7 +304,9 @@
     {
       "group": "Brush Tools",
       "how": [
-        "Select a path, then drag across the part you don't want."
+        "Select a path, then drag across the part you don't want.",
+        "Use Object › Pathfinder › Divide to separate the remaining sections of a line or curve.",
+        "Drag across both edges of a satin column to separate the pieces immediately."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"0.96,21 5.28,21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"14.88,21 23.04,21\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"14.88,1.92 21.6,8.64 13.44,16.8 6.72,10.08\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polygon points=\"6.72,10.08 10.08,13.44 8.16,15.36 4.8,12\" fill=\"currentColor\"/><polyline points=\"10.08,13.44 18.24,5.28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
       "id": "patheraser",
@@ -368,6 +370,8 @@
       "group": "Shape Builder Tools",
       "how": [
         "Drag over what you want gone: fills lose that area, lines are cut where it passes.",
+        "Use Object › Pathfinder › Divide to separate the remaining sections of a line or curve.",
+        "Drag across both edges of a satin column to separate the pieces immediately.",
         "With shapes selected it rubs out only those; with nothing selected, anything under it.",
         "Hold {alt} as you start to rub out everything inside a box.",
         "{[} and {]} make the eraser smaller and bigger."
@@ -382,6 +386,7 @@
       "group": "Shape Builder Tools",
       "how": [
         "Click a line to cut it in two there: the second piece is sewn straight after the first.",
+        "Click either edge of an open satin column to split both edges together.",
         "Click a closed shape's outline to open it there, so a run around it starts and ends at that point."
       ],
       "icon": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"7.2,14.88 20.64,1.92\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><polyline points=\"16.8,14.88 3.36,1.92\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><circle cx=\"12\" cy=\"10.32\" r=\"0.96\" fill=\"currentColor\"/><circle cx=\"5.28\" cy=\"18.96\" r=\"3.36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/><circle cx=\"18.72\" cy=\"18.96\" r=\"3.36\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"/></svg>",
@@ -393,7 +398,7 @@
     {
       "group": "Shape Builder Tools",
       "how": [
-        "Draw a cut right across a filled shape to part it.",
+        "Draw a cut right across a shape or line. For a satin column, cross both edges.",
         "Hold {alt} as you start for a straight cut.",
         "With shapes selected it cuts only those; with nothing selected, anything it crosses."
       ],
@@ -401,7 +406,7 @@
       "id": "knife",
       "key": "K",
       "name": "Knife",
-      "summary": "Cut filled shapes in two."
+      "summary": "Cut shapes, open paths and satin columns into pieces."
     },
     {
       "group": null,
@@ -474,5 +479,5 @@
       "summary": "Add lettering along a path."
     }
   ],
-  "version": "0.1.24"
+  "version": "0.1.25"
 }

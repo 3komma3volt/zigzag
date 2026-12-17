@@ -389,6 +389,14 @@ mod tests {
     }
 
     #[test]
+    fn the_750e_needs_repositioning_beyond_its_sewing_field() {
+        let p = builtin_named("brother-innov-is-750e").unwrap();
+        assert_eq!(p.default_hoop, (130.0, 180.0));
+        assert!(smallest_hoop_fitting(&p.hoops, (120.0, 240.0), true).is_none());
+        assert_eq!(p.link, None);
+    }
+
+    #[test]
     fn a_hoop_allows_only_floating_point_roundoff() {
         let hoops = [(100.0, 100.0)];
         assert_eq!(

@@ -696,12 +696,7 @@ pub fn save(
         note = Some(e.say());
     }
     if let Some(plan) = &upload.plan
-        && let Err(e) = api.call(
-            "PUT",
-            &format!("/v1/assets/{id}/plan"),
-            Some(("application/octet-stream", plan)),
-            &[("X-Design-Etag", &etag)],
-        )
+        && let Err(e) = api.put_plan(&id, &etag, plan)
     {
         note.get_or_insert(e.say());
     }

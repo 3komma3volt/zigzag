@@ -213,9 +213,18 @@ struct SettingsArgs {
     set: Vec<String>,
 }
 
+/// Open a design, with a warning if stitches may be missing from the file.
+fn open_design(input: &Path) -> Result<Document> {
+    let doc = Document::open(input)?;
+    if doc.incomplete {
+        eprintln!("warning: {}: {}", input.display(), zigzag::document::INCOMPLETE_FILE);
+    }
+    Ok(doc)
+}
+
 impl SettingsArgs {
     fn open(&self, input: &Path) -> Result<Document> {
-        self.apply(Document::open(input)?)
+        self.apply(open_design(input)?)
     }
 
     /// These settings, over a document's own.
@@ -871,7 +880,7 @@ fn usb(cmd: UsbCmd) -> Result<()> {
                 .to_string_lossy()
                 .into_owned();
             let files: Vec<(&str, Vec<u8>)> = if ext == "svg" {
-                let doc = Document::open(&input)?;
+                let doc = open_design(&input)?;
                 let d = doc.plan();
                 let fmt = format
                     .as_deref()
@@ -990,7 +999,7 @@ fn wlan(cmd: WlanCmd) -> Result<()> {
                 .to_ascii_lowercase();
             // Convert first, so design errors show before the search.
             let (name, bytes, field) = if ext == "svg" {
-                let doc = Document::open(&input)?;
+                let doc = open_design(&input)?;
                 let d = doc.plan();
                 let bytes =
                     zigzag::formats::write_format_with(&d, "pes", &doc.settings.export_options())?;

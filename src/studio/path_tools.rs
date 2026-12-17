@@ -442,6 +442,27 @@ mod tests {
         );
         let cut = path(&h, "a");
         assert_eq!(cut.len(), 2, "{cut:?}");
+        h.state_mut().run_action(Action::Pathfinder(zigzag::document::Pathfinder::Divide));
+        h.run_steps(1);
+        let pieces = h.state().sel_indices();
+        assert_eq!(pieces.len(), 2, "{}", h.state().ws.status);
+        for i in pieces {
+            assert_eq!(h.state().ed.doc.edit_path(i).unwrap().len(), 1);
+            assert!(h.state().ed.doc.shapes[i].groups.is_empty());
+        }
+        h.state_mut().apply_history(crate::app::History::Undo);
+        h.run_steps(1);
+        assert_eq!(path(&h, "a"), cut);
+        // Release Compound Path also works, keeping the pieces grouped.
+        let i = find(&h, "a").unwrap();
+        h.state_mut().set_selection(&[i]);
+        h.state_mut().run_action(Action::ReleaseCompound);
+        h.run_steps(1);
+        assert_eq!(h.state().sel_indices().len(), 2, "{}", h.state().ws.status);
+        for i in h.state().sel_indices() {
+            assert_eq!(h.state().ed.doc.edit_path(i).unwrap().len(), 1);
+            assert!(!h.state().ed.doc.shapes[i].groups.is_empty());
+        }
     }
 
     #[test]

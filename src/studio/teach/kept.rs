@@ -375,7 +375,7 @@ impl Studio {
             hoop_mm: None,
             background: self.ed.doc.settings.cloth,
             show_jumps: false,
-            thread_mm: 0.38,
+            thread_mm: self.prefs.preview_thread_mm,
             marks: Vec::new(),
             region: None,
             art: (!stitches).then(|| self.artwork()),
