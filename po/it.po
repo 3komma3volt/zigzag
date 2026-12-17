@@ -10425,6 +10425,14 @@ msgid "Menu Commands"
 msgstr "Comandi dei menu"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Ignora aggancio (tieni premuto trascinando)"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} non può essere tenuto premuto per ignorare l’aggancio."
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "Il nome di un comando o i suoi tasti"
 

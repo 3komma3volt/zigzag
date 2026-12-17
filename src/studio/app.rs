@@ -170,6 +170,9 @@ pub struct Studio {
     pub(crate) agent_log: crate::agent_log::AgentLog,
     /// The UI context, for waking the window from background work.
     pub egui_ctx: Option<egui::Context>,
+    /// Ignore Snapping's key is held this frame: a dragged point snaps to
+    /// nothing.
+    pub(crate) free_held: bool,
     /// The Skitch: the connection, and what was sent to it.
     pub machine: crate::machine::Machine,
     /// Sending over Wi-Fi to a machine on the network.
@@ -860,6 +863,7 @@ impl Studio {
             ui_scale: Default::default(),
             zoom: Default::default(),
             egui_ctx: None,
+            free_held: false,
             machine: Default::default(),
             wlan: Default::default(),
             rehearsal: Default::default(),
@@ -2486,6 +2490,8 @@ impl Studio {
     /// One UI frame. Separate from `eframe::App::ui` so tests can drive it with plain egui.
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let free = crate::shortcuts::free_key(&self.prefs.shortcuts);
+        self.free_held = ctx.input(|i| free.held(i));
         self.poll_images(&ctx);
         // Settings that follow you, while signed in (see `sync`).
         self.take_account_news();

@@ -1294,10 +1294,16 @@ impl Workspace {
         self.snap_targets(ed, uid, true);
         let mut delta = q - start;
         // The grabbed point snaps (Shift: keeps to 45° from where it was,
-        // sliding into line with a target); the others move with it.
+        // sliding into line with a target); the others move with it. With
+        // the freeing key held, it snaps to nothing.
+        let free = self.guides().free;
         match grab {
             Grab::Anchors => {
-                if let Some((s, k)) = lead
+                if free {
+                    if mods.shift && delta.len() > 0.0 {
+                        delta = bezier::constrain_45(P::default(), delta);
+                    }
+                } else if let Some((s, k)) = lead
                     && let Some(a) = base_path.get(s).and_then(|sp| sp.anchors.get(k))
                 {
                     let from = mods.shift.then_some(a.p);

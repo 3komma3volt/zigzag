@@ -10303,6 +10303,14 @@ msgid "Menu Commands"
 msgstr "메뉴 명령"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "스냅 무시 (드래그하는 동안 누르기)"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} 키로는 스냅을 무시할 수 없습니다."
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "명령 이름 또는 키"
 

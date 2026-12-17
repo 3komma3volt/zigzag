@@ -530,6 +530,90 @@ mod tests {
         assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
     }
 
+    /// Two short runs apart: the first's right end, dragged to just beside
+    /// the second's left end, with `mods` held through the drag: where it
+    /// lands, the anchor it was dragged beside, the pointer, and where it was.
+    fn drag_beside_neighbour(
+        free_key: Option<&str>, mods: egui::Modifiers, key: Option<Key>, off: Vec2,
+    ) -> (P, P, P, P) {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+          <path id="a" fill="none" stroke="#000" d="M20 50 L40 50"/>
+          <path id="b" fill="none" stroke="#000" d="M60 30 L80 30"/>
+        </svg>"##;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().set_document(Document::from_svg(svg, "t", None).unwrap());
+        h.state_mut().prefs.smart_guides = true;
+        if let Some(k) = free_key {
+            h.state_mut().prefs.shortcuts.insert(crate::shortcuts::FreeKey::ID.into(), k.into());
+        }
+        h.run_steps(3);
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(2);
+        let end = h.state_mut().editable_path().unwrap()[0].anchors[1].p;
+        let other = h.state().ed.doc.edit_path(1).unwrap()[0].anchors[0].p;
+        let from = screen(&h, end);
+        let to = screen(&h, other) + off;
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        h.event(egui::Event::ModifiersChanged(mods));
+        if let Some(key) = key {
+            h.key_down(key);
+        }
+        for k in 1..=4 {
+            h.hover_at(from + (to - from) * (k as f32 / 4.0));
+            h.run_steps(1);
+        }
+        h.drop_at(to);
+        h.run_steps(3);
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        if let Some(key) = key {
+            h.key_up(key);
+        }
+        h.run_steps(1);
+        let landed = h.state().ed.doc.edit_path(0).unwrap()[0].anchors[1].p;
+        let pointer = h.state().ws.view.to_design(h.state().ws.canvas_rect, to);
+        (landed, other, pointer, end)
+    }
+
+    #[test]
+    fn a_dragged_point_snaps_onto_a_neighbour_unless_alt_frees_it() {
+        let off = Vec2::new(3.0, -2.0);
+        let (landed, other, ..) = drag_beside_neighbour(None, egui::Modifiers::NONE, None, off);
+        assert!(landed.dist(other) < 1e-6, "snapped: {landed:?} vs {other:?}");
+        let (landed, other, pointer, _) = drag_beside_neighbour(None, egui::Modifiers::ALT, None, off);
+        // (As written to the SVG: a hundredth of a unit, a thousandth of a mm.)
+        assert!(landed.dist(pointer) < 0.05, "under the pointer: {landed:?} vs {pointer:?}");
+        assert!(landed.dist(other) > 1.0, "not on the neighbour");
+        // With no key chosen, Alt frees nothing.
+        let (landed, other, ..) = drag_beside_neighbour(Some(""), egui::Modifiers::ALT, None, off);
+        assert!(landed.dist(other) < 1e-6, "snapped: {landed:?} vs {other:?}");
+        // Another key chosen: it frees the point, and Alt doesn't.
+        let (landed, other, pointer, _) = drag_beside_neighbour(Some("F5"), egui::Modifiers::NONE, Some(Key::F5), off);
+        assert!(landed.dist(pointer) < 0.05 && landed.dist(other) > 1.0, "freed by F5: {landed:?}");
+        let (landed, other, ..) = drag_beside_neighbour(Some("F5"), egui::Modifiers::ALT, None, off);
+        assert!(landed.dist(other) < 1e-6, "Alt isn't the key now: {landed:?}");
+    }
+
+    #[test]
+    fn alt_and_shift_keep_a_freed_point_at_45_degrees() {
+        // (Well off the 45° line through the neighbour, where the pointer is.)
+        let (landed, other, pointer, from) =
+            drag_beside_neighbour(None, egui::Modifiers::ALT | egui::Modifiers::SHIFT, None, Vec2::new(6.0, 14.0));
+        assert!(landed.dist(other) > 1.0, "not on the neighbour");
+        let d = landed - from;
+        let steps = (d.y.atan2(d.x).to_degrees() / 45.0).round() * 45.0;
+        assert!((d.y.atan2(d.x).to_degrees() - steps).abs() < 0.01, "{d:?}");
+        assert!(landed.dist(pointer) > 0.5, "kept to the angle, not the pointer");
+    }
+
     fn square() -> Harness<'static, Studio> {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="sq" x="20" y="20" width="60" height="60" fill="#c00"/></svg>"##;
         let doc = Document::from_svg(svg, "sq", None).unwrap();

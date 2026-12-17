@@ -10303,6 +10303,14 @@ msgid "Menu Commands"
 msgstr "メニューコマンド"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "スナップを無視（ドラッグ中に押し続ける）"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} はスナップの無視には使えません。"
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "コマンド名またはキー"
 

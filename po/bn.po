@@ -10425,6 +10425,14 @@ msgid "Menu Commands"
 msgstr "মেনু কমান্ড"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "স্ন্যাপিং উপেক্ষা (টানার সময় চেপে ধরুন)"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "স্ন্যাপিং উপেক্ষা করতে {key} চেপে ধরা যায় না।"
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "কমান্ডের নাম বা তার কী"
 

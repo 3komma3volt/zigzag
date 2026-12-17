@@ -1752,6 +1752,7 @@ impl Studio {
                     self.ws.shapes.kind = kind;
                     self.set_tool(Tool::Shape);
                 }
+                crate::shortcuts::Target::IgnoreSnapping => {}
             }
         }
     }

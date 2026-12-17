@@ -10303,6 +10303,14 @@ msgid "Menu Commands"
 msgstr "Lệnh menu"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Bỏ qua bắt dính (giữ khi kéo)"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "Không thể giữ {key} để bỏ qua bắt dính."
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "Tên lệnh, hoặc phím của lệnh"
 

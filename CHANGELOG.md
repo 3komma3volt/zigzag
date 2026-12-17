@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Hold **Option** (**Alt** on Windows or Linux) while dragging a point to
+  place it without snapping to the grid, guides or other points. Set any
+  key to hold, or none, at **Ignore Snapping** under Tools in
+  **Edit › Keyboard Shortcuts**.
+
 ## 0.1.25 — 2026-12-16
 
 - **Font Explorer** compares stitched lettering side by side. It hides

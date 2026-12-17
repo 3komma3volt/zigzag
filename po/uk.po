@@ -10980,6 +10980,14 @@ msgid "Menu Commands"
 msgstr "Команди меню"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Ігнорувати прилипання (утримуйте під час перетягування)"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} не можна утримувати, щоб ігнорувати прилипання."
+
+#: src/studio/shortcuts.rs
 msgid "A command's name, or its keys"
 msgstr "Назва команди або її клавіатурне скорочення"
 
