@@ -10,7 +10,7 @@
   **Peak**, **Wave**), and follow a bent line as a fill's rows do.
   **End** picks where the yarn ends: **Opposite** its start, or **At
   start** (`seq=spiral|zigzag`, `from=edge|center|auto|tl|tr|bl|br`,
-  `back`).
+  `ends=opposite|start`).
 - A shape that parts, like a letter M, is couched as one line of yarn:
   zigzag fills it part by part in the order that lays the least yarn
   between parts, and a spiral's rings follow each stroke, squeezed a

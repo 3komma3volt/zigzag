@@ -26,7 +26,7 @@
 //!   spiral     contour fill as one spiral from the center (Ink/Stitch's circular fill)
 //!   seq=S      couching fill: spiral (round and round) or zigzag (back and forth rows)
 //!   from=F     couching fill starts: edge or center (spiral), auto, tl, tr, bl or br (zigzag)
-//!   back       couching fill ends where it started (back=0: not)
+//!   ends=E     couching fill ends at the start or opposite it (start, opposite)
 //!   style=S    satin top stitches: satin, s (S-stitch) or zigzag
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
 //!   sett=LIST  tartan stripes: COLOR:MM+COLOR:MM… (mirrored to a symmetric sett)
@@ -1280,10 +1280,6 @@ impl Params {
                 self.spiral = Some(true);
                 return;
             }
-            "back" => {
-                self.back = Some(true);
-                return;
-            }
             "stop" => {
                 self.stop = Some(true);
                 return;
@@ -1361,7 +1357,14 @@ impl Params {
             "nibturn" => self.satin_brush_turn = num.filter(|v| v.is_finite()).map(|v| v % 180.0),
             "seq" => self.sequence = crate::stitch::couching::Sequence::parse(v),
             "from" => self.from = crate::stitch::couching::Start::parse(v),
-            "back" => self.back = flag,
+            // (Not a word of its own: "back" is a name's word as often.)
+            "ends" => {
+                self.back = match v {
+                    "start" => Some(true),
+                    "opposite" => Some(false),
+                    _ => None,
+                }
+            }
             "style" => self.style = crate::stitch::satin::SatinStyle::parse(v),
             "colors" => {
                 let cs: Option<Vec<[u8; 3]>> = v.split('+').map(parse_hex).collect();
@@ -1457,8 +1460,8 @@ impl Params {
             t.push(format!("from={}", f.name()));
         }
         match self.back {
-            Some(true) => t.push("back".into()),
-            Some(false) => t.push("back=0".into()),
+            Some(true) => t.push("ends=start".into()),
+            Some(false) => t.push("ends=opposite".into()),
             None => {}
         }
         if let Some(on) = self.trim_before {
@@ -1763,7 +1766,6 @@ pub fn is_param_token(tok: &str) -> bool {
                 | "trim"
                 | "trimbefore"
                 | "spiral"
-                | "back"
                 | "stop"
                 | "even"
                 | "overlap"

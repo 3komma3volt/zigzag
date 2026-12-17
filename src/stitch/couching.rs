@@ -296,7 +296,12 @@ pub fn fill_lines(rings: &[Polyline], rule: FillRule, gap: f64) -> (Vec<Polyline
 /// shape (or only an end of a wider part that the rows came short of).
 pub fn narrow_parts(rings: &[Polyline], rule: FillRule, gap: f64) -> Vec<(Vec<Polyline>, bool)> {
     let gap = gap.max(1.0);
-    let outer = clean(boolean::offset(rings, rule, -gap * 0.5), gap);
+    // (The outermost rows: none where a part is too thin for a row a
+    // gap long, as the rows are laid.)
+    let outer: Vec<Polyline> = clean(boolean::offset(rings, rule, -gap * 0.5), gap)
+        .into_iter()
+        .filter(|r| boolean::ring_area(r).abs() > gap * gap)
+        .collect();
     // What the outermost rows, as wide as they are, don't come to.
     let rowed = (!outer.is_empty()).then(|| boolean::offset(&outer, FillRule::EvenOdd, gap * 0.5 + 1.0));
     boolean::parts(rings, rule)
