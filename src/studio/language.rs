@@ -320,6 +320,8 @@ mod tests {
     /// Rust source with its `#[cfg(test)] mod … { … }` blocks taken out,
     /// wherever in the file they are (some files go on after theirs).
     fn without_tests(src: &str) -> String {
+        let normalized = src.replace("\r\n", "\n");
+        let src = normalized.as_str();
         let mut out = String::with_capacity(src.len());
         let mut rest = src;
         while let Some(i) = rest.find("#[cfg(test)]\nmod ") {

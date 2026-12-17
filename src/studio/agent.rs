@@ -1953,8 +1953,15 @@ impl AgentState {
     /// As if a prompt were running (a process that waits; `stop` ends it):
     /// for tests, and capture mode's pictures of the panel at work.
     pub fn start_fake_run(&mut self) {
-        // (Where there's no `sleep` to run, Windows say, nothing starts.)
-        let Ok(child) = Command::new("sleep").arg("30").spawn() else {
+        #[cfg(windows)]
+        let child = Command::new("ping")
+            .args(["-n", "31", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn();
+        #[cfg(not(windows))]
+        let child = Command::new("sleep").arg("30").spawn();
+        let Ok(child) = child else {
             return;
         };
         let (_tx, rx) = mpsc::channel();
