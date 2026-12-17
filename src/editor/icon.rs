@@ -86,6 +86,7 @@ pub enum Icon {
     SwatchList,
     /// A magnifying glass.
     Search,
+    FontExplorer,
     Page,
     /// A spool of thread (the Threads panel).
     Spool,
@@ -186,7 +187,8 @@ pub enum Icon {
     Paperclip,
     /// An eye struck through: hide.
     EyeOff,
-    /// A frame split down the middle: side by side.
+    /// One preview pane, or a frame split down the middle.
+    SinglePane,
     Compare,
     /// A bin: delete.
     Trash,
@@ -263,6 +265,7 @@ impl Icon {
             "Swatches" => Icon::Swatches,
             "SwatchList" => Icon::SwatchList,
             "Search" => Icon::Search,
+            "FontExplorer" => Icon::FontExplorer,
             "Page" => Icon::Page,
             "Spool" => Icon::Spool,
             "Document" => Icon::Document,
@@ -321,6 +324,7 @@ impl Icon {
             "Comment" => Icon::Comment,
             "Paperclip" => Icon::Paperclip,
             "EyeOff" => Icon::EyeOff,
+            "SinglePane" => Icon::SinglePane,
             "Compare" => Icon::Compare,
             "Trash" => Icon::Trash,
             "BeforeHalf" => Icon::BeforeHalf,
@@ -1658,6 +1662,14 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
             p.circle_stroke(at(0.42, 0.42), side * 0.3, s);
             line(&[(0.64, 0.64), (0.92, 0.92)]);
         }
+        Icon::FontExplorer => {
+            line(&[(0.06, 0.26), (0.06, 0.14), (0.55, 0.14), (0.55, 0.26)]);
+            line(&[(0.30, 0.14), (0.30, 0.86)]);
+            line(&[(0.17, 0.86), (0.43, 0.86)]);
+            for y in [0.42, 0.64, 0.86] {
+                line(&[(0.56, y), (0.94, y)]);
+            }
+        }
         Icon::SwatchList => {
             for y in [0.12, 0.42, 0.72] {
                 p.rect_filled(
@@ -1862,14 +1874,16 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
             p.icon(r, Icon::Eye, c, ppp);
             line(&[(0.14, 0.12), (0.86, 0.88)]);
         }
-        Icon::Compare => {
+        Icon::SinglePane | Icon::Compare => {
             p.rect_stroke(
                 Rect::from_min_max(at(0.08, 0.16), at(0.92, 0.84)),
                 side * 0.14,
                 s,
                 epaint::StrokeKind::Middle,
             );
-            line(&[(0.5, 0.06), (0.5, 0.94)]);
+            if icon == Icon::Compare {
+                line(&[(0.5, 0.06), (0.5, 0.94)]);
+            }
         }
         Icon::Rocket => {
             // Nose up and to the right: a rounded body, a fin either side

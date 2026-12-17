@@ -26,6 +26,20 @@ pub struct Rails {
 }
 
 impl Rails {
+    /// Position along each edge of an open column at a point on one
+    /// rail, as fractions of their lengths. The Scissors cut along the
+    /// same row that the stitch planner finds between the rungs.
+    pub(crate) fn row_fractions(&self, fraction: f64, on_b: bool) -> Option<(f64, f64)> {
+        let along = Along::new(self)?;
+        let (la, lb) = (along.a.len(), along.b.len());
+        if self.closed || la <= 0. || lb <= 0. {
+            return None;
+        }
+        let (a, b) = along.center_of(fraction * la, fraction * lb);
+        let (sa, sb) = along.arcs(if on_b { b } else { a });
+        Some((sa / la, sb / lb))
+    }
+
     /// What the column covers, as rings: a closed one's two rails; an
     /// open one's rails joined at their ends, one ring.
     pub fn outline(&self) -> Vec<Polyline> {
@@ -2031,7 +2045,7 @@ fn hits(rail: &[P], rung: &[P]) -> Vec<(f64, P)> {
 /// The stitches a rung marks, as arc lengths on rails `a` and `b`: where it
 /// crosses one and, nearest that, the other. (A rung right across a ring
 /// crosses each rail twice and marks two stitches, one each side.)
-fn rung_syncs(a: &[P], b: &[P], rung: &[P]) -> Vec<(f64, f64)> {
+pub(crate) fn rung_syncs(a: &[P], b: &[P], rung: &[P]) -> Vec<(f64, f64)> {
     let (mut on_a, mut on_b) = (hits(a, rung), hits(b, rung));
     let mut out = Vec::new();
     while !on_a.is_empty() && !on_b.is_empty() {

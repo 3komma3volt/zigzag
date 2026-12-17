@@ -668,12 +668,7 @@ pub fn share_to(
             )?;
         }
         if let Some(plan) = &u.plan {
-            api.call(
-                "PUT",
-                &format!("/v1/assets/{id}/plan"),
-                Some(("application/octet-stream", plan)),
-                &[("X-Design-Etag", &etag)],
-            )?;
+            api.put_plan(&id, &etag, plan)?;
         }
     }
     // A link is a signed link to the page, so the file itself is private.

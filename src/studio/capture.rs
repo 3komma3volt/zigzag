@@ -9,7 +9,9 @@
 //!
 //! For pictures taken by a script, `ZIGZAG_CAPTURE_STILL=<seconds>` saves one
 //! screenshot that long after launch and then quits, and
-//! `ZIGZAG_CAPTURE_SHOW=settings` (or `settings-connect`, `send-machine`, `send-connect`, `settings-general`, `settings-agent`, `cloud`, `wlan`, `wlan-sent`, `wlan-none`, `wlan-permission`, `wlan-several`, `wlan-connecting`, `usb`, `usb-sent`, `usb-none` in a development build,
+//! `ZIGZAG_CAPTURE_MENU=Type` opens an in-window menu (also on macOS).
+//! `ZIGZAG_CAPTURE_SHOW=font-compare` or `font-zoom` shows lettering side by side or enlarged.
+//! `ZIGZAG_CAPTURE_SHOW=settings` (or `lettering`, `font-explorer`, `settings-connect`, `send-machine`, `send-connect`, `settings-general`, `settings-agent`, `cloud`, `wlan`, `wlan-sent`, `wlan-none`, `wlan-permission`, `wlan-several`, `wlan-connecting`, `usb`, `usb-sent`, `usb-none` in a development build,
 //! with `ZIGZAG_CAPTURE_MACHINE` for the machine,
 //! `issues`…) opens that window first. `ZIGZAG_CAPTURE_LESSON=<file.mp4>`
 //! saves the first lesson an agent gives (the `teach` tool), once it has
@@ -51,6 +53,7 @@ struct Recording {
 }
 
 pub struct Capture {
+    pub menu: Option<String>,
     dir: PathBuf,
     jobs: SyncSender<Job>,
     pending: Arc<AtomicUsize>,
@@ -110,6 +113,7 @@ impl Capture {
                 .unwrap_or(0)
         };
         Some(Capture {
+            menu: std::env::var("ZIGZAG_CAPTURE_MENU").ok(),
             stills: count("still-"),
             takes: count("take-"),
             dir,

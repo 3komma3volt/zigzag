@@ -172,7 +172,7 @@ impl Outline {
                 }
             }
             (pts.len() > 1).then(|| match *closed && pts.len() > 2 {
-                true => egui::Shape::closed_line(pts, stroke),
+                true => zigzag::editor::overlay::loop_line(pts, stroke),
                 false => egui::Shape::line(pts, stroke),
             })
         });
@@ -573,6 +573,41 @@ mod tests {
         triangulate(&[], &mut t);
         triangulate(&[at(&[(0.0, 0.0), (9.0, 0.0), (4.0, 0.0)])], &mut t);
         assert!(t.is_empty());
+    }
+
+    /// A hair-thin tip, or a line that turns back on itself, is drawn
+    /// where it is: nothing reaches past the object's own edge.
+    #[test]
+    fn a_sharp_corner_draws_no_spike() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(Default::default(), |_| {}).textures_delta.clear();
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0));
+        let view = View { scale: 4.0, ..View::default() };
+        let at = |pts: &[(f64, f64)]| -> Polyline { pts.iter().map(|&(x, y)| P::new(x, y)).collect() };
+        for ring in [
+            // A sliver; a tongue out of a square; the same, with no width;
+            // and a tip that ends on a side a fraction of a unit long.
+            at(&[(0.0, 0.0), (300.0, 0.5), (0.0, 1.0)]),
+            at(&[(0.0, 0.0), (90.0, 0.0), (90.0, 45.0), (200.0, 45.3), (90.0, 45.4), (90.0, 90.0), (0.0, 90.0)]),
+            at(&[(0.0, 0.0), (90.0, 0.0), (90.0, 45.0), (200.0, 45.0), (90.0, 45.0), (90.0, 90.0), (0.0, 90.0)]),
+            at(&[(0.0, 0.0), (90.0, 0.0), (90.0, 45.0), (200.0, 45.0), (200.0, 45.2), (90.0, 45.4), (0.0, 90.0)]),
+        ] {
+            for k in 0..ring.len() {
+                let mut ring = ring.clone();
+                ring.rotate_left(k);
+                for triangles in [Vec::new(), vec![ring[0]; 3]] {
+                    let mut bounds = Bounds::empty();
+                    ring.iter().for_each(|&p| bounds.add(p));
+                    let o = Outline { triangles, lines: vec![(ring.clone(), true)], bounds };
+                    let mesh = o.mesh(&ctx, rect, &view, Color32::RED);
+                    let room = Rect::from_two_pos(view.to_screen(rect, bounds.min), view.to_screen(rect, bounds.max))
+                        .expand(THREAD_MM * view.scale * 2.0 + 4.0);
+                    for v in &mesh.vertices {
+                        assert!(room.contains(v.pos), "{:?} out of {room:?}", v.pos);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

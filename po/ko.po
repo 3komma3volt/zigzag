@@ -111,9 +111,17 @@ msgstr "모든 형식 내보내기…"
 msgid "Export Names…"
 msgstr "이름 내보내기…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "프린트"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "작업 지시서 프린트…"
+msgid "Worksheet…"
+msgstr "작업 지시서…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "템플릿…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -532,6 +540,10 @@ msgid "Add Text…"
 msgstr "텍스트 추가…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "글꼴 탐색기…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "패스 상의 문자"
 
@@ -583,15 +595,15 @@ msgstr "텍스트로 변환"
 msgid "View"
 msgstr "보기"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "확대"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "축소"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "화면에 맞추기"
 
@@ -607,7 +619,7 @@ msgstr "도형"
 msgid "Stitch Lines"
 msgstr "스티치 선"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "눈금자"
 
@@ -1359,7 +1371,7 @@ msgstr "달"
 msgid "Ribbons"
 msgstr "리본 끈"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "윤곽"
 
@@ -1379,7 +1391,7 @@ msgstr "수동"
 msgid "Off"
 msgstr "끔"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "사각형"
 
@@ -2301,8 +2313,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "교차 제외: 홀수 개가 겹치는 부분"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "나누기: 서로 자르는 모든 조각을 각각의 모양으로(선택한 선도 자르는 데 쓰이며 그대로 남음)"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "겹치는 모양을 나누거나 잘린 경로의 각 부분을 분리합니다"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2956,7 +2968,7 @@ msgstr "폭"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "새틴 열의 폭. {limit} 미만으로 유지하십시오."
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "1회"
 
@@ -2977,8 +2989,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "손떨림을 얼마나 없앨지"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "채운 모양을 완전히 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "모양, 열린 선 또는 새틴 컬럼을 가로질러 자를 선 그리기 · Alt로 직선 자르기(Shift: 45° 단위)"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3032,8 +3044,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "패스의 윤곽선을 클릭하면 그곳에서 자릅니다."
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "선을 클릭해 둘로 자르거나, 도형의 윤곽선을 클릭해 그곳을 엽니다"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "선이나 새틴 컬럼 가장자리를 클릭해 둘로 나누거나 모양의 윤곽선을 클릭해 그 지점에서 열기"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3772,7 +3784,7 @@ msgstr "계정"
 msgid "Screen name"
 msgstr "표시 이름"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "취소"
 
@@ -4606,6 +4618,10 @@ msgstr "벡터 아트워크를 배치했습니다. 참조 이미지를 유지하
 msgid "Couldn't place {file}: {error}"
 msgstr "{file}을(를) 가져올 수 없습니다: {error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} 파일이 손상되었거나 중간에 잘렸을 수 있습니다. 일부 땀이 빠졌을 수 있습니다."
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} 다운로드 중…"
@@ -4975,6 +4991,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "스티치를 GPU로 그릴 때만 사용할 수 있습니다(설정 › 일반)."
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "실 굵기"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "미리보기에만 적용됩니다. 스티치 간격과 기계용 파일은 변경되지 않습니다."
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "재설정"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "원단 색상"
 
@@ -5288,10 +5316,6 @@ msgstr "다른 무작위 배치"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "모퉁이를 드래그하세요."
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "재설정"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6190,7 +6214,7 @@ msgstr "지그재그 사이의 거리(설정하지 않으면 폭에 따라 자�
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "한쪽당 추가 폭. 새틴은 그린 것보다 좁게 당겨집니다"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "스타일"
 
@@ -6218,7 +6242,7 @@ msgstr "갈래"
 msgid "Prong length"
 msgstr "갈래 길이"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "모양"
 
@@ -6830,6 +6854,130 @@ msgstr "떼어내기: 그룹을 별도의 도구 막대로"
 msgid "Close {group}"
 msgstr "{group} 닫기"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "안녕하세요"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "레터링을 업데이트할 수 없습니다: {error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "미리 볼 텍스트"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "단어 입력"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "서체 검색"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "글꼴 이름"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "분류"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "모든 글꼴"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "세리프"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "산세리프"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "필기체"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "장식체"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "고정폭"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "자수용"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "호환되지 않는 글꼴 표시"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "글꼴 탐색기"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "나란히"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "글꼴 사용"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "미리보기 높이"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "이 컴퓨터에 {font} 서체가 없어 대체 서체로 표시합니다."
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "누락된 글자"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "드래그하여 화면 이동"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "땀"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "글자만"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "글자 높이"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "글꼴 분류 읽는 중…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "일치하는 글꼴이 없습니다"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "보통"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "볼드"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "이탤릭"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "굵은 기울임꼴"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "서체를 보관할 폴더가 없습니다"
@@ -6849,10 +6997,6 @@ msgstr "서체 다운로드 중: {font}…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font}에 {list} 없음: 빈칸 또는 서체의 빈 상자로 남습니다."
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "이 컴퓨터에 {font} 서체가 없어 대체 서체로 표시합니다."
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7223,10 +7367,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "커서 위치 또는 선택한 글자 사이의 간격(커서 위치에서 {keys})"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "서체 검색"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BX 서체: 글자는 디지타이징된 그대로 수놓아집니다"
 
@@ -7245,10 +7385,6 @@ msgstr "선택하면 zigzag.diy에서 다운로드"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "글자는 높이 {size}로 디지타이징되었습니다. 이만큼 달라지면 땀이 늘어나거나 촘촘해집니다."
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "레터링을 업데이트할 수 없습니다: {error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7270,21 +7406,9 @@ msgstr "서체 추가"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "서체 파일 추가: BX, TTF 또는 OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "볼드"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "이탤릭"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "높이"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "글자 높이"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8752,10 +8876,6 @@ msgstr "이전"
 #: src/studio/review.rs
 msgid "After"
 msgstr "이후"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "나란히"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10661,7 +10781,7 @@ msgstr "견본을 만들 수 없습니다: {error}"
 msgid "select the object to test first"
 msgstr "먼저 테스트할 오브젝트를 선택하십시오"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "제목 없음"
 
@@ -11200,6 +11320,82 @@ msgstr "{percent}% 완료"
 msgid "You"
 msgstr "나"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "contour"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "rectangle"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "Print at actual size (100%). Check the scale on the rulers."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "인쇄할 내용이 없습니다: 디자인에 땀이 없습니다."
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "여백은 0에서 {max} mm 사이여야 합니다."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "{paper}에 맞지 않습니다: {other}을(를) 선택하세요."
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "눈금자와 함께 {paper}에 맞추려면 여백을 {margin} mm 이하로 줄이세요."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "필수 눈금자를 포함하면 {paper}에 맞지 않습니다."
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "템플릿 프린트"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "여백"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "용지"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "컬러"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "흑백"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "실제 크기(100%)로 인쇄한 뒤 십자를 자수틀의 중심 표시에 맞추세요."
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "PDF 저장…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "템플릿을 저장했습니다: {file}"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "템플릿을 저장할 수 없습니다: {error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11568,10 +11764,6 @@ msgstr[0] "모양 {n}개"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "실 교체 {n}회"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "드래그하여 화면 이동"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

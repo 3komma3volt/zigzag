@@ -309,6 +309,9 @@ pub fn design_of(f: &StitchFile) -> Design {
     Design {
         name: f.name.clone(),
         blocks,
+        vp3_threads: f.blocks.iter().enumerate()
+            .filter_map(|(i, b)| Some((i, b.vp3.clone()?)))
+            .collect(),
         ..Default::default()
     }
 }
@@ -351,17 +354,26 @@ fn stats_in(d: &Design, b: Bounds) -> Stats {
 /// become one (the thread change between them is a cut). How many joined.
 fn join_same_threads(d: &mut Design) -> usize {
     let mut out: Vec<Block> = Vec::with_capacity(d.blocks.len());
+    let mut threads = std::mem::take(&mut d.vp3_threads);
     let mut joined = 0;
-    for mut b in d.blocks.drain(..) {
+    for (i, mut b) in d.blocks.drain(..).enumerate() {
+        let thread = threads.remove(&i);
+        let next = out.len();
         match out.last_mut() {
-            Some(prev) if prev.color == b.color => {
+            Some(prev) if prev.color == b.color
+                && d.vp3_threads.get(&(next - 1)) == thread.as_ref() => {
                 if let Some(first) = b.runs.first_mut() {
                     first.trim_before = true;
                 }
                 prev.runs.append(&mut b.runs);
                 joined += 1;
             }
-            _ => out.push(b),
+            _ => {
+                if let Some(t) = thread {
+                    d.vp3_threads.insert(next, t);
+                }
+                out.push(b);
+            }
         }
     }
     d.blocks = out;

@@ -113,7 +113,7 @@ impl Studio {
                 // The Mac's menus are the system's, over the window, where
                 // the teacher's pointer can't go: while a lesson uses a
                 // menu, they're here too for it to open (see `teach`).
-                if self.teach.menus() {
+                if self.teach.menus() || self.capture.as_ref().is_some_and(|c| c.menu.is_some()) {
                     self.menu_bar(ui);
                     ui.add_space(4.0);
                 }
@@ -150,6 +150,7 @@ impl Studio {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
                         ui.set_min_width(200.0);
+                        ui.checkbox(&mut self.ws.view_tools.rulers, tr("Rulers"));
                         ui.checkbox(&mut self.ws.view_tools.grid, tr("Grid"));
                         ui.checkbox(&mut self.ws.view_tools.points, tr("Needle points"));
                         if ui
@@ -169,6 +170,23 @@ impl Studio {
                             self.prefs.realistic_thread = on;
                             self.prefs.save();
                         }
+                        ui.horizontal(|ui| {
+                            use crate::tools::{PREVIEW_THREAD_DEFAULT_MM, PREVIEW_THREAD_MIN_MM, PREVIEW_THREAD_MAX_MM};
+                            ui.label(tr("Thread width"));
+                            let w = &mut self.prefs.preview_thread_mm;
+                            let value = ui.add(egui::DragValue::new(w)
+                                .range(PREVIEW_THREAD_MIN_MM..=PREVIEW_THREAD_MAX_MM)
+                                .speed(0.01).fixed_decimals(2).suffix(" mm"))
+                                .on_hover_text(tr("Preview only. Stitch spacing and machine files stay the same."));
+                            let reset = ui.add_enabled(*w != PREVIEW_THREAD_DEFAULT_MM,
+                                egui::Button::new(tr("Reset"))).clicked();
+                            if reset {
+                                *w = PREVIEW_THREAD_DEFAULT_MM;
+                            }
+                            if reset || value.drag_stopped() || (value.changed() && !value.dragged()) {
+                                self.prefs.save();
+                            }
+                        });
                         ui.horizontal(|ui| {
                             ui.color_edit_button_srgb(&mut self.ed.doc.settings.cloth);
                             ui.label(tr("Fabric color"));

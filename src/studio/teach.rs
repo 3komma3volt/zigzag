@@ -435,6 +435,7 @@ pub(crate) fn of_files(a: Action) -> bool {
             | SaveAs
             | Export(_)
             | PrintWorksheet
+            | PrintTemplate
             | ExportNames
             | Share
             | OpenFromCloud

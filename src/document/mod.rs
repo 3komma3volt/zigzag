@@ -408,6 +408,10 @@ pub struct Placement {
     pub height_mm: Option<f64>,
 }
 
+/// What agents and the command line are told of a file opened with
+/// [`Document::incomplete`] (the window says it in the person's language).
+pub const INCOMPLETE_FILE: &str = "The file may be damaged or cut short: some stitches could be missing.";
+
 #[derive(Clone, Debug)]
 pub struct Document {
     /// SVG source with a stable id on every drawable element.
@@ -424,6 +428,10 @@ pub struct Document {
     /// so the hoop is chosen to fit it as it opens (the app's machine's,
     /// which this file doesn't know). Cleared once chosen.
     pub hoop_to_fit: bool,
+    /// The machine file last opened or placed here is damaged or cut short
+    /// ([`crate::formats::read::StitchFile::incomplete`]), so stitches may
+    /// be missing: whoever opened it says so.
+    pub incomplete: bool,
     /// Parts removed from elements that still have another part.
     removed_parts: HashSet<(String, Part)>,
     next_uid: usize,
@@ -518,12 +526,14 @@ impl Document {
             let bytes =
                 std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
             let file = crate::formats::read::read_stitch_file_at(&bytes, path)?;
+            file.check_vp3_import(&ext)?;
             let svg = crate::formats::read::import_svg(&file, &ext, None);
             let mut d = Document::from_svg(&svg, &name, None)?;
             // A file brought in is sewn as it came: its stitches aren't
             // merged to the usual shortest, only to what a file holds.
             d.settings.min_stitch_mm = *MIN_STITCH_MM.start();
             d.hoop_to_fit = true;
+            d.incomplete = file.incomplete;
             return Ok(d);
         }
         if crate::trace::is_image(&ext) {
@@ -586,6 +596,7 @@ impl Document {
             rev: next_rev(),
             plan_rev: next_rev(),
             hoop_to_fit: false,
+            incomplete: false,
         };
         d.import(&HashMap::new())?;
         let mut b = svg::shapes_bounds(&d.shapes);
@@ -679,11 +690,14 @@ impl Document {
             let originals: HashMap<String, crate::formats::read::OriginalThread> = doc
                 .descendants()
                 .filter_map(|n| {
-                    let v = n.attribute(crate::formats::read::THREAD_ATTR)?;
-                    Some((
-                        n.attribute("id")?.to_string(),
-                        crate::formats::read::OriginalThread::parse(v)?,
-                    ))
+                    use crate::formats::read::{OriginalThread, THREAD_ATTR, VP3_ATTR, Vp3Thread};
+                    let mut t = OriginalThread::parse(n.attribute(THREAD_ATTR)?)?;
+                    t.vp3 = n.attribute(VP3_ATTR).and_then(Vp3Thread::parse)
+                        .filter(|v| Some(v.color()) == t.color);
+                    if let Some(v) = &mut t.vp3 {
+                        v.label.clone_from(&t.thread);
+                    }
+                    Some((n.attribute("id")?.to_string(), t))
                 })
                 .collect();
             let group_names: HashMap<String, String> = doc
@@ -1076,25 +1090,27 @@ impl Document {
         else {
             bail!("the added SVG has nothing visible in it");
         };
-        // Normalize: usvg resolves CSS, <use>, units and transforms into plain elements.
-        let normalized = frag.to_string(&usvg::WriteOptions {
-            preserve_text: true,
-            ..Default::default()
-        });
+        let normalized = svg::normalized_for_placement(&frag)?;
         // usvg drops private attributes. Carry the original threads by
         // path id before prepare_ids disambiguates a second placement.
-        use crate::formats::read::THREAD_ATTR;
+        use crate::formats::read::{THREAD_ATTR, VP3_ATTR};
         let normalized = if fragment.contains(THREAD_ATTR) {
             let source = svg::parse_xml(fragment)?;
             let threads: HashMap<_, _> = source.descendants()
-                .filter_map(|n| Some((n.attribute("id")?, n.attribute(THREAD_ATTR)?)))
+                .filter_map(|n| {
+                    Some((n.attribute("id")?, (n.attribute(THREAD_ATTR)?, n.attribute(VP3_ATTR))))
+                })
                 .collect();
             let doc = svg::parse_xml(&normalized)?;
             let edits = doc.descendants().filter_map(|n| {
                 let id = n.attribute_node("id")?;
-                let thread = xml_escape(threads.get(id.value())?);
+                let (thread, vp3) = threads.get(id.value())?;
+                let mut attrs = format!(r#" {THREAD_ATTR}="{}""#, xml_escape(thread));
+                if let Some(data) = vp3 {
+                    attrs.push_str(&format!(r#" {VP3_ATTR}="{}""#, xml_escape(data)));
+                }
                 let at = id.range().end;
-                Some((at..at, format!(r#" {THREAD_ATTR}="{thread}""#)))
+                Some((at..at, attrs))
             }).collect();
             apply_edits(&normalized, edits)
         } else {
@@ -1207,6 +1223,7 @@ impl Document {
     /// machine file as [`Document::place_stitch_file`] places it. Returns
     /// the indices of the new shapes.
     pub fn place_file(&mut self, path: &Path, place: Placement) -> Result<Vec<usize>> {
+        self.incomplete = false;
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
@@ -1269,6 +1286,8 @@ impl Document {
                 ext.to_ascii_uppercase()
             );
         }
+        file.check_vp3_import(ext)?;
+        self.incomplete = file.incomplete;
         let svg = crate::formats::read::import_svg(file, ext, Some(&placed_group_id(name)));
         let added = self.add_svg(&svg, place)?;
         // The id keeps only words that aren't stitch settings: the group's
@@ -1675,6 +1694,7 @@ impl Document {
 
     /// Plan options for this document's settings.
     pub fn plan_options(&self) -> crate::design::PlanOptions {
+        let (vp3_threads, vp3_by_color) = self.vp3_threads();
         crate::design::PlanOptions {
             fabric: self.settings.fabric(),
             remove_overlaps: self.settings.remove_overlaps,
@@ -1698,8 +1718,32 @@ impl Document {
             // allowed isn't dropped for a rounding error in its length.)
             min_stitch: self.settings.min_stitch_mm * 10.0 - 1e-6,
             letters: self.letter_marks(),
+            vp3_threads,
+            vp3_by_color,
             ..Default::default()
         }
+    }
+
+    /// The VP3 threads of the objects there are: each object's own, by
+    /// element id, and each color's (see
+    /// [`crate::design::PlanOptions::vp3_by_color`]).
+    fn vp3_threads(&self) -> (HashMap<String, crate::formats::read::Vp3Thread>, HashMap<[u8; 3], crate::formats::read::Vp3Thread>) {
+        let mut own = HashMap::new();
+        let mut by_color = HashMap::new();
+        if self.originals.is_empty() {
+            return (own, by_color);
+        }
+        for s in &self.shapes {
+            let Some(t) = self.originals.get(&s.id).and_then(|t| t.vp3.as_ref()) else {
+                continue;
+            };
+            let sewn = !s.params.hidden() && s.params.kind != Some(Kind::Skip);
+            if sewn && t.color() == s.color {
+                by_color.entry(s.color).or_insert_with(|| t.clone());
+            }
+            own.entry(s.id.clone()).or_insert_with(|| t.clone());
+        }
+        (own, by_color)
     }
 
     /// Multiline texts and texts with explicit letter links, with
@@ -2045,7 +2089,7 @@ fn root_settings(xml: &str) -> Settings {
         .unwrap_or_default()
 }
 
-fn xml_escape(s: &str) -> String {
+pub(crate) fn xml_escape(s: &str) -> String {
     // (Once through, and not at all for most: an embedded picture is tens
     // of megabytes with nothing in it to escape.)
     let Some(first) = s.find(['&', '"', '<', '>']) else {
@@ -2629,6 +2673,39 @@ mod tests {
         );
         let again = Document::from_svg(&d.to_svg().unwrap(), "t", None).unwrap();
         assert_eq!(again.shapes.len(), before);
+    }
+
+    #[test]
+    fn placing_artwork_keeps_black_strokes_that_match_the_text_hairline() {
+        // At this scale 0.0123 user units is a 1.23 mm stroke.
+        let check = |letters: &str, objects: usize, strokes: usize| {
+            let art = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="40mm" viewBox="0 0 .6 .4">
+                    <path id="edge_run" d="M.1 .26H.5" fill="none" stroke="#000000" stroke-width="0.0123"/>
+                    {letters}
+                </svg>"##
+            );
+            let mut d = Document::empty();
+            let added = d.add_svg(&art, Placement::default()).unwrap();
+            assert_eq!(added.len(), objects);
+            let saved = d.to_svg().unwrap();
+            assert_eq!(saved.matches(r#"stroke-width="0.0123""#).count(), strokes, "{saved}");
+            assert!(!saved.contains("stroke-opacity"), "{saved}");
+            let reopened = Document::from_svg(&saved, "placed", None).unwrap();
+            assert_eq!(reopened.shapes.len(), objects);
+            assert!(reopened.plan().bounds().width() >= 399.0);
+        };
+        check("", 1, 1);
+        if std::env::var_os("ZIGZAG_FONT_DIR").is_none() {
+            // One letter needs the temporary stroke. The other has its own.
+            check(
+                r##"<text id="letter" x=".08" y=".2" font-family="Hershey Sans" font-size=".1">I</text>
+                    <text id="other" x=".3" y=".2" font-family="Hershey Sans" font-size=".1"
+                          stroke="#000000" stroke-width="0.0123">I</text>"##,
+                3,
+                2,
+            );
+        }
     }
 
     #[test]

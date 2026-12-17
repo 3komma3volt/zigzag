@@ -43,7 +43,7 @@ pub enum Tool {
     /// Shape Builder (Shift+M): drag across the parts of overlapping
     /// shapes to make one shape of them; Alt takes a part away.
     ShapeBuilder,
-    /// Knife (K): draw a cut across filled shapes.
+    /// Knife (K): draw a cut across shapes, open lines or satin columns.
     Knife,
     /// Scissors: click a path to cut it there.
     Scissors,

@@ -664,7 +664,10 @@ mod tests {
 </svg>"##;
 
     fn flower() -> Harness<'static, Studio> {
-        let path = std::env::temp_dir().join(format!("zigzag-recolor-{}.svg", std::process::id()));
+        // (A file each: these tests run side by side.)
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("zigzag-recolor-{}-{n}.svg", std::process::id()));
         std::fs::write(&path, FLOWER).unwrap();
         let mut h = Harness::builder()
             .with_size(Vec2::new(1400.0, 1100.0))

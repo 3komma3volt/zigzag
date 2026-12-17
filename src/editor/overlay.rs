@@ -10,6 +10,27 @@
 use epaint::emath::{Align2, Pos2, Rect, Vec2};
 use epaint::{Color32, CornerRadius, Shape, Stroke, StrokeKind};
 
+/// A line round a loop. egui draws a closed line's corners as miters of
+/// any length: where a traced outline turns back on itself in a hair-thin
+/// tip, a spike across the canvas. An open line's sharp corners it cuts
+/// off, so a loop with one is drawn as an open line that ends where it
+/// began, halfway along its longest side.
+pub fn loop_line(mut pts: Vec<Pos2>, stroke: Stroke) -> Shape {
+    let n = pts.len();
+    let side = |k: usize| pts[(k + 1) % n] - pts[k];
+    if (0..n).all(|k| side(k).dot(side((k + 1) % n)) >= 0.0) {
+        return Shape::closed_line(pts, stroke);
+    }
+    let longest = (0..n)
+        .max_by(|&a, &b| side(a).length_sq().total_cmp(&side(b).length_sq()))
+        .unwrap_or(0);
+    let middle = pts[longest] + side(longest) * 0.5;
+    pts.rotate_left((longest + 1) % n);
+    pts.insert(0, middle);
+    pts.push(middle);
+    Shape::line(pts, stroke)
+}
+
 /// One thing drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {

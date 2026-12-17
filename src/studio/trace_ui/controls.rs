@@ -1,47 +1,15 @@
 use super::*;
 use crate::icons::Icon;
 
-const TOOL_SIZE: f32 = 30.;
-const TOOL_INSET: f32 = 10.;
+pub(super) use crate::preview_zoom::PreviewZoom;
+use crate::preview_zoom::{square, tool, INSET};
+
 const SLIDER_WIDTH: f32 = 100.;
-const OPTION_INSET: i8 = 9;
 
-/// Magnify the existing preview, independently of the crop and sewing size.
-#[derive(Default)]
-pub(super) struct PreviewZoom {
-    /// Three steps double the size. Zero fits the whole picture.
-    steps: u8,
-    /// Offset from center as a fraction of the picture, so zooming and
-    /// resizing keep the same detail in the middle.
-    pan: Vec2,
-}
-
-impl PreviewZoom {
-    const MAX_STEPS: u8 = 9;
-
-    pub(super) fn is_zoomed(&self) -> bool {
-        self.steps > 0
-    }
-
-    pub(super) fn image_rect(&mut self, ui: &egui::Ui, frame: egui::Rect, size: Vec2) -> egui::Rect {
-        let fit = (frame.width() / size.x).min(frame.height() / size.y);
-        if !self.is_zoomed() {
-            self.pan = Vec2::ZERO;
-            return egui::Rect::from_center_size(frame.center(), size * fit);
-        }
-        let size = size * fit * 2.0_f32.powf(f32::from(self.steps) / 3.);
-        let drag = ui
-            .interact(frame, ui.scope_id().with("trace-pan"), egui::Sense::drag())
-            .on_hover_cursor(egui::CursorIcon::Grab);
-        if drag.dragged() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-            self.pan += drag.drag_delta() / size;
-        }
-        // Only pan along axes where some of the picture is out of view.
-        let limit = (size - frame.size()).max(Vec2::ZERO) * 0.5 / size;
-        self.pan = self.pan.clamp(-limit, limit);
-        egui::Rect::from_center_size(frame.center() + self.pan * size, size)
-    }
+/// How far in what isn't in the form's columns starts: where "Ignore
+/// specks" does. (The English, in every language: they all start alike.)
+fn option_inset(ui: &egui::Ui) -> f32 {
+    theme::label_start(ui, "Ignore specks").round()
 }
 
 /// Every trace mode uses the current display unit for both dimensions.
@@ -125,8 +93,9 @@ impl TraceUi {
         }
         // Align the checkboxes with the start of “Ignore specks”.
         ui.add_space(space::S);
+        let left = option_inset(ui) as i8;
         let expanded = egui::Frame::new()
-            .inner_margin(egui::Margin { left: OPTION_INSET, ..Default::default() })
+            .inner_margin(egui::Margin { left, ..Default::default() })
             .show(ui, |ui| {
                 if self.mode == Mode::Shapes {
                     let o = &mut self.opts;
@@ -347,7 +316,7 @@ impl TraceUi {
         let before = self.edits;
         let open = self.adjustments_open;
         ui.horizontal(|ui| {
-            ui.add_space(f32::from(OPTION_INSET));
+            ui.add_space(option_inset(ui));
             ui.spacing_mut().item_spacing.x = space::XS;
             let label = tr("Adjust image");
             if ui.add(egui::Label::new(label).sense(egui::Sense::click())).clicked() {
@@ -385,38 +354,12 @@ impl TraceUi {
     /// Crop at the top right, preview magnification at the bottom right.
     pub(super) fn picture_tools(&mut self, ui: &mut egui::Ui, preview: egui::Rect) {
         // Paint over the preview without consuming any of its layout space.
-        let square = |at| egui::Rect::from_center_size(at, Vec2::splat(TOOL_SIZE));
-        let tool = |rect, name: &str, accent, enabled| {
-            let response = ui
-                .interact(rect, ui.scope_id().with(name), egui::Sense::click_and_drag())
-                .on_hover_text(name);
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled() && enabled, name)
-            });
-            let fill = if accent {
-                theme::pal_ui(ui).accent
-            } else {
-                Color32::from_black_alpha(if enabled && response.hovered() { 213 } else { 155 })
-            };
-            ui.painter().rect_filled(rect, 7., fill);
-            ui.painter().rect_stroke(
-                rect,
-                7.,
-                egui::Stroke::new(1., Color32::from_white_alpha(85)),
-                egui::StrokeKind::Inside,
-            );
-            if enabled {
-                response.on_hover_cursor(egui::CursorIcon::PointingHand)
-            } else {
-                response
-            }
-        };
-        let inset = TOOL_INSET + TOOL_SIZE / 2.;
+        let inset = INSET;
         let crop_center = preview.right_top() + egui::vec2(-inset, inset);
         let gap = egui::vec2(36., 0.);
         if self.cropping() {
-            let cancel = tool(square(crop_center - gap), tr("Cancel crop"), false, true);
-            let apply = tool(square(crop_center), tr("Apply crop"), true, true);
+            let cancel = tool(ui, square(crop_center - gap), tr("Cancel crop"), false, true);
+            let apply = tool(ui, square(crop_center), tr("Apply crop"), true, true);
             crate::icons::paint(ui.painter(), cancel.rect.shrink(5.), Icon::Close, Color32::WHITE);
             crate::icons::paint(ui.painter(), apply.rect.shrink(5.), Icon::Check, Color32::WHITE);
             self.handles_over(ui, cancel.rect.union(apply.rect));
@@ -431,25 +374,9 @@ impl TraceUi {
             let at = rect.right_top() + egui::vec2(-4., 4.);
             ui.painter().circle(at, 4., theme::pal_ui(ui).accent, egui::Stroke::new(1., Color32::WHITE));
         };
-        let right = preview.right_bottom() - Vec2::splat(inset);
-        let zoom = |at, name, icon, enabled| {
-            let button = tool(square(at), name, false, enabled);
-            let color = if enabled { Color32::WHITE } else { Color32::from_white_alpha(100) };
-            crate::icons::paint(ui.painter(), button.rect.shrink(6.), icon, color);
-            enabled && button.clicked()
-        };
-        let steps = self.zoom.steps;
-        if zoom(right, tr("Zoom In"), Icon::Plus, steps < PreviewZoom::MAX_STEPS) {
-            self.zoom.steps += 1;
-        }
-        if zoom(right - gap, tr("Zoom Out"), Icon::Minus, steps > 0) {
-            self.zoom.steps -= 1;
-        }
-        if steps > 0 && zoom(right - gap * 2., tr("Zoom to Fit"), Icon::ZoomFit, true) {
-            self.zoom = PreviewZoom::default();
-        }
+        self.zoom.buttons(ui, preview);
 
-        let crop = tool(square(crop_center), tr("Crop"), false, true);
+        let crop = tool(ui, square(crop_center), tr("Crop"), false, true);
         for sign in [1., -1.] {
             let corner = crop_center + egui::vec2(-5., 5.) * sign;
             for offset in [egui::vec2(13., 0.), egui::vec2(0., -13.)] {

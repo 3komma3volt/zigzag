@@ -111,9 +111,17 @@ msgstr "সব ফরম্যাটে এক্সপোর্ট…"
 msgid "Export Names…"
 msgstr "নামের তালিকা এক্সপোর্ট…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "প্রিন্ট"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "ওয়ার্কশিট প্রিন্ট…"
+msgid "Worksheet…"
+msgstr "ওয়ার্কশিট…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "টেমপ্লেট…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -532,6 +540,10 @@ msgid "Add Text…"
 msgstr "টেক্সট যোগ…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "ফন্ট এক্সপ্লোরার…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "পাথে টেক্সট"
 
@@ -583,15 +595,15 @@ msgstr "টেক্সটে রূপান্তর"
 msgid "View"
 msgstr "ভিউ"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "জুম ইন"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "জুম আউট"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "পুরোটা দেখান"
 
@@ -607,7 +619,7 @@ msgstr "শেপ"
 msgid "Stitch Lines"
 msgstr "স্টিচ লাইন"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "স্কেল"
 
@@ -1359,7 +1371,7 @@ msgstr "চাঁদ"
 msgid "Ribbons"
 msgstr "ফিতার রেখা"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "কনট্যুর"
 
@@ -1379,7 +1391,7 @@ msgstr "ম্যানুয়াল"
 msgid "Off"
 msgstr "বন্ধ"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "আয়তক্ষেত্র"
 
@@ -2312,8 +2324,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "এক্সক্লুড: যেখানে বিজোড় সংখ্যক শেপ একটির উপর আরেকটি পড়ে"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "ডিভাইড: একে অন্যকে কেটে যত অংশ হয়, প্রতিটি আলাদা শেপ (সিলেক্ট করা লাইনও কাটে, এবং থেকে যায়)"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "ওভারল্যাপ করা শেপ ভাগ করুন বা কাটা পাথের অংশগুলো আলাদা করুন"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2974,7 +2986,7 @@ msgstr "চওড়া"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "সাটিন কলামের চওড়া। {limit}-এর কম রাখুন।"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "সিঙ্গল"
 
@@ -2995,8 +3007,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "হাতের কাঁপুনি কতটা বাদ যাবে"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "ফিল করা শেপের এপার-ওপার কাট আঁকুন · সোজা কাটের জন্য Alt (Shift: 45° ধাপে)"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "শেপ, খোলা রেখা বা সাটিন কলামের এপার-ওপার কাট আঁকুন · সোজা কাটের জন্য Alt (Shift: 45° ধাপে)"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3053,8 +3065,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "পাথের আউটলাইনে ক্লিক করে সেখানে কাটুন।"
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "লাইন দুভাগ করতে লাইনে, বা শেপের আউটলাইন খুলতে সেখানে ক্লিক করুন"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "রেখা বা সাটিন কলামের ধারে ক্লিক করে দুই ভাগ করুন, অথবা শেপের সীমানায় ক্লিক করে সেখানে খুলুন"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3821,7 +3833,7 @@ msgstr "অ্যাকাউন্ট"
 msgid "Screen name"
 msgstr "স্ক্রিন নাম"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "বাতিল"
 
@@ -4664,6 +4676,10 @@ msgstr "ভেক্টর আর্টওয়ার্ক প্লেস ক
 msgid "Couldn't place {file}: {error}"
 msgstr "{file} প্লেস করা যায়নি: {error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} ক্ষতিগ্রস্ত বা অসম্পূর্ণ হতে পারে। কিছু ফোঁড় না-ও থাকতে পারে।"
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} ডাউনলোড হচ্ছে…"
@@ -5041,6 +5057,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "শুধু GPU দিয়ে স্টিচ আঁকা হলে (সেটিংস › সাধারণ)।"
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "সুতার প্রস্থ"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "শুধু প্রিভিউর জন্য। সেলাইয়ের ব্যবধান ও মেশিনের ফাইল অপরিবর্তিত থাকে।"
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "রিসেট"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "কাপড়ের রং"
 
@@ -5356,10 +5384,6 @@ msgstr "আরেকটি এলোমেলো বিন্যাস"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "কোনাগুলো টানুন।"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "রিসেট"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6270,7 +6294,7 @@ msgstr "জিগজ্যাগের মাঝের দূরত্ব (ন�
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "প্রতি পাশে বাড়তি চওড়া; সাটিন টান খেয়ে আঁকার চেয়ে সরু হয়"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "স্টাইল"
 
@@ -6298,7 +6322,7 @@ msgstr "কাঁটা"
 msgid "Prong length"
 msgstr "কাঁটার দৈর্ঘ্য"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "শেপ"
 
@@ -6914,6 +6938,130 @@ msgstr "আলাদা করুন: গ্রুপটি নিজের এ�
 msgid "Close {group}"
 msgstr "{group} বন্ধ করুন"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "হ্যালো"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "লেটারিং আপডেট করা যায়নি: {error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "প্রিভিউয়ের লেখা"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "একটি শব্দ লিখুন"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "ফন্ট খুঁজুন"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "ফন্টের নাম"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "বিভাগ"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "সব ফন্ট"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "সেরিফ"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "স্যান্স সেরিফ"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "হাতের লেখা"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "আলংকারিক"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "সমান প্রস্থ"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "এমব্রয়ডারি"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "অসামঞ্জস্যপূর্ণ ফন্ট দেখান"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "ফন্ট এক্সপ্লোরার"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "পাশাপাশি"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "ফন্ট ব্যবহার করুন"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "প্রিভিউয়ের উচ্চতা"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "{font} ফন্ট এই কম্পিউটারে নেই: বদলি ফন্ট দেখানো হচ্ছে।"
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "কিছু অক্ষর নেই"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "সরাতে টেনে আনুন"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "ফোঁড়"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "শুধু লেখা"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "অক্ষরের উচ্চতা"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "ফন্টের বিভাগ পড়া হচ্ছে…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "কোনো মিল পাওয়া যায়নি"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "সাধারণ"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "বোল্ড"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "ইটালিক"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "বোল্ড ইটালিক"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "ফন্ট রাখার মতো ফোল্ডার নেই"
@@ -6933,10 +7081,6 @@ msgstr "{font} ফন্ট ডাউনলোড হচ্ছে…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font}-এ {list} নেই: জায়গাটি খালি বা ফন্টের ফাঁকা বক্স থাকবে।"
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "{font} ফন্ট এই কম্পিউটারে নেই: বদলি ফন্ট দেখানো হচ্ছে।"
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7319,10 +7463,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "কার্সরের জায়গায় বা সিলেক্ট করা অক্ষরের মাঝের ফাঁক (কার্সরে {keys})"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "ফন্ট খুঁজুন"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BX ফন্ট: অক্ষরগুলো যেভাবে ডিজিটাইজ করা, সেভাবেই সেলাই হয়"
 
@@ -7341,10 +7481,6 @@ msgstr "বাছলে zigzag.diy থেকে ডাউনলোড হয়"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "অক্ষরগুলো {size} উচ্চতায় ডিজিটাইজ করা: মাপ এত আলাদা হলে স্টিচ টেনে লম্বা বা গাদাগাদি হয়।"
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "লেটারিং আপডেট করা যায়নি: {error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7366,21 +7502,9 @@ msgstr "ফন্ট যোগ করুন"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "ফন্ট ফাইল যোগ করুন: BX, TTF বা OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "বোল্ড"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "ইটালিক"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "উচ্চতা"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "অক্ষরের উচ্চতা"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8866,10 +8990,6 @@ msgstr "আগে"
 #: src/studio/review.rs
 msgid "After"
 msgstr "পরে"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "পাশাপাশি"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10788,7 +10908,7 @@ msgstr "সোয়াচ বানানো যায়নি: {error}"
 msgid "select the object to test first"
 msgstr "আগে যে অবজেক্ট টেস্ট করবেন, সেটি সিলেক্ট করুন"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "নামহীন"
 
@@ -11329,6 +11449,82 @@ msgstr "{percent}% হয়েছে"
 msgid "You"
 msgstr "আপনি"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "contour"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "rectangle"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "Print at actual size (100%). Check the scale on the rulers."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "প্রিন্ট করার কিছু নেই: ডিজাইনে কোনো ফোঁড় নেই।"
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "মার্জিন 0 থেকে {max} mm-এর মধ্যে হতে হবে।"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "{paper}-এ আঁটে না: {other} বেছে নিন।"
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "রুলারসহ {paper} কাগজে আঁটাতে মার্জিন কমিয়ে {margin} মিমি বা তার কম করুন।"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "প্রয়োজনীয় রুলারসহ {paper} কাগজে আঁটছে না।"
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "টেমপ্লেট প্রিন্ট করুন"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "মার্জিন"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "কাগজ"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "রঙিন"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "সাদা-কালো"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "আসল মাপে (100%) প্রিন্ট করুন, তারপর ক্রসটি ফ্রেমের কেন্দ্র-চিহ্নের সঙ্গে মেলান।"
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "PDF সংরক্ষণ…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "টেমপ্লেট {file}-এ সংরক্ষিত হয়েছে"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "টেমপ্লেট সংরক্ষণ করা যায়নি: {error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11705,10 +11901,6 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n}টি সুতা বদল"
 msgstr[1] "{n}টি সুতা বদল"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "সরাতে টেনে আনুন"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

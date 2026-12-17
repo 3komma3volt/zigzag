@@ -298,8 +298,15 @@ fn part(c: &[P; 4], straight: bool, t0: f64, t1: f64) -> [P; 4] {
 }
 
 /// The stretches of segment `c` where `near` doesn't hold, as `t` ranges.
-fn kept_ranges(c: &[P; 4], straight: bool, near: &dyn Fn(P) -> bool) -> Vec<(f64, f64)> {
-    const N: usize = 48;
+fn kept_ranges(c: &[P; 4], straight: bool, near: &dyn Fn(P) -> bool, step: f64) -> Vec<(f64, f64)> {
+    // A narrow eraser can fall entirely between samples on a long line.
+    // Bound the distance between probes by the speed of the cubic.
+    let speed = if straight {
+        c[0].dist(c[3])
+    } else {
+        3.0 * c.windows(2).map(|w| w[0].dist(w[1])).fold(0., f64::max)
+    };
+    let n = (speed / step.max(0.01)).ceil().clamp(48., 16384.) as usize;
     let gone = |t: f64| near(eval(c, straight, t));
     // The boundary between `a` (state sa) and `b`, found by halving.
     let edge = |mut a: f64, mut b: f64, sa: bool| {
@@ -316,8 +323,8 @@ fn kept_ranges(c: &[P; 4], straight: bool, near: &dyn Fn(P) -> bool) -> Vec<(f64
     let mut out = Vec::new();
     let mut start: Option<f64> = (!gone(0.0)).then_some(0.0);
     let mut prev = (0.0, gone(0.0));
-    for k in 1..=N {
-        let t = k as f64 / N as f64;
+    for k in 1..=n {
+        let t = k as f64 / n as f64;
         let g = gone(t);
         if g != prev.1 {
             let e = edge(prev.0, t, prev.1);
@@ -363,10 +370,60 @@ fn from_cubics(cs: &[[P; 4]]) -> SubPath {
     }
 }
 
+/// An open line cut where it meets the Knife. Split the original curves
+/// so even a cut through the middle of a bend keeps the same handles.
+pub(crate) fn knife_line(sp: &SubPath, cut: &[P]) -> Option<BezPath> {
+    if sp.closed {
+        return None;
+    }
+    let point = |p: P| kurbo::Point::new(p.x, p.y);
+    let mut run = Vec::new();
+    let mut pieces = Vec::new();
+    for (a, b) in sp.segments() {
+        let c = sp.cubic(a, b);
+        let [p, q, r, s] = c.map(point);
+        let straight = p == q && r == s;
+        let seg = if straight {
+            kurbo::PathSeg::Line(kurbo::Line::new(p, s))
+        } else {
+            kurbo::PathSeg::Cubic(kurbo::CubicBez::new(p, q, r, s))
+        };
+        let mut hits = Vec::new();
+        for w in cut.windows(2).filter(|w| w[0] != w[1]) {
+            let edge = kurbo::Line::new(point(w[0]), point(w[1]));
+            hits.extend(
+                seg.intersect_line(edge)
+                    .iter()
+                    .map(|hit| hit.segment_t.clamp(0., 1.)),
+            );
+        }
+        hits.sort_by(f64::total_cmp);
+        // The two sides of a vertex can report the same crossing.
+        let mut start = 0.;
+        for end in hits {
+            if end - start > 1e-7 {
+                run.push(part(&c, straight, start, end));
+                start = end;
+            }
+            if !run.is_empty() {
+                pieces.push(from_cubics(&run));
+                run.clear();
+            }
+        }
+        if 1. - start > 1e-7 {
+            run.push(part(&c, straight, start, 1.));
+        }
+    }
+    if !run.is_empty() {
+        pieces.push(from_cubics(&run));
+    }
+    (pieces.len() > 1).then_some(pieces)
+}
+
 /// The Path Eraser: `path` with the parts where `near` holds cut away,
 /// what's left as open subpaths (bits under `min_len` dropped). `None` when
 /// nothing is under it.
-pub fn erase_near(path: &BezPath, near: &dyn Fn(P) -> bool, min_len: f64) -> Option<BezPath> {
+pub fn erase_near(path: &[SubPath], near: &dyn Fn(P) -> bool, min_len: f64) -> Option<BezPath> {
     let mut changed = false;
     let mut out = BezPath::new();
     for sp in path {
@@ -381,7 +438,7 @@ pub fn erase_near(path: &BezPath, near: &dyn Fn(P) -> bool, min_len: f64) -> Opt
         let mut touched = false;
         for (k, c) in segs.iter().enumerate() {
             let straight = c[1] == c[0] && c[2] == c[3];
-            let kept = kept_ranges(c, straight, near);
+            let kept = kept_ranges(c, straight, near, min_len);
             if !(kept.len() == 1 && kept[0] == (0.0, 1.0)) {
                 touched = true;
             }

@@ -21,6 +21,8 @@ use std::cell::Cell;
 pub struct Window {
     /// The Shapes view is on: no stitches show.
     pub shows_shapes: bool,
+    /// Optional display width supplied by the host, independent of the stitch plan.
+    pub preview_thread_mm: Option<f64>,
     /// Nothing needs the stitches yet: they can be planned once editing
     /// pauses.
     pub stitches_can_wait: bool,
@@ -534,6 +536,9 @@ impl Workspace {
 
     /// Plan the stitches here and now, for the window to follow.
     pub fn replan(&mut self, ed: &mut Editor) {
+        // A machine change (including undo or batch rollback) can be
+        // checked in the same call, before the next window update.
+        ed.set_limits(self.machines.check_limits(&ed.doc.settings, ed.limits));
         let planned = ed.plan();
         self.planned = Some(planned);
     }

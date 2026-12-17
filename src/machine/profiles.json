@@ -100,6 +100,16 @@
       "tested": false
     },
     {
+      "id": "brother-innov-is-750e",
+      "brand": "Brother",
+      "name": "Brother Innov-is 750E",
+      "hoops": ["130x180", "100x100", "20x60"],
+      "default_hoop": "130x180",
+      "format": "pes",
+      "source": "Brother Hong Kong's Innov-is 750E page and NV750E frame listings: 130 × 180 mm maximum, SA442–SA444 frames, PES from a USB stick. The larger SA445 requires repositioning. Untested from ZigZag.",
+      "tested": false
+    },
+    {
       "id": "brother-v3le",
       "brand": "Brother",
       "name": "Brother Innov-is V3 LE",

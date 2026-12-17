@@ -397,7 +397,7 @@ impl Workspace {
         let mut draw = |pts: &[P], closed: bool| {
             let pts: Vec<_> = pts.iter().map(|&q| self.view.to_screen(rect, q)).collect();
             overlay.add(if closed {
-                Shape::closed_line(pts, stroke)
+                crate::editor::overlay::loop_line(pts, stroke)
             } else {
                 Shape::line(pts, stroke)
             });

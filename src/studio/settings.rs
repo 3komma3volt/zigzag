@@ -7,6 +7,7 @@
 
 use crate::app::Studio;
 use crate::dialog;
+use zigzag::editor::tools::agent::{PREVIEW_THREAD_DEFAULT_MM, PREVIEW_THREAD_MIN_MM, PREVIEW_THREAD_MAX_MM};
 use crate::icons::Icon;
 use crate::machines::hoop_name;
 use crate::theme::{ROW_H, caption, hline, icon_button, pal_ui, section_break, semibold, space};
@@ -110,6 +111,8 @@ pub struct Prefs {
     /// Thread): on the GPU only, where its shader builds. Off, and on the
     /// CPU, they're drawn plainly. Kept from one launch to the next.
     pub realistic_thread: bool,
+    /// Local preview only. Never saved in a design or used to plan stitches.
+    pub preview_thread_mm: f64,
     /// Shortcuts changed in Edit › Keyboard Shortcuts, by command id (""
     /// takes a command's key away); the rest keep their defaults.
     pub shortcuts: crate::shortcuts::Overrides,
@@ -211,6 +214,14 @@ pub struct Prefs {
     /// stitch limits format (see `zigzag::limits`).
     pub limits: zigzag::limits::Limits,
     pub limits_name: Option<String>,
+    /// File › Print › Template: the margin, paper and colour or black and
+    /// white last saved with.
+    pub template_margin_mm: f64,
+    pub template_paper: zigzag::formats::template::Paper,
+    pub template_colors: bool,
+    /// Font Explorer: how much of the room its preview takes, of what it
+    /// shares with the list. None until the bar between them is moved.
+    pub font_preview_share: Option<f32>,
     path: Option<PathBuf>,
 }
 
@@ -224,6 +235,7 @@ impl Default for Prefs {
             compact: crate::platform::COMPACT_FIRST,
             gpu: true,
             realistic_thread: true,
+            preview_thread_mm: PREVIEW_THREAD_DEFAULT_MM,
             shortcuts: Default::default(),
             renderer: RendererChoice::Automatic,
             ai: true,
@@ -257,6 +269,10 @@ impl Default for Prefs {
             zoom_keys: crate::zoom::FIRST_KEYS,
             limits: Default::default(),
             limits_name: None,
+            template_margin_mm: zigzag::formats::template::MARGIN_DEFAULT_MM,
+            template_paper: zigzag::formats::template::Paper::A4,
+            template_colors: true,
+            font_preview_share: None,
             path: None,
         }
     }
@@ -403,6 +419,11 @@ impl Prefs {
         if let Some(on) = v["advanced"].as_bool() {
             p.advanced = on;
         }
+        if let Some(width) = v["preview_thread_mm"].as_f64()
+            .filter(|w| (PREVIEW_THREAD_MIN_MM..=PREVIEW_THREAD_MAX_MM).contains(w))
+        {
+            p.preview_thread_mm = width;
+        }
         if let Some(on) = v["realistic_thread"].as_bool() {
             p.realistic_thread = on;
         }
@@ -411,6 +432,25 @@ impl Prefs {
         }
         if let Some(on) = v["fabric_list"].as_bool() {
             p.fabric_list = on;
+        }
+        if let Some(mm) = v["template_margin_mm"]
+            .as_f64()
+            .filter(|mm| (0.0..=zigzag::formats::template::MARGIN_MAX_MM).contains(mm))
+        {
+            p.template_margin_mm = mm;
+        }
+        if let Some(paper) = [zigzag::formats::template::Paper::A4, zigzag::formats::template::Paper::Letter]
+            .into_iter()
+            .find(|paper| v["template_paper"].as_str() == Some(paper.name()))
+        {
+            p.template_paper = paper;
+        }
+        p.font_preview_share = v["font_preview_share"]
+            .as_f64()
+            .filter(|share| (0.0..=1.0).contains(share))
+            .map(|share| share as f32);
+        if let Some(on) = v["template_colors"].as_bool() {
+            p.template_colors = on;
         }
         if let Some(keys) = v["zoom_keys"].as_array() {
             for (k, n) in p.zoom_keys.iter_mut().zip(keys) {
@@ -544,7 +584,7 @@ impl Prefs {
     /// These settings written to `path` (their own file, or a copy for a
     /// lesson's rehearsal).
     pub(crate) fn write(&self, path: &std::path::Path) {
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "language": self.language,
             "installer_language": self.installer_language,
             "appearance": self.appearance.id(),
@@ -552,6 +592,7 @@ impl Prefs {
             "layout": if self.compact { "compact" } else { "standard" },
             "gpu": self.gpu,
             "realistic_thread": self.realistic_thread,
+            "preview_thread_mm": self.preview_thread_mm,
             "shortcuts": self.shortcuts,
             "renderer": self.renderer.id(),
             "ai_features": self.ai,
@@ -582,7 +623,12 @@ impl Prefs {
             "edit_connections": self.edit_connections,
             "edit_direction": self.edit_direction,
             "fabric_list": self.fabric_list,
+            "template_margin_mm": self.template_margin_mm,
+            "template_paper": self.template_paper.name(),
+            "template_colors": self.template_colors,
         });
+        // (On its own: `json!` takes no more than it has.)
+        v["font_preview_share"] = self.font_preview_share.into();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -2409,6 +2455,8 @@ mod tests {
         p.appearance = Appearance::Dark;
         p.gpu = false;
         assert!(p.realistic_thread);
+        assert_eq!(p.preview_thread_mm, PREVIEW_THREAD_DEFAULT_MM);
+        p.preview_thread_mm = 0.67;
         p.realistic_thread = false;
         assert_eq!(p.renderer, RendererChoice::Automatic);
         p.renderer = RendererChoice::OpenGl;
@@ -2453,7 +2501,7 @@ mod tests {
         // as it comes.
         std::fs::write(
             &file,
-            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan","exports_folder":"relative/dir"}"#,
+            r#"{"appearance":"plaid","gpu":"yes","realistic_thread":"yes","preview_thread_mm":42,"agent_port":80,"interface_size":400,"layout":"tiny","renderer":"vulkan","exports_folder":"relative/dir"}"#,
         )
         .unwrap();
         let odd = Prefs::load_from(Some(file.clone()));
@@ -2473,9 +2521,47 @@ mod tests {
         assert_eq!(odd.ui_size, 100, "a size that isn't offered");
         assert!(odd.gpu);
         assert!(odd.realistic_thread);
+        assert_eq!(odd.preview_thread_mm, PREVIEW_THREAD_DEFAULT_MM);
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn preview_thread_width_resets_in_view_options() {
+        use egui_kittest::kittest::Queryable;
+        let mut s = Studio::with_file(None, None);
+        s.prefs.preview_thread_mm = 0.70;
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1360.0, 860.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(5);
+        h.get_by_label("View Options").click();
+        h.run_steps(5);
+        assert!(h.query_by_label("Thread width").is_some());
+        h.get_by_label("Reset").click();
+        h.run_steps(4);
+        assert_eq!(h.state().prefs.preview_thread_mm, PREVIEW_THREAD_DEFAULT_MM);
+    }
+
+    #[test]
+    fn rulers_turn_on_and_off_in_view_options() {
+        use egui_kittest::kittest::Queryable;
+        let s = Studio::with_file(None, None);
+        let before = s.ws.view_tools.rulers;
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1360.0, 860.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(5);
+        h.get_by_label("View Options").click();
+        h.run_steps(5);
+        let (rulers, grid) = (h.get_by_label("Rulers").rect(), h.get_by_label("Grid").rect());
+        assert!(rulers.bottom() <= grid.top());
+        for on in [!before, before] {
+            h.get_by_label("Rulers").click();
+            h.run_steps(4);
+            assert_eq!(h.state().ws.view_tools.rulers, on);
+        }
     }
 
     #[test]

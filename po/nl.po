@@ -111,9 +111,17 @@ msgstr "Alle formaten exporteren…"
 msgid "Export Names…"
 msgstr "Exporteer namen…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "Afdrukken"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "Druk werkblad af…"
+msgid "Worksheet…"
+msgstr "Werkblad…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "Sjabloon…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -532,6 +540,10 @@ msgid "Add Text…"
 msgstr "Voeg tekst toe…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "Lettertypeverkenner…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "Tekst op pad"
 
@@ -583,15 +595,15 @@ msgstr "Zet om in tekst"
 msgid "View"
 msgstr "Weergave"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "Zoom in"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "Zoom uit"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "Zoom passend"
 
@@ -607,7 +619,7 @@ msgstr "Vormen"
 msgid "Stitch Lines"
 msgstr "Steeklijnen"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "Linialen"
 
@@ -1359,7 +1371,7 @@ msgstr "Manen"
 msgid "Ribbons"
 msgstr "Linten"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "Contour"
 
@@ -1379,7 +1391,7 @@ msgstr "Handmatig"
 msgid "Off"
 msgstr "Uit"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "Rechthoek"
 
@@ -2312,8 +2324,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "Uitsluiten: waar een oneven aantal van ze overlapt"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "Verdelen: een vorm van elk deel waarin ze elkaar snijden (geselecteerde lijnen snijden ook mee en blijven bestaan)"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "Verdeel overlappende vormen of splits de delen van een doorgesneden pad"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2974,7 +2986,7 @@ msgstr "Breedte"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "Breedte van de satijnkolom. Houd die onder {limit}."
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "Enkel"
 
@@ -2995,8 +3007,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "Hoeveel van het trillen van de hand wordt weggehaald"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "Trek een snede dwars door een gevulde vorm · Alt voor een rechte snede (Shift: stappen van 45°)"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "Snijd dwars door een vorm, open lijn of satijnkolom · Alt voor een rechte snede (Shift: stappen van 45°)"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3053,8 +3065,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "Klik op de omtrek van een pad om het daar te knippen."
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "Klik op een lijn om die in tweeën te knippen, of op de omtrek van een vorm om die daar te openen"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "Klik op een lijn of de rand van een satijnkolom om deze in tweeën te delen, of op de omtrek van een vorm om die daar te openen"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3821,7 +3833,7 @@ msgstr "Account"
 msgid "Screen name"
 msgstr "Schermnaam"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "Annuleer"
 
@@ -4664,6 +4676,10 @@ msgstr "De vectorillustratie is geplaatst. Open de SVG om de referentieafbeeldin
 msgid "Couldn't place {file}: {error}"
 msgstr "Kan {file} niet plaatsen: {error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} is mogelijk beschadigd of onvolledig. Er kunnen steken ontbreken."
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} wordt gedownload…"
@@ -5041,6 +5057,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "Alleen als steken op de GPU worden getekend (Instellingen › Algemeen)."
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "Draaddikte"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "Alleen voor het voorbeeld. Steekafstand en machinebestanden blijven gelijk."
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "Herstel"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "Stofkleur"
 
@@ -5356,10 +5384,6 @@ msgstr "Een andere willekeurige schikking"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "Sleep de hoeken."
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "Herstel"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6270,7 +6294,7 @@ msgstr "Afstand tussen zigzags (automatisch aangepast aan de breedte, tenzij ing
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "Extra breedte per kant; satijnsteken trekken smaller in dan getekend"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "Stijl"
 
@@ -6298,7 +6322,7 @@ msgstr "Tand"
 msgid "Prong length"
 msgstr "Tandlengte"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "Vorm"
 
@@ -6914,6 +6938,130 @@ msgstr "Maak los: de groep als eigen gereedschapsbalk"
 msgid "Close {group}"
 msgstr "Sluit {group}"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "Hallo"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "Kan belettering niet bijwerken: {error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "Voorbeeldtekst"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "Typ een woord"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "Zoek lettertypen"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "Naam lettertype"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "Categorie"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "Alle lettertypen"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "Met schreef"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "Schreefloos"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "Handschrift"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "Decoratief"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "Vaste breedte"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "Borduurletters"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "Incompatibele lettertypen tonen"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "Lettertypeverkenner"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "Naast elkaar"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "Lettertype gebruiken"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "Hoogte van voorbeeld"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "Het lettertype {font} staat niet op deze computer: er wordt een vervanger getoond."
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "Ontbrekende tekens"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "Sleep om de weergave te verschuiven"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "steken"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "Alleen tekst"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "Letterhoogte"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "Lettertypecategorieën laden…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "Geen overeenkomende lettertypen"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "Normaal"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "Vet"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "Cursief"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "Vet cursief"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "Er is geen map om lettertypen in te bewaren"
@@ -6933,10 +7081,6 @@ msgstr "Lettertype {font} wordt gedownload…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font} heeft geen {list}: dat blijft leeg, of wordt het lege vakje van het lettertype."
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "Het lettertype {font} staat niet op deze computer: er wordt een vervanger getoond."
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7319,10 +7463,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "Ruimte tussen de letters bij de cursor, of de geselecteerde ({keys} bij de cursor)"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "Zoek lettertypen"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BX-lettertype: de letters worden geborduurd zoals ze gedigitaliseerd zijn"
 
@@ -7341,10 +7481,6 @@ msgstr "Wordt van zigzag.diy gedownload als je het kiest"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "De letters zijn {size} hoog gedigitaliseerd: zo ver daarvan worden de steken te lang of te dicht."
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "Kan belettering niet bijwerken: {error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7366,21 +7502,9 @@ msgstr "Lettertypen toevoegen"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "Een lettertypebestand toevoegen: BX, TTF of OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "Vet"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "Cursief"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "Hoogte"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "Letterhoogte"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8866,10 +8990,6 @@ msgstr "Voor"
 #: src/studio/review.rs
 msgid "After"
 msgstr "Na"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "Naast elkaar"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10788,7 +10908,7 @@ msgstr "Kan geen stalen maken: {error}"
 msgid "select the object to test first"
 msgstr "selecteer eerst het object om te testen"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "Naamloos"
 
@@ -11329,6 +11449,82 @@ msgstr "{percent}% klaar"
 msgid "You"
 msgstr "Jij"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "contour"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "rechthoek"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · marge {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "Print op ware grootte (100%). Controleer de schaal op de linialen."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "Niets af te drukken: het ontwerp heeft geen steken."
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "De marge moet tussen 0 en {max} mm liggen."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "Past niet op {paper}: kies {other}."
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "Verklein de marge tot maximaal {margin} mm om het sjabloon met een liniaal op {paper} te laten passen."
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "Past met de vereiste liniaal niet op {paper}."
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "Druk sjabloon af"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "Marge"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "Papier"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "Kleur"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "Zwart-wit"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "Print op ware grootte (100%) en leg het kruis op de middenmarkeringen van het raam."
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "Bewaar PDF…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "Sjabloon bewaard in {file}"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "Sjabloon kon niet bewaard worden: {error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11705,10 +11901,6 @@ msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "{n} garenwissel"
 msgstr[1] "{n} garenwissels"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "Sleep om de weergave te verschuiven"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

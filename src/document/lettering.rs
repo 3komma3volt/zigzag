@@ -3,6 +3,8 @@
 //! Illustrator shows real, editable text) with its settings in a
 //! `data-tl-lettering` attribute.
 
+pub mod thumbnail;
+
 use super::{Document, xml_escape};
 use crate::geom::{Affine, P, affine_inv, affine_mul};
 use crate::params::Kind;

@@ -10,6 +10,7 @@ use zigzag::editor::objects::offered_as;
 use zigzag::checks::Level;
 use zigzag::design::{self, Design};
 use zigzag::document::Document;
+use zigzag::formats::template::{self, Outline, Paper, TemplateOptions};
 use zigzag::geom::{Bounds, P};
 use zigzag::params::{Kind, Params};
 use zigzag::svg::{Geometry, Shape};
@@ -47,6 +48,8 @@ pub struct Studio {
     pub(crate) layout: crate::layout::LayoutState,
     pub(crate) images: crate::reference_images::Images,
     pub(crate) trace: Option<crate::trace_ui::TraceUi>,
+    /// File › Print › Template's window, while it's open.
+    pub(crate) template: Option<crate::template_ui::TemplateUi>,
     /// A picture being read for the Trace Image window, off the window's
     /// thread (a file in iCloud not yet downloaded can take minutes).
     pub(crate) reading_image: Option<crate::trace_ui::Reading>,
@@ -315,6 +318,15 @@ impl Studio {
                 // The Cloud Designs window (File › Open from Cloud…).
                 Ok("cloud") => s.open_library(),
                 Ok("select") => s.select_index(Some(0)),
+                Ok(view @ ("lettering" | "font-explorer" | "font-compare" | "font-zoom")) => {
+                    s.dock.reveal(crate::dock::PanelId::Lettering);
+                    if view != "lettering" {
+                        s.run_action(crate::commands::Action::FontExplorer);
+                        if let Some(explorer) = &mut s.lettering.explorer {
+                            explorer.capture(view);
+                        }
+                    }
+                }
                 // The Stitch panel with the dock to itself (all it says
                 // of the object `--select` names); and with the Fill Angle
                 // tool in hand too: the fill's angle, or the line its rows
@@ -795,6 +807,7 @@ impl Studio {
             layout: Default::default(),
             images: Default::default(),
             trace: None,
+            template: None,
             reading_image: None,
             fetching: Vec::new(),
             flyouts: Default::default(),
@@ -967,6 +980,7 @@ impl Studio {
         match result {
             Ok(doc) => {
                 let n = doc.shapes.len();
+                let incomplete = doc.incomplete;
                 if !self.open_document_at(doc, existing) {
                     self.ws.status = tr!(
                         "{file} is already open, with unsaved changes (kept).",
@@ -976,6 +990,9 @@ impl Studio {
                 }
                 self.recent.note(path);
                 self.ws.status = trn!("Opened {file} ({n} object).", "Opened {file} ({n} objects).", n = n, file = path.display());
+                if incomplete {
+                    self.ws.status = incomplete_file(path);
+                }
                 // Artwork too big for the hoop is scaled down to fit (one
                 // undo step). Stitch files keep their size.
                 let svg = path
@@ -1144,8 +1161,8 @@ impl Studio {
         self.paint_stitches_in(painter, rect, &self.ws.view, d, opt, slot, generation)
     }
 
-    /// [`Studio::paint_stitches`] through any view. Slots from 2 are the
-    /// panes of a comparison (see `review`).
+    /// [`Studio::paint_stitches`] through any view. Slots 2 and 3 are
+    /// for the Font Explorer, and slots from 4 are the review panes.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn paint_stitches_in(
         &self,
@@ -1417,6 +1434,27 @@ impl Studio {
                 path,
             )?;
         }
+        Ok(())
+    }
+
+    /// The printable template (English texts, as the agent reads them) at `path`.
+    pub(crate) fn write_template(
+        &mut self,
+        path: &Path,
+        shape: Outline,
+        margin_mm: f64,
+        paper: Paper,
+        colors: bool,
+    ) -> anyhow::Result<()> {
+        self.require_plan()?;
+        let title = match self.ed.doc.name.as_str() {
+            "" => "Untitled",
+            n => n,
+        };
+        let (header, footer) =
+            template::default_labels(title, template::stitch_bounds(&self.ed.design), shape, margin_mm);
+        let o = TemplateOptions { shape, margin_mm, paper, colors, header, footer };
+        zigzag::safe_write::write(path, &template::pdf(&self.ed.design, &o)?)?;
         Ok(())
     }
 
@@ -1872,6 +1910,12 @@ impl Studio {
     }
 }
 
+/// What's said of a machine file that opened with stitches missing, or
+/// that may have (see `Document::incomplete`).
+pub(crate) fn incomplete_file(path: &Path) -> String {
+    tr!("{file} may be damaged or cut short. Some stitches could be missing.", file = path.display())
+}
+
 impl Studio {
     /// Place a machine file: its stitches come in as manual stitches at the
     /// size they were digitized (scaled, they'd be longer or shorter than
@@ -1890,6 +1934,9 @@ impl Studio {
                     n = added.len(),
                     file = path.display()
                 );
+                if self.ed.doc.incomplete {
+                    self.ws.status = incomplete_file(path);
+                }
             }
             // (Not a file of the kind its name says, or one with no stitches.)
             Err(e) => {
@@ -1945,7 +1992,14 @@ impl eframe::App for Studio {
                 if self.teach.busy() && crate::teach::of_files(a) {
                     self.teach_interrupt();
                 }
-                if !self.previewing() && self.names_window.is_none() && !self.teach.busy() {
+                // (Quit goes through whatever is open: it asks about unsaved
+                // changes itself, as closing the window does.)
+                if a == crate::commands::Action::Quit
+                    || !self.previewing()
+                        && self.names_window.is_none()
+                        && self.lettering.explorer.is_none()
+                        && !self.teach.busy()
+                {
                     self.run_action(a);
                 }
             }
@@ -2342,6 +2396,7 @@ impl Studio {
     /// on the window).
     pub(crate) fn mid_gesture_own(&self) -> bool {
         self.previewing()
+            || self.lettering.explorer.is_some()
             || self.file_dialog_open()
             || self.ws.drag.is_some()
             || self.ws.path_edit.drag.is_some()
@@ -2720,8 +2775,11 @@ impl Studio {
         self.floating_panels(&ctx);
         self.torn_toolbars(&ctx);
         self.panel_drag(&ctx);
-        self.text_window(&ctx);
-        self.typing_box(&ctx, self.ws.canvas_rect);
+        if self.lettering.explorer.is_none() {
+            self.text_window(&ctx);
+            self.typing_box(&ctx, self.ws.canvas_rect);
+        }
+        self.font_explorer_window(&ctx);
         self.note_editor(&ctx);
         self.annotation_bar(&ctx);
         crate::profile::mark("typing_box");
@@ -2745,6 +2803,7 @@ impl Studio {
         self.pattern_window(&ctx);
         self.rotate_window(&ctx);
         self.trace_window(&ctx);
+        self.template_window(&ctx);
         self.close_prompt(&ctx);
         self.quit_prompt(&ctx);
         self.settings_window(&ctx);
@@ -2812,9 +2871,14 @@ impl Studio {
 
     /// A modal window that takes no other commands while it's up: a
     /// dialog with a live preview, or Export Names. (Like the native menu,
-    /// which is shut behind them too.)
+    /// which is shut behind them too. Print Template isn't one: it's a
+    /// window beside the design, and follows what's done to it.)
     fn modal_open(&self) -> bool {
-        self.pattern_editor.is_some() || self.previewing() || self.names_window.is_some() || self.guide_window_open()
+        self.pattern_editor.is_some()
+            || self.previewing()
+            || self.names_window.is_some()
+            || self.lettering.explorer.is_some()
+            || self.guide_window_open()
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -2829,6 +2893,7 @@ impl Studio {
             || self.layout.cleanup_dialog.is_some()
             || self.ws.shapes.dialog.is_some()
             || self.trace.is_some()
+            || self.template.is_some()
             || self.dock_ui.flyout.is_some())
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape))
         {
@@ -2844,11 +2909,13 @@ impl Studio {
             if self.trace.take().is_some() {
                 self.ws.status = tr("Trace canceled.").into();
             }
+            self.template = None;
             self.dock_ui.flyout = None;
             return;
         }
-        // A modal dialog takes no other commands.
+        // A modal dialog takes no other commands, but for Quit.
         if self.modal_open() || self.library.open {
+            self.quit_shortcut(ctx);
             return;
         }
         // Typing with the Type tool: every key is text (Escape ends it in
@@ -3496,7 +3563,7 @@ impl Studio {
         let opts = DrawOptions {
             show_jumps: self.prefs.show_jumps && self.ws.drag.is_none() && !self.ed.plan_cut,
             limit: self.player.unwrap_or(usize::MAX),
-            thread_mm: 0.4,
+            thread_mm: self.prefs.preview_thread_mm as f32,
             view: self.ws.view_tools.stitch_view.of_stitches(),
             background: self.ed.doc.settings.cloth,
             hidden: self.hidden_text(),
@@ -6150,6 +6217,19 @@ pub(crate) mod tests {
             );
             assert_eq!(s.ed.undo.len(), 1, "{ext}");
         }
+        // One cut short is placed, and opened, as far as it goes: it says so.
+        let drawn = Document::from_svg(r##"<svg xmlns="http://www.w3.org/2000/svg" width="20mm" height="20mm" viewBox="0 0 20 20"><path fill="#ff0000" d="M0 0H20V9H0Z"/><path fill="#0000ff" d="M0 11H20V20H0Z"/></svg>"##, "two", None).unwrap();
+        let whole = zigzag::formats::write_format_with(&drawn.plan(), "vp3", &Default::default()).unwrap();
+        let cut = dir.join("cut.vp3");
+        std::fs::write(&cut, &whole[..whole.len() - 4]).unwrap();
+        let mut s = Studio::with_file(None, None);
+        let before = s.ed.doc.shapes.len();
+        s.place_svg(&cut);
+        assert!(s.ws.status.contains("cut.vp3 may be damaged"), "{}", s.ws.status);
+        assert!(s.ed.doc.shapes.len() > before);
+        s.load(&cut);
+        assert!(s.ws.status.contains("cut.vp3 may be damaged"), "{}", s.ws.status);
+        assert!(!s.ed.doc.shapes.is_empty());
         // A file that isn't what its name says: an error, nothing added.
         let bad = dir.join("bad.vp3");
         std::fs::write(&bad, b"not a vp3").unwrap();

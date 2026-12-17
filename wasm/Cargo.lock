@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "zigzag"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "muda",
@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "zigzag-core"
-version = "0.1.24"
+version = "0.1.25"
 dependencies = [
  "anyhow",
  "base64",

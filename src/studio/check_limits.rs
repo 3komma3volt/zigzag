@@ -22,14 +22,7 @@ impl Studio {
     /// [`Studio::limits_now`] for `doc`, which needn't be the one in
     /// front (a tab coming back at launch, before it's put there).
     pub(crate) fn limits_for(&self, doc: &zigzag::document::Document) -> Limits {
-        let longest = doc
-            .settings
-            .machine
-            .as_deref()
-            .and_then(|id| self.ws.machines.find(id))
-            .and_then(|p| p.format)
-            .and_then(zigzag::formats::longest_stitch_mm);
-        Limits { longest_stitch: longest.unwrap_or(limits::LONGEST_STITCH_MM), ..self.prefs.limits }
+        self.ws.machines.check_limits(&doc.settings, self.prefs.limits)
     }
 
     /// The longest stitch the document's machine sews, mm, where its

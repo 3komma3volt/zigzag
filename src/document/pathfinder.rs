@@ -180,7 +180,7 @@ impl Pathfinder {
             Pathfinder::Intersect => "Intersect: only where they all overlap",
             Pathfinder::Exclude => "Exclude: where an odd number of them overlap",
             Pathfinder::Divide => {
-                "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
+                "Divide overlapping shapes or separate the sections of a cut path"
             }
             Pathfinder::Trim => "Trim: cut away what's hidden under shapes sewn later",
             Pathfinder::Merge => {
@@ -391,11 +391,12 @@ impl Document {
     /// Pathfinder › Divide: every part the shapes cut each other into (and
     /// any lines selected cut them into) becomes a shape, with the look of
     /// the shape in front there, sewn where that one was. The shapes go;
-    /// the lines stay. Returns the parts' indices.
+    /// the lines stay. With lines alone, separate the sections of each
+    /// cut path instead. Returns the parts' indices.
     fn divide(&mut self, indices: &[usize]) -> Result<Vec<usize>> {
         let (shapes, lines) = self.shapes_and_lines(indices)?;
         if shapes.is_empty() {
-            bail!("select filled shapes to divide");
+            return self.divide_lines(&lines);
         }
         let inputs = self.uid_indices(&shapes);
         let cutters: Vec<Polyline> = self

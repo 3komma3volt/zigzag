@@ -4,6 +4,7 @@
 
 use crate::document::{DEFAULT_MIN_STITCH_MM, Settings};
 use crate::formats::Lock;
+use crate::limits::{self, Limits};
 use crate::machine::profile::{self, Profile};
 use super::Editor;
 use super::workspace::Workspace;
@@ -43,6 +44,17 @@ pub struct Machines {
 }
 
 impl Machines {
+    /// Use the machine format's longest stitch while retaining the
+    /// person's other check limits, including the room around the hoop.
+    pub fn check_limits(&self, settings: &Settings, mut limits: Limits) -> Limits {
+        limits.longest_stitch = settings.machine.as_deref()
+            .and_then(|id| self.find(id))
+            .and_then(|p| p.format)
+            .and_then(crate::formats::longest_stitch_mm)
+            .unwrap_or(limits::LONGEST_STITCH_MM);
+        limits
+    }
+
     /// The machines kept in `path` (none yet: ZigZag's first).
     pub fn load_from(path: Option<PathBuf>) -> Machines {
         let mut m = Machines {

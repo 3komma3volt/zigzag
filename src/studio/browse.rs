@@ -299,7 +299,9 @@ struct Marquee<K> {
 struct Opening {
     reader: mpsc::Receiver<(PathBuf, anyhow::Result<zigzag::document::Document>)>,
     paths: HashMap<PathBuf, PathBuf>,
-    failures: Vec<String>,
+    /// What's said at the end: files that didn't open, or not whole.
+    notes: Vec<String>,
+    failed: usize,
     done: usize,
     total: usize,
 }
@@ -1877,7 +1879,7 @@ impl Studio {
             }
         });
         self.browse.opening = Some(Opening {
-            reader, paths: HashMap::new(), failures: Vec::new(), done: 0, total,
+            reader, paths: HashMap::new(), notes: Vec::new(), failed: 0, done: 0, total,
         });
     }
 
@@ -1896,9 +1898,11 @@ impl Studio {
             let existing = self.lookup_tab(&path, &mut batch.paths);
             if !self.show_open_tab(&path, existing) {
                 let failed = result.is_err();
+                let said = failed || result.as_ref().is_ok_and(|d| d.incomplete);
                 self.finish_open(&path, result, existing);
-                if failed {
-                    batch.failures.push(self.ws.status.clone());
+                batch.failed += usize::from(failed);
+                if said {
+                    batch.notes.push(self.ws.status.clone());
                 }
             }
             batch.done += 1;
@@ -1911,9 +1915,9 @@ impl Studio {
             self.browse.opening = Some(batch);
             return;
         }
-        if !batch.failures.is_empty() {
-            self.ws.status = format!("{}/{} · {}", batch.done - batch.failures.len(),
-                batch.total, batch.failures.join(" · "));
+        if !batch.notes.is_empty() {
+            self.ws.status = format!("{}/{} · {}", batch.done - batch.failed,
+                batch.total, batch.notes.join(" · "));
         }
         if !self.browse.pending.is_empty() {
             let paths = std::mem::take(&mut self.browse.pending);
@@ -2216,6 +2220,25 @@ mod tests {
         wait_for_batch(s);
         assert_eq!(s.tab_count(), 5);
         assert!(s.ws.status.contains("b.pes") && s.ws.status.contains("5/6"));
+    }
+
+    #[test]
+    fn batch_says_which_file_is_cut_short() {
+        let mut h = gallery("cutshort");
+        let s = h.state_mut();
+        let dir = s.browse.folder.as_ref().unwrap().clone();
+        let design = zigzag::document::Document::open(&dir.join("a.pes")).unwrap().plan();
+        let whole = zigzag::formats::write_format_with(&design, "vp3", &Default::default()).unwrap();
+        std::fs::write(dir.join("b.pes"), pes_bytes()).unwrap();
+        std::fs::write(dir.join("a0.vp3"), &whole[..whole.len() - 4]).unwrap();
+        s.browse.entries = Some(list(&dir).unwrap().into());
+        s.browse_select_all();
+        let n = s.browse_selected_files().len();
+        s.browse_do(Do::Open);
+        wait_for_batch(s);
+        assert_eq!(s.tab_count(), n);
+        assert!(s.ws.status.contains("a0.vp3 may be damaged") && s.ws.status.starts_with(&format!("{n}/{n}")),
+            "{}", s.ws.status);
     }
 
     #[test]

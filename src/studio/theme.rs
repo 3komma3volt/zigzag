@@ -1033,6 +1033,26 @@ fn form_rows(
 
 pub const LABEL_W: f32 = 84.0;
 
+/// The size a label is in a form's column of them: the usual one, or
+/// smaller where it's a little too wide for it (as some are in a wider
+/// font than the Mac's), which would push its row's start out.
+fn label_size(ui: &egui::Ui, label: &str) -> f32 {
+    let size = egui::TextStyle::Body.resolve(ui.style()).size;
+    (size * LABEL_W / label_text_w(ui, label)).clamp(10.0, size)
+}
+
+/// How wide a label is at the usual size.
+fn label_text_w(ui: &egui::Ui, label: &str) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.painter().layout_no_wrap(label.to_owned(), font, Color32::WHITE).size().x.max(1.0)
+}
+
+/// How far into a form's column of labels, which end together, this one
+/// starts.
+pub fn label_start(ui: &egui::Ui, label: &str) -> f32 {
+    (LABEL_W - label_text_w(ui, label)).max(0.0)
+}
+
 /// The labels' column at its narrowest, in a narrow panel.
 const NARROW_LABEL_W: f32 = 58.0;
 
@@ -1255,7 +1275,11 @@ impl Form<'_> {
                 Vec2::new(LABEL_W, 22.0),
                 egui::Layout::right_to_left(egui::Align::Center),
                 |ui| {
-                    let text = egui::Label::new(egui::RichText::new(label).color(p.secondary));
+                    let mut text = egui::RichText::new(label).color(p.secondary);
+                    if !snug(ui) {
+                        text = text.size(label_size(ui, label));
+                    }
+                    let text = egui::Label::new(text);
                     // (Within its column, and clear of its dot.)
                     let l = if snug(ui) {
                         let w = LABEL_W - if marked { 6.0 + space::S } else { 0.0 };

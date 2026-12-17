@@ -111,9 +111,17 @@ msgstr "すべての形式で書き出す…"
 msgid "Export Names…"
 msgstr "名前を書き出す…"
 
+#: src/studio/commands.rs src/studio/template_ui.rs
+msgid "Print"
+msgstr "プリント"
+
 #: src/studio/commands.rs
-msgid "Print Worksheet…"
-msgstr "作業指示書をプリント…"
+msgid "Worksheet…"
+msgstr "作業指示書…"
+
+#: src/studio/commands.rs
+msgid "Template…"
+msgstr "型紙…"
 
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Send to Machine…"
@@ -532,6 +540,10 @@ msgid "Add Text…"
 msgstr "テキストを追加…"
 
 #: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "フォントブラウザ…"
+
+#: src/studio/commands.rs
 msgid "Type on a Path"
 msgstr "パス上文字"
 
@@ -583,15 +595,15 @@ msgstr "テキストに変換"
 msgid "View"
 msgstr "表示"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom In"
 msgstr "拡大"
 
-#: src/studio/commands.rs src/studio/trace_ui/controls.rs
+#: src/studio/commands.rs src/studio/preview_zoom.rs
 msgid "Zoom Out"
 msgstr "縮小"
 
-#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/trace_ui/controls.rs src/studio/zoom.rs
+#: src/studio/app.rs src/studio/chrome.rs src/studio/commands.rs src/studio/preview_zoom.rs src/studio/zoom.rs
 msgid "Zoom to Fit"
 msgstr "全体を表示"
 
@@ -607,7 +619,7 @@ msgstr "シェイプ"
 msgid "Stitch Lines"
 msgstr "ステッチ線"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Rulers"
 msgstr "定規"
 
@@ -1359,7 +1371,7 @@ msgstr "月"
 msgid "Ribbons"
 msgstr "リボン飾り"
 
-#: src/studio/dock.rs src/studio/widgets.rs
+#: src/studio/dock.rs src/studio/template_ui.rs src/studio/widgets.rs
 msgid "Contour"
 msgstr "輪郭"
 
@@ -1379,7 +1391,7 @@ msgstr "手動"
 msgid "Off"
 msgstr "オフ"
 
-#: src/studio/shapes.rs
+#: src/studio/shapes.rs src/studio/template_ui.rs
 msgid "Rectangle"
 msgstr "長方形"
 
@@ -2301,8 +2313,8 @@ msgid "Exclude: where an odd number of them overlap"
 msgstr "中マド：奇数個が重なる部分"
 
 #: src/document/pathfinder.rs
-msgid "Divide: a shape of every part they cut each other into (lines selected cut them too, and stay)"
-msgstr "分割：互いに切り分けた各部分をシェイプに（選択した線も切り分けに使われ、残ります）"
+msgid "Divide overlapping shapes or separate the sections of a cut path"
+msgstr "重なるシェイプを分割、または切断したパスの各部分を分離"
 
 #: src/document/pathfinder.rs
 msgid "Trim: cut away what's hidden under shapes sewn later"
@@ -2956,7 +2968,7 @@ msgstr "幅"
 msgid "Satin column width. Keep it under {limit}."
 msgstr "サテンコラムの幅。{limit} 未満にしてください。"
 
-#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/taskbar.rs
+#: src/editor/tools/brush.rs src/studio/dock.rs src/studio/font_explorer.rs src/studio/taskbar.rs
 msgid "Single"
 msgstr "1 重"
 
@@ -2977,8 +2989,8 @@ msgid "How much of the hand's wobble is taken out"
 msgstr "手ぶれをどれだけ取り除くか"
 
 #: src/editor/tools/build_tools.rs
-msgid "Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)"
-msgstr "塗りつぶしたシェイプを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
+msgid "Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)"
+msgstr "シェイプ、開いた線、サテンコラムを横切って切り線を描く · Alt で直線（Shift：45° 単位）"
 
 #: src/editor/tools/build_tools.rs
 msgid "Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)"
@@ -3032,8 +3044,8 @@ msgid "Click on a path's outline to cut it there."
 msgstr "パスの輪郭をクリックすると、そこで切ります。"
 
 #: src/editor/tools/build_tools.rs
-msgid "Click a line to cut it in two, or a shape's outline to open it there"
-msgstr "線をクリックで 2 つに、シェイプの輪郭をクリックでそこを開きます"
+msgid "Click a line or satin rail to cut it in two, or a shape's outline to open it there"
+msgstr "線またはサテンコラムの端をクリックして二分割、シェイプの輪郭をクリックしてその位置で開く"
 
 #: src/editor/tools/build_tools.rs
 msgid "Opened the outline there: it starts and ends at the cut."
@@ -3772,7 +3784,7 @@ msgstr "アカウント"
 msgid "Screen name"
 msgstr "表示名"
 
-#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
+#: src/studio/account.rs src/studio/agent.rs src/studio/distort.rs src/studio/font_explorer.rs src/studio/layout.rs src/studio/lettering.rs src/studio/library.rs src/studio/path_tools.rs src/studio/patterns.rs src/studio/recolor_artwork.rs src/studio/rehearse/live.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/shortcuts.rs src/studio/simplify.rs src/studio/support.rs src/studio/swatches.rs src/studio/tabs.rs src/studio/teach.rs src/studio/template_ui.rs src/studio/thread_match.rs src/studio/trace_ui.rs src/studio/update.rs src/studio/wlan.rs src/studio/wlan/connect.rs src/studio/wlan/connect/files.rs src/studio/wlan/connect/firmware.rs src/studio/wlan/connect/setup.rs src/studio/wlan/queue.rs
 msgid "Cancel"
 msgstr "キャンセル"
 
@@ -4606,6 +4618,10 @@ msgstr "ベクターアートを配置しました。参照画像を保持する
 msgid "Couldn't place {file}: {error}"
 msgstr "{file} を配置できませんでした：{error}"
 
+#: src/studio/app.rs
+msgid "{file} may be damaged or cut short. Some stitches could be missing."
+msgstr "{file} は破損しているか、途中で切れている可能性があります。一部のステッチが欠けているかもしれません。"
+
 #: src/studio/app.rs src/studio/trace_ui/models.rs
 msgid "Downloading {name}…"
 msgstr "{name} をダウンロード中…"
@@ -4975,6 +4991,18 @@ msgid "Only when stitches are drawn on the GPU (Settings › General)."
 msgstr "ステッチを GPU で描画しているときのみ（設定 › 一般）。"
 
 #: src/studio/chrome.rs
+msgid "Thread width"
+msgstr "糸の太さ"
+
+#: src/studio/chrome.rs
+msgid "Preview only. Stitch spacing and machine files stay the same."
+msgstr "プレビューのみ。ステッチの間隔やミシン用ファイルは変わりません。"
+
+#: src/studio/chrome.rs src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
+msgid "Reset"
+msgstr "リセット"
+
+#: src/studio/chrome.rs
 msgid "Fabric color"
 msgstr "生地の色"
 
@@ -5288,10 +5316,6 @@ msgstr "別のランダムな配置にします"
 #: src/studio/distort.rs
 msgid "Drag the corners."
 msgstr "角をドラッグします。"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/lettering.rs src/studio/simplify.rs
-msgid "Reset"
-msgstr "リセット"
 
 #: src/studio/distort.rs
 msgid "Pucker"
@@ -6190,7 +6214,7 @@ msgstr "ジグザグの間隔（設定しない限り幅に合わせて自動調
 msgid "Extra width per side; satins pull in narrower than drawn"
 msgstr "片側ごとの追加幅。サテンは描いたより細く縮みます"
 
-#: src/studio/dock.rs src/studio/lettering.rs
+#: src/studio/dock.rs src/studio/font_explorer.rs src/studio/lettering.rs
 msgid "Style"
 msgstr "スタイル"
 
@@ -6218,7 +6242,7 @@ msgstr "突起"
 msgid "Prong length"
 msgstr "突起の長さ"
 
-#: src/studio/dock.rs
+#: src/studio/dock.rs src/studio/template_ui.rs
 msgid "Shape"
 msgstr "形状"
 
@@ -6830,6 +6854,130 @@ msgstr "切り離す：グループを独立したツールバーに"
 msgid "Close {group}"
 msgstr "{group} を閉じる"
 
+#: src/studio/font_explorer.rs
+msgid "Hello"
+msgstr "こんにちは"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Couldn't update lettering: {error}"
+msgstr "文字を更新できませんでした：{error}"
+
+#: src/studio/font_explorer.rs
+msgid "Preview text"
+msgstr "プレビューテキスト"
+
+#: src/studio/font_explorer.rs
+msgid "Type a word"
+msgstr "単語を入力"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Search fonts"
+msgstr "フォントを検索"
+
+#: src/studio/font_explorer.rs
+msgid "Font name"
+msgstr "フォント名"
+
+#: src/studio/font_explorer.rs
+msgid "Category"
+msgstr "カテゴリ"
+
+#: src/studio/font_explorer.rs
+msgid "All fonts"
+msgstr "すべてのフォント"
+
+#: src/studio/font_explorer.rs
+msgid "Serif"
+msgstr "セリフ"
+
+#: src/studio/font_explorer.rs
+msgid "Sans serif"
+msgstr "サンセリフ"
+
+#: src/studio/font_explorer.rs
+msgid "Script"
+msgstr "筆記体"
+
+#: src/studio/font_explorer.rs
+msgid "Display"
+msgstr "装飾体"
+
+#: src/studio/font_explorer.rs
+msgid "Monospace"
+msgstr "等幅"
+
+#: src/studio/font_explorer.rs
+msgid "Embroidery"
+msgstr "刺繍用"
+
+#: src/studio/font_explorer.rs
+msgid "Show incompatible fonts"
+msgstr "非対応のフォントも表示"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs
+msgid "Font Explorer"
+msgstr "フォントブラウザ"
+
+#: src/studio/font_explorer.rs src/studio/review.rs
+msgid "Side by Side"
+msgstr "左右に並べる"
+
+#: src/studio/font_explorer.rs
+msgid "Use Font"
+msgstr "このフォントを使用"
+
+#: src/studio/font_explorer.rs
+msgid "Preview height"
+msgstr "プレビューの高さ"
+
+#: src/studio/font_explorer.rs src/studio/fonts.rs
+msgid "The font {font} isn't on this computer: a stand-in is shown."
+msgstr "フォント {font} はこのコンピュータにありません：代替フォントで表示しています。"
+
+#: src/studio/font_explorer.rs
+msgid "Missing glyphs"
+msgstr "字形がありません"
+
+#: src/studio/font_explorer.rs src/studio/trace_ui.rs
+msgid "Drag to pan"
+msgstr "ドラッグで表示位置を移動"
+
+#: src/studio/font_explorer.rs
+msgid "stitches"
+msgstr "針"
+
+#: src/studio/font_explorer.rs
+msgid "Lettering only"
+msgstr "文字のみ"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Letter height"
+msgstr "文字の高さ"
+
+#: src/studio/font_explorer.rs
+msgid "Reading font categories…"
+msgstr "フォントのカテゴリを読み込み中…"
+
+#: src/studio/font_explorer.rs
+msgid "No matching fonts"
+msgstr "一致するフォントがありません"
+
+#: src/studio/font_explorer.rs
+msgid "Regular"
+msgstr "標準"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Bold"
+msgstr "太字"
+
+#: src/studio/font_explorer.rs src/studio/lettering.rs src/studio/taskbar.rs
+msgid "Italic"
+msgstr "斜体"
+
+#: src/studio/font_explorer.rs
+msgid "Bold Italic"
+msgstr "太字斜体"
+
 #: src/studio/fonts.rs
 msgid "There's no folder to keep fonts in"
 msgstr "フォントを保存するフォルダーがありません"
@@ -6849,10 +6997,6 @@ msgstr "フォント {font} をダウンロード中…"
 #: src/studio/fonts.rs
 msgid "{font} has no {list}: it's left blank, or as the font's empty box."
 msgstr "{font} には {list} がありません：空白、またはフォントの空の四角で表示されます。"
-
-#: src/studio/fonts.rs
-msgid "The font {font} isn't on this computer: a stand-in is shown."
-msgstr "フォント {font} はこのコンピュータにありません：代替フォントで表示しています。"
 
 #: src/studio/fonts.rs
 msgid "{font} isn't on this computer"
@@ -7223,10 +7367,6 @@ msgid "Space between the letters at the cursor, or those selected ({keys} at the
 msgstr "カーソル位置または選択した文字の間隔（カーソル位置では{keys}）"
 
 #: src/studio/lettering.rs
-msgid "Search fonts"
-msgstr "フォントを検索"
-
-#: src/studio/lettering.rs
 msgid "BX font: its letters are stitched as they were digitized"
 msgstr "BXフォント：文字はデジタイズされたとおりに縫われます"
 
@@ -7245,10 +7385,6 @@ msgstr "選択すると zigzag.diy からダウンロードします"
 #: src/studio/lettering.rs
 msgid "Its letters were digitized {size} tall: this far from that, their stitches stretch or crowd."
 msgstr "文字は高さ {size} でデジタイズされています。ここまで変えると、針目が伸びたり詰まったりします。"
-
-#: src/studio/lettering.rs
-msgid "Couldn't update lettering: {error}"
-msgstr "文字を更新できませんでした：{error}"
 
 #: src/studio/lettering.rs src/studio/personalise.rs
 msgid "Text"
@@ -7270,21 +7406,9 @@ msgstr "フォントを追加"
 msgid "Add a font file: BX, TTF or OTF"
 msgstr "フォントファイルを追加：BX、TTF、OTF"
 
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Bold"
-msgstr "太字"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Italic"
-msgstr "斜体"
-
 #: src/studio/lettering.rs src/studio/shapes.rs
 msgid "Height"
 msgstr "高さ"
-
-#: src/studio/lettering.rs src/studio/taskbar.rs
-msgid "Letter height"
-msgstr "文字の高さ"
 
 #: src/studio/lettering.rs
 msgid "Tracking"
@@ -8752,10 +8876,6 @@ msgstr "変更前"
 #: src/studio/review.rs
 msgid "After"
 msgstr "変更後"
-
-#: src/studio/review.rs
-msgid "Side by Side"
-msgstr "左右に並べる"
 
 #: src/studio/review.rs
 msgid "This was in another document"
@@ -10661,7 +10781,7 @@ msgstr "見本を作成できませんでした：{error}"
 msgid "select the object to test first"
 msgstr "先にテストするオブジェクトを選択してください"
 
-#: src/studio/tabs.rs src/studio/wlan.rs
+#: src/studio/tabs.rs src/studio/template_ui.rs src/studio/wlan.rs
 msgid "Untitled"
 msgstr "名称未設定"
 
@@ -11200,6 +11320,82 @@ msgstr "{percent}% 完了"
 msgid "You"
 msgstr "あなた"
 
+#: src/studio/template_ui.rs
+msgid "contour"
+msgstr "contour"
+
+#: src/studio/template_ui.rs
+msgid "rectangle"
+msgstr "rectangle"
+
+#: src/studio/template_ui.rs
+msgid "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+msgstr "{title} · {width} × {height} mm · margin {margin} mm · {shape}"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%). Check the scale on the rulers."
+msgstr "Print at actual size (100%). Check the scale on the rulers."
+
+#: src/studio/template_ui.rs
+msgid "Nothing to print: the design has no stitches."
+msgstr "プリントするものがありません：デザインにステッチがありません。"
+
+#: src/studio/template_ui.rs
+msgid "The margin must be between 0 and {max} mm."
+msgstr "余白は 0〜{max} mm にしてください。"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper}: choose {other}."
+msgstr "{paper} に収まりません：{other} を選んでください。"
+
+#: src/studio/template_ui.rs
+msgid "To fit on {paper} with a ruler, reduce the margin to {margin} mm or less."
+msgstr "定規と一緒に{paper}に収めるには、余白を{margin} mm以下にしてください。"
+
+#: src/studio/template_ui.rs
+msgid "Doesn't fit on {paper} with the required ruler."
+msgstr "必要な定規を含めると{paper}に収まりません。"
+
+#: src/studio/template_ui.rs
+msgid "Letter"
+msgstr "Letter"
+
+#: src/studio/template_ui.rs
+msgid "Print Template"
+msgstr "型紙をプリント"
+
+#: src/studio/template_ui.rs
+msgid "Margin"
+msgstr "余白"
+
+#: src/studio/template_ui.rs
+msgid "Paper"
+msgstr "用紙"
+
+#: src/studio/template_ui.rs
+msgid "Color"
+msgstr "カラー"
+
+#: src/studio/template_ui.rs
+msgid "Black & White"
+msgstr "白黒"
+
+#: src/studio/template_ui.rs
+msgid "Print at actual size (100%), then line the cross up with the hoop's center marks."
+msgstr "実寸（100%）でプリントし、十字を枠の中心マークに合わせます。"
+
+#: src/studio/template_ui.rs
+msgid "Save PDF…"
+msgstr "PDFを保存…"
+
+#: src/studio/template_ui.rs
+msgid "Saved the template to {file}"
+msgstr "型紙を保存しました：{file}"
+
+#: src/studio/template_ui.rs
+msgid "Couldn't save the template: {error}"
+msgstr "型紙を保存できませんでした：{error}"
+
 #: src/studio/theme.rs
 msgctxt "panel"
 msgid "Less"
@@ -11568,10 +11764,6 @@ msgstr[0] "{n} 個のシェイプ"
 msgid "{n} thread change"
 msgid_plural "{n} thread changes"
 msgstr[0] "糸替え {n} 回"
-
-#: src/studio/trace_ui.rs
-msgid "Drag to pan"
-msgstr "ドラッグで表示位置を移動"
 
 #: src/studio/trace_ui.rs
 msgid "+{n}"

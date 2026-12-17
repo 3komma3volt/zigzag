@@ -8,7 +8,7 @@
 //! The tool's code is the editor's (`zigzag::editor::tools::build_tools`);
 //! what's here is the build tools' keys, the studio's calls into them, and their tests through the window.
 //!
-//! - **Knife (K)**: draw a cut across filled shapes: the selected ones,
+//! - **Knife (K)**: draw a cut across shapes, open lines or satin columns: the selected ones,
 //!   or with nothing selected, any it crosses. Alt at the press cuts along
 //!   a straight line (Shift: in 45° steps). A cut has to go right across a
 //!   shape to part it; its pieces are left selected.
@@ -519,6 +519,141 @@ mod tests {
         let xs: Vec<f64> = lines.iter().flat_map(|(l, _)| l.iter().map(|p| p.x)).collect();
         let lo = xs.iter().copied().fold(f64::MAX, f64::min);
         assert!((lo - -180.0).abs() < 2.0, "cut at the box's edge: {lo}");
+    }
+
+    #[test]
+    fn cut_lines_pen_curves_and_curvature_arcs_in_the_editor() {
+        use crate::commands::Action;
+        use crate::shapes::ShapeKind;
+        use zigzag::document::Pathfinder;
+
+        for draw in [Tool::Shape, Tool::Pen, Tool::Curvature] {
+            let mut h = studio(&[]);
+            h.state_mut().prefs.smart_guides = false;
+            h.state_mut().set_tool(draw);
+            h.state_mut().ws.shapes.kind = ShapeKind::Line;
+            h.state_mut().ws.view.scale = 8.;
+            h.run_steps(2);
+            let (start, end) = (P::new(-180., 50.), P::new(180., 50.));
+            match draw {
+                Tool::Shape => drag(&mut h, &[start, end]),
+                Tool::Pen => {
+                    drag(&mut h, &[start, P::new(-80., -90.)]);
+                    drag(&mut h, &[end, P::new(280., 190.)]);
+                }
+                _ => {
+                    click(&mut h, start);
+                    click(&mut h, P::new(0., -80.));
+                    click(&mut h, end);
+                }
+            }
+            if draw != Tool::Shape {
+                h.key_press(Key::Enter);
+                h.run_steps(3);
+            }
+            let original = h.state().ed.doc.edit_path(0).unwrap();
+            let color = h.state().ed.doc.shapes[0].color;
+            let mid = zigzag::bezier::Measured::new(&original[0]).unwrap().at(0.5).0;
+            assert_eq!(
+                original[0].anchors.iter().any(|a| a.has_handles()),
+                draw != Tool::Shape
+            );
+            for tool in [Tool::Knife, Tool::Scissors, Tool::PathEraser, Tool::Eraser] {
+                h.state_mut().set_selection(&[0]);
+                h.state_mut().set_tool(tool);
+                h.run_steps(2);
+                let undo = h.state().ed.undo.len();
+                if tool == Tool::Scissors {
+                    click(&mut h, mid);
+                } else {
+                    drag(&mut h, &[mid - P::new(0., 80.), mid + P::new(0., 80.)]);
+                }
+                let erased = matches!(tool, Tool::PathEraser | Tool::Eraser);
+                if erased {
+                    assert_eq!(
+                        h.state().ed.doc.edit_path(0).unwrap().len(),
+                        2,
+                        "{draw:?} {tool:?}"
+                    );
+                    h.state_mut().run_action(Action::Pathfinder(Pathfinder::Divide));
+                    h.run_steps(1);
+                }
+                let s = h.state();
+                assert_eq!(s.sel_indices(), vec![0, 1], "{draw:?} {tool:?} {}", s.ws.status);
+                assert_eq!(s.ed.undo.len(), undo + 1 + usize::from(erased));
+                let mut ends = Vec::new();
+                for i in 0..2 {
+                    let path = s.ed.doc.edit_path(i).unwrap();
+                    assert_eq!(path.len(), 1);
+                    assert!(!path[0].closed);
+                    assert_eq!(s.ed.doc.shapes[i].params.kind, Some(Kind::Run));
+                    assert_eq!(s.ed.doc.shapes[i].color, color);
+                    assert!(!s.ed.design.shape_stitches(i).is_empty());
+                    let a = &path[0].anchors;
+                    if draw != Tool::Shape {
+                        assert!(a.iter().any(|p| p.has_handles()), "{draw:?} {tool:?}");
+                    }
+                    ends.push(if i == 0 { a.last().unwrap().p } else { a[0].p });
+                }
+                assert_eq!(ends[0].dist(ends[1]) > 1., erased, "{draw:?} {tool:?}");
+                for _ in 0..=usize::from(erased) {
+                    h.state_mut().apply_history(crate::app::History::Undo);
+                }
+                h.run_steps(1);
+                assert_eq!(h.state().ed.doc.edit_path(0).unwrap(), original);
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_across_a_satin_column_leaves_two_editable_columns() {
+        for tool in [Tool::Knife, Tool::Scissors, Tool::PathEraser, Tool::Eraser] {
+            let mut h = studio(&[]);
+            h.state_mut()
+                .structural(|d| {
+                    let pair = |x, y| [(P::new(x, y), false), (P::new(x, y + 40.), false)];
+                    let pairs = [
+                        pair(-200., 80.),
+                        pair(-80., -10.),
+                        pair(80., -10.),
+                        pair(200., 80.),
+                    ];
+                    let i = d.add_column(&pairs, [180, 0, 0])?;
+                    let mut path = d.edit_path(i)?;
+                    let (_, k) = zigzag::bezier::split(&mut path, 0, 1, 0.5);
+                    path[0].anchors[k].p.y -= 5.;
+                    d.set_path(i, &path)
+                })
+                .unwrap();
+            h.state_mut().set_selection(&[0]);
+            h.state_mut().set_tool(tool);
+            h.state_mut().request_fit();
+            h.run_steps(3);
+            h.state_mut().ws.view.scale *= 0.5;
+            h.run_steps(1);
+            let was = h.state().ed.doc.edit_path(0).unwrap();
+            let undo = h.state().ed.undo.len();
+            if tool == Tool::Scissors {
+                click(&mut h, was[0].anchors[2].p);
+            } else {
+                drag(&mut h, &[P::new(0., -80.), P::new(0., 80.)]);
+            }
+            let s = h.state();
+            assert_eq!(s.sel_indices(), vec![0, 1], "{tool:?} {}", s.ws.status);
+            assert_eq!(s.ed.undo.len(), undo + 1);
+            for i in 0..2 {
+                let shape = &s.ed.doc.shapes[i];
+                assert_eq!(shape.params.rails, Some((1, 2)));
+                assert_eq!(shape.params.kind, Some(Kind::Satin));
+                assert_eq!(shape.color, [180, 0, 0]);
+                assert_eq!(s.ed.doc.edit_path(i).unwrap().len(), 3, "two rails and a rung");
+                assert!(!s.ed.design.shape_stitches(i).is_empty());
+            }
+            h.state_mut().apply_history(crate::app::History::Undo);
+            h.run_steps(1);
+            assert_eq!(h.state().ed.doc.shapes.len(), 1);
+            assert_eq!(h.state().ed.doc.edit_path(0).unwrap(), was);
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use crate::editor::Editor;
 use crate::editor::cursor::Glyph;
 use crate::editor::icon::Icon;
-use crate::editor::overlay::Overlay;
+use crate::editor::overlay::{Overlay, loop_line};
 use crate::editor::workspace::Workspace;
 use crate::i18n::tr;
 use crate::{tr, trn};
@@ -278,7 +278,7 @@ impl Workspace {
             }
         }
         self.hint(if ed.sel_indices().is_empty() {
-                tr("Draw a cut right across a filled shape · Alt for a straight cut (Shift: 45° steps)")
+                tr("Cut across a shape, open line or satin column · Alt for a straight cut (Shift: 45° steps)")
             } else {
                 tr("Draw a cut right across the selected shapes · Alt for a straight cut (Shift: 45° steps)")
             },
@@ -604,7 +604,7 @@ impl Workspace {
                 }
             }
         }
-        self.hint(tr("Click a line to cut it in two, or a shape's outline to open it there"),
+        self.hint(tr("Click a line or satin rail to cut it in two, or a shape's outline to open it there"),
         );
     }
 
@@ -843,7 +843,7 @@ impl Workspace {
                 overlay.line_segment(seg, Stroke::new(1.0, color));
             }
             for r in rings {
-                overlay.add(Shape::closed_line(r, Stroke::new(1.5, color)));
+                overlay.add(loop_line(r, Stroke::new(1.5, color)));
             }
         }
         if b.samples.len() > 1 {
