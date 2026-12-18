@@ -14,7 +14,6 @@ use crate::editor::workspace::Workspace;
 use crate::i18n::tr;
 use crate::{trn};
 use epaint::{Color32, Shape, Stroke, StrokeKind};
-use crate::params::Kind;
 use crate::editor::tools::layout::DragMods;
 use crate::editor::cursor::Glyph;
 use crate::editor::input::Button;
@@ -138,6 +137,8 @@ pub struct PointDrag {
     /// one was drawn at) and as they are now, and whether the pointer has
     /// left the press (a press held still rounds nothing).
     pub live: Option<(LiveCorners, f64)>,
+    /// (Any other drag of a path with rounded corners: those as it leaves
+    /// them, in `now`. None there: it makes them ordinary points.)
     pub now: Option<LiveCorners>,
     pub moved: bool,
     /// A corner drag shows its result in the document's shapes as it goes
@@ -377,12 +378,10 @@ impl Workspace {
         path
     }
 
-    /// Whether object `i` is sewn as a fill whose rows a line can lead.
+    /// Whether object `i` is sewn as a fill whose rows a line can lead
+    /// (or couched in zigzag rows, which its line turns).
     pub fn is_fill(&self, ed: &Editor, i: usize) -> bool {
-        ed.doc.shapes.get(i).is_some_and(|s| {
-            s.params.kind.unwrap_or(Kind::Fill) == Kind::Fill
-                && matches!(s.geometry, Geometry::Fill { .. })
-        })
+        ed.doc.shapes.get(i).is_some_and(crate::editor::tools::select::sewn_at_an_angle)
     }
 
     /// Whether the tool in hand edits a selected fill's direction line
@@ -987,19 +986,28 @@ impl Workspace {
     /// Hover and press use the same priority when targets overlap.
     fn point_hit(&self, ed: &Editor, path: &BezPath, q: P, tol: f64) -> Hit {
         let anchor = bezier::hit_anchor(path, q, tol);
-        // (A finger reaches further, to a point and the handles close
-        // by it at once: the point, where it's the nearer.)
-        let nearer = anchor.filter(|_| self.window().touch).map(|(s, k)| (path[s].anchors[k].p - q).len());
+        let off = anchor.map(|(s, k)| (path[s].anchors[k].p - q).len());
+        // (A finger reaches further, to a point and the widget close by
+        // it at once: the point, where it's the nearer.)
+        let nearer = off.filter(|_| self.window().touch);
         if let Some((at, d)) = self.corner_near(ed, q)
             && nearer.is_none_or(|n| d <= n)
         {
             return Hit::Corner(at);
         }
-        for (a, out) in self.shown_handles(path) {
-            let d = (handle_pos(path, a, out) - q).len();
-            if d <= tol && nearer.is_none_or(|n| d <= n) {
-                return Hit::Handle(a, out);
-            }
+        // The nearest handle, unless a point is as near: points are drawn
+        // over the handles' ends, and the one on top is the one meant. A
+        // press nearer to the end than to the point still takes the handle.
+        let handle = self
+            .shown_handles(path)
+            .into_iter()
+            .map(|(a, out)| ((handle_pos(path, a, out) - q).len(), a, out))
+            .filter(|(d, ..)| *d <= tol)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d, a, out)) = handle
+            && off.is_none_or(|n| d < n)
+        {
+            return Hit::Handle(a, out);
         }
         if let Some(a) = anchor {
             return Hit::Anchor(a);
@@ -1087,12 +1095,61 @@ impl Workspace {
         }
     }
 
+    /// The selected object's corners, if any is rounded and its outline is
+    /// among what's being edited.
+    fn rounded_corners(&self, ed: &Editor) -> Option<(&Corners, &LiveCorners)> {
+        let c = self.corners_now(ed).filter(|_| !self.path_edit.line_only)?;
+        Some((c, c.live.as_ref().filter(|l| !l.is_plain())?))
+    }
+
+    /// The selected object's live corners as an edit that moved points or
+    /// handles of its path, as `editable_path` handed it out, into `path`
+    /// leaves them, and the corners whose points are picked. None: it has
+    /// none rounded, or the edit makes them ordinary points.
+    fn carried_corners(&mut self, ed: &mut Editor, path: &BezPath) -> Option<(LiveCorners, Vec<AnchorRef>)> {
+        self.rounded_corners(ed)?;
+        let drawn = self.outline_of(ed, ed.sel_index()?)?;
+        let (c, live) = self.rounded_corners(ed)?;
+        // (Its line and its connection come after its outline.)
+        let now = live.carried(&c.from, &drawn, path.get(..drawn.len())?)?;
+        Some((now, Self::corners_of_points(c, &self.path_edit.selected)))
+    }
+
+    /// The same for a point about to be added at `t` along the drawn
+    /// segment from anchor `a` of subpath `s` of `path`; it's the one picked.
+    fn corners_with_point(&self, ed: &Editor, path: &BezPath, s: usize, a: usize, t: f64) -> Option<(LiveCorners, Vec<AnchorRef>)> {
+        let (c, live) = self.rounded_corners(ed)?;
+        let sp = path.get(s)?;
+        let p = bezier::cubic_at(&sp.cubic(a, (a + 1) % sp.anchors.len()), t);
+        let (now, at) = live.with_point((s, *c.from.get(s)?.get(a)?), p)?;
+        Some((now, vec![at]))
+    }
+
+    /// The same for points about to be deleted: a rounded corner goes with
+    /// either of its two.
+    fn corners_without(&self, ed: &Editor, points: &[AnchorRef]) -> Option<(LiveCorners, Vec<AnchorRef>)> {
+        let (c, live) = self.rounded_corners(ed)?;
+        let of_outline = points.iter().filter(|r| r.0 < live.base.len()).count();
+        let gone = Self::corners_of_points(c, points);
+        if gone.len() < of_outline {
+            return None;
+        }
+        Some((live.without(&gone)?, Vec::new()))
+    }
+
     /// Commit a new outline for the selected object as one undo step:
     /// `path` as `editable_path` handed it out and an edit left it. A
     /// fill's direction line among its subpaths is kept with the fill (and
     /// with the others selected that are sewn as it is), not in the
-    /// outline.
+    /// outline. Its rounded corners stay live where the edit allows it.
     pub fn commit_path(&mut self, ed: &mut Editor, path: BezPath, what: &str) {
+        let live = self.carried_corners(ed, &path);
+        self.commit_path_with(ed, path, live, what);
+    }
+
+    /// And with its live corners as the edit leaves them (and which of them
+    /// are picked afterwards): its outline is then what they draw.
+    fn commit_path_with(&mut self, ed: &mut Editor, path: BezPath, live: Option<(LiveCorners, Vec<AnchorRef>)>, what: &str) {
         // (Needle points being edited are kept as the object's stitches,
         // not as its outline.)
         let Some(mut path) = self.keep_stitch_edit(ed, path, what) else {
@@ -1167,9 +1224,13 @@ impl Workspace {
         if outline.is_none() && !routed && same_line {
             return;
         }
+        let live = live.filter(|_| outline.is_some());
+        let uid = ed.doc.shapes[i].uid;
         let done = self.edit(ed, |d| {
-            if let Some(p) = &outline {
-                d.set_path(i, p)?;
+            match (&live, &outline) {
+                (Some((live, _)), _) => d.set_live_corners(i, live)?,
+                (None, Some(p)) => d.set_path(i, p)?,
+                (None, None) => {}
             }
             if let Some(line) = &line {
                 for s in d.shapes.iter_mut().filter(|s| lined.contains(&s.uid)) {
@@ -1189,8 +1250,29 @@ impl Workspace {
                 if routed {
                     ed.names = ed.doc.object_names();
                 }
+                if let Some((live, picked)) = live {
+                    // (Writing the path may have moved the object in the list.)
+                    if ed.sel_index().is_none() {
+                        ed.restore_selection(&[uid]);
+                    }
+                    self.pick_points_of(ed, live.base.len(), &picked);
+                }
             }
             Err(e) => self.status = tr!("Couldn't edit the path: {error}", error = format!("{e:#}")),
+        }
+    }
+
+    /// Pick the points the corners `picked` are drawn with now (there may
+    /// be more or fewer than there were), beside those picked of the line
+    /// and the connection, which come after the outline's `n` subpaths.
+    fn pick_points_of(&mut self, ed: &mut Editor, n: usize, picked: &[AnchorRef]) {
+        self.path_edit.selected.retain(|r| r.0 >= n);
+        self.editable_path(ed);
+        if let Some(c) = self.corners_now(ed) {
+            let points: Vec<AnchorRef> = picked.iter().flat_map(|&k| Self::points_of_corner(c, k)).collect();
+            self.path_edit.selected.extend(points);
+            self.path_edit.selected.sort_unstable();
+            self.path_edit.selected.dedup();
         }
     }
 
@@ -1276,6 +1358,19 @@ impl Workspace {
         };
         let uid = ed.doc.shapes.get(d.index).map(|s| s.uid);
         let (start, base_path, grab, lead) = (d.start, d.base_path.clone(), d.grab, d.lead);
+        let gathered = d.others.is_some();
+        // (A rounded corner's other point goes with the one dragged.)
+        let dragged: Vec<AnchorRef> = match self.rounded_corners(ed) {
+            Some((c, _)) if !gathered => Self::corners_of_points(c, &selected)
+                .into_iter()
+                .flat_map(|k| Self::points_of_corner(c, k))
+                .chain(selected.iter().copied())
+                .collect(),
+            _ => selected.clone(),
+        };
+        let Some(d) = &mut self.path_edit.drag else {
+            return;
+        };
         // The rest of this path's points are targets too.
         // Not the points being dragged, nor a handle's own anchor (it
         // would snap onto it and vanish). (Neither the path nor what's
@@ -1284,7 +1379,7 @@ impl Workspace {
             .others
             .get_or_insert_with(|| {
                 let skip: Vec<AnchorRef> = match grab {
-                    Grab::Anchors => selected.clone(),
+                    Grab::Anchors => dragged,
                     Grab::Handle { at, .. } | Grab::Pull { at } => vec![at],
                     _ => vec![],
                 };
@@ -1294,10 +1389,16 @@ impl Workspace {
         self.snap_targets(ed, uid, true);
         let mut delta = q - start;
         // The grabbed point snaps (Shift: keeps to 45° from where it was,
-        // sliding into line with a target); the others move with it.
+        // sliding into line with a target); the others move with it. With
+        // the freeing key held, it snaps to nothing.
+        let free = self.guides().free;
         match grab {
             Grab::Anchors => {
-                if let Some((s, k)) = lead
+                if free {
+                    if mods.shift && delta.len() > 0.0 {
+                        delta = bezier::constrain_45(P::default(), delta);
+                    }
+                } else if let Some((s, k)) = lead
                     && let Some(a) = base_path.get(s).and_then(|sp| sp.anchors.get(k))
                 {
                     let from = mods.shift.then_some(a.p);
@@ -1479,6 +1580,21 @@ impl Workspace {
                 *m = bezier::Anchor::corner(a.p.lerp(b.p, 0.5));
             }
         }
+        // The path's rounded corners are cut again as it goes, and stay live.
+        let mut now = None;
+        if !matches!(grab, Grab::Corner)
+            && let Some((live, _)) = self.carried_corners(ed, &path)
+            && self.rounded_corners(ed).is_some_and(|(_, was)| *was != live)
+        {
+            path.splice(..live.base.len(), live.path());
+            now = Some(live);
+        }
+        let Some(d) = &mut self.path_edit.drag else {
+            return;
+        };
+        if !matches!(grab, Grab::Corner) {
+            d.now = now;
+        }
         let same = d.path == path;
         d.path = path;
         if matches!(grab, Grab::Corner) && !same {
@@ -1582,7 +1698,13 @@ impl Workspace {
                 Grab::Corner => tr("Rounded the corners."),
                 Grab::Pull { .. } => tr("Made a smooth point."),
             };
-            self.commit_path(ed, d.path, what);
+            let live = d.now.map(|live| {
+                let picked = self
+                    .corners_now(ed)
+                    .map_or(Vec::new(), |c| Self::corners_of_points(c, &self.path_edit.selected));
+                (live, picked)
+            });
+            self.commit_path_with(ed, d.path, live, what);
         }
     }
 
@@ -2354,9 +2476,10 @@ impl Workspace {
         let mut path = (*path).clone();
         if add {
             if let Some((s, a, t)) = bezier::hit_segment(&path, q, tol) {
+                let live = self.corners_with_point(ed, &path, s, a, t);
                 let r = self.add_point(&mut path, s, a, t);
                 self.path_edit.selected = vec![r];
-                self.commit_path(ed, path, tr("Added a point."));
+                self.commit_path_with(ed, path, live, tr("Added a point."));
             } else {
                 self.status = tr("Click on the outline to add a point there.").into();
             }
@@ -2365,9 +2488,10 @@ impl Workspace {
                 self.status = locked_end();
                 return;
             }
+            let live = self.corners_without(ed, &[a]);
             self.delete_points(&mut path, &[a]);
             self.path_edit.selected.clear();
-            self.commit_path(ed, path, tr("Deleted a point."));
+            self.commit_path_with(ed, path, live, tr("Deleted a point."));
         } else {
             self.status = tr("Click on a point to delete it.").into();
         }
@@ -2681,8 +2805,9 @@ impl Workspace {
             }
         }
         let gone = std::mem::take(&mut self.path_edit.selected);
+        let live = self.corners_without(ed, &gone);
         self.delete_points(&mut path, &gone);
-        self.commit_path(ed, path, &trn!("Deleted {n} point.", "Deleted {n} points.", n = n));
+        self.commit_path_with(ed, path, live, &trn!("Deleted {n} point.", "Deleted {n} points.", n = n));
         true
     }
 
@@ -2712,17 +2837,19 @@ impl Workspace {
                 }
                 self.commit_path(ed, path, tr("Converted the point."));
             } else {
+                let live = self.corners_without(ed, &[(s, k)]);
                 self.delete_points(&mut path, &[(s, k)]);
                 self.path_edit.selected.clear();
-                self.commit_path(ed, path, tr("Deleted a point."));
+                self.commit_path_with(ed, path, live, tr("Deleted a point."));
             }
             return true;
         }
         if !alt && let Some((s, a, t)) = bezier::hit_segment(&path, q, tol) {
             let mut path = (*path).clone();
+            let live = self.corners_with_point(ed, &path, s, a, t);
             let r = self.add_point(&mut path, s, a, t);
             self.path_edit.selected = vec![r];
-            self.commit_path(ed, path, tr("Added a point."));
+            self.commit_path_with(ed, path, live, tr("Added a point."));
             return true;
         }
         false

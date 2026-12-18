@@ -23,9 +23,9 @@ impl Studio {
     /// as if it were with the worker, so whatever needs the stitches (an
     /// export, an agent) waits for them or plans them as it would then.
     pub fn plan_changes(&mut self, ctx: &egui::Context) {
-        // (A photo's rows are sewn anew on the worker, whatever the last
-        // plan took: one brought in, undone or pasted since isn't sewn here.)
-        if self.has_photo() {
+        // A photo or a couching fill may just have been added or changed,
+        // however quick the last plan was.
+        if self.has_photo() || self.ed.has_couching_fill() {
             self.ed.planner.expect_slow();
         }
         if self.stitches_can_wait() {
@@ -315,6 +315,43 @@ mod tests {
         assert_eq!(s.ed.doc.shapes[photo].params.kind, Some(Kind::Photo));
         assert!(s.ed.doc.shapes[photo].photo.is_some());
         assert_eq!(s.ed.design.stitch_count(), sewn + square);
+    }
+
+    #[test]
+    fn a_compound_couching_fill_uses_the_worker_on_open_and_on_edit() {
+        let mut h = studio();
+        h.state_mut().ed.planner.timed = true;
+        let path: String = (0..64)
+            .map(|k| format!("M{} {}h5v5h-5z ", k % 8 * 8, k / 8 * 8))
+            .collect();
+        let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="80mm" viewBox="0 0 80 80"><path id="grid_couching_border=0_seq=zigzag" d="{path}"/></svg>"#);
+        h.state_mut().set_document(zigzag::document::Document::from_svg(&svg, "grid", None).unwrap());
+        assert!(h.state().heavy_to_plan());
+        h.run_steps(1);
+        assert!(h.state().ed.planner.pending);
+        wait(&mut h);
+        assert_eq!(h.state().ed.design.blocks.len(), 64);
+        let s = h.state_mut();
+        s.ed.planner.slow = false;
+        s.ed.doc.shapes[0].params.width = Some(2.0);
+        s.ed.dirty = true;
+        h.run_steps(1);
+        assert!(h.state().ed.planner.pending);
+        wait(&mut h);
+    }
+
+    #[test]
+    fn a_couching_fill_with_one_hole_uses_the_worker() {
+        // (Two rings are enough for the yarn's way round to take a while.)
+        let mut h = studio();
+        h.state_mut().ed.planner.timed = true;
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60"><path id="ring_couching_border=0_seq=zigzag" fill-rule="evenodd" d="M5 5h50v50h-50z M25 25h10v10h-10z"/></svg>"#;
+        h.state_mut().set_document(zigzag::document::Document::from_svg(svg, "ring", None).unwrap());
+        assert!(h.state().heavy_to_plan());
+        h.run_steps(1);
+        assert!(h.state().ed.planner.pending);
+        wait(&mut h);
+        assert_eq!(h.state().ed.design.blocks.len(), 1);
     }
 
     #[test]

@@ -150,9 +150,19 @@ impl Studio {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
                         ui.set_min_width(200.0);
-                        ui.checkbox(&mut self.ws.view_tools.rulers, tr("Rulers"));
-                        ui.checkbox(&mut self.ws.view_tools.grid, tr("Grid"));
-                        ui.checkbox(&mut self.ws.view_tools.points, tr("Needle points"));
+                        // (In the View menu's groups: what helps to place
+                        // things, then what's drawn of the stitches.)
+                        let v = &mut self.ws.view_tools;
+                        let mut guides = !v.hide_guides;
+                        let mut changed = ui.checkbox(&mut v.rulers, tr("Rulers")).changed();
+                        changed |= ui.checkbox(&mut guides, tr("Guides")).changed();
+                        v.hide_guides = !guides;
+                        changed |= ui.checkbox(&mut v.grid, tr("Grid")).changed();
+                        ui.separator();
+                        changed |= ui.checkbox(&mut v.points, tr("Needle points")).changed();
+                        if changed {
+                            self.keep_view();
+                        }
                         if ui
                             .checkbox(&mut self.prefs.show_jumps, tr("Jump stitches"))
                             .changed()

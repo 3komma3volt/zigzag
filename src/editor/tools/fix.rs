@@ -1,6 +1,6 @@
 //! Fix Issues: the issues that have a fix with no judgement in it, fixed
 //! as their own messages say ([`crate::checks::fix_for`]), with no agent.
-//! What the Issues list's Fix button and Object › Fix Issues do, and an
+//! What the Issues list's Fix button and Stitch › Fix Issues do, and an
 //! agent's `fix_issues`, its first pass before it looks at the rest.
 //!
 //! Each fix is one of the agents' own tool calls (`set_object`,

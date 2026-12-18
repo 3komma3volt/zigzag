@@ -32,11 +32,13 @@ pub const PEN_GROUP: [Entry; 6] = [
     (Tool::Anchor, "Anchor Point", "Shift+C", Icon::AnchorPoint),
 ];
 
-/// VectorCraft's Brush group: the brushes and the path clean-up tools.
-pub const BRUSH_GROUP: [Entry; 6] = [
+/// VectorCraft's Brush group: the brushes, the Paint Bucket and the path
+/// clean-up tools.
+pub const BRUSH_GROUP: [Entry; 7] = [
     (Tool::Brush, "Brush", "B", Icon::Brush),
     (Tool::Pencil, "Pencil", "", Icon::Pencil),
     (Tool::Blob, "Blob Brush", "Shift+B", Icon::BlobBrush),
+    (Tool::PaintBucket, "Paint Bucket", "Shift+K", Icon::PaintBucket),
     (Tool::Smooth, "Smooth", "", Icon::Smooth),
     (Tool::PathEraser, "Path Eraser", "", Icon::PathEraser),
     (Tool::Join, "Join", "", Icon::Join),

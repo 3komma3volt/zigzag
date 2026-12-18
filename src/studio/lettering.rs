@@ -703,20 +703,25 @@ impl Studio {
                    v: &mut f64,
                    range: std::ops::RangeInclusive<f64>,
                    step: f64,
+                   home: Option<f64>,
                    label: &str| {
             ui.spacing_mut().slider_width = crate::theme::slider_w(
                 ui,
                 96.0,
                 if crate::theme::drops_units(ui) { 0.0 } else { crate::theme::UNIT_W },
             );
-            let r = ui.add(
-                egui::Slider::new(v, range.clone())
-                    .show_value(false)
-                    .step_by(step)
-                    // (A value past the range, as text scaled by its
-                    // handles has, stays until this is what's changed.)
-                    .clamping(egui::SliderClamping::Edits),
-            );
+            // (A value past the range, as text scaled by its
+            // handles has, stays until this is what's changed.)
+            let r = if let Some(home) = home {
+                crate::theme::slider_home_past(ui, v, range.clone(), step, home).0
+            } else {
+                ui.add(
+                    egui::Slider::new(v, range.clone())
+                        .show_value(false)
+                        .step_by(step)
+                        .clamping(egui::SliderClamping::Edits),
+                )
+            };
             r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Slider, true, label));
             let field = crate::units::field_mm(ui, v, range, step).clamp_existing_to_range(false);
             let d = crate::theme::number(ui, field);
@@ -800,8 +805,12 @@ impl Studio {
                         .changed();
                 });
                 let max_height = max_height(&spec.font);
+                // (Any height's as good as another, but for a BX font's:
+                // that's the one it was digitized at.)
+                let home = zigzag::formats::bx::font(&spec.font)
+                    .map(|f| (f.cap * zigzag::formats::bx::UNIT_MM * 10.0).round() / 10.0);
                 fm.row(tr("Height"), |ui, _| {
-                    committed |= num(ui, &mut spec.size_mm, 3.0..=max_height, 0.5, tr("Letter height"))
+                    committed |= num(ui, &mut spec.size_mm, 3.0..=max_height, 0.5, home, tr("Letter height"))
                 });
                 // A BX font's letters are stitches, digitized at one size:
                 // much bigger or smaller, they stretch or crowd.
@@ -814,8 +823,10 @@ impl Studio {
             }
             let is_bx = zigzag::formats::bx::is_stitch_font(&spec.font);
             if fm.rare(spec.spacing_mm != usual.spacing_mm) {
+                // (A BX font's letters are made to go edge to edge.)
+                let home = if is_bx { 0.0 } else { usual.spacing_mm };
                 fm.row(tr("Tracking"), |ui, _| {
-                    committed |= num(ui, &mut spec.spacing_mm, -1.0..=5.0, 0.1, tr("Letter spacing"))
+                    committed |= num(ui, &mut spec.spacing_mm, -1.0..=5.0, 0.1, Some(home), tr("Letter spacing"))
                 });
             }
             // Link Letters: the thread on from one letter to the next,
@@ -1069,7 +1080,7 @@ impl Studio {
                     fm.row(tr("Radius"), |ui, _| {
                         let sign = spec.arc_mm.signum();
                         let mut r = spec.arc_mm.abs();
-                        committed |= num(ui, &mut r, 8.0..=80.0, 0.5, tr("Arc radius"));
+                        committed |= num(ui, &mut r, 8.0..=80.0, 0.5, None, tr("Arc radius"));
                         spec.arc_mm = r * sign;
                     });
                 }

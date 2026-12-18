@@ -1707,7 +1707,7 @@ impl Studio {
             if !e.folder && !single {
                 return;
             }
-            if !e.folder && ui.button(tr("Place in This Design")).clicked() {
+            if !e.folder && ui.button(tr("Import into This Design")).clicked() {
                 *todo = Some(Do::Place(e.path.clone()));
             }
             let reveal = if cfg!(target_os = "macos") {

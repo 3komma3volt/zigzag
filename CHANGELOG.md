@@ -2,6 +2,119 @@
 
 ## Unreleased
 
+## 0.1.26 — 2026-12-17
+
+- On Windows, installations made with the 0.1.26 installer can download
+  future updates in the background. Choose **Relaunch to Update** to
+  install and reopen your designs, unsaved changes included. ZigZag
+  installs a download only when its checksum and signature are right,
+  and puts the version you had back if the new one doesn't start.
+  Turn the checks or the downloads off in **Settings**. Portable copies
+  still open GitHub.
+- The **Object** menu is shorter. How things are sewn has a **Stitch**
+  menu of its own: Stitch Type, Edit Stitches, Break into Columns,
+  Appliqué, Sewing Order, Thread Route, Simplify Design, Fix Issues and
+  Test Swatches.
+- The menus have one **Rotate…**. The Rotate tool (**Shift+R**) is in the
+  toolbar, and the Rotate window has 90° buttons, as the **Transform**
+  panel does.
+- **View** lists Shapes, Thread and Stitch Lines together, and keeps
+  rulers, guides and the grid apart from what's drawn of the stitches.
+  **View Options** is grouped the same way and has Guides.
+- **File › Place…** is now **File › Import…**. It and Import Reference
+  Image… add to the design you have open, and have their own section
+  below the commands that open files.
+- Rulers, guides, the grid and needle points stay as you left them when
+  you open ZigZag again.
+- A fill's row shapes are in a menu at the end of the **Angle** row in
+  the **Stitch** panel, whose button shows the one it has. **Flip** in
+  the menu turns an arc, peak or wave over. The row no longer repeats
+  the **Fill Angle** tool, which is in the toolbar (**G**).
+- Calligraphy lines: a **Flat** or **Oval** brush has an **Angle**, like
+  an italic pen's nib. Set it in the **Brush** tool's bar before you
+  paint, or in the **Stitch** panel for a satin line or border you
+  already have. 0° lays the edge flat and 90° stands it upright: lines
+  across the edge sew wide, lines along it narrow. The **Brush** row is
+  now always in the Stitch panel for a satin line, not under More.
+  Agents can set `satin_brush_angle`.
+- Dropdowns look the same throughout: the stitch type and brush menus in
+  the bars over the canvas, **Fill Style** and the pattern gallery match
+  the rest.
+- Sliders show a small line at their default once you've moved off it.
+  They catch gently there as you drag, and a double-click takes them
+  back. In the Stitch panel, Trace Image, the brushes, Pucker & Bloat,
+  Simplify and letter tracking. Thanks to Maarten Thomassen.
+- **Paint Bucket** (**Shift+K**): click inside an area that shapes or
+  lines enclose, like a face inside its outline, to make a filled shape
+  of it. The area under the pointer is hatched first. What lies inside
+  it is left out as a hole, and the new fill is sewn over a background
+  and under the outline. **Close gaps** fills across small breaks, and
+  **Overlap** runs the fill under the outline. Thanks to Maarten
+  Thomassen.
+- Hold **Option** (**Alt** on Windows or Linux) while dragging a point to
+  place it without snapping to the grid, guides or other points. Set any
+  key to hold, or none, at **Ignore Snapping** under Tools in
+  **Edit › Keyboard Shortcuts**. Thanks to deantonious.
+- Wide satins have **Randomness** under **Auto split** (expand **Stitch**
+  in the **Stitch** panel), to vary where long stitches are split when
+  the regular stagger shows as a moiré. It's 0% until you set it, and no
+  stitch gets longer than the Auto split length (`splitrandom=25`).
+  Thanks to jcgonzato for the idea.
+- Auto split no longer lines its splits up into a groove when a satin is
+  a little under a whole number of split lengths wide: within half a
+  millimeter for each piece, such as 13 to 14 mm split at 7 mm, or 7 to
+  8 mm split at 4 mm. Those satins get one more split per stitch.
+- In Trace Image, the **Edited** picture stays cropped while you drag
+  **Strength** under **Remove Background**, instead of flickering.
+  Thanks to SniveK.
+- **Couching** fills have a **Sequence**: **Spiral**, round and round
+  from the **Edge** in or the **Center** out, or **Zigzag**, rows back
+  and forth from a corner, or from whichever corner lays the least yarn
+  between the shape's parts (**Auto**). Zigzag rows have Fill's
+  **Angle**, arrow and row shapes (**Follow Shape**, **Arc**, **Peak**,
+  **Wave**), and follow a bent line as a fill's rows do.
+  **End** picks where the yarn ends: **Opposite** its start, or **At
+  start** (`seq=spiral|zigzag`, `from=edge|center|auto|tl|tr|bl|br`,
+  `ends=opposite|start`).
+- A shape that parts, like a letter M, is couched as one line of yarn:
+  zigzag fills it part by part in the order that lays the least yarn
+  between parts, and a spiral's rings follow each stroke, squeezed a
+  little where a stroke is narrow, stepping in to the smaller parts and
+  back out, with no runs across the letter. Strokes too narrow for rows
+  get a line of yarn along them. Thanks to Maarten Thomassen.
+- The **Shapes** view draws a couched fill filled.
+- Switching between **Fill** and **Couching** gives each its own last
+  spacing, instead of carrying a fill's spacing to couching or back.
+- Rounded corners stay adjustable when you move, add or delete points on
+  the same shape. Dragging either point of a rounded corner moves the
+  corner. Bending the round itself still turns it into ordinary points.
+- The **Brush** no longer hooks at the end of a line when your hand slips
+  as you press or let go, so a satin line's end stays square to it.
+- With the **Rotate** tool, drag the reference point to move it.
+- With **Direct Selection**, clicking a point that sits on top of a
+  handle picks the point.
+- The **Scissors** cut a shape's outline where another line ends on it.
+- Undo in the middle of a drag with the Brush, the Eraser, the Knife or
+  another drawing tool drops that drag, and keeps what you can redo.
+- New patterns are drawn on the canvas, with all the drawing tools.
+  **Create Pattern…** opens a tab for one repeat, with **Save Pattern**
+  and **Cancel** over it, and saving puts the pattern on the shape you
+  had selected. The small point editor is gone: **Edit Pattern** shows
+  the pattern, and **Edit on Canvas** opens it.
+- A pattern's **Folder** is picked from a menu of the ones you have, with
+  **New Folder…** at its end.
+- **Pattern only** for a fill with a pattern's **Texture**: the needle
+  goes down on the pattern, and elsewhere only where a stitch would be
+  longer than **Length**, so the pattern stands out from the rows
+  (`needles=pattern`). **Length** goes up to 12 mm for these fills.
+  A divider sets the pattern's settings apart from the fill's.
+- The pattern gallery is as tall as each folder needs, instead of staying
+  short after a folder with few patterns. Thanks to Maarten Thomassen.
+- The **Document** panel no longer has a line such as "no stitch under
+  0.1 mm" under **Machine**. It came from the design, not the machine,
+  and showed for every stitch file you opened. **Issues** still says
+  when tiny stitches matter.
+
 ## 0.1.25 — 2026-12-16
 
 - **Font Explorer** compares stitched lettering side by side. It hides

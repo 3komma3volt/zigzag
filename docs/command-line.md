@@ -59,7 +59,12 @@ escapes are decoded, and group settings apply to everything inside the group.
 | `ss=0` | short stitches off |
 | `r=3` | running passes (3 = bean) |
 | `contour` `blanket` `couching` `applique` `manual` | the other stitch types |
+| `seq=zigzag` | how a couched fill's yarn is laid: `spiral` (default) or `zigzag` rows |
+| `from=center` | where a couched fill starts: `edge` (default) or `center` for a spiral; `auto` (default), `tl`, `tr`, `bl` or `br` for zigzag |
+| `ends=start` | where its yarn ends: `opposite` its start (default) or back at the `start` |
 | `split=7` | satin auto-split length (mm); `split=0` off |
+| `splitrandom=25` | how much where those stitches are split varies (%; 0 by default, a regular stagger) |
+| `needles=pattern` | a fill with a pattern's texture: needle points only on the pattern, and where a stitch would be longer than its length (`all` by default) |
 | `t=e8a33c` | thread color override |
 | `o=2` | sewing order |
 | `stroke.…` | applies only to the stroke of an object that also has a fill, e.g. `stroke.run` (the object's other settings are its fill's) |

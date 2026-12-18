@@ -133,7 +133,7 @@ impl Texture {
     /// slack in the pitch first so even two adjacent points displaced away
     /// from one another still fit the length limit. A separate row phase
     /// breaks the regular stagger without disturbing point order.
-    pub(super) fn needles(self, k: i64, lo: f64, hi: f64, len: f64, min: f64) -> Vec<f64> {
+    pub(in crate::stitch) fn needles(self, k: i64, lo: f64, hi: f64, len: f64, min: f64) -> Vec<f64> {
         let repeat = self.stagger.max(1) as i64;
         let phase = k.rem_euclid(repeat) as f64;
         if self.randomness <= 0.0 {
@@ -153,6 +153,31 @@ impl Texture {
             .map(|i| off + i as f64 * pitch + slack * (noise(k, (i as u64) ^ (1 << 62)) - 0.5))
             .filter(|&x| x >= lo && x <= hi)
             .collect()
+    }
+
+    /// The fewest needle points between `a` and `b`, a row's pattern points
+    /// (or its ends), that keep every stitch within `len`, into `out`: none
+    /// where one stitch does. They're put off center by the row's stagger,
+    /// as far as the length leaves room for, so that row over row they
+    /// don't draw a line of their own.
+    pub(super) fn between(self, k: i64, a: f64, b: f64, len: f64, min: f64, out: &mut Vec<f64>) {
+        let gap = b - a;
+        if len <= 0.0 || gap <= len + 1e-9 {
+            return;
+        }
+        let mut n = (gap / len - 1e-9).ceil();
+        // (All but full stitches can't be put anywhere else: one more.)
+        if len - gap / n < 0.15 * len {
+            n += 1.0;
+        }
+        let step = gap / n;
+        // How far they can go before a stitch is too long, or too short.
+        let room = (len - step).min(step - min.max(0.2 * len)).max(0.0);
+        let repeat = self.stagger.max(1) as i64;
+        let even = (2.0 * k.rem_euclid(repeat) as f64 + 1.0) / repeat as f64 - 1.0;
+        let amount = (self.randomness / 100.0).clamp(0.0, 1.0);
+        let off = room * (even + amount * (2.0 * noise(k, a.to_bits()) - 1.0 - even));
+        out.extend((1..n as i64).map(|i| a + i as f64 * step + off));
     }
 
     /// Where another color can be cut away, or underlay and travel sewn.
@@ -205,7 +230,7 @@ impl Texture {
 
 // SplitMix64's finalizer. Coordinate-based so a change to a different
 // section, a move with the origin, or a replan can't reshuffle the thread.
-fn noise(row: i64, slot: u64) -> f64 {
+pub(in crate::stitch) fn noise(row: i64, slot: u64) -> f64 {
     let mut x = (row as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ slot;
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);

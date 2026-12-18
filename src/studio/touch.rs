@@ -160,6 +160,7 @@ impl Studio {
         self.ws.gesture = Default::default();
         self.ws.view_tools.lasso.clear();
         self.ws.view_tools.build.cancel();
+        self.ws.view_tools.rotate.held = None;
         // The point the Pen or the Curvature tool placed on the press.
         if self.ws.view_tools.pen_press.take().is_some() {
             self.ws.view_tools.pen = self.ws.view_tools.pen_base.clone();

@@ -543,7 +543,7 @@ impl Studio {
         // sewn, block by block: the Sequence panel.)
         // (Nothing under the list: Group Colors is in the panel's menu,
         // since a design's colors are most often grouped already, and
-        // Simplify Design… is in the Object menu.)
+        // Simplify Design… is in the Stitch menu.)
         self.color_list(ui);
         // ---- A palette to pick from (off by default: the thread picker
         // has the same palettes; the panel's menu shows it).
@@ -645,7 +645,7 @@ mod tests {
         assert_eq!(h.state().sel_indices(), vec![sun]);
         // Group Colors is in the panel's menu, not under the list (the
         // colors are most often grouped already); Simplify Design… is the
-        // Object menu's.
+        // Stitch menu's.
         assert!(h.query_by_label("Group Colors").is_none());
         assert!(h.query_by_label("Simplify…").is_none());
         // (The panels settle first: the selection changed what's above.)

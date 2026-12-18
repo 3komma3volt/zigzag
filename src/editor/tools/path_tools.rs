@@ -240,6 +240,7 @@ impl Workspace {
                 id: "smoothness",
                 label: tr("Smoothness").into(),
                 value: self.brush.smooth_tool,
+                home: crate::editor::tools::brush::SMOOTHNESS,
                 range: (0.0, 100.0),
                 tip: tr(
                     "How far a stroke may move the path to smooth it: right for smoother, left to stay closer",

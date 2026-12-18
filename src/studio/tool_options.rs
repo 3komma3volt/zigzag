@@ -13,7 +13,6 @@ pub use zigzag::editor::bars::*;
 use crate::app::Studio;
 #[cfg(test)]
 use crate::app::Tool;
-use crate::icons::Icon;
 
 impl Studio {
     /// The tool's bar on the canvas, if it has one.
@@ -91,6 +90,9 @@ impl Studio {
         // to be both visible and clickable while the teacher demonstrates them.
         let mut top = rect.center_top() + Vec2::new(0.0, space::M);
         if let Some(bottom) = self.teach.bar_bottom() {
+            top.y = top.y.max(bottom + space::S);
+        }
+        if let Some(bottom) = self.pattern_bar_bottom(ctx, rect) {
             top.y = top.y.max(bottom + space::S);
         }
         let area = egui::Area::new(id)
@@ -179,6 +181,11 @@ impl Studio {
                             .speed(n.speed)
                             .fixed_decimals(0)
                             .suffix("%"),
+                        Unit::Degrees => egui::DragValue::new(&mut v)
+                            .range(lo..=hi)
+                            .speed(n.speed)
+                            .fixed_decimals(0)
+                            .suffix("°"),
                     };
                     let field = if n.late {
                         field.update_while_editing(false).clamp_existing_to_range(false)
@@ -219,71 +226,57 @@ impl Studio {
                     crate::theme::keep_together(ui, n.id, add);
                 }
             }
-            Item::Slider { id, label: text, value, range, tip } => {
+            Item::Slider { id, label: text, value, home, range, tip } => {
                 crate::theme::keep_together(ui, id, |ui| {
                     label(ui, text);
                     let mut v = *value;
-                    let resp = ui
-                        .add(egui::Slider::new(&mut v, range.0..=range.1).show_value(false))
-                        .on_hover_text(tip);
+                    let (resp, _) =
+                        crate::theme::slider_home(ui, &mut v, false, range.0..=range.1, 1.0, *home);
+                    let resp = resp.on_hover_text(tip);
                     if v != *value {
                         changes.push((Change::Set(id, v), resp.rect));
                     }
                 });
             }
             Item::Menu { id, name, label: shown, options, chosen } => {
-                let p = pal_ui(ui);
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(MENU_W, button), Sense::click());
-                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, name));
-                let open =
-                    egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
-                if resp.hovered() || open {
-                    ui.painter().rect_filled(r, 6.0, p.hover);
-                }
-                if let Some(option) = chosen.and_then(|c| options.get(c)) {
-                    crate::flyout::menu_icon(option.icon).paint(
-                        ui.painter(),
-                        Rect::from_center_size(
-                            egui::pos2(r.left() + 14.0, r.center().y),
-                            Vec2::splat(16.0),
-                        ),
-                        p.text,
-                    );
-                }
-                // (Shortened to the room before the chevron: a translation
-                // can be longer.)
-                let mut job = egui::text::LayoutJob::simple_singleline(
-                    shown.clone(),
-                    egui::FontId::proportional(12.0),
-                    p.text,
-                );
-                job.wrap =
-                    egui::text::TextWrapping::truncate_at_width(r.right() - 18.0 - (r.left() + 28.0));
-                let galley = ui.painter().layout_job(job);
-                let cut = galley.elided;
-                ui.painter().galley(
-                    egui::pos2(r.left() + 28.0, r.center().y - galley.size().y / 2.0),
-                    galley,
-                    p.text,
-                );
-                let resp = if cut { resp.on_hover_text(shown) } else { resp };
-                crate::icons::paint(
-                    ui.painter(),
-                    Rect::from_center_size(egui::pos2(r.right() - 10.0, r.center().y), Vec2::splat(8.0)),
-                    Icon::ChevronDown,
-                    p.secondary,
-                );
-                egui::Popup::menu(&resp).show(|ui| {
-                    ui.set_min_width(200.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for (k, o) in options.iter().enumerate() {
-                        let icon = crate::flyout::menu_icon(o.icon);
-                        if crate::flyout::menu_row(ui, icon, &o.name, "", *chosen == Some(k), true).clicked() {
-                            changes.push((Change::Choose(id, k), r));
-                            ui.close();
-                        }
+                let mut picked = None;
+                let text = egui::RichText::new(shown).size(12.0);
+                let menu = egui::ComboBox::from_id_salt(format!("{bar}-{id}"))
+                    .width(MENU_W)
+                    .height(400.0)
+                    .truncate();
+                let menu = match chosen.and_then(|c| options.get(c)) {
+                    Some(option) => {
+                        let icon = crate::flyout::menu_icon(option.icon);
+                        let icon = egui::Atom::paint([16.0, 16.0], move |ui, args| {
+                            icon.paint(ui.painter(), args.rect, args.fallback_text_color);
+                        });
+                        menu.selected_text((icon, text))
                     }
-                });
+                    None => menu.selected_text(text),
+                };
+                // (Kept to its width, a long name shortened: ComboBox::width
+                // is the least it takes.)
+                let resp = ui
+                    .allocate_ui(Vec2::new(MENU_W, button), |ui| {
+                        ui.set_max_width(MENU_W);
+                        menu.show_ui(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 0.0;
+                            for (k, o) in options.iter().enumerate() {
+                                let icon = crate::flyout::menu_icon(o.icon);
+                                if crate::flyout::menu_row(ui, icon, &o.name, "", *chosen == Some(k), true).clicked() {
+                                    picked = Some(k);
+                                    ui.close();
+                                }
+                            }
+                        })
+                        .response
+                    })
+                    .inner;
+                if let Some(k) = picked {
+                    changes.push((Change::Choose(id, k), resp.rect));
+                }
+                crate::theme::name_menu(resp, name, shown);
             }
             Item::Kinds { id, kinds, chosen } => {
                 let (area, _) = ui.allocate_exact_size(Vec2::new(MENU_W, button), Sense::hover());
@@ -400,7 +393,7 @@ impl Studio {
 const TOOL_BUTTON: f32 = 26.0;
 /// How wide a menu's button is (a stitch type's, and the outline's stitch
 /// types under it).
-pub(crate) const MENU_W: f32 = 96.0;
+pub(crate) const MENU_W: f32 = 118.0;
 
 #[cfg(test)]
 mod tests {

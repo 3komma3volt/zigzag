@@ -36,6 +36,8 @@ pub enum Item {
         id: &'static str,
         label: String,
         value: f64,
+        /// What it starts as, to go back to.
+        home: f64,
         range: (f64, f64),
         tip: String,
     },
@@ -205,6 +207,8 @@ pub enum Unit {
     Length,
     /// A percentage, in whole percent.
     Percent,
+    /// An angle, in whole degrees.
+    Degrees,
 }
 
 /// Something changed in a bar: the item (by its id) and what to.

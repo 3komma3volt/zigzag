@@ -31,9 +31,9 @@ msgstr "তালিকা মুছুন"
 msgid "Browse…"
 msgstr "ব্রাউজ…"
 
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Place…"
-msgstr "প্লেস…"
+#: src/studio/app.rs src/studio/check_limits.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Import…"
+msgstr "ইমপোর্ট…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
@@ -131,7 +131,7 @@ msgstr "মেশিনে পাঠান…"
 msgid "Edit"
 msgstr "এডিট"
 
-#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "আনডু"
 
@@ -199,73 +199,13 @@ msgstr "আর্টওয়ার্ক রিকালার…"
 msgid "Keyboard Shortcuts…"
 msgstr "কীবোর্ড শর্টকাট…"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/teach.rs
 msgid "Object"
 msgstr "অবজেক্ট"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Stitch Type"
-msgstr "স্টিচের ধরন"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
-msgid "Fill"
-msgstr "ফিল"
-
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Satin"
-msgstr "সাটিন"
-
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Run"
-msgstr "রান"
-
-#: src/studio/commands.rs
-msgid "Contour Fill"
-msgstr "কনট্যুর ফিল"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Blanket"
-msgstr "ব্ল্যাঙ্কেট"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Appliqué"
-msgstr "অ্যাপ্লিক"
-
-#: src/studio/commands.rs
-msgid "Meander Fill"
-msgstr "মিয়ান্ডার ফিল"
-
-#: src/studio/commands.rs
-msgid "Cross-Stitch"
-msgstr "ক্রস-স্টিচ"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Tartan"
-msgstr "টার্টান"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Pattern Fill"
-msgstr "প্যাটার্ন ফিল"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "কাউচিং"
-
-#: src/editor/tools/pen.rs src/studio/commands.rs
-msgid "Manual Stitches"
-msgstr "ম্যানুয়াল স্টিচ"
-
-#: src/studio/commands.rs
-msgid "Don't Stitch"
-msgstr "সেলাই নয়"
 
 #: src/studio/commands.rs
 msgid "Transform Again"
 msgstr "আবার ট্রান্সফর্ম"
-
-#: src/studio/commands.rs
-msgid "Rotate Tool"
-msgstr "রোটেট টুল"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
@@ -280,20 +220,20 @@ msgid "Flip Vertical"
 msgstr "লম্বালম্বি ফ্লিপ"
 
 #: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Left 90°"
-msgstr "বাঁয়ে 90° ঘোরান"
-
-#: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Right 90°"
-msgstr "ডানে 90° ঘোরান"
-
-#: src/studio/commands.rs src/studio/layout.rs
 msgid "Center in Hoop"
 msgstr "হুপের মাঝখানে আনুন"
 
 #: src/studio/commands.rs src/studio/layout.rs
 msgid "Fit to Hoop"
 msgstr "হুপের মাপে আনুন"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Group"
+msgstr "গ্রুপ"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Ungroup"
+msgstr "আনগ্রুপ"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
@@ -310,38 +250,6 @@ msgstr "লুকান"
 #: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "সব দেখান"
-
-#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Edit Stitches"
-msgstr "স্টিচ এডিট"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Discard Stitch Edits"
-msgstr "স্টিচ এডিট বাতিল"
-
-#: src/studio/commands.rs
-msgid "Break into Columns"
-msgstr "কলামে ভাগ করুন"
-
-#: src/studio/commands.rs
-msgid "Break Apart Appliqué"
-msgstr "অ্যাপ্লিক ভাঙুন"
-
-#: src/studio/commands.rs
-msgid "Sew Appliqué Steps Together"
-msgstr "অ্যাপ্লিকের ধাপ একসঙ্গে সেলাই"
-
-#: src/studio/commands.rs
-msgid "All Fabric at Once"
-msgstr "সব কাপড় একবারে"
-
-#: src/studio/commands.rs
-msgid "One Piece at a Time"
-msgstr "একবারে এক টুকরা"
-
-#: src/studio/commands.rs src/studio/patterns.rs
-msgid "Create Pattern…"
-msgstr "প্যাটার্ন তৈরি করুন…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -471,13 +379,157 @@ msgstr "জিগ জ্যাগ…"
 msgid "Remove Effect"
 msgstr "ইফেক্ট বাদ"
 
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Group"
-msgstr "গ্রুপ"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "প্যাটার্ন তৈরি করুন…"
+
+#: src/studio/commands.rs
+msgid "Type"
+msgstr "টেক্সট"
+
+#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Add Text…"
+msgstr "টেক্সট যোগ…"
+
+#: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "ফন্ট এক্সপ্লোরার…"
+
+#: src/studio/commands.rs
+msgid "Type on a Path"
+msgstr "পাথে টেক্সট"
+
+#: src/studio/commands.rs
+msgid "Change Case"
+msgstr "অক্ষরের কেস বদল"
+
+#: src/studio/commands.rs
+msgid "UPPERCASE"
+msgstr "UPPERCASE"
+
+#: src/studio/commands.rs
+msgid "lowercase"
+msgstr "lowercase"
+
+#: src/studio/commands.rs
+msgid "Title Case"
+msgstr "Title Case"
+
+#: src/studio/commands.rs
+msgid "As Typed"
+msgstr "যেমন টাইপ করা"
+
+#: src/studio/commands.rs src/studio/lettering.rs
+msgid "Align"
+msgstr "অ্যালাইন"
+
+#: src/studio/commands.rs
+msgid "Left"
+msgstr "বাঁয়ে"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Center"
+msgstr "মাঝে"
+
+#: src/studio/commands.rs
+msgid "Right"
+msgstr "ডানে"
+
+#: src/studio/commands.rs
+msgid "Create Outlines"
+msgstr "আউটলাইন বানান"
+
+#: src/studio/commands.rs
+msgid "Convert to Text"
+msgstr "টেক্সটে রূপান্তর"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
+msgid "Stitch"
+msgstr "স্টিচ"
 
 #: src/studio/commands.rs src/studio/dock.rs
-msgid "Ungroup"
-msgstr "আনগ্রুপ"
+msgid "Stitch Type"
+msgstr "স্টিচের ধরন"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+msgid "Fill"
+msgstr "ফিল"
+
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Satin"
+msgstr "সাটিন"
+
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Run"
+msgstr "রান"
+
+#: src/studio/commands.rs
+msgid "Contour Fill"
+msgstr "কনট্যুর ফিল"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Blanket"
+msgstr "ব্ল্যাঙ্কেট"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Appliqué"
+msgstr "অ্যাপ্লিক"
+
+#: src/studio/commands.rs
+msgid "Meander Fill"
+msgstr "মিয়ান্ডার ফিল"
+
+#: src/studio/commands.rs
+msgid "Cross-Stitch"
+msgstr "ক্রস-স্টিচ"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Tartan"
+msgstr "টার্টান"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "প্যাটার্ন ফিল"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "কাউচিং"
+
+#: src/editor/tools/pen.rs src/studio/commands.rs
+msgid "Manual Stitches"
+msgstr "ম্যানুয়াল স্টিচ"
+
+#: src/studio/commands.rs
+msgid "Don't Stitch"
+msgstr "সেলাই নয়"
+
+#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Edit Stitches"
+msgstr "স্টিচ এডিট"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Discard Stitch Edits"
+msgstr "স্টিচ এডিট বাতিল"
+
+#: src/studio/commands.rs
+msgid "Break into Columns"
+msgstr "কলামে ভাগ করুন"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "অ্যাপ্লিক ভাঙুন"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "অ্যাপ্লিকের ধাপ একসঙ্গে সেলাই"
+
+#: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "সব কাপড় একবারে"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "একবারে এক টুকরা"
 
 #: src/studio/commands.rs
 msgid "Sewing Order"
@@ -532,66 +584,6 @@ msgid "Test Swatches…"
 msgstr "টেস্ট সোয়াচ…"
 
 #: src/studio/commands.rs
-msgid "Type"
-msgstr "টেক্সট"
-
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Add Text…"
-msgstr "টেক্সট যোগ…"
-
-#: src/studio/commands.rs
-msgid "Font Explorer…"
-msgstr "ফন্ট এক্সপ্লোরার…"
-
-#: src/studio/commands.rs
-msgid "Type on a Path"
-msgstr "পাথে টেক্সট"
-
-#: src/studio/commands.rs
-msgid "Change Case"
-msgstr "অক্ষরের কেস বদল"
-
-#: src/studio/commands.rs
-msgid "UPPERCASE"
-msgstr "UPPERCASE"
-
-#: src/studio/commands.rs
-msgid "lowercase"
-msgstr "lowercase"
-
-#: src/studio/commands.rs
-msgid "Title Case"
-msgstr "Title Case"
-
-#: src/studio/commands.rs
-msgid "As Typed"
-msgstr "যেমন টাইপ করা"
-
-#: src/studio/commands.rs src/studio/lettering.rs
-msgid "Align"
-msgstr "অ্যালাইন"
-
-#: src/studio/commands.rs
-msgid "Left"
-msgstr "বাঁয়ে"
-
-#: src/studio/commands.rs src/studio/issue_spot.rs
-msgid "Center"
-msgstr "মাঝে"
-
-#: src/studio/commands.rs
-msgid "Right"
-msgstr "ডানে"
-
-#: src/studio/commands.rs
-msgid "Create Outlines"
-msgstr "আউটলাইন বানান"
-
-#: src/studio/commands.rs
-msgid "Convert to Text"
-msgstr "টেক্সটে রূপান্তর"
-
-#: src/studio/commands.rs
 msgid "View"
 msgstr "ভিউ"
 
@@ -615,6 +607,10 @@ msgstr "আসল মাপ"
 msgid "Shapes"
 msgstr "শেপ"
 
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs
+msgid "Thread"
+msgstr "সুতা"
+
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "স্টিচ লাইন"
@@ -623,7 +619,7 @@ msgstr "স্টিচ লাইন"
 msgid "Rulers"
 msgstr "স্কেল"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Guides"
 msgstr "গাইড"
 
@@ -638,14 +634,6 @@ msgstr "গ্রিড"
 #: src/studio/commands.rs
 msgid "Smart Guides"
 msgstr "স্মার্ট গাইড"
-
-#: src/studio/commands.rs
-msgid "Editable Stitch Direction"
-msgstr "এডিটযোগ্য স্টিচের দিক"
-
-#: src/studio/commands.rs
-msgid "Editable Connections"
-msgstr "এডিটযোগ্য সংযোগ"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Units"
@@ -672,8 +660,8 @@ msgid "Pixels"
 msgstr "পিক্সেল"
 
 #: src/studio/commands.rs
-msgid "Contextual Task Bar"
-msgstr "কনটেক্সট টাস্ক বার"
+msgid "Realistic Thread"
+msgstr "আসল সুতার মতো"
 
 #: src/studio/commands.rs
 msgid "Needle Points"
@@ -684,12 +672,20 @@ msgid "Jump Stitches"
 msgstr "জাম্প স্টিচ"
 
 #: src/studio/commands.rs
-msgid "Realistic Thread"
-msgstr "আসল সুতার মতো"
-
-#: src/studio/commands.rs
 msgid "Density Map"
 msgstr "ডেনসিটি ম্যাপ"
+
+#: src/studio/commands.rs
+msgid "Editable Stitch Direction"
+msgstr "এডিটযোগ্য স্টিচের দিক"
+
+#: src/studio/commands.rs
+msgid "Editable Connections"
+msgstr "এডিটযোগ্য সংযোগ"
+
+#: src/studio/commands.rs
+msgid "Contextual Task Bar"
+msgstr "কনটেক্সট টাস্ক বার"
 
 #: src/studio/commands.rs
 msgid "Play Stitch-Out"
@@ -746,10 +742,6 @@ msgstr "সিকোয়েন্স"
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Issues"
 msgstr "সমস্যা"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
-msgid "Stitch"
-msgstr "স্টিচ"
 
 #: src/studio/commands.rs src/studio/distort.rs src/studio/dock.rs
 msgid "Transform"
@@ -1458,10 +1450,6 @@ msgstr "সবচেয়ে সরু ফাঁক"
 #: src/limits.rs
 msgid "Holes and gaps in a fill narrower than this close up when sewn."
 msgstr "ফিলের ভেতরে এর চেয়ে সরু ছিদ্র ও ফাঁক সেলাইয়ের পর বুজে যায়।"
-
-#: src/limits.rs src/studio/chrome.rs
-msgid "Thread"
-msgstr "সুতা"
 
 #: src/limits.rs
 msgid "Longest jump"
@@ -2274,6 +2262,11 @@ msgstr "ব্লব ব্রাশ"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "রঙের বালতি"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "স্মুথ"
 
@@ -2911,12 +2904,16 @@ msgid "That route is straight: draw a line for it and use Route Thread Along Pat
 msgstr "রুটটি সোজা: এর জন্য একটি লাইন এঁকে ‘পাথ ধরে সুতার রুট’ ব্যবহার করুন।"
 
 #: src/editor/tools/agent.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "সবুজ লাইনটির আকার বদলান, তারপর অবজেক্ট › পাথ ধরে সুতার রুট।"
+msgid "Reshape the green line, then Stitch › Route Thread Along Path."
+msgstr "সবুজ লাইনটির আকার বদলান, তারপর স্টিচ › পাথ ধরে সুতার রুট।"
 
 #: src/editor/tools/agent.rs
 msgid "Couldn't make its line: {error}"
 msgstr "এর লাইন বানানো যায়নি: {error}"
+
+#: src/editor/tools/brush.rs
+msgid "How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow"
+msgstr "ব্রাশের কিনারা কীভাবে ধরা হয়, ক্যালিগ্রাফি কলমের মতো: 0° শোয়ানো, 90° খাড়া। কিনারার আড়াআড়ি রেখা চওড়া সেলাই হয়, কিনারা বরাবর রেখা সরু"
 
 #: src/editor/tools/brush.rs src/studio/layout.rs
 msgid "Round"
@@ -2977,6 +2974,10 @@ msgstr "রানিং স্টিচের লাইন আঁকা হয�
 #: src/editor/tools/brush.rs
 msgid "Brush style"
 msgstr "ব্রাশের ধরন"
+
+#: src/editor/tools/brush.rs src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Angle"
+msgstr "অ্যাঙ্গেল"
 
 #: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
@@ -3115,6 +3116,38 @@ msgstr "অংশগুলো বাদ দেওয়া হয়েছে।
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "অংশগুলো মিলিয়ে একটি শেপ হয়েছে।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "আকার বা রেখা দিয়ে ঘেরা কোনো এলাকার ভেতরে ক্লিক করে সেটিকে ভরাট আকার বানান"
+
+#: src/editor/tools/build_tools.rs
+msgid "Finding what encloses that spot…"
+msgstr "ওই জায়গাটি কী ঘিরে আছে তা খোঁজা হচ্ছে…"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "ঘেরা এলাকাটি নতুন আকার দিয়ে ভরাট করা হয়েছে।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "ওই জায়গাটি কিছু দিয়ে ঘেরা নয়: কোনো আউটলাইনের ভেতরে ক্লিক করুন, বা আরও ফাঁক বন্ধ করুন।"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "ফাঁক বন্ধ করুন"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "আউটলাইনে এর চেয়ে সরু ফাঁক বন্ধ করা হয়, যাতে ভরাট ভেতরে থাকে"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "ওভারল্যাপ"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "ভরাট চারপাশের আউটলাইনের নিচে কতটা যায়, যাতে মাঝে কাপড় দেখা না যায়"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
@@ -4875,8 +4908,8 @@ msgid "Send to Device…"
 msgstr "ডিভাইসে পাঠান…"
 
 #: src/studio/browse.rs
-msgid "Place in This Design"
-msgstr "এই ডিজাইনে প্লেস করুন"
+msgid "Import into This Design"
+msgstr "এই ডিজাইনে ইমপোর্ট করুন"
 
 #: src/studio/browse.rs
 msgid "Show in Finder"
@@ -4967,10 +5000,6 @@ msgstr "আমার সীমা"
 #: src/studio/check_limits.rs
 msgid "What these limits are called in the file they're exported to: your shop's name, say."
 msgstr "এক্সপোর্ট করা ফাইলে এই সীমার নাম: যেমন আপনার দোকানের নাম।"
-
-#: src/studio/check_limits.rs
-msgid "Import…"
-msgstr "ইমপোর্ট…"
 
 #: src/studio/check_limits.rs
 msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
@@ -5425,10 +5454,6 @@ msgstr "লম্বালম্বি"
 #: src/studio/distort.rs
 msgid "Move"
 msgstr "সরান"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Angle"
-msgstr "অ্যাঙ্গেল"
 
 #: src/studio/distort.rs src/studio/rotate.rs
 msgid "A positive angle turns clockwise, as in the Transform panel"
@@ -6100,50 +6125,6 @@ msgstr "বন্ধ: সেলাই হয় না। সেলাই কর
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "যেখানে বেশি চওড়া, সেখানে {width}-এ সরু করুন, যাতে এক স্টিচেই এপার-ওপার হয়"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "অ্যাঙ্গেল ঠিক করতে শেপের আড়াআড়ি টানুন; পয়েন্ট যোগ করে বাঁকাতে লাইনে ক্লিক করুন (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "সোজা সেলাই"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "কোনো লাইন ছাড়া ফিল অ্যাঙ্গেলে সোজা সারি"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "শেপ অনুযায়ী"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "শেপের মাঝ বরাবর লাইন বসান: সারিগুলো শেপের বাঁক ধরে শেপের দিকেই চলে"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "আর্ক"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "আর্ক আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে বৃত্তের আর্ক হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "চূড়া"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "শেভরন আকারের সারি: লাইনের দুই অর্ধেক এক বিন্দুতে মেলে। উল্টাতে আবার ক্লিক করুন"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "ওয়েভ"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে ঢেউ হয়ে বসে। উল্টাতে আবার ক্লিক করুন"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "স্পেসিং"
@@ -6327,6 +6308,98 @@ msgid "Shape"
 msgstr "শেপ"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "আকৃতির আউটলাইন ঘিরে সুতোর একটি লাইন বসায়"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "আকৃতিটি সুতোর সারি দিয়ে ভরে"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "জিগজ্যাগ"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "সুতো আউটলাইন ধরে ঘুরে ঘুরে চলে"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "সুতো সোজা সারিতে এদিক-ওদিক চলে"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "শুরু"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "কিনারা"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "আউটলাইন থেকে শুরু করে ভেতরের দিকে ঘোরে"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "মাঝখান থেকে শুরু করে বাইরের দিকে ঘোরে"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "যে কোণে প্রথম সারি শুরু হয়, কোণ অনুযায়ী সারি ঘোরানোর পরে"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "অটো"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "উপরে বাঁয়ে"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "উপরে ডানে"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "নিচে বাঁয়ে"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "নিচে ডানে"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "যে কোণ থেকে আকৃতির অংশগুলোর মাঝে সবচেয়ে কম সুতো পড়ে, সেখান থেকে শুরু করে"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "শেষ"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "বাইরের দিকে ঘুরে আউটলাইনে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "ভেতরের দিকে ঘুরে মাঝখানে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "প্রথম সারির উল্টো দিকে আকৃতির শেষ প্রান্তে শেষ হয়"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "বিপরীত"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "শুরুতে"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "যেখানে শুরু করেছিল তার পাশে শেষ হয়: কিছু সারি যাওয়ার পথে, বাকিগুলো ফেরার পথে সেলাই করে"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "সুতো চেপে রাখা ত্রিভুজগুলোর মধ্যে দূরত্ব"
 
@@ -6430,10 +6503,6 @@ msgstr "এই স্টিচের ধরনে কাপড়ের ডি�
 msgctxt "marker"
 msgid "Start"
 msgstr "শুরু"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "শেষ"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6696,6 @@ msgstr "ওভারল্যাপ"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "এই টেক্সটে ওভারল্যাপ স্ট্রোক দেওয়া আছে, যা আর দেওয়া হয় না: কলামের চেয়ে এতে জোড়ের দাগ ও সাটিন জমা বেশি হয়। ‘স্ট্রোক’ দিলে আবার ফিরবে।"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "অটো"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6702,6 +6767,14 @@ msgid "Split length"
 msgstr "স্প্লিটের দৈর্ঘ্য"
 
 #: src/studio/dock.rs
+msgid "Randomness"
+msgstr "এলোমেলোভাব"
+
+#: src/studio/dock.rs
+msgid "Vary where long stitches are split"
+msgstr "লম্বা স্টিচ কোথায় ভাগ হবে তা বদলান"
+
+#: src/studio/dock.rs
 msgctxt "underlay"
 msgid "Center"
 msgstr "সেন্টার"
@@ -6713,10 +6786,6 @@ msgstr "মাঝ বরাবর একটি রান: সরু কলাম
 #: src/studio/dock.rs
 msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "দুই কিনারার ঠিক ভেতরে রান: চওড়া কলামের কিনারা পরিষ্কার হয়"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "জিগজ্যাগ"
 
 #: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
@@ -6785,6 +6854,71 @@ msgid "Open"
 msgstr "ফাঁকা"
 
 #: src/studio/dock.rs
+msgid "Or drag across the shape with the Fill Angle tool (G)"
+msgstr "অথবা ফিল অ্যাঙ্গেল টুল (G) দিয়ে শেপের উপর ড্র্যাগ করুন"
+
+#: src/studio/dock.rs
+msgctxt "row shape"
+msgid "Straight"
+msgstr "সোজা"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "শেপ অনুযায়ী"
+
+#: src/studio/dock.rs
+msgid "Custom Line"
+msgstr "কাস্টম লাইন"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "আর্ক"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "চূড়া"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "ওয়েভ"
+
+#: src/studio/dock.rs src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "মিশ্র"
+
+#: src/studio/dock.rs
+msgid "Row Shape"
+msgstr "সারির আকার"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "কোনো লাইন ছাড়া ফিল অ্যাঙ্গেলে সোজা সারি"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "শেপের মাঝ বরাবর লাইন বসান: সারিগুলো শেপের বাঁক ধরে শেপের দিকেই চলে"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side"
+msgstr "আর্ক আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে বৃত্তের আর্ক হয়ে বসে"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point"
+msgstr "শেভরন আকারের সারি: লাইনের দুই অর্ধেক এক বিন্দুতে মেলে"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side"
+msgstr "S আকারের সারি: লাইন এক পাশ থেকে অন্য পাশে ঢেউ হয়ে বসে"
+
+#: src/studio/dock.rs
+msgid "A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"
+msgstr "ফিল অ্যাঙ্গেল টুল (G) বা পাথের টুল দিয়ে হাতে বসানো বা বাঁকানো লাইন"
+
+#: src/studio/dock.rs
+msgid "Turn an arc, a peak or a wave over"
+msgstr "আর্ক, চূড়া বা ওয়েভ উল্টে দেয়"
+
+#: src/studio/dock.rs
 msgid "Fill Style"
 msgstr "ফিল স্টাইল"
 
@@ -6819,10 +6953,6 @@ msgstr "সরানো"
 #: src/studio/dock.rs
 msgid "Rows before the needle positions repeat"
 msgstr "সুঁইয়ের অবস্থান পুনরাবৃত্তির আগে সারির সংখ্যা"
-
-#: src/studio/dock.rs
-msgid "Randomness"
-msgstr "এলোমেলোভাব"
 
 #: src/studio/dock.rs
 msgid "Vary stitch lengths within each row"
@@ -6867,6 +6997,14 @@ msgstr "মোটিফ কত বড় (লম্বা পাশ)"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Layout"
 msgstr "লেআউট"
+
+#: src/studio/dock.rs
+msgid "Pattern only"
+msgstr "শুধু প্যাটার্ন"
+
+#: src/studio/dock.rs
+msgid "Needle points only on the pattern, and where a stitch would be longer than Length"
+msgstr "সুইয়ের পয়েন্ট শুধু প্যাটার্নে, আর যেখানে স্টিচ দৈর্ঘ্যের চেয়ে লম্বা হতো"
 
 #: src/studio/dock.rs
 msgid "Repeat spacing"
@@ -7309,10 +7447,10 @@ msgid "Couldn't follow the shape: {error}"
 msgstr "শেপ অনুযায়ী করা যায়নি: {error}"
 
 #: src/studio/layout.rs
-msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
-msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
-msgstr[0] "{n}টি ফিলের সারি এখন নতুন লাইন অনুযায়ী চলে। একই বাটনে আবার ক্লিক করলে উল্টে যায়; ফিল অ্যাঙ্গেল টুল (G) দিয়ে বাঁকানো যায়।"
-msgstr[1] "{n}টি ফিলের সারি এখন নতুন লাইন অনুযায়ী চলে। একই বাটনে আবার ক্লিক করলে উল্টে যায়; ফিল অ্যাঙ্গেল টুল (G) দিয়ে বাঁকানো যায়।"
+msgid "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them."
+msgstr[0] "{n}টি ফিলের সারি এখন নতুন লাইন অনুযায়ী চলে। একই মেনুর ফ্লিপ দিয়ে উল্টানো যায়; ফিল অ্যাঙ্গেল টুল (G) দিয়ে বাঁকানো যায়।"
+msgstr[1] "{n}টি ফিলের সারি এখন নতুন লাইন অনুযায়ী চলে। একই মেনুর ফ্লিপ দিয়ে উল্টানো যায়; ফিল অ্যাঙ্গেল টুল (G) দিয়ে বাঁকানো যায়।"
 
 #: src/studio/layout.rs
 msgid "Couldn't lay the line: {error}"
@@ -7449,6 +7587,14 @@ msgstr "ঘোরানোর অ্যাঙ্গেল"
 #: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "প্রয়োগ করুন"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Left 90°"
+msgstr "বাঁয়ে 90° ঘোরান"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Right 90°"
+msgstr "ডানে 90° ঘোরান"
 
 #: src/studio/layout.rs
 msgid "Shape Modes"
@@ -8034,22 +8180,6 @@ msgid "Other"
 msgstr "অন্যান্য"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length}"
-msgstr "{length}-এর ছোট স্টিচ নেই"
-
-#: src/studio/machines.rs
-msgid "no locks"
-msgstr "লক নেই"
-
-#: src/studio/machines.rs
-msgid "{count} × {length} locks"
-msgstr "{count} × {length} লক"
-
-#: src/studio/machines.rs
-msgid "triangle locks"
-msgstr "ত্রিভুজ লক"
-
-#: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
 msgstr "{source} ZigZag থেকে সেলাই হয়েছে।"
 
@@ -8080,10 +8210,6 @@ msgstr "মেশিন সেটিংস…"
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
 msgstr "আপনার মেশিন: যোগ করুন, বদলান বা বাদ দিন"
-
-#: src/studio/machines.rs
-msgid "From the machine. To change it, change the machine in Settings."
-msgstr "মেশিন থেকে আসে। বদলাতে সেটিংসে মেশিনটি বদলান।"
 
 #: src/studio/machines.rs
 msgid "My Machines"
@@ -8474,40 +8600,12 @@ msgid "Choose a simpler SVG with visible lines or shapes."
 msgstr "দৃশ্যমান রেখা বা আকৃতি আছে এমন আরও সরল SVG বাছুন।"
 
 #: src/studio/patterns.rs
-msgid "Click to add points. Drag to move them."
-msgstr "বিন্দু যোগ করতে ক্লিক করুন। সরাতে টানুন।"
+msgid "Changes every use of this pattern in the design."
+msgstr "ডিজাইনে এই প্যাটার্নের সব ব্যবহার বদলায়।"
 
 #: src/studio/patterns.rs
-msgid "Drag points to adjust the imported outlines."
-msgstr "আমদানি করা রূপরেখা বদলাতে বিন্দুগুলি টানুন।"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit every use of this pattern in the design."
-msgstr "ডিজাইনে এই প্যাটার্নের সব ব্যবহার বদলাতে বিন্দুগুলি টানুন।"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit a copy. The original stays in the gallery."
-msgstr "কপি সম্পাদনা করতে বিন্দুগুলি টানুন। আসলটি গ্যালারিতে থাকবে।"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit. The drawing on the canvas stays as it is."
-msgstr "সম্পাদনা করতে বিন্দুগুলি টানুন। ক্যানভাসের ছবি একই থাকবে।"
-
-#: src/studio/patterns.rs src/studio/personalise.rs
-msgid "Folder"
-msgstr "ফোল্ডার"
-
-#: src/studio/patterns.rs
-msgid "Import SVG…"
-msgstr "SVG আমদানি করুন…"
-
-#: src/studio/patterns.rs
-msgid "Edit on Canvas"
-msgstr "ক্যানভাসে সম্পাদনা"
-
-#: src/studio/patterns.rs
-msgid "Opens a new tab. Save there to update the pattern in this design."
-msgstr "নতুন ট্যাব খুলবে। এই ডিজাইনের প্যাটার্ন আপডেট করতে সেখানে সংরক্ষণ করুন।"
+msgid "Edits a copy. The original stays in the gallery."
+msgstr "একটি কপি সম্পাদনা করে। আসলটি গ্যালারিতে থাকবে।"
 
 #: src/studio/patterns.rs
 msgid "Remove from gallery"
@@ -8518,12 +8616,52 @@ msgid "Keep the stitches on each shape."
 msgstr "প্রতিটি আকৃতির সেলাই রাখুন।"
 
 #: src/studio/patterns.rs
+msgid "Create on Canvas"
+msgstr "ক্যানভাসে তৈরি"
+
+#: src/studio/patterns.rs
+msgid "Opens this pattern in a tab of its own, with all the drawing tools"
+msgstr "এই প্যাটার্ন আলাদা ট্যাবে খোলে, সব আঁকার টুল সহ"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG আমদানি করুন…"
+
+#: src/studio/patterns.rs
 msgid "Save and Apply"
 msgstr "সংরক্ষণ করে প্রয়োগ করুন"
 
 #: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "ক্যানভাসে সম্পাদনা"
+
+#: src/studio/patterns.rs
 msgid "Pattern saved. Select a shape and choose Pattern Fill."
 msgstr "প্যাটার্ন সংরক্ষিত। একটি আকৃতি বেছে প্যাটার্ন ফিল বাছুন।"
+
+#: src/studio/patterns.rs
+msgid "Draw one repeat of the pattern, then save it to your design."
+msgstr "প্যাটার্নের একটি পুনরাবৃত্তি আঁকুন, তারপর ডিজাইনে সেভ করুন।"
+
+#: src/studio/patterns.rs
+msgid "Edit one repeat of the pattern, then save it to your design."
+msgstr "প্যাটার্নের একটি পুনরাবৃত্তি সম্পাদনা করুন, তারপর ডিজাইনে সেভ করুন।"
+
+#: src/studio/patterns.rs
+msgid "Save Pattern"
+msgstr "প্যাটার্ন সেভ করুন"
+
+#: src/studio/patterns.rs
+msgid "Save the pattern and go back to the design"
+msgstr "প্যাটার্ন সেভ করে ডিজাইনে ফিরুন"
+
+#: src/studio/patterns.rs
+msgid "Go back to the design without saving the pattern"
+msgstr "প্যাটার্ন সেভ না করে ডিজাইনে ফিরুন"
+
+#: src/studio/patterns.rs
+msgid "Draw the pattern first, then save it."
+msgstr "আগে প্যাটার্ন আঁকুন, তারপর সেভ করুন।"
 
 #: src/studio/patterns.rs
 msgid "The original pattern changed. Use Save As to keep this drawing."
@@ -8532,6 +8670,22 @@ msgstr "মূল প্যাটার্ন বদলে গেছে। এ�
 #: src/studio/patterns.rs
 msgid "Pattern updated in {design}."
 msgstr "{design}-এ প্যাটার্ন আপডেট হয়েছে।"
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "ফোল্ডার"
+
+#: src/studio/patterns.rs
+msgid "Folder name"
+msgstr "ফোল্ডারের নাম"
+
+#: src/studio/patterns.rs
+msgid "Choose a folder"
+msgstr "ফোল্ডার বাছুন"
+
+#: src/studio/patterns.rs
+msgid "New Folder…"
+msgstr "নতুন ফোল্ডার…"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -8928,10 +9082,6 @@ msgstr "আবার চালান"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "আবার সেলাই"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "শুরু"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
@@ -10393,6 +10543,10 @@ msgid "Link copied."
 msgstr "লিংক কপি হয়েছে।"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "স্ন্যাপিং উপেক্ষা (টানার সময় চেপে ধরুন)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "সব কমান্ড"
 
@@ -10403,6 +10557,10 @@ msgstr "শর্টকাট আছে"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "বদলানো"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "স্ন্যাপিং উপেক্ষা করতে {key} চেপে ধরা যায় না।"
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10991,10 +11149,6 @@ msgstr "সেভ না করলে আপনার বদলগুলো হ�
 #: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "স্টিচের ধরন"
-
-#: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "মিশ্র"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -11930,6 +12084,38 @@ msgstr "ট্রেস করা {what} প্লেস করা হয়ে�
 msgid "Couldn't place the trace: {error}"
 msgstr "ট্রেস প্লেস করা যায়নি: {error}"
 
+#: src/studio/update/windows.rs
+msgid "Windows couldn't finish the update. Close other copies of ZigZag and try again."
+msgstr "Windows আপডেট শেষ করতে পারেনি। ZigZag-এর অন্য কপিগুলো বন্ধ করে আবার চেষ্টা করুন।"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
+msgstr "আপডেটটি ZigZag-এর ডেভেলপারের সই করা নয়, তাই ইনস্টল হয়নি।"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "This release doesn't have a download ZigZag can install by itself."
+msgstr "এই রিলিজে ZigZag নিজে ইনস্টল করতে পারে এমন ডাউনলোড নেই।"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "Couldn't copy the update into place ({error})."
+msgstr "আপডেট জায়গামতো কপি করা যায়নি ({error})।"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't keep your unsaved changes. Save your documents and try again."
+msgstr "ZigZag আপনার অসংরক্ষিত পরিবর্তনগুলো ধরে রাখতে পারেনি। নথিগুলো সংরক্ষণ করে আবার চেষ্টা করুন।"
+
+#: src/studio/update/windows.rs
+msgid "Close the ZigZag command line and MCP bridge before updating."
+msgstr "আপডেট করার আগে ZigZag কমান্ড লাইন ও MCP ব্রিজ বন্ধ করুন।"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't verify the update and the recovery installer."
+msgstr "ZigZag আপডেট ও পুনরুদ্ধারের ইনস্টলার যাচাই করতে পারেনি।"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't reopen after the update. Run the previous installer at {path}"
+msgstr "আপডেটের পর ZigZag আবার খোলা যায়নি। {path} থেকে আগের ইনস্টলারটি চালান।"
+
 #: src/studio/update.rs
 msgid "{why} Download it from GitHub instead."
 msgstr "{why} বদলে GitHub থেকে ডাউনলোড করুন।"
@@ -11967,10 +12153,6 @@ msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "আপডেটের সিগনেচার সঠিক নয়, তাই ইনস্টল হয়নি ({error})।"
 
 #: src/studio/update.rs
-msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
-msgstr "আপডেটটি ZigZag-এর ডেভেলপারের সই করা নয়, তাই ইনস্টল হয়নি।"
-
-#: src/studio/update.rs
 msgid "ZigZag couldn't tell where it's installed."
 msgstr "ZigZag কোথায় ইনস্টল করা, তা বোঝা যায়নি।"
 
@@ -11995,8 +12177,20 @@ msgid "Couldn't put the earlier version in place ({error}), and this ZigZag is n
 msgstr "আগের সংস্করণ বসানো যায়নি ({error}), আর এই ZigZag এখন {old}-এ আছে। এটি আবার {app}-এ সরান।"
 
 #: src/studio/update.rs
-msgid "This release doesn't have a download ZigZag can install by itself."
-msgstr "এই রিলিজে ZigZag নিজে ইনস্টল করতে পারে এমন ডাউনলোড নেই।"
+msgid "Couldn't start the download ({error})."
+msgstr "ডাউনলোড শুরু করা যায়নি ({error})।"
+
+#: src/studio/update.rs
+msgid "The download stopped ({error})."
+msgstr "ডাউনলোড থেমে গেছে ({error})।"
+
+#: src/studio/update.rs
+msgid "The download didn't finish ({error})."
+msgstr "ডাউনলোড শেষ হয়নি ({error})।"
+
+#: src/studio/update.rs
+msgid "The release's checksums couldn't be read, so the download can't be checked."
+msgstr "রিলিজের চেকসাম পড়া যায়নি, তাই ডাউনলোড যাচাই করা যাচ্ছে না।"
 
 #: src/studio/update.rs
 msgid "ZigZag is running from where it was downloaded, not from Applications, so it can't replace itself. Move it to Applications first, or download it from GitHub instead."
@@ -12015,22 +12209,6 @@ msgid "ZigZag can't write to {folder} ({error}), so it can't replace itself."
 msgstr "ZigZag {folder}-এ লিখতে পারছে না ({error}), তাই নিজেকে বদলাতে পারে না।"
 
 #: src/studio/update.rs
-msgid "Couldn't start the download ({error})."
-msgstr "ডাউনলোড শুরু করা যায়নি ({error})।"
-
-#: src/studio/update.rs
-msgid "The download stopped ({error})."
-msgstr "ডাউনলোড থেমে গেছে ({error})।"
-
-#: src/studio/update.rs
-msgid "The download didn't finish ({error})."
-msgstr "ডাউনলোড শেষ হয়নি ({error})।"
-
-#: src/studio/update.rs
-msgid "The release's checksums couldn't be read, so the download can't be checked."
-msgstr "রিলিজের চেকসাম পড়া যায়নি, তাই ডাউনলোড যাচাই করা যাচ্ছে না।"
-
-#: src/studio/update.rs
 msgid "The download couldn't be checked."
 msgstr "ডাউনলোড যাচাই করা যায়নি।"
 
@@ -12045,10 +12223,6 @@ msgstr "ডাউনলোড করা ফাইল খোলা যায়�
 #: src/studio/update.rs
 msgid "The download isn't ZigZag {version}, so it wasn't installed."
 msgstr "ডাউনলোডটি ZigZag {version} নয়, তাই ইনস্টল হয়নি।"
-
-#: src/studio/update.rs
-msgid "Couldn't copy the update into place ({error})."
-msgstr "আপডেট জায়গামতো কপি করা যায়নি ({error})।"
 
 #: src/studio/update.rs
 msgid "The update that was ready isn't there any more."
@@ -12101,6 +12275,10 @@ msgstr "আপডেট ডাউনলোড হচ্ছে। রিস্ট
 #: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "যাচাই হচ্ছে…"
+
+#: src/studio/update.rs
+msgid "Checking the update…"
+msgstr "আপডেট যাচাই করা হচ্ছে…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -12229,6 +12407,10 @@ msgstr "ZigZag {version} পাওয়া যাচ্ছে"
 #: src/studio/update.rs
 msgid "You have {version}."
 msgstr "আপনার আছে {version}।"
+
+#: src/studio/update.rs
+msgid "The Windows download isn't ready yet. Try again in a few minutes."
+msgstr "Windows-এর ডাউনলোডটি এখনও প্রস্তুত নয়। কয়েক মিনিট পরে আবার চেষ্টা করুন।"
 
 #: src/studio/update.rs
 msgid "Install and Relaunch"

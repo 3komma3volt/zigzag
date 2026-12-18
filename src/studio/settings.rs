@@ -87,6 +87,41 @@ impl RendererChoice {
     }
 }
 
+/// The View menu's switches that hold from one launch to the next along with
+/// those kept by themselves (Jump Stitches, Smart Guides…). The live ones are
+/// in `ViewTools`, which the editor draws by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KeptView {
+    pub rulers: bool,
+    pub grid: bool,
+    pub hide_guides: bool,
+    pub lock_guides: bool,
+    pub points: bool,
+}
+
+impl KeptView {
+    fn from_json(v: &serde_json::Value) -> KeptView {
+        let on = |name: &str| v[name].as_bool().unwrap_or(false);
+        KeptView {
+            rulers: on("rulers"),
+            grid: on("grid"),
+            hide_guides: on("hide_guides"),
+            lock_guides: on("lock_guides"),
+            points: on("needle_points"),
+        }
+    }
+
+    fn to_json(self) -> serde_json::Value {
+        serde_json::json!({
+            "rulers": self.rulers,
+            "grid": self.grid,
+            "hide_guides": self.hide_guides,
+            "lock_guides": self.lock_guides,
+            "needle_points": self.points,
+        })
+    }
+}
+
 /// The settings that aren't kept anywhere else (`settings.json` in
 /// ZigZag's settings folder). Machines, units and the agent keep their own
 /// files, as before there was a Settings window.
@@ -203,6 +238,9 @@ pub struct Prefs {
     /// still.
     pub edit_connections: bool,
     pub edit_direction: bool,
+    /// Rulers, guides, the grid and needle points as they were last
+    /// turned on or off (see `Studio::keep_view`).
+    pub view: KeptView,
     /// The preview fabrics are listed by name, not shown as pictures.
     pub fabric_list: bool,
     /// The zooms the keys 2 and 3 go to, in percent of the design's real
@@ -265,6 +303,7 @@ impl Default for Prefs {
             smart_guides: true,
             edit_connections: true,
             edit_direction: true,
+            view: KeptView::default(),
             fabric_list: false,
             zoom_keys: crate::zoom::FIRST_KEYS,
             limits: Default::default(),
@@ -430,6 +469,7 @@ impl Prefs {
         if let Some(on) = v["show_jumps"].as_bool() {
             p.show_jumps = on;
         }
+        p.view = KeptView::from_json(&v["view"]);
         if let Some(on) = v["fabric_list"].as_bool() {
             p.fabric_list = on;
         }
@@ -629,6 +669,7 @@ impl Prefs {
         });
         // (On its own: `json!` takes no more than it has.)
         v["font_preview_share"] = self.font_preview_share.into();
+        v["view"] = self.view.to_json();
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -1272,6 +1313,35 @@ impl Studio {
         {
             self.palettes.source = crate::palettes::Source::Chart(self.brand);
         }
+    }
+
+    /// Rulers, guides, the grid and needle points changed by hand: kept
+    /// for the next launch. (Density Map and Sewing Order aren't: they're
+    /// for a look at one design, and each start is without them.)
+    pub(crate) fn keep_view(&mut self) {
+        let v = &self.ws.view_tools;
+        let now = KeptView {
+            rulers: v.rulers,
+            grid: v.grid,
+            hide_guides: v.hide_guides,
+            lock_guides: v.lock_guides,
+            points: v.points,
+        };
+        if self.prefs.view != now {
+            self.prefs.view = now;
+            self.prefs.save();
+        }
+    }
+
+    /// The view as it was kept, at the start.
+    pub(crate) fn show_kept_view(&mut self) {
+        let kept = self.prefs.view;
+        let v = &mut self.ws.view_tools;
+        v.rulers = kept.rulers;
+        v.grid = kept.grid;
+        v.hide_guides = kept.hide_guides;
+        v.lock_guides = kept.lock_guides;
+        v.points = kept.points;
     }
 
     /// Put how the app looks and draws to what the settings say.
@@ -2480,6 +2550,8 @@ mod tests {
         assert!(p.edit_connections && p.edit_direction, "editable unless they're turned off");
         p.edit_connections = false;
         p.edit_direction = false;
+        assert_eq!(p.view, KeptView::default(), "none of them on, guides showing");
+        p.view = KeptView { rulers: true, grid: true, hide_guides: true, lock_guides: true, points: true };
         p.set_fold("before-you-sew", false);
         p.set_fold("machine-details", true);
         assert!(!p.fold_open("before-you-sew", true) && p.fold_open("machine-details", false));
@@ -2511,10 +2583,11 @@ mod tests {
         assert!(!odd.compact, "a layout that isn't offered");
         std::fs::write(
             &file,
-            r#"{"sew_checklist":false,"sections":{"mcp-tools":true,"x":"open"}}"#,
+            r#"{"sew_checklist":false,"sections":{"mcp-tools":true,"x":"open"},"view":{"grid":true,"rulers":"yes"}}"#,
         )
         .unwrap();
         let kept = Prefs::load_from(Some(file.clone()));
+        assert_eq!(kept.view, KeptView { grid: true, ..Default::default() });
         assert!(!kept.fold_open("before-you-sew", true) && kept.fold_open("mcp-tools", false));
         assert_eq!(kept.folds.len(), 2);
         assert_eq!(odd.appearance, Appearance::System);
@@ -2524,6 +2597,41 @@ mod tests {
         assert_eq!(odd.preview_thread_mm, PREVIEW_THREAD_DEFAULT_MM);
         assert_eq!(odd.renderer, RendererChoice::Automatic, "a renderer that isn't offered");
         assert_eq!(odd.agent_port, crate::mcp::DEFAULT_PORT);
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn rulers_grid_guides_and_needle_points_are_as_they_were_left() {
+        use crate::commands::Action;
+        let file = std::env::temp_dir().join(format!("zigzag-kept-view-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let mut s = Studio::with_file(None, None);
+        s.prefs = Prefs::load_from(Some(file.clone()));
+        for a in [
+            Action::ToggleRulers,
+            Action::ToggleGrid,
+            Action::ToggleGuides,
+            Action::LockGuides,
+            Action::TogglePoints,
+            Action::ToggleDensity,
+            Action::ToggleOrder,
+        ] {
+            s.run_action(a);
+        }
+        // The next launch.
+        let launch = || {
+            let mut s = Studio::with_file(None, None);
+            s.prefs = Prefs::load_from(Some(file.clone()));
+            s.show_kept_view();
+            s
+        };
+        let v = launch().ws.view_tools;
+        assert!(v.rulers && v.grid && v.hide_guides && v.lock_guides && v.points);
+        assert!(!v.density && !v.order_labels, "these two are for a look at one design");
+        // And off again.
+        s.run_action(Action::ToggleGrid);
+        let v = launch().ws.view_tools;
+        assert!(!v.grid && v.rulers);
         let _ = std::fs::remove_file(&file);
     }
 

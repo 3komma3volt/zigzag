@@ -702,7 +702,7 @@ mod tests {
         let name = h.state().ed.names[0].clone();
         let lesson = json!({ "title": "A satin sun", "steps": [
             { "say": "Pick the sun with the Select tool.", "do": [{ "tool": "Select" }, { "click": { "object": name } }] },
-            { "say": "Make it a satin, from the menus.", "do": [{ "menu": "Object > Stitch Type > Satin", "tip": "Every stitch type is here." }] },
+            { "say": "Make it a satin, from the menus.", "do": [{ "menu": "Stitch > Stitch Type > Satin", "tip": "Every stitch type is here." }] },
         ] });
         let r = h.state_mut().run_tool("teach", &lesson);
         assert!(!r.is_error, "{:?}", r.content);

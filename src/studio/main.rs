@@ -168,6 +168,10 @@ const USAGE: &str = "usage: zigzag-studio [design.svg | zigzag://open?url=… ..
 With ZigZag running already, the files open as tabs in its window instead.";
 
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|a| a == update::windows::HELPER) {
+        std::process::exit(update::windows::finish());
+    }
     // An updater asking whether this copy runs at all, before it's put in
     // the place of one that does (see `update::self_check`). Before
     // anything that touches the settings folder or a running ZigZag.
@@ -266,7 +270,11 @@ fn main() -> eframe::Result {
         };
         match instance::claim_in_config(&request) {
             instance::Start::First(i) => inbox = Some(i),
-            instance::Start::HandedOver => return Ok(()),
+            instance::Start::HandedOver => {
+                #[cfg(windows)]
+                update::windows::handed_over();
+                return Ok(());
+            }
             instance::Start::Alone => {}
         }
     }

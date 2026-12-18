@@ -1,4 +1,4 @@
-//! Object › Test Swatches…: copies of the selection in a grid, each with
+//! Stitch › Test Swatches…: copies of the selection in a grid, each with
 //! one stitch setting stepped from one value to another and labelled, so a
 //! test piece shows which spacing, pull compensation or width suits the
 //! fabric (Ink/Stitch's Generate Test Swatches).
@@ -132,7 +132,7 @@ pub fn values(from: f64, to: f64, steps: usize) -> Vec<f64> {
 }
 
 impl Studio {
-    /// Open Object › Test Swatches… for the selection.
+    /// Open Stitch › Test Swatches… for the selection.
     pub fn open_swatch_dialog(&mut self) {
         let Some(i) = self.sel_index() else { return };
         let s = &self.ed.doc.shapes[i];

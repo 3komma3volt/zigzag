@@ -1,7 +1,6 @@
 //! What the build tools tool keeps between frames (moved from the studio's
 //! `build_tools.rs`).
 
-use crate::bezier::BezPath;
 use crate::document::Face;
 use crate::geom::P;
 use std::sync::Arc;
@@ -14,7 +13,7 @@ use crate::i18n::tr;
 use crate::{tr, trn};
 use epaint::{Color32, Shape, Stroke};
 use epaint::emath::{Pos2, Rect};
-use crate::bezier;
+use crate::bezier::{self, SubPath};
 use crate::boolean;
 use crate::document::Erased;
 use crate::geom::Polyline;
@@ -34,14 +33,17 @@ pub struct BuildTools {
     pub blob_smooth: f64,
     /// The Eraser's size (mm across).
     pub eraser_mm: f64,
-    /// The outline the Scissors are over, as last read: the document
-    /// revision and the object's uid it's for.
-    pub scissors_path: Option<((u64, usize), Arc<BezPath>)>,
     /// Each object's box, for the Scissors to pass by all that the pointer
     /// is nowhere near: found once for each revision.
     pub scissors_boxes: Option<(u64, Arc<Vec<crate::geom::Bounds>>)>,
     /// The Shape Builder's faces, as last found.
     pub faces: Option<FaceMap>,
+    /// The Paint Bucket's options: gaps narrower than this are closed
+    /// (mm), and how far the new fill runs under what's round it (mm).
+    pub bucket_gap_mm: f64,
+    pub bucket_overlap_mm: f64,
+    /// The areas the Paint Bucket can fill.
+    pub bucket: Bucket,
 }
 
 impl Default for BuildTools {
@@ -50,11 +52,13 @@ impl Default for BuildTools {
             samples: Vec::new(),
             alt: false,
             blob_mm: 4.0,
-            blob_smooth: 40.0,
+            blob_smooth: BLOB_SMOOTH,
             eraser_mm: 3.0,
-            scissors_path: None,
             scissors_boxes: None,
             faces: None,
+            bucket_gap_mm: 0.5,
+            bucket_overlap_mm: 0.3,
+            bucket: Bucket::default(),
         }
     }
 }
@@ -64,9 +68,16 @@ impl BuildTools {
         !self.samples.is_empty()
     }
 
-    /// Let go of a drag in hand, with nothing done.
+    pub(crate) fn active(&self) -> bool {
+        self.dragging() || self.bucket.clicked.is_some()
+    }
+
+    /// Let go of a drag or a pending fill. Dropping the search stops its
+    /// worker, leaving the areas already found available for the next click.
     pub fn cancel(&mut self) {
         self.samples.clear();
+        self.bucket.clicked = None;
+        self.bucket.search = None;
     }
 }
 
@@ -76,12 +87,58 @@ impl BuildTools {
 /// (indices, back to front), and the faces.
 pub type FaceMap = ((u64, Vec<(usize, usize)>), Arc<[usize]>, Arc<[Face]>);
 
+/// What the Paint Bucket's areas are found for: the document's revision,
+/// the gap closed (its bits), the objects it pours between (uids), and the
+/// one it pours onto (see [`Document::bucket_ground`]).
+type BucketKey = (u64, u64, Vec<usize>, Option<usize>);
+
+/// Areas, each its outline, then its holes.
+type Areas = Arc<[Vec<Polyline>]>;
+
+/// The areas the Paint Bucket can fill. They're found away from the
+/// window, which goes on meanwhile: a traced design can take seconds.
+#[derive(Default)]
+pub struct Bucket {
+    /// Those found, for the last few grounds, the newest last.
+    found: Vec<(BucketKey, Areas)>,
+    /// Those being found.
+    search: Option<BucketSearch>,
+    /// Clicked before they were: where, and what for.
+    clicked: Option<(BucketKey, P)>,
+}
+
+struct BucketSearch {
+    key: BucketKey,
+    done: std::sync::mpsc::Receiver<Vec<Vec<Polyline>>>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for BucketSearch {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// How many grounds' areas are kept: going back and forth over a few
+/// objects doesn't find them all again.
+const GROUNDS_KEPT: usize = 8;
+
+/// How long the window waits for a search: most are done by then, and
+/// their area shows at once.
+const BUCKET_WAIT: std::time::Duration = std::time::Duration::from_millis(6);
+
+/// The Paint Bucket's gap and overlap, smallest and largest (mm).
+pub const BUCKET_GAP_MM: std::ops::RangeInclusive<f64> = 0.0..=5.0;
+pub const BUCKET_OVERLAP_MM: std::ops::RangeInclusive<f64> = 0.0..=2.0;
+
 pub const BLUE: Color32 = Color32::from_rgb(40, 140, 255);
 pub const RED: Color32 = Color32::from_rgb(255, 42, 42);
 
 /// The Blob Brush's size, smallest and largest (mm), and what `[` and `]`
 /// change it by.
 pub const BLOB_MM: std::ops::RangeInclusive<f64> = 1.0..=40.0;
+/// What the Blob Brush's smoothness starts as.
+const BLOB_SMOOTH: f64 = 40.0;
 pub const BLOB_STEP: f64 = 0.5;
 
 /// A dashed line that shows on any fabric and any thread.
@@ -111,6 +168,42 @@ pub fn off_line(p: P, a: P, b: P) -> f64 {
         0.0
     };
     p.dist(a + ab * t)
+}
+
+/// Where a press at `q` would cut `path`, (subpath, segment start, t) and
+/// the point itself: a point of it near enough, else its nearest segment.
+/// An open line can't be cut at its end; where another subpath passes
+/// there, that one is.
+fn cut_place(path: &[SubPath], q: P, tol: f64) -> Option<((usize, usize, f64), P)> {
+    let place = |path: &[SubPath]| {
+        bezier::hit_anchor(path, q, tol)
+            .map(|(s, k)| (s, k, 0.0))
+            .or_else(|| bezier::hit_segment(path, q, tol))
+    };
+    let point = |(s, a, t): (usize, usize, f64)| {
+        let sp = path.get(s)?;
+        let n = sp.anchors.len();
+        let k = if t <= 1e-6 {
+            Some(a)
+        } else if t >= 1.0 - 1e-6 {
+            Some((a + 1) % n)
+        } else {
+            None
+        };
+        match k {
+            Some(k) if !sp.closed && (k == 0 || k + 1 >= n) => None,
+            Some(k) => Some(sp.anchors[k].p),
+            None => Some(bezier::cubic_at(&sp.cubic(a, (a + 1) % n), t)),
+        }
+    };
+    let first = place(path)?;
+    if let Some(at) = point(first) {
+        return Some((first, at));
+    }
+    (0..path.len()).filter(|&s| s != first.0).find_map(|s| {
+        let (_, a, t) = place(&path[s..=s])?;
+        Some(((s, a, t), point((s, a, t))?))
+    })
 }
 
 /// A test for "within `r` of the line `line`", quick to say no far from
@@ -482,19 +575,6 @@ impl Workspace {
         }
     }
 
-    /// The outline of object `i`, read once for each revision.
-    pub fn scissors_outline(&mut self, ed: &mut Editor, i: usize) -> Option<Arc<BezPath>> {
-        let key = (ed.doc.rev(), ed.doc.shapes.get(i)?.uid);
-        if let Some((k, path)) = &self.view_tools.build.scissors_path
-            && *k == key
-        {
-            return Some(path.clone());
-        }
-        let path = Arc::new(ed.doc.edit_path(i).ok()?);
-        self.view_tools.build.scissors_path = Some((key, path.clone()));
-        Some(path)
-    }
-
     /// Where a click at `q` would cut: the object (a selected one before
     /// any other, then the one in front), and the place on its outline,
     /// (subpath, segment start, t) and the point itself. A point of the
@@ -530,34 +610,17 @@ impl Workspace {
             .into_iter()
             .filter(|&i| ed.free(i) && cuttable(i))
             .collect();
-        let i = sel.iter().copied().find(|&i| near(i)).or_else(|| {
-            (0..ed.doc.shapes.len())
-                .rev()
-                .find(|&i| self.workable(ed, i) && cuttable(i) && near(i))
-        })?;
-        let path = self.scissors_outline(ed, i)?;
-        let place = match bezier::hit_anchor(&path, q, tol) {
-            Some((s, k)) => (s, k, 0.0),
-            None => bezier::hit_segment(&path, q, tol)?,
-        };
-        let (s, a, t) = place;
-        let sp = path.get(s)?;
-        let n = sp.anchors.len();
-        let k = if t <= 1e-6 {
-            Some(a)
-        } else if t >= 1.0 - 1e-6 {
-            Some((a + 1) % n)
-        } else {
-            None
-        };
-        if !sp.closed && k.is_some_and(|k| k == 0 || k + 1 >= n) {
-            return None;
-        }
-        let at = match k {
-            Some(k) => sp.anchors[k].p,
-            None => bezier::cubic_at(&sp.cubic(a, (a + 1) % n), t),
-        };
-        Some((i, place, at))
+        let rest = (0..ed.doc.shapes.len())
+            .rev()
+            .filter(|&i| !sel.contains(&i) && self.workable(ed, i) && cuttable(i));
+        // (Where an open line ends on another outline, it's the other
+        // that's cut: the first that can be.)
+        let under: Vec<usize> = sel.iter().copied().chain(rest).filter(|&i| near(i)).collect();
+        under.into_iter().find_map(|i| {
+            let path = self.outline_of(ed, i)?;
+            let (place, at) = cut_place(&path, q, tol)?;
+            Some((i, place, at))
+        })
     }
 
     /// Canvas input and drawing for the Scissors.
@@ -576,7 +639,7 @@ impl Workspace {
             .or_else(|| input.interact_pointer_pos())
             .and_then(|pos| self.scissors_at(ed, self.view.to_design(rect, pos), tol));
         if let Some((i, _, at)) = cut
-            && let Some(path) = self.scissors_outline(ed, i)
+            && let Some(path) = self.outline_of(ed, i)
         {
             // The outline it would cut, and where.
             for sp in path.iter() {
@@ -611,7 +674,7 @@ impl Workspace {
     /// Cut object `i`'s outline there.
     pub fn finish_scissors(&mut self, ed: &mut Editor, i: usize, s: usize, a: usize, t: f64) {
         let closed = self
-            .scissors_outline(ed, i)
+            .outline_of(ed, i)
             .and_then(|p| p.get(s).map(|sp| sp.closed))
             .unwrap_or(false);
         let mut out = Vec::new();
@@ -746,6 +809,7 @@ impl Workspace {
                     id: "smoothness",
                     label: tr("Smoothness").into(),
                     value: b.blob_smooth,
+                    home: BLOB_SMOOTH,
                     range: (0.0, 100.0),
                     tip: tr("How much of the hand's wobble is taken out").into(),
                 },
@@ -887,6 +951,223 @@ impl Workspace {
             } else {
                 tr("Made one shape of those parts.").into()
             };
+        }
+    }
+
+    pub(crate) fn cancel_build(&mut self) {
+        if self.view_tools.build.bucket.clicked.is_some() {
+            self.status.clear();
+        }
+        self.view_tools.build.cancel();
+    }
+
+    /// The objects the Paint Bucket pours between: all that show and are
+    /// sewn.
+    pub fn bucket_among(&self, ed: &Editor) -> Vec<usize> {
+        (0..ed.doc.shapes.len())
+            .filter(|&i| {
+                let p = &ed.doc.shapes[i].params;
+                !p.hidden() && p.kind != Some(crate::params::Kind::Skip)
+            })
+            .collect()
+    }
+
+    /// The areas the Paint Bucket can fill on `ground`, if they're found:
+    /// if not, they're being found (the window is drawn again till then).
+    fn bucket_areas(&mut self, ed: &Editor, among: &[usize], ground: Option<usize>) -> (BucketKey, Option<Areas>) {
+        let gap = self.view_tools.build.bucket_gap_mm * 10.0;
+        let uid = |i: usize| ed.doc.shapes[i].uid;
+        let key: BucketKey = (
+            ed.doc.rev(),
+            gap.to_bits(),
+            among.iter().map(|&i| uid(i)).collect(),
+            ground.map(uid),
+        );
+        let b = &mut self.view_tools.build.bucket;
+        if let Some((_, areas)) = b.found.iter().find(|f| f.0 == key) {
+            // (A search still going is for somewhere the pointer has left.)
+            b.search = None;
+            return (key, Some(areas.clone()));
+        }
+        if b.search.as_ref().is_none_or(|s| s.key != key) {
+            let (tx, done) = std::sync::mpsc::channel();
+            let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            // (The one before, for another ground, is told to stop.)
+            b.search = Some(BucketSearch { key: key.clone(), done, stop: stop.clone() });
+            let (doc, among) = (ed.doc.clone(), among.to_vec());
+            let find = move || {
+                let stopped = || stop.load(std::sync::atomic::Ordering::Relaxed);
+                let _ = tx.send(doc.bucket_areas(&among, ground, gap, &stopped));
+            };
+            // (No threads in a browser: there, it's found here.)
+            #[cfg(target_arch = "wasm32")]
+            find();
+            #[cfg(not(target_arch = "wasm32"))]
+            if std::thread::Builder::new().name("paint-bucket".into()).spawn(find).is_err() {
+                b.search = None;
+                return (key, None);
+            }
+        }
+        // (Waiting reads the clock, which a browser hasn't got here: there
+        // it's found already.)
+        let got = b.search.as_ref().map(|s| match s.done.try_recv() {
+            Ok(areas) => Ok(areas),
+            Err(_) => s.done.recv_timeout(BUCKET_WAIT),
+        });
+        match got {
+            Some(Ok(areas)) => {
+                let areas: Areas = areas.into();
+                b.search = None;
+                if b.found.len() >= GROUNDS_KEPT {
+                    b.found.remove(0);
+                }
+                b.found.push((key.clone(), areas.clone()));
+                (key, Some(areas))
+            }
+            Some(Err(std::sync::mpsc::RecvTimeoutError::Timeout)) => {
+                self.repaint = true;
+                (key, None)
+            }
+            // (It failed: there's nothing to fill, and it isn't tried again.)
+            _ => {
+                b.search = None;
+                if b.found.len() >= GROUNDS_KEPT {
+                    b.found.remove(0);
+                }
+                b.found.push((key.clone(), Arc::new([])));
+                (key, Some(Arc::new([])))
+            }
+        }
+    }
+
+    /// Canvas input and drawing for the Paint Bucket: the area under the
+    /// pointer hatched, and a click fills it.
+    pub fn bucket_canvas(
+        &mut self,
+        ed: &mut Editor,
+        input: &crate::editor::input::CanvasInput,
+        overlay: &mut Overlay,
+        rect: Rect,
+    ) {
+        self.want_cursor(Glyph::Cross(Some(Icon::PaintBucket)));
+        self.hint(tr("Click inside an area that shapes or lines enclose to make a filled shape of it"));
+        let among = self.bucket_among(ed);
+        let click = input
+            .clicked()
+            .then(|| input.interact_pointer_pos())
+            .flatten()
+            .map(|pos| self.view.to_design(rect, pos));
+        // (A click waiting for its areas goes before where the pointer is
+        // now, which may be over another object.)
+        let waiting = self.view_tools.build.bucket.clicked.clone();
+        let at = match (click, &waiting) {
+            (Some(p), _) => Some(p),
+            (None, Some((_, p))) => Some(*p),
+            _ => input.hover_pos().map(|pos| self.view.to_design(rect, pos)),
+        };
+        let Some(at) = at else {
+            return;
+        };
+        let ground = ed.doc.bucket_ground(&among, at);
+        let (key, areas) = self.bucket_areas(ed, &among, ground);
+        // (An edit or another gap since the click: it was for what was.)
+        let clicked = click.is_some() || waiting.as_ref().is_some_and(|(k, _)| *k == key);
+        self.view_tools.build.bucket.clicked = None;
+        // (A click dropped for that isn't still being looked for.)
+        if waiting.is_some() && !clicked && self.status == tr("Finding what encloses that spot…") {
+            self.status.clear();
+        }
+        let Some(areas) = areas else {
+            if clicked {
+                self.view_tools.build.bucket.clicked = Some((key, at));
+                self.status = tr("Finding what encloses that spot…").into();
+            }
+            return;
+        };
+        let area = ed.doc.bucket_area_at(&areas, ground, at);
+        if clicked {
+            self.finish_bucket(ed, area.map(|k| &areas[k][..]), &among, ground);
+            return;
+        }
+        if let Some(k) = area {
+            let rings: Vec<Vec<Pos2>> = areas[k]
+                .iter()
+                .map(|r| r.iter().map(|&p| self.view.to_screen(rect, p)).collect())
+                .collect();
+            for seg in hatch(&rings, 5.0) {
+                overlay.line_segment(seg, Stroke::new(1.0, BLUE));
+            }
+            for r in rings {
+                overlay.add(loop_line(r, Stroke::new(1.5, BLUE)));
+            }
+        }
+    }
+
+    /// Fill `area`, if there's one, on `ground`: a new filled shape,
+    /// selected.
+    fn finish_bucket(&mut self, ed: &mut Editor, area: Option<&[Polyline]>, among: &[usize], ground: Option<usize>) {
+        let b = &self.view_tools.build;
+        let (gap, overlap) = (b.bucket_gap_mm * 10.0, b.bucket_overlap_mm * 10.0);
+        let color = ed.new_shape_color();
+        let mut idx = 0;
+        let filled = area.is_some_and(|area| {
+            self.edit(ed, |d| {
+                idx = d.pour(area, among, ground, gap, overlap, color)?;
+                Ok(())
+            })
+            .is_ok()
+        });
+        if filled {
+            ed.set_selection(&[idx]);
+            self.status = tr("Filled the enclosed area with a new shape.").into();
+        } else {
+            self.status = tr("Nothing encloses that spot: click inside an outline, or close more of its gaps.").into();
+        }
+    }
+
+    /// The Paint Bucket's bar: the gaps it closes, and how far the fill
+    /// runs under what's round it.
+    pub fn bucket_bar(&self) -> crate::editor::bars::Bar {
+        let b = &self.view_tools.build;
+        crate::editor::bars::Bar {
+            id: "bucket",
+            items: vec![
+                crate::editor::bars::Item::Number(crate::editor::bars::Number {
+                    id: "gap",
+                    label: tr("Close gaps").into(),
+                    value: b.bucket_gap_mm,
+                    range: (*BUCKET_GAP_MM.start(), *BUCKET_GAP_MM.end()),
+                    speed: 0.05,
+                    unit: crate::editor::bars::Unit::Mm,
+                    tip: Some(tr("Breaks in an outline narrower than this are closed, so the fill stays inside").into()),
+                    name: None,
+                    late: false,
+                }),
+                crate::editor::bars::Item::Number(crate::editor::bars::Number {
+                    id: "overlap",
+                    label: tr("Overlap").into(),
+                    value: b.bucket_overlap_mm,
+                    range: (*BUCKET_OVERLAP_MM.start(), *BUCKET_OVERLAP_MM.end()),
+                    speed: 0.05,
+                    unit: crate::editor::bars::Unit::Mm,
+                    tip: Some(tr("How far the fill runs under the outline round it, so no fabric shows between them").into()),
+                    name: None,
+                    late: false,
+                }),
+            ],
+        }
+    }
+
+    pub fn set_bucket_option(&mut self, change: &crate::editor::bars::Change) {
+        let b = &mut self.view_tools.build;
+        match *change {
+            crate::editor::bars::Change::Set("gap", v) if v.is_finite() => {
+                b.bucket_gap_mm = v.clamp(*BUCKET_GAP_MM.start(), *BUCKET_GAP_MM.end());
+            }
+            crate::editor::bars::Change::Set("overlap", v) if v.is_finite() => {
+                b.bucket_overlap_mm = v.clamp(*BUCKET_OVERLAP_MM.start(), *BUCKET_OVERLAP_MM.end());
+            }
+            _ => {}
         }
     }
 }

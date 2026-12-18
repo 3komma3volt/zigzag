@@ -31,9 +31,9 @@ msgstr "Xóa danh sách"
 msgid "Browse…"
 msgstr "Duyệt…"
 
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Place…"
-msgstr "Đặt vào…"
+#: src/studio/app.rs src/studio/check_limits.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Import…"
+msgstr "Nhập…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
@@ -131,7 +131,7 @@ msgstr "Gửi đến máy…"
 msgid "Edit"
 msgstr "Sửa"
 
-#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "Hoàn tác"
 
@@ -199,73 +199,13 @@ msgstr "Đổi màu hình…"
 msgid "Keyboard Shortcuts…"
 msgstr "Phím tắt…"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/teach.rs
 msgid "Object"
 msgstr "Đối tượng"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Stitch Type"
-msgstr "Kiểu mũi"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
-msgid "Fill"
-msgstr "Tatami"
-
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Satin"
-msgstr "Satin"
-
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Run"
-msgstr "Mũi chạy"
-
-#: src/studio/commands.rs
-msgid "Contour Fill"
-msgstr "Phủ theo viền"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Blanket"
-msgstr "Viền chăn"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Appliqué"
-msgstr "Đắp vải"
-
-#: src/studio/commands.rs
-msgid "Meander Fill"
-msgstr "Phủ ngoằn ngoèo"
-
-#: src/studio/commands.rs
-msgid "Cross-Stitch"
-msgstr "Chữ thập"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Tartan"
-msgstr "Kẻ tartan"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Pattern Fill"
-msgstr "Tô hoa văn"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "Đính sợi"
-
-#: src/editor/tools/pen.rs src/studio/commands.rs
-msgid "Manual Stitches"
-msgstr "Mũi thủ công"
-
-#: src/studio/commands.rs
-msgid "Don't Stitch"
-msgstr "Không thêu"
 
 #: src/studio/commands.rs
 msgid "Transform Again"
 msgstr "Biến đổi lần nữa"
-
-#: src/studio/commands.rs
-msgid "Rotate Tool"
-msgstr "Công cụ Xoay"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
@@ -280,20 +220,20 @@ msgid "Flip Vertical"
 msgstr "Lật dọc"
 
 #: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Left 90°"
-msgstr "Xoay trái 90°"
-
-#: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Right 90°"
-msgstr "Xoay phải 90°"
-
-#: src/studio/commands.rs src/studio/layout.rs
 msgid "Center in Hoop"
 msgstr "Căn giữa khung"
 
 #: src/studio/commands.rs src/studio/layout.rs
 msgid "Fit to Hoop"
 msgstr "Vừa khung"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Group"
+msgstr "Nhóm"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Ungroup"
+msgstr "Bỏ nhóm"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
@@ -310,38 +250,6 @@ msgstr "Ẩn"
 #: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "Hiện tất cả"
-
-#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Edit Stitches"
-msgstr "Sửa mũi"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Discard Stitch Edits"
-msgstr "Bỏ sửa mũi"
-
-#: src/studio/commands.rs
-msgid "Break into Columns"
-msgstr "Tách thành cột"
-
-#: src/studio/commands.rs
-msgid "Break Apart Appliqué"
-msgstr "Tách lớp đắp vải"
-
-#: src/studio/commands.rs
-msgid "Sew Appliqué Steps Together"
-msgstr "Thêu gộp các bước đắp vải"
-
-#: src/studio/commands.rs
-msgid "All Fabric at Once"
-msgstr "Toàn bộ vải một lượt"
-
-#: src/studio/commands.rs
-msgid "One Piece at a Time"
-msgstr "Từng miếng một"
-
-#: src/studio/commands.rs src/studio/patterns.rs
-msgid "Create Pattern…"
-msgstr "Tạo hoa văn…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -471,13 +379,157 @@ msgstr "Zích zắc…"
 msgid "Remove Effect"
 msgstr "Bỏ hiệu ứng"
 
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Group"
-msgstr "Nhóm"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "Tạo hoa văn…"
+
+#: src/studio/commands.rs
+msgid "Type"
+msgstr "Chữ"
+
+#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Add Text…"
+msgstr "Thêm chữ…"
+
+#: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "Duyệt phông chữ…"
+
+#: src/studio/commands.rs
+msgid "Type on a Path"
+msgstr "Chữ theo đường"
+
+#: src/studio/commands.rs
+msgid "Change Case"
+msgstr "Đổi kiểu hoa/thường"
+
+#: src/studio/commands.rs
+msgid "UPPERCASE"
+msgstr "CHỮ HOA"
+
+#: src/studio/commands.rs
+msgid "lowercase"
+msgstr "chữ thường"
+
+#: src/studio/commands.rs
+msgid "Title Case"
+msgstr "Hoa Đầu Từ"
+
+#: src/studio/commands.rs
+msgid "As Typed"
+msgstr "Như đã gõ"
+
+#: src/studio/commands.rs src/studio/lettering.rs
+msgid "Align"
+msgstr "Căn"
+
+#: src/studio/commands.rs
+msgid "Left"
+msgstr "Trái"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Center"
+msgstr "Giữa"
+
+#: src/studio/commands.rs
+msgid "Right"
+msgstr "Phải"
+
+#: src/studio/commands.rs
+msgid "Create Outlines"
+msgstr "Chuyển chữ thành hình"
+
+#: src/studio/commands.rs
+msgid "Convert to Text"
+msgstr "Chuyển thành chữ"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
+msgid "Stitch"
+msgstr "Mũi"
 
 #: src/studio/commands.rs src/studio/dock.rs
-msgid "Ungroup"
-msgstr "Bỏ nhóm"
+msgid "Stitch Type"
+msgstr "Kiểu mũi"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+msgid "Fill"
+msgstr "Tatami"
+
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Satin"
+msgstr "Satin"
+
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Run"
+msgstr "Mũi chạy"
+
+#: src/studio/commands.rs
+msgid "Contour Fill"
+msgstr "Phủ theo viền"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Blanket"
+msgstr "Viền chăn"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Appliqué"
+msgstr "Đắp vải"
+
+#: src/studio/commands.rs
+msgid "Meander Fill"
+msgstr "Phủ ngoằn ngoèo"
+
+#: src/studio/commands.rs
+msgid "Cross-Stitch"
+msgstr "Chữ thập"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Tartan"
+msgstr "Kẻ tartan"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "Tô hoa văn"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Đính sợi"
+
+#: src/editor/tools/pen.rs src/studio/commands.rs
+msgid "Manual Stitches"
+msgstr "Mũi thủ công"
+
+#: src/studio/commands.rs
+msgid "Don't Stitch"
+msgstr "Không thêu"
+
+#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Edit Stitches"
+msgstr "Sửa mũi"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Discard Stitch Edits"
+msgstr "Bỏ sửa mũi"
+
+#: src/studio/commands.rs
+msgid "Break into Columns"
+msgstr "Tách thành cột"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "Tách lớp đắp vải"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "Thêu gộp các bước đắp vải"
+
+#: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "Toàn bộ vải một lượt"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "Từng miếng một"
 
 #: src/studio/commands.rs
 msgid "Sewing Order"
@@ -532,66 +584,6 @@ msgid "Test Swatches…"
 msgstr "Mẫu thêu thử…"
 
 #: src/studio/commands.rs
-msgid "Type"
-msgstr "Chữ"
-
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Add Text…"
-msgstr "Thêm chữ…"
-
-#: src/studio/commands.rs
-msgid "Font Explorer…"
-msgstr "Duyệt phông chữ…"
-
-#: src/studio/commands.rs
-msgid "Type on a Path"
-msgstr "Chữ theo đường"
-
-#: src/studio/commands.rs
-msgid "Change Case"
-msgstr "Đổi kiểu hoa/thường"
-
-#: src/studio/commands.rs
-msgid "UPPERCASE"
-msgstr "CHỮ HOA"
-
-#: src/studio/commands.rs
-msgid "lowercase"
-msgstr "chữ thường"
-
-#: src/studio/commands.rs
-msgid "Title Case"
-msgstr "Hoa Đầu Từ"
-
-#: src/studio/commands.rs
-msgid "As Typed"
-msgstr "Như đã gõ"
-
-#: src/studio/commands.rs src/studio/lettering.rs
-msgid "Align"
-msgstr "Căn"
-
-#: src/studio/commands.rs
-msgid "Left"
-msgstr "Trái"
-
-#: src/studio/commands.rs src/studio/issue_spot.rs
-msgid "Center"
-msgstr "Giữa"
-
-#: src/studio/commands.rs
-msgid "Right"
-msgstr "Phải"
-
-#: src/studio/commands.rs
-msgid "Create Outlines"
-msgstr "Chuyển chữ thành hình"
-
-#: src/studio/commands.rs
-msgid "Convert to Text"
-msgstr "Chuyển thành chữ"
-
-#: src/studio/commands.rs
 msgid "View"
 msgstr "Xem"
 
@@ -615,6 +607,10 @@ msgstr "Cỡ thật"
 msgid "Shapes"
 msgstr "Hình"
 
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs
+msgid "Thread"
+msgstr "Chỉ"
+
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "Đường mũi"
@@ -623,7 +619,7 @@ msgstr "Đường mũi"
 msgid "Rulers"
 msgstr "Thước"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Guides"
 msgstr "Đường gióng"
 
@@ -638,14 +634,6 @@ msgstr "Lưới"
 #: src/studio/commands.rs
 msgid "Smart Guides"
 msgstr "Đường gióng thông minh"
-
-#: src/studio/commands.rs
-msgid "Editable Stitch Direction"
-msgstr "Cho sửa hướng mũi"
-
-#: src/studio/commands.rs
-msgid "Editable Connections"
-msgstr "Cho sửa đường nối"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Units"
@@ -672,8 +660,8 @@ msgid "Pixels"
 msgstr "Pixel"
 
 #: src/studio/commands.rs
-msgid "Contextual Task Bar"
-msgstr "Thanh tác vụ theo ngữ cảnh"
+msgid "Realistic Thread"
+msgstr "Chỉ như thật"
 
 #: src/studio/commands.rs
 msgid "Needle Points"
@@ -684,12 +672,20 @@ msgid "Jump Stitches"
 msgstr "Mũi nhảy"
 
 #: src/studio/commands.rs
-msgid "Realistic Thread"
-msgstr "Chỉ như thật"
-
-#: src/studio/commands.rs
 msgid "Density Map"
 msgstr "Bản đồ mật độ"
+
+#: src/studio/commands.rs
+msgid "Editable Stitch Direction"
+msgstr "Cho sửa hướng mũi"
+
+#: src/studio/commands.rs
+msgid "Editable Connections"
+msgstr "Cho sửa đường nối"
+
+#: src/studio/commands.rs
+msgid "Contextual Task Bar"
+msgstr "Thanh tác vụ theo ngữ cảnh"
 
 #: src/studio/commands.rs
 msgid "Play Stitch-Out"
@@ -746,10 +742,6 @@ msgstr "Trình tự"
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Issues"
 msgstr "Lỗi"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
-msgid "Stitch"
-msgstr "Mũi"
 
 #: src/studio/commands.rs src/studio/distort.rs src/studio/dock.rs
 msgid "Transform"
@@ -1458,10 +1450,6 @@ msgstr "Khe hẹp nhất"
 #: src/limits.rs
 msgid "Holes and gaps in a fill narrower than this close up when sewn."
 msgstr "Lỗ và khe trong mảng phủ hẹp hơn mức này sẽ bị bít lại khi thêu."
-
-#: src/limits.rs src/studio/chrome.rs
-msgid "Thread"
-msgstr "Chỉ"
 
 #: src/limits.rs
 msgid "Longest jump"
@@ -2263,6 +2251,11 @@ msgstr "Cọ mảng"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Thùng sơn"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Làm mượt"
 
@@ -2893,12 +2886,16 @@ msgid "That route is straight: draw a line for it and use Route Thread Along Pat
 msgstr "Đường đi chỉ này là đường thẳng: vẽ một đường nét cho nó rồi dùng Đi chỉ theo đường nét."
 
 #: src/editor/tools/agent.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "Chỉnh lại đường màu xanh lá, rồi chọn Đối tượng › Đi chỉ theo đường nét."
+msgid "Reshape the green line, then Stitch › Route Thread Along Path."
+msgstr "Chỉnh lại đường màu xanh lá, rồi chọn Mũi › Đi chỉ theo đường nét."
 
 #: src/editor/tools/agent.rs
 msgid "Couldn't make its line: {error}"
 msgstr "Không tạo được đường nét: {error}"
+
+#: src/editor/tools/brush.rs
+msgid "How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow"
+msgstr "Cách giữ cạnh cọ, như bút thư pháp: 0° nằm ngang, 90° dựng đứng. Nét cắt ngang cạnh được thêu rộng, nét chạy dọc theo cạnh thì hẹp"
 
 #: src/editor/tools/brush.rs src/studio/layout.rs
 msgid "Round"
@@ -2959,6 +2956,10 @@ msgstr "Đã vẽ một nét mũi chạy."
 #: src/editor/tools/brush.rs
 msgid "Brush style"
 msgstr "Kiểu cọ"
+
+#: src/editor/tools/brush.rs src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Angle"
+msgstr "Góc"
 
 #: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
@@ -3094,6 +3095,38 @@ msgstr "Đã bỏ các phần đó."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "Đã gộp các phần đó thành một hình."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Nhấp vào bên trong vùng được các hình hoặc đường bao quanh để tạo thành một hình tô đầy"
+
+#: src/editor/tools/build_tools.rs
+msgid "Finding what encloses that spot…"
+msgstr "Đang tìm những gì bao quanh chỗ đó…"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Đã tô vùng kín bằng một hình mới."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Không có gì bao quanh chỗ đó: nhấp vào bên trong một đường viền, hoặc khép thêm các khe hở."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Khép khe hở"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Các chỗ đứt trên đường viền hẹp hơn mức này sẽ được khép lại để phần tô nằm bên trong"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Chồng lấn"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Phần tô chạy vào dưới đường viền bao xa, để không lộ vải ở giữa"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
@@ -4812,8 +4845,8 @@ msgid "Send to Device…"
 msgstr "Gửi đến thiết bị…"
 
 #: src/studio/browse.rs
-msgid "Place in This Design"
-msgstr "Đặt vào mẫu này"
+msgid "Import into This Design"
+msgstr "Nhập vào mẫu này"
 
 #: src/studio/browse.rs
 msgid "Show in Finder"
@@ -4901,10 +4934,6 @@ msgstr "Giới hạn của tôi"
 #: src/studio/check_limits.rs
 msgid "What these limits are called in the file they're exported to: your shop's name, say."
 msgstr "Tên của bộ giới hạn này trong file được xuất ra: ví dụ tên xưởng của bạn."
-
-#: src/studio/check_limits.rs
-msgid "Import…"
-msgstr "Nhập…"
 
 #: src/studio/check_limits.rs
 msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
@@ -5357,10 +5386,6 @@ msgstr "Dọc"
 #: src/studio/distort.rs
 msgid "Move"
 msgstr "Di chuyển"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Angle"
-msgstr "Góc"
 
 #: src/studio/distort.rs src/studio/rotate.rs
 msgid "A positive angle turns clockwise, as in the Transform panel"
@@ -6021,50 +6046,6 @@ msgstr "Tắt: không thêu. Chọn một kiểu mũi để thêu."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Thu vào còn {width} ở chỗ rộng hơn, để một mũi đi hết bề ngang"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Kéo ngang qua hình để đặt góc; nhấp vào đường của nó để thêm điểm và uốn (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Thêu thẳng"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Các hàng thẳng ngang theo góc mũi, không có đường hướng"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Theo hình"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Đặt đường hướng dọc giữa hình: các hàng chạy theo dáng hình, uốn theo chỗ cong"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Vòng cung"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Hàng hình vòng cung: đường hướng là một cung tròn từ bên này sang bên kia. Nhấp lần nữa để lật"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Đỉnh nhọn"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "Hàng hình chữ V: đường hướng gồm hai nửa gặp nhau ở đỉnh. Nhấp lần nữa để lật"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Lượn sóng"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "Hàng hình chữ S: đường hướng lượn như sóng từ bên này sang bên kia. Nhấp lần nữa để lật"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Khoảng cách"
@@ -6247,6 +6228,98 @@ msgid "Shape"
 msgstr "Hình"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Đính một sợi dọc theo viền của hình"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Lấp đầy hình bằng các hàng sợi"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zích zắc"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "Sợi đi vòng quanh theo viền"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "Sợi đi qua lại theo các hàng thẳng"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Bắt đầu"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Mép"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Bắt đầu từ viền và cuộn vào trong"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Bắt đầu từ giữa và cuộn ra ngoài"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "Góc mà hàng đầu tiên bắt đầu, sau khi xoay các hàng theo góc"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Tự động"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Trên trái"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Trên phải"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Dưới trái"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Dưới phải"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Bắt đầu từ góc nào để ít sợi nằm giữa các phần của hình nhất"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Cuối"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Kết thúc ở viền, sau khi cuộn ra ngoài"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "Kết thúc ở giữa, sau khi cuộn vào trong"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "Kết thúc ở phía bên kia của hình so với hàng đầu tiên"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Đối diện"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Tại điểm đầu"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Kết thúc cạnh nơi bắt đầu: may một số hàng khi đi và các hàng còn lại khi quay về"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Khoảng cách giữa các tam giác giữ sợi len"
 
@@ -6350,10 +6423,6 @@ msgstr "Về mặc định của loại vải cho kiểu mũi này"
 msgctxt "marker"
 msgid "Start"
 msgstr "Đầu"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Cuối"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6613,6 @@ msgstr "Chồng nhau"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Chữ này đặt kiểu nét chồng nhau, kiểu không còn được hỗ trợ: nó để lại nhiều đường nối và satin cộm hơn kiểu cột. Chọn Nét để đưa trở lại."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Tự động"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6619,6 +6684,14 @@ msgid "Split length"
 msgstr "Độ dài chia"
 
 #: src/studio/dock.rs
+msgid "Randomness"
+msgstr "Ngẫu nhiên"
+
+#: src/studio/dock.rs
+msgid "Vary where long stitches are split"
+msgstr "Thay đổi vị trí chia các mũi dài"
+
+#: src/studio/dock.rs
 msgctxt "underlay"
 msgid "Center"
 msgstr "Giữa"
@@ -6630,10 +6703,6 @@ msgstr "Một đường chạy dọc giữa: giữ chắc các cột hẹp"
 #: src/studio/dock.rs
 msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "Đường chạy ngay trong hai mép: mép sắc nét cho cột rộng"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zích zắc"
 
 #: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
@@ -6702,6 +6771,71 @@ msgid "Open"
 msgstr "Thưa"
 
 #: src/studio/dock.rs
+msgid "Or drag across the shape with the Fill Angle tool (G)"
+msgstr "Hoặc kéo ngang qua hình bằng công cụ Góc mũi (G)"
+
+#: src/studio/dock.rs
+msgctxt "row shape"
+msgid "Straight"
+msgstr "Thẳng"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Theo hình"
+
+#: src/studio/dock.rs
+msgid "Custom Line"
+msgstr "Đường riêng"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Vòng cung"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Đỉnh nhọn"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Lượn sóng"
+
+#: src/studio/dock.rs src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "Nhiều kiểu"
+
+#: src/studio/dock.rs
+msgid "Row Shape"
+msgstr "Dạng hàng"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Các hàng thẳng ngang theo góc mũi, không có đường hướng"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Đặt đường hướng dọc giữa hình: các hàng chạy theo dáng hình, uốn theo chỗ cong"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side"
+msgstr "Hàng hình vòng cung: đường hướng là một cung tròn từ bên này sang bên kia"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point"
+msgstr "Hàng hình chữ V: đường hướng gồm hai nửa gặp nhau ở đỉnh"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side"
+msgstr "Hàng hình chữ S: đường hướng lượn như sóng từ bên này sang bên kia"
+
+#: src/studio/dock.rs
+msgid "A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"
+msgstr "Đường đặt hoặc uốn bằng tay, với công cụ Góc mũi (G) hoặc các công cụ đường nét"
+
+#: src/studio/dock.rs
+msgid "Turn an arc, a peak or a wave over"
+msgstr "Lật ngược vòng cung, đỉnh nhọn hoặc lượn sóng"
+
+#: src/studio/dock.rs
 msgid "Fill Style"
 msgstr "Kiểu tô"
 
@@ -6736,10 +6870,6 @@ msgstr "So le"
 #: src/studio/dock.rs
 msgid "Rows before the needle positions repeat"
 msgstr "Số hàng trước khi vị trí kim lặp lại"
-
-#: src/studio/dock.rs
-msgid "Randomness"
-msgstr "Ngẫu nhiên"
 
 #: src/studio/dock.rs
 msgid "Vary stitch lengths within each row"
@@ -6784,6 +6914,14 @@ msgstr "Họa tiết lớn cỡ nào (cạnh dài)"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Layout"
 msgstr "Cách xếp"
+
+#: src/studio/dock.rs
+msgid "Pattern only"
+msgstr "Chỉ hoa văn"
+
+#: src/studio/dock.rs
+msgid "Needle points only on the pattern, and where a stitch would be longer than Length"
+msgstr "Chỉ đặt điểm kim trên hoa văn và ở chỗ mũi thêu sẽ dài hơn mức Dài"
 
 #: src/studio/dock.rs
 msgid "Repeat spacing"
@@ -7222,9 +7360,9 @@ msgid "Couldn't follow the shape: {error}"
 msgstr "Không theo hình được: {error}"
 
 #: src/studio/layout.rs
-msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
-msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
-msgstr[0] "Các hàng của {n} mảng phủ giờ chạy theo đường mới. Nhấn lại nút đó để lật chiều; công cụ Góc mũi (G) để uốn."
+msgid "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them."
+msgstr[0] "Các hàng của {n} mảng phủ giờ chạy theo đường mới. Lật, trong cùng menu, để đổi chiều; công cụ Góc mũi (G) để uốn."
 
 #: src/studio/layout.rs
 msgid "Couldn't lay the line: {error}"
@@ -7353,6 +7491,14 @@ msgstr "Góc xoay"
 #: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "Áp dụng"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Left 90°"
+msgstr "Xoay trái 90°"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Right 90°"
+msgstr "Xoay phải 90°"
 
 #: src/studio/layout.rs
 msgid "Shape Modes"
@@ -7936,22 +8082,6 @@ msgid "Other"
 msgstr "Khác"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length}"
-msgstr "không có mũi dưới {length}"
-
-#: src/studio/machines.rs
-msgid "no locks"
-msgstr "không khóa chỉ"
-
-#: src/studio/machines.rs
-msgid "{count} × {length} locks"
-msgstr "khóa chỉ {count} × {length}"
-
-#: src/studio/machines.rs
-msgid "triangle locks"
-msgstr "khóa chỉ tam giác"
-
-#: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
 msgstr "{source} Đã thêu từ ZigZag."
 
@@ -7982,10 +8112,6 @@ msgstr "Cài đặt máy…"
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
 msgstr "Các máy của bạn: thêm, sửa hoặc bỏ"
-
-#: src/studio/machines.rs
-msgid "From the machine. To change it, change the machine in Settings."
-msgstr "Lấy từ máy. Muốn đổi, hãy sửa máy trong Cài đặt."
 
 #: src/studio/machines.rs
 msgid "My Machines"
@@ -8369,40 +8495,12 @@ msgid "Choose a simpler SVG with visible lines or shapes."
 msgstr "Chọn SVG đơn giản hơn có đường nét hoặc hình nhìn thấy được."
 
 #: src/studio/patterns.rs
-msgid "Click to add points. Drag to move them."
-msgstr "Nhấp để thêm điểm. Kéo để di chuyển điểm."
+msgid "Changes every use of this pattern in the design."
+msgstr "Thay đổi hoa văn này ở mọi nơi trong thiết kế."
 
 #: src/studio/patterns.rs
-msgid "Drag points to adjust the imported outlines."
-msgstr "Kéo các điểm để chỉnh đường viền đã nhập."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit every use of this pattern in the design."
-msgstr "Kéo các điểm để sửa hoa văn ở mọi nơi dùng mẫu này trong thiết kế."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit a copy. The original stays in the gallery."
-msgstr "Kéo các điểm để sửa bản sao. Bản gốc vẫn nằm trong thư viện."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit. The drawing on the canvas stays as it is."
-msgstr "Kéo các điểm để sửa. Hình vẽ trên vùng vẽ vẫn giữ nguyên."
-
-#: src/studio/patterns.rs src/studio/personalise.rs
-msgid "Folder"
-msgstr "Thư mục"
-
-#: src/studio/patterns.rs
-msgid "Import SVG…"
-msgstr "Nhập SVG…"
-
-#: src/studio/patterns.rs
-msgid "Edit on Canvas"
-msgstr "Sửa trên khung vẽ"
-
-#: src/studio/patterns.rs
-msgid "Opens a new tab. Save there to update the pattern in this design."
-msgstr "Mở một thẻ mới. Lưu ở thẻ đó để cập nhật họa tiết trong thiết kế này."
+msgid "Edits a copy. The original stays in the gallery."
+msgstr "Sửa một bản sao. Bản gốc vẫn nằm trong thư viện."
 
 #: src/studio/patterns.rs
 msgid "Remove from gallery"
@@ -8413,12 +8511,52 @@ msgid "Keep the stitches on each shape."
 msgstr "Giữ các mũi thêu trên từng hình."
 
 #: src/studio/patterns.rs
+msgid "Create on Canvas"
+msgstr "Tạo trên khung vẽ"
+
+#: src/studio/patterns.rs
+msgid "Opens this pattern in a tab of its own, with all the drawing tools"
+msgstr "Mở hoa văn này trong thẻ riêng, với đủ các công cụ vẽ"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "Nhập SVG…"
+
+#: src/studio/patterns.rs
 msgid "Save and Apply"
 msgstr "Lưu và áp dụng"
 
 #: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "Sửa trên khung vẽ"
+
+#: src/studio/patterns.rs
 msgid "Pattern saved. Select a shape and choose Pattern Fill."
 msgstr "Đã lưu hoa văn. Chọn một hình rồi chọn Tô hoa văn."
+
+#: src/studio/patterns.rs
+msgid "Draw one repeat of the pattern, then save it to your design."
+msgstr "Vẽ một lần lặp của hoa văn, rồi lưu vào thiết kế."
+
+#: src/studio/patterns.rs
+msgid "Edit one repeat of the pattern, then save it to your design."
+msgstr "Sửa một lần lặp của hoa văn, rồi lưu vào thiết kế."
+
+#: src/studio/patterns.rs
+msgid "Save Pattern"
+msgstr "Lưu hoa văn"
+
+#: src/studio/patterns.rs
+msgid "Save the pattern and go back to the design"
+msgstr "Lưu hoa văn và quay lại thiết kế"
+
+#: src/studio/patterns.rs
+msgid "Go back to the design without saving the pattern"
+msgstr "Quay lại thiết kế mà không lưu hoa văn"
+
+#: src/studio/patterns.rs
+msgid "Draw the pattern first, then save it."
+msgstr "Hãy vẽ hoa văn trước, rồi lưu."
 
 #: src/studio/patterns.rs
 msgid "The original pattern changed. Use Save As to keep this drawing."
@@ -8427,6 +8565,22 @@ msgstr "Họa tiết gốc đã thay đổi. Chọn Lưu thành để giữ bả
 #: src/studio/patterns.rs
 msgid "Pattern updated in {design}."
 msgstr "Đã cập nhật họa tiết trong {design}."
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "Thư mục"
+
+#: src/studio/patterns.rs
+msgid "Folder name"
+msgstr "Tên thư mục"
+
+#: src/studio/patterns.rs
+msgid "Choose a folder"
+msgstr "Chọn thư mục"
+
+#: src/studio/patterns.rs
+msgid "New Folder…"
+msgstr "Thư mục mới…"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -8815,10 +8969,6 @@ msgstr "Thêu tiếp"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Thêu lại"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Bắt đầu"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
@@ -10271,6 +10421,10 @@ msgid "Link copied."
 msgstr "Đã sao chép liên kết."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Bỏ qua bắt dính (giữ khi kéo)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Tất cả lệnh"
 
@@ -10281,6 +10435,10 @@ msgstr "Có phím tắt"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Đã đổi"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "Không thể giữ {key} để bỏ qua bắt dính."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10862,10 +11020,6 @@ msgstr "Các thay đổi sẽ mất nếu bạn không lưu."
 #: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "Kiểu mũi"
-
-#: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "Nhiều kiểu"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -11793,6 +11947,38 @@ msgstr "Đã đặt hình dò nét {what} vào."
 msgid "Couldn't place the trace: {error}"
 msgstr "Không đặt được hình đã dò nét: {error}"
 
+#: src/studio/update/windows.rs
+msgid "Windows couldn't finish the update. Close other copies of ZigZag and try again."
+msgstr "Windows không thể hoàn tất cập nhật. Hãy đóng các bản ZigZag khác đang chạy rồi thử lại."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
+msgstr "Bản cập nhật không do nhà phát triển ZigZag ký nên chưa được cài."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "This release doesn't have a download ZigZag can install by itself."
+msgstr "Bản này không có file tải về mà ZigZag tự cài được."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "Couldn't copy the update into place ({error})."
+msgstr "Không sao chép được bản cập nhật vào chỗ ({error})."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't keep your unsaved changes. Save your documents and try again."
+msgstr "ZigZag không thể giữ lại các thay đổi chưa lưu. Hãy lưu tài liệu rồi thử lại."
+
+#: src/studio/update/windows.rs
+msgid "Close the ZigZag command line and MCP bridge before updating."
+msgstr "Đóng dòng lệnh ZigZag và cầu nối MCP trước khi cập nhật."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't verify the update and the recovery installer."
+msgstr "ZigZag không thể xác minh bản cập nhật và trình cài đặt khôi phục."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't reopen after the update. Run the previous installer at {path}"
+msgstr "Không thể mở lại ZigZag sau khi cập nhật. Hãy chạy trình cài đặt trước đó tại {path}"
+
 #: src/studio/update.rs
 msgid "{why} Download it from GitHub instead."
 msgstr "{why} Hãy tải về từ GitHub."
@@ -11830,10 +12016,6 @@ msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "Chữ ký của bản cập nhật không hợp lệ nên chưa được cài ({error})."
 
 #: src/studio/update.rs
-msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
-msgstr "Bản cập nhật không do nhà phát triển ZigZag ký nên chưa được cài."
-
-#: src/studio/update.rs
 msgid "ZigZag couldn't tell where it's installed."
 msgstr "ZigZag không xác định được mình cài ở đâu."
 
@@ -11858,8 +12040,20 @@ msgid "Couldn't put the earlier version in place ({error}), and this ZigZag is n
 msgstr "Không đưa được phiên bản trước vào chỗ ({error}), và bản ZigZag này đang ở {old}. Hãy chuyển về {app}."
 
 #: src/studio/update.rs
-msgid "This release doesn't have a download ZigZag can install by itself."
-msgstr "Bản này không có file tải về mà ZigZag tự cài được."
+msgid "Couldn't start the download ({error})."
+msgstr "Không bắt đầu tải được ({error})."
+
+#: src/studio/update.rs
+msgid "The download stopped ({error})."
+msgstr "Việc tải đã dừng ({error})."
+
+#: src/studio/update.rs
+msgid "The download didn't finish ({error})."
+msgstr "Tải chưa xong ({error})."
+
+#: src/studio/update.rs
+msgid "The release's checksums couldn't be read, so the download can't be checked."
+msgstr "Không đọc được mã kiểm tra của bản này nên không kiểm tra được file tải về."
 
 #: src/studio/update.rs
 msgid "ZigZag is running from where it was downloaded, not from Applications, so it can't replace itself. Move it to Applications first, or download it from GitHub instead."
@@ -11878,22 +12072,6 @@ msgid "ZigZag can't write to {folder} ({error}), so it can't replace itself."
 msgstr "ZigZag không ghi được vào {folder} ({error}) nên không tự thay thế được."
 
 #: src/studio/update.rs
-msgid "Couldn't start the download ({error})."
-msgstr "Không bắt đầu tải được ({error})."
-
-#: src/studio/update.rs
-msgid "The download stopped ({error})."
-msgstr "Việc tải đã dừng ({error})."
-
-#: src/studio/update.rs
-msgid "The download didn't finish ({error})."
-msgstr "Tải chưa xong ({error})."
-
-#: src/studio/update.rs
-msgid "The release's checksums couldn't be read, so the download can't be checked."
-msgstr "Không đọc được mã kiểm tra của bản này nên không kiểm tra được file tải về."
-
-#: src/studio/update.rs
 msgid "The download couldn't be checked."
 msgstr "Không kiểm tra được file tải về."
 
@@ -11908,10 +12086,6 @@ msgstr "Không mở được file tải về ({error})."
 #: src/studio/update.rs
 msgid "The download isn't ZigZag {version}, so it wasn't installed."
 msgstr "File tải về không phải ZigZag {version} nên chưa được cài."
-
-#: src/studio/update.rs
-msgid "Couldn't copy the update into place ({error})."
-msgstr "Không sao chép được bản cập nhật vào chỗ ({error})."
 
 #: src/studio/update.rs
 msgid "The update that was ready isn't there any more."
@@ -11964,6 +12138,10 @@ msgstr "Đang tải bản cập nhật. ZigZag vẫn như cũ cho đến khi b�
 #: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "Đang kiểm tra…"
+
+#: src/studio/update.rs
+msgid "Checking the update…"
+msgstr "Đang xác minh bản cập nhật…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -12092,6 +12270,10 @@ msgstr "Đã có ZigZag {version}"
 #: src/studio/update.rs
 msgid "You have {version}."
 msgstr "Bạn đang dùng {version}."
+
+#: src/studio/update.rs
+msgid "The Windows download isn't ready yet. Try again in a few minutes."
+msgstr "Bản tải xuống dành cho Windows chưa sẵn sàng. Hãy thử lại sau vài phút."
 
 #: src/studio/update.rs
 msgid "Install and Relaunch"

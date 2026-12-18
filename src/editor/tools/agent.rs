@@ -660,6 +660,7 @@ pub fn with_more_props(mut tool: Value) -> Value {
     let extra = json!({
         "texture": { "type": ["string", "null"], "enum": ["standard", "natural", "fur", "thread_painting", null], "description": "Fill preset. Sets stagger, randomness, feather_mm, feather_side and feather_position before individual overrides. Fur feathers both ends, thread_painting just the end. Both feather inside by default." },
         "stagger": { "type": ["integer", "null"], "minimum": 1, "maximum": 8, "description": "Fill rows before the needle pattern repeats, usually 4. Use 1 to align." },
+        "split_randomness": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Satin: how much where long stitches are split varies from stitch to stitch, percent (default 0: a regular stagger). About 25 or more breaks up a moire or lines down a wide satin; no stitch gets longer than split_mm, and there can be a few more of them. Needs auto-split on." },
         "randomness": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "Fill stitch length and position variation in percent. Repeatable." },
         "feather_mm": { "type": ["number", "null"], "minimum": 0, "maximum": 5, "description": "Maximum variation of fill row ends in mm. Zero for crisp edges." },
         "feather_position": { "type": ["string", "null"], "enum": ["inside", "outside", null], "description": "Inside (default) shortens rows within the shape. Outside extends the tips beyond the outline." },
@@ -669,10 +670,12 @@ pub fn with_more_props(mut tool: Value) -> Value {
         "underlay_spacing_mm": { "type": ["number", "null"], "description": "Distance in mm between fill underlay rows or satin zigzag peaks (0.5 to 5). Smaller means denser. Null restores the automatic spacing." },
         "underlay_inset_mm": { "type": ["number", "null"], "description": "How far inside the shape's edge the underlay runs, 0 to 3 mm (0: on the edge; null: the stock 0.4). Satin: the contour and zigzag underlay (the center walk is on the middle), held to a quarter of the column's width so the two sides never cross. Fill: the underlay rows and edge walk. A tighter inset keeps the underlay from showing through at the edge; a looser one, from pushing the edge out." },
         "satin_brush": { "type": ["string", "null"], "enum": ["round", "flat", "oval", "tapered", null], "description": "The brush a satin stroke or border is drawn with; width_mm is its widest. Round (the default; null puts it back): one width all along. Flat: a nib held at 45 degrees, as in calligraphy, wide one way and half as wide the other. Oval: the same, softer, widest on upright lines. Tapered: thin at both ends. The nib turns with the object. A satin between two rails, and the columns of a filled shape, aren't changed by it." },
+        "satin_brush_angle": { "type": ["number", "null"], "description": "The angle a flat or an oval satin_brush's edge is held at, degrees, like a calligraphy pen: 0 lying flat, 90 upright, anticlockwise as it's seen (45 leans like a slash). Lines across the edge sew at width_mm, lines along it thin. null: the brush's own (flat 45, oval 0). Choosing another satin_brush puts it back to that brush's own. Turning the object turns it too." },
         "satin_position_pct": { "type": ["number", "null"], "description": "Where a satin stroke or border sits on its line, 0 to 100: 0 all outside the edge, 50 centered on it (the default; null puts it back), 100 all inside. On a closed shape or a border, 100 is always inside. On an open line, 100 is left of the way it runs from its start to its end (a line drawn left to right goes up), and 100 − x puts it on the other side. An appliqué's cover takes it too, held to 25 to 75 (less on a cover under 3 mm wide) so it always covers the fabric's raw edge and the tack-down, which stay on the edge; get_design gives the position it's sewn at. A satin between two rails, and the columns of a filled shape, aren't moved by it." },
         "tile_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "The motif's tile [width, height] in mm: how far apart its copies are (2 to 50). Null: the motif's own size, so copies touch." },
         "layout": { "type": ["string", "null"], "enum": ["grid", "brick", "brickcol", "hex", "hexcol", null], "description": "How the motif's tiles are laid out: grid, brick (every other row shifted half a tile; the default), brickcol (columns shifted), hex or hexcol." },
-        "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). \"arc\", \"peak\" or \"wave\": a line of that shape laid across the fill at its angle, from side to side through its middle, so its rows run in arcs (an arc of a circle, as far round as its rows follow, up to half a circle), chevrons or an S; the same again on that fill lays it the other way (the Stitch panel's Arc, Peak and Wave). [] or null: no line, rows straight at the fill's angle (Sew Straight). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow", "arc", "peak", "wave"] }, { "type": "null" }] },
+        "pattern_only": { "type": ["boolean", "null"], "description": "On a fill with a motif: needle points only where the motif is, and where a stitch would be longer than length_mm without one (12 unless it's set, the longest machines take). The motif shows clearly, in long loose stitches that can snag: lower length_mm to shorten them. Off (the default): the fill's own needle points too." },
+        "direction_mm": { "description": "Fill: a direction line its rows follow instead of one angle (along a leaf, round a bend, in waves): the points [[x, y], …] (mm from the hoop center) of a line laid across or along the fill, two to 64 of them; a point it curves through is [x, y, in_x, in_y, out_x, out_y], its two handles each from the point. The rows lie along the line where it passes and turn with it. Two plain points are just an angle. \"follow\": the line is laid down the middle of the shape, end to end, so the rows run the way the shape does (Follow Shape; not for a ring, which has no ends). \"arc\", \"peak\" or \"wave\": a line of that shape laid across the fill at its angle, from side to side through its middle, so its rows run in arcs (an arc of a circle, as far round as its rows follow, up to half a circle), chevrons or an S; the same again on that fill lays it the other way (the Stitch panel's Arc, Peak and Wave). [] or null: no line, rows straight at the fill's angle (Straight there). get_design gives a fill's line back as `direction_mm`.", "oneOf": [{ "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 6 }, "maxItems": 64 }, { "type": "string", "enum": ["follow", "arc", "peak", "wave"] }, { "type": "null" }] },
         "start_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing starts, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as start. Null: the planner chooses." },
         "end_mm": { "type": ["array", "null"], "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "Where sewing ends, as a point [x, y] in mm from the hoop center: moved to the nearest point of the object's outline, and kept as end. Null: the planner chooses (for a join or a link, the point nearest the next object)." },
     });
@@ -923,6 +926,9 @@ impl Workspace {
                 if let Some(brush) = p.satin_brush {
                     settings.insert("satin_brush".into(), json!(brush.name()));
                 }
+                if let Some(angle) = p.satin_brush_angle() {
+                    settings.insert("satin_brush_angle".into(), json!((angle * 10.0).round() / 10.0));
+                }
                 settings.insert("satin_underlay".into(), json!(names));
                 settings.insert(
                     "satin_underlay_auto".into(),
@@ -930,6 +936,7 @@ impl Workspace {
                 );
                 settings.insert("short_stitches".into(), json!(p.short_stitches_on()));
                 settings.insert("split_mm".into(), json!(p.satin_split().unwrap_or(0.0)));
+                settings.insert("split_randomness".into(), json!(p.satin_split_random_pct()));
                 settings.insert("lean".into(), json!(p.satin_lean()));
                 settings.insert("even".into(), json!(p.satin_even()));
                 if let Some((a, b)) = p.rails {
@@ -1044,6 +1051,9 @@ impl Workspace {
                 "layout".into(),
                 json!(p.layout.unwrap_or_default().name()),
             );
+            if kind == Kind::Fill {
+                settings.insert("pattern_only".into(), json!(p.pattern_only()));
+            }
             let problems = crate::design::shape_motif(p)
                 .map(|m| {
                     crate::stitch::motif::problems(
@@ -1256,7 +1266,7 @@ impl Workspace {
         self.status = crate::i18n::tr("The drawing is the motif now: set its size and layout in the Stitch panel.").into();
     }
 
-    /// Object › Route Thread Along Path: the selected line becomes the way
+    /// Stitch › Route Thread Along Path: the selected line becomes the way
     /// the thread is sewn to the selected object (its `route_mm`), and
     /// goes. One undo step.
     pub fn route_along_selected(&mut self, ed: &mut Editor) {
@@ -1311,7 +1321,7 @@ impl Workspace {
         );
     }
 
-    /// Object › Edit Thread Route: the selected object's route as a line
+    /// Stitch › Edit Thread Route: the selected object's route as a line
     /// (green, not sewn) to reshape with the path tools; Route Thread
     /// Along Path puts it back.
     pub fn edit_route_as_path(&mut self, ed: &mut Editor) {
@@ -1369,13 +1379,13 @@ impl Workspace {
                 self.route_edit = Some((ed.doc.shapes[idx].uid, uid));
                 ed.set_selection(&[idx]);
                 self.status =
-                    crate::i18n::tr("Reshape the green line, then Object › Route Thread Along Path.").into();
+                    crate::i18n::tr("Reshape the green line, then Stitch › Route Thread Along Path.").into();
             }
             Err(e) => self.status = crate::tr!("Couldn't make its line: {error}", error = format!("{e:#}")),
         }
     }
 
-    /// Object › Clear Thread Route: the planner decides again.
+    /// Stitch › Clear Thread Route: the planner decides again.
     pub fn clear_routes(&mut self, ed: &mut Editor) {
         let idx: Vec<usize> = ed
             .sel_indices()
@@ -3288,7 +3298,7 @@ impl Workspace {
             p.spacing = p.spacing.map(|x: f64| x.clamp(least, most));
         }
         if let Some(v) = num("length_mm")? {
-            p.len = v.map(|x| x.clamp(0.5, 10.0));
+            p.len = v.map(|x| x.clamp(0.5, 12.0));
         }
         if let Some(v) = num("pull_mm")? {
             p.pull = v.map(|x| x.clamp(0.0, 1.0));
@@ -3314,11 +3324,17 @@ impl Workspace {
             p.satin_position = v.map(|x| x.clamp(0.0, 100.0));
         }
         if let Some(v) = args.get("satin_brush") {
-            p.satin_brush = match v {
+            p.set_satin_brush(match v {
                 Value::Null => None,
                 _ => Some(v.as_str().and_then(crate::stitch::satin::SatinBrush::parse)
                     .ok_or("`satin_brush` must be round, flat, oval or tapered")?),
-            };
+            });
+        }
+        if let Some(v) = num("satin_brush_angle")? {
+            if v.is_some() && p.satin_brush.and_then(|b| b.axis()).is_none() {
+                return Err("`satin_brush_angle` is a flat or an oval satin_brush's: set `satin_brush` to one of them".into());
+            }
+            p.set_satin_brush_angle(v.map(|a| a.rem_euclid(180.0)));
         }
         if let Some(v) = flag("border")? {
             p.border = v;
@@ -3381,6 +3397,9 @@ impl Workspace {
         }
         if let Some(v) = num("split_mm")? {
             p.split = v.map(|x| x.max(0.0));
+        }
+        if let Some(v) = num("split_randomness")? {
+            p.split_random = v.map(|x| x.clamp(0.0, 100.0));
         }
         if let Some(v) = num("lean")? {
             p.lean = v
@@ -3570,7 +3589,9 @@ impl Workspace {
         }
         match args.get("motif") {
             None => {}
-            Some(Value::Null) => p.motif = None,
+            // (With all that's the pattern's: its tile, layout and
+            // Pattern only would be the next motif's otherwise.)
+            Some(Value::Null) => p.clear_pattern(),
             Some(Value::Array(a)) => {
                 let lines: Option<Vec<Vec<(f64, f64)>>> = a
                     .iter()
@@ -3671,6 +3692,18 @@ impl Workspace {
                         .ok_or("layout must be grid, brick, brickcol, hex or hexcol")?,
                 )
             }
+        }
+        if let Some(v) = flag("pattern_only")? {
+            // (Its own motif, or one its group gives it.)
+            let motif = p.motif.is_some()
+                || shape.groups.iter().any(|id| crate::params::Params::parse(id).motif.is_some());
+            if v == Some(true) && !(p.kind.unwrap_or(Kind::Fill) == Kind::Fill && motif) {
+                return Err(format!(
+                    "{} isn't a fill with a pattern: pattern_only is for one that has a motif",
+                    ed.names[i]
+                ));
+            }
+            p.only_pattern = v;
         }
         if let Some(v) = flag("spiral")? {
             p.spiral = v.filter(|&x| x);
@@ -6437,6 +6470,46 @@ mod tests {
     use crate::editor::History;
 
     #[test]
+    fn disabling_pattern_only_overrides_the_group_on_reopen() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+            <g id="group_fill_needles=pattern">
+                <rect id="a_motif=0:2+2:0+4:2+2:4+0:2" width="30" height="30" fill="red"/>
+            </g></svg>"#;
+        let read = |xml: &str| Document::from_svg(xml, "group", None).unwrap();
+        let mut ed = Editor::new(read(svg));
+        ed.planner.timed = false;
+        let mut ws = Workspace::default();
+        assert!(ed.doc.shapes[0].params.pattern_only());
+        ws.tool_set_object(&mut ed, &json!({"object": 0, "pattern_only": false})).unwrap();
+        let saved = read(&ed.doc.to_svg().unwrap());
+        assert_eq!(saved.shapes[0].params.only_pattern, Some(false));
+        ws.tool_set_object(&mut ed, &json!({"object": 0, "pattern_only": null})).unwrap();
+        assert_eq!(ed.doc.shapes[0].params.only_pattern, None);
+    }
+
+    #[test]
+    fn pattern_only_is_for_a_fill_with_a_motif_and_goes_with_it() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+            <rect id="a" width="30" height="30" fill="red"/></svg>"#;
+        let mut ed = Editor::new(Document::from_svg(svg, "plain", None).unwrap());
+        ed.planner.timed = false;
+        ed.names = ed.doc.object_names();
+        let mut ws = Workspace::default();
+        let no = ws.tool_set_object(&mut ed, &json!({"object": 0, "pattern_only": true})).unwrap_err();
+        assert!(no.contains("pattern_only"), "{no}");
+        assert_eq!(ed.doc.shapes[0].params.only_pattern, None);
+        let motif = json!([[[0, 2], [2, 0], [4, 2], [2, 4], [0, 2]]]);
+        ws.tool_set_object(&mut ed, &json!({"object": 0, "motif": motif, "layout": "brick", "pattern_only": true}))
+            .unwrap();
+        let p = &ed.doc.shapes[0].params;
+        assert!(p.motif.is_some() && p.layout.is_some() && p.pattern_only());
+        // Taking the motif away takes what was only the pattern's with it.
+        ws.tool_set_object(&mut ed, &json!({"object": 0, "motif": null})).unwrap();
+        let p = &ed.doc.shapes[0].params;
+        assert_eq!((p.motif.is_some(), p.layout, p.tile, p.only_pattern), (false, None, None, None));
+    }
+
+    #[test]
     fn a_satin_brush_is_set_told_and_pasted_with_the_style() {
         use crate::stitch::satin::SatinBrush;
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
@@ -6453,6 +6526,45 @@ mod tests {
         assert_eq!(ed.doc.shapes[1].params.satin_brush, Some(SatinBrush::Flat));
         ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":null})).unwrap();
         assert_eq!(ed.doc.shapes[0].params.satin_brush, None);
+    }
+
+    /// A flat or an oval brush's angle, as a calligraphy pen's: set, told,
+    /// pasted with the style, kept in the file, and another brush's own
+    /// once another is chosen.
+    #[test]
+    fn a_satin_brush_angle_is_set_told_saved_and_put_back_by_another_brush() {
+        use crate::stitch::satin::SatinBrush;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+            <path id="a_satin" d="M5 5L30 20" fill="none" stroke="#000" stroke-width="3"/>
+            <path id="b_satin" d="M5 25L30 35" fill="none" stroke="#000" stroke-width="3"/></svg>"##;
+        let mut ed = Editor::new(Document::from_svg(svg, "t", None).unwrap());
+        ed.planner.timed = false;
+        let mut ws = Workspace::default();
+        let told = |ws: &mut Workspace, ed: &mut Editor| {
+            ws.object_json(ed, 0)["settings"]["satin_brush_angle"].as_f64()
+        };
+        // (A round brush has no edge to hold.)
+        assert!(ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush_angle":60})).is_err());
+        assert_eq!(told(&mut ws, &mut ed), None);
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":"flat"})).unwrap();
+        assert_eq!(told(&mut ws, &mut ed), Some(45.0), "an italic pen's, to begin with");
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush_angle":60})).unwrap();
+        assert_eq!(told(&mut ws, &mut ed), Some(60.0));
+        assert_eq!(ed.doc.shapes[0].params.satin_brush_turn, Some(-15.0));
+        let style = ed.style_of(0).unwrap();
+        ed.paste_style(&[1], &style).unwrap();
+        assert_eq!(ed.doc.shapes[1].params.satin_brush_angle(), Some(60.0));
+        let saved = Document::from_svg(&ed.doc.to_svg().unwrap(), "t", None).unwrap();
+        assert_eq!(saved.shapes[0].params.satin_brush_angle(), Some(60.0));
+        // Both at once: the brush first, then its angle.
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":"oval","satin_brush_angle":200})).unwrap();
+        assert_eq!(told(&mut ws, &mut ed), Some(20.0));
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush":"flat"})).unwrap();
+        assert_eq!(told(&mut ws, &mut ed), Some(45.0), "another brush, held its own way");
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush_angle":90})).unwrap();
+        ws.tool_set_object(&mut ed, &json!({"object":0,"satin_brush_angle":null})).unwrap();
+        assert_eq!(ed.doc.shapes[0].params.satin_brush_turn, None);
+        assert_eq!(ed.doc.shapes[0].params.satin_brush, Some(SatinBrush::Flat));
     }
 
     #[test]

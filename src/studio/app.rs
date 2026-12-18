@@ -170,6 +170,9 @@ pub struct Studio {
     pub(crate) agent_log: crate::agent_log::AgentLog,
     /// The UI context, for waking the window from background work.
     pub egui_ctx: Option<egui::Context>,
+    /// Ignore Snapping's key is held this frame: a dragged point snaps to
+    /// nothing.
+    pub(crate) free_held: bool,
     /// The Skitch: the connection, and what was sent to it.
     pub machine: crate::machine::Machine,
     /// Sending over Wi-Fi to a machine on the network.
@@ -274,6 +277,7 @@ impl Studio {
         }
         crate::ui_scale::install(&cc.egui_ctx, s.prefs.ui_size);
         s.apply_prefs();
+        s.show_kept_view();
         s.dock.without_agent = !s.ai();
         s.dock_saved = s.dock.clone();
         s.apply_agent_log();
@@ -860,6 +864,7 @@ impl Studio {
             ui_scale: Default::default(),
             zoom: Default::default(),
             egui_ctx: None,
+            free_held: false,
             machine: Default::default(),
             wlan: Default::default(),
             rehearsal: Default::default(),
@@ -1048,6 +1053,8 @@ impl Studio {
         // Which groups are open in Layers was the last document's.
         self.layout.expanded.clear();
         self.layout.open_runs.clear();
+        // (Nor were its objects', by uid, this one's.)
+        self.layout.kind_spacing.retain(|k, _| k.0 != here);
         self.open_lone_groups();
         self.player = None;
         self.playing = false;
@@ -1550,7 +1557,25 @@ impl Studio {
             .filter(|s| kind == Kind::Manual && is_photo(s))
             .map(|s| s.uid)
             .collect();
+        // (Couching's spacing is a triangle's width, a few times a fill's
+        // rows: one carried over to the other is far too wide or too
+        // narrow, so each has the one it last had, or its own default.)
+        let kept = &mut self.layout.kind_spacing;
+        let rec = self.session.rec;
+        let mut spacing: Vec<(usize, Option<f64>)> = Vec::new();
+        for &i in &idx {
+            let s = &self.ed.doc.shapes[i];
+            let was = s.params.kind.unwrap_or(Kind::Fill) == Kind::Couching;
+            let now = kind == Kind::Couching;
+            if was != now {
+                kept.insert((rec, s.uid, was), s.params.spacing);
+                spacing.push((i, kept.get(&(rec, s.uid, now)).copied().flatten()));
+            }
+        }
         let done = self.structural(|d| {
+            for &(i, v) in &spacing {
+                d.shapes[i].params.spacing = v;
+            }
             for i in idx {
                 if !photos.contains(&d.shapes[i].uid) {
                     let p = &mut d.shapes[i].params;
@@ -2486,6 +2511,8 @@ impl Studio {
     /// One UI frame. Separate from `eframe::App::ui` so tests can drive it with plain egui.
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        let free = crate::shortcuts::free_key(&self.prefs.shortcuts);
+        self.free_held = ctx.input(|i| free.held(i));
         self.poll_images(&ctx);
         // Settings that follow you, while signed in (see `sync`).
         self.take_account_news();
@@ -2832,6 +2859,7 @@ impl Studio {
         // dialog's preview: that isn't an edit until it's kept.)
         let pointer_down = ctx.input(|i| i.pointer.any_down());
         let previewing = self.previewing();
+        self.ed.join_burst = crate::theme::reset_joins(&ctx);
         let (edited, differs_stable) = self.ws.finish_in_place(
             &mut self.ed,
             &mut self.snap_memo,
@@ -3286,6 +3314,7 @@ impl Studio {
             return;
         }
         if self.ed.isolated.is_empty() {
+            self.pattern_bar(ctx, rect);
             return;
         }
         let mut go_to: Option<usize> = None;
@@ -3424,7 +3453,10 @@ impl Studio {
             let zone = self.teach.film_zone(ctx.content_rect(), rect);
             let into = zone.unwrap_or(rect);
             if b.is_empty() {
-                self.ws.view.fit(into, P::default(), hw, hh);
+                // (A pattern still to be drawn: room for one repeat, a few
+                // centimetres at most.)
+                let (w, h) = if self.is_pattern_tab() { (40.0, 40.0) } else { (hw, hh) };
+                self.ws.view.fit(into, P::default(), w, h);
             } else {
                 self.ws.view.fit(
                     into,
@@ -3534,7 +3566,7 @@ impl Studio {
                         (A::Paste, tr("Paste"), RowIcon::None),
                         (A::SelectAll, tr("Select All"), RowIcon::Icon(Icon::Select)),
                         (A::AddText, tr("Add Text…"), RowIcon::Icon(Icon::Text)),
-                        (A::Place, tr("Place…"), RowIcon::Icon(Icon::Plus)),
+                        (A::Place, tr("Import…"), RowIcon::Icon(Icon::Plus)),
                         (A::ZoomFit, tr("Zoom to Fit"), RowIcon::Icon(Icon::ZoomFit)),
                     ] {
                         self.action_row(ui, a, label, icon);
@@ -3826,9 +3858,13 @@ pub(crate) enum Setting {
     Repeats,
     ShortStitches,
     Split,
+    SplitRandom,
     Lean,
     Even,
     Spiral,
+    Sequence,
+    From,
+    Back,
     Style,
     Colors,
     Sett,
@@ -3848,9 +3884,11 @@ pub(crate) enum Setting {
     Width,
     Position,
     Brush,
+    BrushAngle,
     Motif,
     Tile,
     Layout,
+    OnlyPattern,
     Contrast,
     Sews,
     Background,
@@ -3858,7 +3896,7 @@ pub(crate) enum Setting {
 }
 
 impl Setting {
-    pub(crate) const ALL: [Setting; 36] = [
+    pub(crate) const ALL: [Setting; 42] = [
         Setting::Angle,
         Setting::Spacing,
         Setting::Len,
@@ -3866,9 +3904,13 @@ impl Setting {
         Setting::Repeats,
         Setting::ShortStitches,
         Setting::Split,
+        Setting::SplitRandom,
         Setting::Lean,
         Setting::Even,
         Setting::Spiral,
+        Setting::Sequence,
+        Setting::From,
+        Setting::Back,
         Setting::Style,
         Setting::Colors,
         Setting::Sett,
@@ -3888,9 +3930,11 @@ impl Setting {
         Setting::Width,
         Setting::Position,
         Setting::Brush,
+        Setting::BrushAngle,
         Setting::Motif,
         Setting::Tile,
         Setting::Layout,
+        Setting::OnlyPattern,
         Setting::Contrast,
         Setting::Sews,
         Setting::Background,
@@ -3946,14 +3990,32 @@ impl Setting {
                 both(&filled) && p.couching_fills() != q.couching_fills()
             }
             Setting::Spacing => p.spacing.or(spacing) != q.spacing.or(spacing),
+            Setting::Len if kind == Kind::Fill => p.fill_len(f) != q.fill_len(f),
             Setting::Len => p.len.unwrap_or(len) != q.len.unwrap_or(len),
             Setting::Pull => p.pull.unwrap_or(pull) != q.pull.unwrap_or(pull),
             Setting::Repeats => p.run_repeats() != q.run_repeats(),
             Setting::ShortStitches => p.short_stitches_on() != q.short_stitches_on(),
             Setting::Split => p.satin_split() != q.satin_split(),
+            Setting::SplitRandom => p.satin_split_random() != q.satin_split_random(),
             Setting::Lean => p.satin_lean() != q.satin_lean(),
             Setting::Even => p.satin_even() != q.satin_even(),
             Setting::Spiral => (p.spiral == Some(true)) != (q.spiral == Some(true)),
+            // (Couching's way of filling a shape: as it's sewn.)
+            Setting::Sequence => {
+                both(&filled) && p.couching_order().sequence != q.couching_order().sequence
+            }
+            Setting::From => {
+                let (o, r) = (p.couching_order(), q.couching_order());
+                both(&filled)
+                    && o.sequence == r.sequence
+                    && match o.sequence {
+                        zigzag::stitch::couching::Sequence::Spiral => {
+                            o.start.spiral_from_center() != r.start.spiral_from_center()
+                        }
+                        zigzag::stitch::couching::Sequence::Zigzag => o.start.corner() != r.start.corner(),
+                    }
+            }
+            Setting::Back => both(&filled) && p.couching_order().back != q.couching_order().back,
             Setting::Style => p.satin_style() != q.satin_style(),
             Setting::Colors => p.colors != q.colors,
             Setting::Sett => {
@@ -3995,11 +4057,25 @@ impl Setting {
                 kind == Kind::Satin && both(&satin_on_its_line)
                     && p.satin_brush.unwrap_or_default() != q.satin_brush.unwrap_or_default()
             }
+            // (Of the same brush: different ones are different brushes.)
+            Setting::BrushAngle => {
+                kind == Kind::Satin
+                    && both(&satin_on_its_line)
+                    && p.satin_brush.unwrap_or_default() == q.satin_brush.unwrap_or_default()
+                    && match (p.satin_brush_angle(), q.satin_brush_angle()) {
+                        (Some(a), Some(b)) => (a - b).abs() > 0.05 && (a - b).abs() < 179.95,
+                        _ => false,
+                    }
+            }
             Setting::Motif => p.motif != q.motif,
             Setting::Tile => both(&|s| s.params.motif.is_some()) && p.tile != q.tile,
             Setting::Layout => {
                 both(&|s| s.params.motif.is_some())
                     && p.layout.unwrap_or_default() != q.layout.unwrap_or_default()
+            }
+            Setting::OnlyPattern => {
+                both(&|s| s.params.motif.is_some())
+                    && (p.only_pattern == Some(true)) != (q.only_pattern == Some(true))
             }
             Setting::Contrast => flash.contrast != other.contrast,
             Setting::Sews => flash.dark_fabric != other.dark_fabric,
@@ -4022,6 +4098,8 @@ pub(crate) struct Mixed {
     tile_w_mixed: bool,
     tile_h_mixed: bool,
     tile_axis: std::cell::Cell<Option<u8>>,
+    /// One of them is in a group that has stitch settings of its own.
+    grouped: bool,
 }
 
 impl Mixed {
@@ -4042,13 +4120,25 @@ impl Mixed {
                 o.params.motif.is_some()
                     && first.params.tile.map(|t| t.1) != o.params.tile.map(|t| t.1)
             });
+        let grouped = std::iter::once(first).chain(rest.iter().copied()).any(|s| {
+            s.groups.iter().any(|id| zigzag::params::Params::parse(id) != zigzag::params::Params::default())
+        });
         Mixed {
             settings,
             set: Default::default(),
             tile_w_mixed,
             tile_h_mixed,
             tile_axis: Default::default(),
+            grouped,
         }
+    }
+
+    /// A setting put back to its default: unset, as it was before it was
+    /// changed. In a group that has settings, the default said outright
+    /// (`usual`): unset, the group's would be the object's on opening the
+    /// design again.
+    pub(crate) fn unset(&self, usual: f64) -> Option<f64> {
+        self.grouped.then_some(usual)
     }
 
     pub(crate) fn has(&self, s: Setting) -> bool {
@@ -4123,7 +4213,8 @@ pub(crate) fn share_changes_with(
     share!(
         angle: Angle, spacing: Spacing, len: Len, pull: Pull, underlay_inset: UnderlayInset,
         underlay_spacing: UnderlaySpacing, repeats: Repeats,
-        short_stitches: ShortStitches, split: Split, lean: Lean, even: Even, spiral: Spiral,
+        short_stitches: ShortStitches, split: Split, split_random: SplitRandom, lean: Lean, even: Even, spiral: Spiral,
+        sequence: Sequence, from: From, back: Back,
         style: Style, colors: Colors, sett: Sett, cell: Cell, fade: Fade,
         stagger: Stagger, randomness: Randomness, feather: Feather, feather_side: FeatherSide,
         feather_position: FeatherPosition,
@@ -4161,7 +4252,13 @@ pub(crate) fn share_changes_with(
         share!(width: Width, satin_position: Position);
     }
     if can_brush {
-        share!(satin_brush: Brush);
+        // (Another brush is held its own way to begin with, so its turn
+        // goes with it: see `Params::set_satin_brush`.)
+        let brush = now.satin_brush != was.satin_brush || set == Some(Setting::Brush);
+        share!(satin_brush: Brush, satin_brush_turn: BrushAngle);
+        if brush {
+            p.satin_brush_turn = now.satin_brush_turn;
+        }
     }
     if now.motif.is_none() && (was.motif.is_some() || set == Some(Setting::Motif)) {
         p.clear_pattern();
@@ -4182,6 +4279,7 @@ pub(crate) fn share_changes_with(
         } else {
             share!(tile: Tile, layout: Layout);
         }
+        share!(only_pattern: OnlyPattern);
     }
 }
 
@@ -6619,6 +6717,7 @@ pub(crate) mod tests {
         let motif = Params { motif: line.clone(), ..of(Kind::Fill) };
         let (fill, satin) = (of(Kind::Fill), of(Kind::Satin));
         let border = Params { border: Some(true), ..satin.clone() };
+        let flat = Params { satin_brush: Some(zigzag::stitch::satin::SatinBrush::Flat), ..border.clone() };
         use Setting as S;
         let cases = [
             (S::Angle, &fill, Params { angle: Some(30.0), ..fill.clone() }),
@@ -6649,9 +6748,11 @@ pub(crate) mod tests {
             (S::Brush, &border, Params {
                 satin_brush: Some(zigzag::stitch::satin::SatinBrush::Oval), ..border.clone()
             }),
+            (S::BrushAngle, &flat, Params { satin_brush_turn: Some(-15.0), ..flat.clone() }),
             (S::Overlap, &satin, Params { overlap: Some(true), ..satin.clone() }),
             (S::Corners, &satin, Params { cut: Some(false), ..satin.clone() }),
             (S::Split, &satin, Params { split: Some(0.0), ..satin.clone() }),
+            (S::SplitRandom, &satin, Params { split_random: Some(25.0), ..satin.clone() }),
             (S::Lean, &satin, Params { lean: Some(9.0), ..satin.clone() }),
             (S::Even, &satin, Params { even: Some(!satin.satin_even()), ..satin.clone() }),
             (

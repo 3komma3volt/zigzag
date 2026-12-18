@@ -6,9 +6,8 @@ name: Windows release
 # that release is published, so every download ends up on the same release
 # page. Use workflow_dispatch to retry or to build without the Mac flow.
 #
-# The executables and the installer are signed with Azure Artifact Signing
-# once the repository has its settings (RELEASE.md, "Signing"); without
-# them the same files are built unsigned.
+# Official releases require Azure Artifact Signing (RELEASE.md, "Signing").
+# Forks can still build unsigned copies without automatic updates.
 
 on:
   release:
@@ -36,8 +35,14 @@ jobs:
       - name: Resolve tag
         id: tag
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
         run: |
-          $tag = "${{ github.event.release.tag_name || inputs.tag }}"
+          if ($env:GITHUB_REPOSITORY -eq 'simpsoka/zigzag' -and -not $env:SIGNING_ACCOUNT) {
+            throw "Official Windows releases require Azure Artifact Signing."
+          }
+          $tag = $env:RELEASE_TAG
           if (-not $tag) { throw "No tag provided." }
           if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "Expected a vX.Y.Z tag, got $tag" }
           $version = $tag.TrimStart('v')
@@ -142,8 +147,6 @@ jobs:
           "name=$name"   | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "stage=$stage" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-      # Signing runs only once the repository has its Azure Artifact Signing
-      # settings (see RELEASE.md); until then the downloads are unsigned.
       - name: Sign in to Azure
         if: vars.AZURE_SIGNING_ACCOUNT != ''
         uses: azure/login@v3
@@ -251,6 +254,25 @@ jobs:
           $command = (Get-Item $link).GetValue('')
           if ($command -ne "`"$dir\ZigZag.exe`" `"%1`"") { throw "zigzag:// links open $command" }
 
+          # Studio only offers automatic updates for a matching Inno
+          # registration with a byte-for-byte copy of the recovery installer.
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8A3F5864-AD0F-4B12-B0E0-D922FDFD53E9}_is1'
+          $registered = Get-ItemPropertyValue -LiteralPath $key -Name InstallLocation
+          if ($registered.TrimEnd('\') -ne $dir) { throw "Wrong install location: $registered" }
+          $cached = Join-Path $dir 'ZigZag-setup.exe'
+          if ((Get-FileHash $setup).Hash -ne (Get-FileHash $cached).Hash) {
+            throw "The recovery installer doesn't match Setup."
+          }
+          $language = Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\ZigZag' -Name Language
+          $upgrade = Start-Process $setup -Wait -PassThru -ArgumentList `
+            '/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `
+            '/NOCLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS', '/ZIGZAGUPDATE=1', '/LANG=fr', "/DIR=$dir"
+          if ($upgrade.ExitCode -ne 0) { throw "Silent upgrade failed ($($upgrade.ExitCode))." }
+          if ((Get-ItemPropertyValue -LiteralPath 'HKCU:\Software\ZigZag' -Name Language) -ne $language) {
+            throw "The upgrade changed ZigZag's language."
+          }
+          if ((PathEntries) -notcontains $dir) { throw "The upgrade removed ZigZag from the PATH." }
+
           $uninstall = Start-Process "$dir\unins000.exe" -Wait -PassThru -ArgumentList `
             '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
           if ($uninstall.ExitCode -ne 0) { throw "The uninstaller exited with $($uninstall.ExitCode)." }
@@ -278,6 +300,43 @@ jobs:
           Get-Content $sums
           "sums=$sums" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
+      # 0.1.26 is the first Windows updater. Exercise its helper even
+      # when the person installing the update skipped several releases.
+      - name: Find previous stable Windows release
+        if: github.repository == 'simpsoka/zigzag'
+        id: baseline
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ver = [version]'${{ steps.tag.outputs.version }}'
+          $first = [version]'0.1.26'
+          if ($ver -lt $first) { return } # Manual build of a pre-updater tag.
+          $previous = $first
+          if ($ver -gt $first) {
+            $tags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not list releases' }
+            $previous = $tags | Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' } |
+              ForEach-Object { [version]$_.Substring(1) } |
+              Where-Object { $_ -ge $first -and $_ -lt $ver } |
+              Sort-Object -Descending | Select-Object -First 1
+            if (-not $previous) { throw 'No published Windows updater baseline' }
+          }
+          "previous=$previous" >> $env:GITHUB_OUTPUT
+
+      - name: Verify signed Windows updates and editor relaunch
+        if: steps.baseline.outputs.previous != ''
+        shell: pwsh
+        timeout-minutes: 35
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          ZIGZAG_OFFICIAL_BUILD: '1'
+        run: |
+          $baselines = @('0.1.26', '${{ steps.baseline.outputs.previous }}') | Select-Object -Unique
+          foreach ($baseline in $baselines) {
+            & .\packaging-ref\packaging\windows\verify-update.ps1 -Version '${{ steps.tag.outputs.version }}' -Baseline $baseline
+          }
+
       - name: Upload to GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -294,6 +353,25 @@ jobs:
           gh release upload $tag --repo ${{ github.repository }} --clobber `
             "${{ steps.package.outputs.setup }}" "${{ steps.package.outputs.zip }}" `
             "${{ steps.sums.outputs.sums }}"
+
+      - name: Verify the uploaded Windows update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.tag.outputs.tag }}'
+          $verify = Join-Path $env:RUNNER_TEMP 'uploaded-windows'
+          foreach ($file in @('${{ steps.package.outputs.setup }}', '${{ steps.sums.outputs.sums }}')) {
+            $name = Split-Path $file -Leaf
+            $expected = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+            foreach ($attempt in 1..3) {
+              gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $name --dir $verify --clobber
+              if ($LASTEXITCODE -eq 0 -and
+                  (Get-FileHash -LiteralPath (Join-Path $verify $name) -Algorithm SHA256).Hash -eq $expected) { break }
+              if ($attempt -eq 3) { throw "Could not verify the uploaded $name for $tag." }
+              Start-Sleep -Seconds 10
+            }
+          }
 
       - name: Artifact for retries
         uses: actions/upload-artifact@v4

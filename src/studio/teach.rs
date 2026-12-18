@@ -98,7 +98,7 @@ pub struct Step {
 pub struct Act {
     pub what: What,
     pub tip: Option<String>,
-    /// The file a command that asks for one is given (File › Place…): the
+    /// The file a command that asks for one is given (File › Import…): the
     /// system's dialog isn't the teacher's to use, so it's taken as chosen.
     pub file: Option<std::path::PathBuf>,
 }
@@ -355,6 +355,27 @@ const APP_MENU: &str = "ZigZag";
 /// runs and its shortcut. A path that ends at a menu or a submenu
 /// ("Object", "Object › Path") is that menu, and runs nothing.
 fn menu_command(path: &str) -> Option<(Vec<String>, Option<Action>, Option<commands::Sc>)> {
+    menu_command_at(path).or_else(|| {
+        // Stitch's commands were in the Object menu before 0.1.26: a lesson
+        // kept from then still names them there.
+        let (title, rest) = path.split_once(['›', '>'])?;
+        // (And Import… was Place….)
+        if plain(title) == plain("File") && plain(rest) == plain("Place…") {
+            return menu_command_at("File › Import…");
+        }
+        if ![plain("Object"), plain(tr("Object"))].contains(&plain(title)) {
+            return None;
+        }
+        // (The quarter turns and the Rotate tool were rows of it too: the
+        // one Rotate… there is now has the quarter turns in its window.)
+        if ["Rotate Left 90°", "Rotate Right 90°", "Rotate Tool"].iter().any(|was| plain(rest) == plain(was)) {
+            return menu_command_at("Object › Rotate…");
+        }
+        ["Stitch", "Stitch › Appliqué"].iter().find_map(|to| menu_command_at(&format!("{to} › {rest}")))
+    })
+}
+
+fn menu_command_at(path: &str) -> Option<(Vec<String>, Option<Action>, Option<commands::Sc>)> {
     type Found = (Vec<String>, Option<Action>, Option<commands::Sc>);
     let want: Vec<String> = path.split(['›', '>']).map(plain).collect();
     fn hit(at: &[(&'static str, &'static str)], want: &[String]) -> Option<Vec<String>> {
@@ -728,7 +749,7 @@ impl Act {
                     // keys would (on a Mac they're the system menu's,
                     // which a key put into the window doesn't reach).
                     shortcut_command(key, mods, keys).ok_or_else(|| {
-                        "no menu command has that shortcut: gui_guide (topic menus) lists each command's; or choose the command from its menu, {\"menu\": …}. (Keys go to ZigZag's window, never to a system dialog: a file is given with the command that asks for one, {\"menu\": \"File › Place…\", \"file\": \"/path\"}.)".to_string()
+                        "no menu command has that shortcut: gui_guide (topic menus) lists each command's; or choose the command from its menu, {\"menu\": …}. (Keys go to ZigZag's window, never to a system dialog: a file is given with the command that asks for one, {\"menu\": \"File › Import…\", \"file\": \"/path\"}.)".to_string()
                     })?
                 } else {
                     What::Key(key, mods)
@@ -760,7 +781,7 @@ impl Act {
                     _ => false,
                 };
                 if !asks {
-                    return Err("`file` goes with a menu command that opens a file: File › Open…, File › Place…, File › Import Reference Image…".into());
+                    return Err("`file` goes with a menu command that opens a file: File › Open…, File › Import…, File › Import Reference Image…".into());
                 }
                 let path = std::path::PathBuf::from(f);
                 if !path.is_file() {
@@ -3498,7 +3519,7 @@ impl Studio {
                 let ways = self.connections();
                 let Some(c) = ways.iter().find(|c| c.uid == uid && c.open && c.way.len() >= 2) else {
                     return Err(Miss::No(format!(
-                        "there's no connection to {name} to take hold of: the thread is cut before it (a red mark on the canvas), or reaches it under cover, or {name} is the first of its thread. A drag there with Select would move whatever object is under the pointer. To have the thread sewn to {name} instead of cut, by hand: draw the way with the Pen (a line from where the thread leaves to where {name} starts, laid where it won't show: under what's sewn later, along an edge in a like color), select that line and {name} together, then {{\"menu\": \"Object › Thread Route › Route Thread Along Path\"}}. get_cuts has where each cut's ends are. A cut between parts of one object (get_cuts: same_object) has no route to give: those are saved by Connect or Blend in Object › Simplify Design…, or by Sew over fill in the Document panel, each of which leaves thread that shows"
+                        "there's no connection to {name} to take hold of: the thread is cut before it (a red mark on the canvas), or reaches it under cover, or {name} is the first of its thread. A drag there with Select would move whatever object is under the pointer. To have the thread sewn to {name} instead of cut, by hand: draw the way with the Pen (a line from where the thread leaves to where {name} starts, laid where it won't show: under what's sewn later, along an edge in a like color), select that line and {name} together, then {{\"menu\": \"Stitch › Thread Route › Route Thread Along Path\"}}. get_cuts has where each cut's ends are. A cut between parts of one object (get_cuts: same_object) has no route to give: those are saved by Connect or Blend in Stitch › Simplify Design…, or by Sew over fill in the Document panel, each of which leaves thread that shows"
                     )));
                 };
                 // (The middle of its longest stretch: clear of its ends
@@ -7109,7 +7130,7 @@ impl Studio {
 
         // The bar: over the canvas, at the middle of its top (under an
         // isolation bar, if there's one).
-        let lower = !self.ed.isolated.is_empty() || self.ws.view_tools.stitch_edit.is_some();
+        let lower = !self.ed.isolated.is_empty() || self.ws.view_tools.stitch_edit.is_some() || self.is_pattern_tab();
         // A video of the lesson is being made: the bar is a caption, with
         // larger words and nothing to press (and before it begins, there's
         // only a notice that it's about to).
@@ -8762,7 +8783,7 @@ mod tests {
         assert!(has.contains(&"Path") && has.iter().any(|n| n.starts_with("Center in Hoop")), "{why}");
         // (In the menu's own order, top to bottom.)
         let at = |n: &str| has.iter().position(|h| h.starts_with(n)).expect(n);
-        assert!(at("Stitch Type") < at("Flip Horizontal") && at("Flip Horizontal") < at("Path") && at("Path") < at("Group"), "{why}");
+        assert!(at("Transform Again") < at("Flip Horizontal") && at("Flip Horizontal") < at("Group") && at("Group") < at("Path"), "{why}");
         for other in ["New Tab", "Pause Lesson", "Play Lesson", "Next Step", "Replay", "End the lesson", "Pen", "Hand", "Select"] {
             assert!(!has.contains(&other), "{other}: {why}");
         }
@@ -9224,7 +9245,7 @@ mod tests {
             &mut h,
             json!({ "steps": [{ "say": "Make the sun a satin, from the menus.", "do": [
                 { "click": { "object": "sun" } },
-                { "menu": "Object > Stitch Type > Satin", "tip": "Every stitch type is here." }
+                { "menu": "Stitch > Stitch Type > Satin", "tip": "Every stitch type is here." }
             ] }] }),
         );
         // The menu is opened in the window, and its row pressed there.
@@ -9247,20 +9268,20 @@ mod tests {
 
     #[test]
     fn a_row_at_the_foot_of_a_menu_longer_than_the_window_is_scrolled_to() {
-        // (A window too short for the Object menu: its last rows are
+        // (A window too short for the View menu: its last rows are
         // scrolled out of sight inside it.)
         let path = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/badge.svg"));
         let mut h = Harness::builder()
-            .with_size(Vec2::new(1400.0, 520.0))
+            .with_size(Vec2::new(1400.0, 440.0))
             .with_step_dt(1.0 / 60.0)
             .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(Some(path), None));
         h.run_steps(6);
         // As it was: the open menu doesn't show the row.
-        teach(&mut h, json!({ "steps": [{ "say": "The menu.", "do": [{ "menu": "Object" }] }] }));
+        teach(&mut h, json!({ "steps": [{ "say": "The menu.", "do": [{ "menu": "View" }] }] }));
         play(&mut h, 3000);
         assert_eq!(h.state().teach.failure(), None);
         let ctx = h.ctx.clone();
-        let hidden = h.state_mut().teach_locate(&ctx, &Where::MenuRow("Simplify Design…".into(), None), Rect::NOTHING);
+        let hidden = h.state_mut().teach_locate(&ctx, &Where::MenuRow("Contextual Task Bar".into(), None), Rect::NOTHING);
         assert!(hidden.is_err(), "the window is short enough that the row is out of sight");
         h.state_mut().teach_end();
         h.key_press(egui::Key::Escape);
@@ -9268,12 +9289,31 @@ mod tests {
         // The lesson reaches it all the same.
         teach(
             &mut h,
-            json!({ "steps": [{ "say": "Simplify the design.", "do": [{ "menu": "Object > Simplify Design…" }] }] }),
+            json!({ "steps": [{ "say": "Put the task bar away.", "do": [{ "menu": "View > Contextual Task Bar" }] }] }),
         );
         play(&mut h, 4000);
         assert_eq!(h.state().teach.failure(), None);
         assert!(h.state().teach.finished());
-        assert!(h.state().layout.design_dialog.is_some(), "Simplify Design… was chosen");
+        assert!(!h.state().dock.task_bar, "Contextual Task Bar was chosen");
+    }
+
+    #[test]
+    fn a_command_is_found_by_the_menu_and_name_it_had_before() {
+        for (was, now) in [
+            ("File › Place…", "File › Import…"),
+            ("Object › Stitch Type › Satin", "Stitch › Stitch Type › Satin"),
+            ("Object > Simplify Design…", "Stitch › Simplify Design…"),
+            ("Object › Break Apart Appliqué", "Stitch › Appliqué › Break Apart Appliqué"),
+            ("Object › Rotate Left 90°", "Object › Rotate…"),
+            ("Object > Rotate Right 90°", "Object › Rotate…"),
+            ("Object › Rotate Tool", "Object › Rotate…"),
+        ] {
+            let (path, action, _) = menu_command(was).unwrap_or_else(|| panic!("{was}"));
+            assert!(action.is_some());
+            assert_eq!(path.join(" › "), now);
+        }
+        assert!(menu_command("Object › Flux Capacitor").is_none());
+        assert!(menu_command("Edit › Simplify Design…").is_none());
     }
 
     #[test]
@@ -9345,7 +9385,7 @@ mod tests {
         teach(
             &mut h,
             json!({ "steps": [{ "say": "The sun is a fill.", "do": [
-                { "menu": "Object > Stitch Type > Fill" }, { "key": "F" }, { "tool": "Hand" }
+                { "menu": "Stitch > Stitch Type > Fill" }, { "key": "F" }, { "tool": "Hand" }
             ] }] }),
         );
         let mut opened = false;
@@ -10238,7 +10278,7 @@ mod tests {
         teach(
             &mut h,
             json!({ "steps": [
-                { "say": "Artwork is added with Place.", "do": [{ "menu": "File › Place…", "file": file }] },
+                { "say": "Artwork is added with Import.", "do": [{ "menu": "File › Import…", "file": file }] },
                 { "say": "The Hand.", "do": [{ "tool": "Hand" }] }
             ] }),
         );
@@ -10255,7 +10295,7 @@ mod tests {
             assert!(r.is_error && format!("{:?}", r.content).contains(why), "{:?}", r.content);
         };
         bad(&mut h, json!({ "menu": "Edit > Duplicate", "file": file }), "goes with a menu command that opens a file");
-        bad(&mut h, json!({ "menu": "File > Place…", "file": "/no/such/file.svg" }), "no file at");
+        bad(&mut h, json!({ "menu": "File > Import…", "file": "/no/such/file.svg" }), "no file at");
     }
 
     #[test]
@@ -10471,7 +10511,7 @@ mod tests {
             &mut h,
             json!({ "steps": [
                 { "say": "Click the sun.", "do": [{ "click": { "object": "sun" } }] },
-                { "say": "Open Simplify Design.", "do": [{ "menu": "Object › Simplify Design…" }] },
+                { "say": "Open Simplify Design.", "do": [{ "menu": "Stitch › Simplify Design…" }] },
                 { "say": "Now Satin.", "do": [{ "click": { "label": "Satin", "panel": "Stitch" } }] }
             ] }),
         );
@@ -10499,7 +10539,7 @@ mod tests {
         teach(
             &mut h,
             json!({ "steps": [{ "say": "Sew across small gaps.", "do": [
-                { "menu": "Object › Simplify Design…" },
+                { "menu": "Stitch › Simplify Design…" },
                 { "click": { "label": "Connect", "kind": "field" } },
                 { "type": "3" }
             ] }] }),

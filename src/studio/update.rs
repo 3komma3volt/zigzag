@@ -1,12 +1,13 @@
 //! Updates: ZigZag looks at its latest release on GitHub, says when
-//! there's a newer one, and (on a Mac) installs it and opens it again.
+//! there's a newer one, and on macOS and installed Windows copies
+//! installs it and opens it again.
 //!
 //! Nothing about how a release is made changes: it reads the release as
 //! `packaging/macos/publish-release.sh` publishes it (the tag `vX.Y.Z`, the
 //! notes, `ZigZag-X.Y.Z.dmg` and `SHA256SUMS.txt`). There's no feed to
 //! keep and no key to look after.
 //!
-//! What makes an update safe to install is the same thing that makes the
+//! On macOS, what makes an update safe to install is the same thing that makes the
 //! app safe to open: Apple's code signature. The download has to match the
 //! release's checksum (that it arrived whole), and the app inside has to be
 //! signed, intact, by the same Developer ID team as the copy that's
@@ -36,8 +37,12 @@
 //! `codesign`, `ditto`), which is why there's nothing to add to the build:
 //! they use the Mac's certificates and proxy settings as a browser would.
 //!
-//! On Windows and Linux it says there's an update and opens the download:
-//! swapping a running program there wants testing on those machines first.
+//! Windows uses the signed Inno Setup installer, with a copy of Studio
+//! outside the install folder to wait for exit, update and watch startup.
+//! Portable Windows and Linux copies still open the release page.
+
+#[cfg(windows)]
+pub(crate) mod windows;
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -119,7 +124,7 @@ pub fn release_from_json(v: &Value, os: &str) -> Option<Release> {
     let (want, sums) = match os {
         "macos" => (format!("ZigZag-{name}.dmg"), "SHA256SUMS.txt"),
         "windows" => (
-            format!("ZigZag-{name}-x86_64-windows.zip"),
+            format!("ZigZag-{name}-x86_64-windows-setup.exe"),
             "SHA256SUMS-windows.txt",
         ),
         _ => (String::new(), ""),
@@ -230,7 +235,7 @@ fn run(cmd: &mut Command) -> Result<String, String> {
 fn curl() -> Command {
     let mut c = Command::new(crate::teach::rehearse::program("curl"));
     crate::no_console(&mut c);
-    c.args(["--fail", "--silent", "--show-error", "--location"])
+    c.args(["--disable", "--fail", "--silent", "--show-error", "--location"])
         .args(["--connect-timeout", "20"])
         // A download that stops arriving ends (under 1 KB/s for a minute),
         // rather than leaving the update "downloading" until the app quits.
@@ -720,7 +725,7 @@ fn unfinished_stages(app: &Path) -> Vec<PathBuf> {
 /// still be open in it.
 fn clear_stage(dir: &Path) {
     let image = dir.join("image");
-    if image.is_dir() {
+    if cfg!(target_os = "macos") && image.is_dir() {
         let _ = Command::new("hdiutil")
             .args(["detach", "-force", "-quiet"])
             .arg(&image)
@@ -733,6 +738,68 @@ fn clear_stage(dir: &Path) {
 /// What a download's progress is told once all of it has arrived,
 /// whatever size the release said it would be: what's left is checking.
 pub(crate) const DOWNLOADED: u64 = u64::MAX;
+
+/// Download the platform package with progress and read its checksum.
+/// The caller also verifies the package signature and expected version.
+fn download(
+    asset: &Asset,
+    sums: &str,
+    dest: &Path,
+    got: &dyn Fn(u64),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let mut child = curl()
+        .args(["--retry", "2", "--output"])
+        .arg(dest)
+        .arg("--")
+        .arg(&asset.url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| tr!("Couldn't start the download ({error}).", error = e))?;
+    let status = loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(CANCELLED.into());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                got(std::fs::metadata(dest).map_or(0, |m| m.len()));
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Err(e) => return Err(tr!("The download stopped ({error}).", error = e)),
+        }
+    };
+    if !status.success() {
+        let mut why = String::new();
+        if let Some(mut e) = child.stderr.take() {
+            let _ = std::io::Read::read_to_string(&mut e, &mut why);
+        }
+        return Err(tr!(
+            "The download didn't finish ({error}).",
+            error = why.trim().trim_start_matches("curl: ")
+        ));
+    }
+    // (All of it. How far along it is was only said while curl was still
+    // running, so a download that ended between two looks, as a quick one
+    // does, left the button at "Downloading 0%" through the checking.)
+    got(DOWNLOADED);
+    let listed = listed_checksum(asset, sums)?;
+    if cancelled() {
+        return Err(CANCELLED.into());
+    }
+    Ok(listed)
+}
+
+fn listed_checksum(asset: &Asset, sums: &str) -> Result<String, String> {
+    run(curl().args(["--max-time", "30"]).arg("--").arg(sums))
+        .ok()
+        .and_then(|text| sum_for(&text, &asset.name))
+        .ok_or_else(|| tr("The release's checksums couldn't be read, so the download can't be checked.").into())
+}
 
 /// Download `release` and check it, as far as a copy of it beside `app`
 /// that's ready to change places with it (see [`swap_mac`]): `app` itself
@@ -805,49 +872,7 @@ pub fn prepare_mac(
 
     // 1. The download, and that it arrived whole.
     let dmg = stage.join(&asset.name);
-    let mut child = curl()
-        .args(["--retry", "2", "--output"])
-        .arg(&dmg)
-        .arg("--")
-        .arg(&asset.url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| tr!("Couldn't start the download ({error}).", error = e))?;
-    let status = loop {
-        if cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(CANCELLED.into());
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                got(std::fs::metadata(&dmg).map_or(0, |m| m.len()));
-                std::thread::sleep(std::time::Duration::from_millis(150));
-            }
-            Err(e) => return Err(tr!("The download stopped ({error}).", error = e)),
-        }
-    };
-    if !status.success() {
-        let mut why = String::new();
-        if let Some(mut e) = child.stderr.take() {
-            let _ = std::io::Read::read_to_string(&mut e, &mut why);
-        }
-        return Err(tr!(
-            "The download didn't finish ({error}).",
-            error = why.trim().trim_start_matches("curl: ")
-        ));
-    }
-    // (All of it. How far along it is was only said while curl was still
-    // running, so a download that ended between two looks, as a quick one
-    // does, left the button at "Downloading 0%" through the checking.)
-    got(DOWNLOADED);
-    let listed = run(curl().args(["--max-time", "30"]).arg("--").arg(sums))
-        .ok()
-        .and_then(|text| sum_for(&text, &asset.name))
-        .ok_or(tr("The release's checksums couldn't be read, so the download can't be checked."))?;
+    let listed = download(asset, sums, &dmg, got, cancelled)?;
     let sum = run(Command::new("shasum").args(["-a", "256"]).arg(&dmg))
         .ok()
         .and_then(|out| out.split_whitespace().next().map(str::to_ascii_lowercase))
@@ -1112,6 +1137,32 @@ fn feed() -> Option<String> {
         .or_else(|| crate::about::ONLINE.then(|| LATEST.to_string()))
 }
 
+fn can_install() -> bool {
+    #[cfg(windows)]
+    return windows::installed().is_some();
+    #[cfg(not(windows))]
+    cfg!(target_os = "macos")
+}
+
+// The Mac release goes live before the Windows build finishes. During
+// that interval the normal Windows Update button must not open GitHub.
+fn waiting_for_windows(r: &Release, installed_windows: bool) -> bool {
+    installed_windows && (r.asset.is_none() || r.sums.is_none())
+}
+
+fn windows_check_interval(status: &Status) -> std::time::Duration {
+    match status {
+        Status::Available(r) if waiting_for_windows(r, true) => std::time::Duration::from_secs(300),
+        // A transient outage during publication shouldn't cost a whole day.
+        Status::Failed { release: None, .. } => std::time::Duration::from_secs(1800),
+        _ => EVERY,
+    }
+}
+
+fn can_fetch(r: &Release) -> bool {
+    can_install() && r.asset.is_some() && !waiting_for_windows(r, cfg!(windows))
+}
+
 impl Updater {
     pub fn status(&self) -> Status {
         self.status
@@ -1180,14 +1231,16 @@ impl Updater {
             }
             return;
         };
-        self.check_with(ctx, asked, move || fetch(&feed));
+        self.check_with(ctx, asked, cfg!(windows).then_some(listed_checksum), move || fetch(&feed));
     }
 
-    /// [`Updater::check`], with what asks for the latest release.
+    /// [`Updater::check`], with the release feed and, on Windows, the
+    /// published checksum to compare with a staged installer's marker.
     fn check_with(
         &mut self,
         ctx: &eframe::egui::Context,
         asked: bool,
+        windows_checksum: Option<fn(&Asset, &str) -> Result<String, String>>,
         latest: impl FnOnce() -> Result<Release, String> + Send + 'static,
     ) {
         if matches!(
@@ -1204,7 +1257,10 @@ impl Updater {
         }
         // (That an update didn't open is being said: looking again, unasked,
         // waits until it has been read.)
-        if !asked && matches!(self.status(), Status::PutBack(_)) {
+        if !asked
+            && (matches!(self.status(), Status::PutBack(_))
+                || self.open && matches!(self.status(), Status::Failed { .. }))
+        {
             return;
         }
         self.open |= asked;
@@ -1223,7 +1279,9 @@ impl Updater {
         }
         // (What it finds is said only if the person hasn't relaunched into
         // the ready one, or skipped it, while it was asking.)
-        let (epoch, at) = (self.epoch.clone(), self.epoch.load(Ordering::SeqCst));
+        // Two checks can overlap while Ready. Only the latest may
+        // reinstate a stage after the other saw a replacement.
+        let (epoch, at) = (self.epoch.clone(), self.supersede());
         std::thread::spawn(move || {
             let mut withdrawn = None;
             let to = match (latest(), ready) {
@@ -1231,9 +1289,25 @@ impl Updater {
                     if r.version > had.version && Some(r.version) != skip {
                         Status::Available(r)
                     } else if r.version == had.version {
-                        // (What's new in it, which one found ready as
-                        // ZigZag opened doesn't know.)
-                        Status::Ready { release: r, stage }
+                        // A Windows installer can be rebuilt under the same tag
+                        // and URL. Only keep offering Relaunch for the published
+                        // bytes. Preparation rechecks or replaces the cached file.
+                        match (windows_checksum, &r.asset, &r.sums) {
+                            (Some(check), Some(asset), Some(sums)) => {
+                                let current = std::fs::read_to_string(stage.join(READY))
+                                    .is_ok_and(|sum| check(asset, sums).is_ok_and(|listed| listed == sum));
+                                if current {
+                                    Status::Ready { release: r, stage }
+                                } else {
+                                    Status::Available(r)
+                                }
+                            }
+                            (Some(_), _, _) => {
+                                withdrawn = Some(stage);
+                                Status::Available(r)
+                            }
+                            (None, _, _) => Status::Ready { release: r, stage },
+                        }
                     } else if r.version < had.version {
                         // The one that's ready isn't the latest any more:
                         // the release was taken back. It isn't offered,
@@ -1273,8 +1347,7 @@ impl Updater {
             return None;
         };
         let failed = self.auto_failed.lock().ok().and_then(|f| *f);
-        (cfg!(target_os = "macos")
-            && r.asset.is_some()
+        (can_fetch(&r)
             && r.sums.is_some()
             && failed != Some(r.version)
             && self.skip != Some(r.version))
@@ -1308,6 +1381,8 @@ impl Updater {
                 let _ = std::fs::remove_dir_all(stage);
             });
         }
+        #[cfg(windows)]
+        windows::skip(version);
         if let Some(keep) = running_app().and_then(|app| kept_dir(&app)) {
             let _ = std::fs::create_dir_all(&keep);
             let _ = std::fs::write(keep.join(SKIP), version_name(version));
@@ -1331,7 +1406,7 @@ impl Updater {
         self.quiet.store(false, Ordering::Relaxed);
         std::thread::spawn(move || {
             let version = release.version;
-            let to = match Self::swap_and_relaunch(&stage) {
+            let to = match Self::swap_and_relaunch(&stage, &release) {
                 Ok(true) => Status::Relaunch,
                 Ok(false) => Status::Swapped(version),
                 Err(why) => Status::Failed {
@@ -1348,7 +1423,18 @@ impl Updater {
     /// the new one couldn't be started: the update is in, and it's for the
     /// person to quit and open ZigZag again (it isn't a failed update, and
     /// nothing is left waiting to put the old one back).
-    fn swap_and_relaunch(stage: &Path) -> Result<bool, String> {
+    fn swap_and_relaunch(stage: &Path, release: &Release) -> Result<bool, String> {
+        #[cfg(windows)]
+        return windows::relaunch(stage, release);
+        #[cfg(not(windows))]
+        {
+            let _ = release;
+            Self::swap_and_relaunch_mac(stage)
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn swap_and_relaunch_mac(stage: &Path) -> Result<bool, String> {
         let app = running_app().ok_or_else(|| {
             by_hand(tr("ZigZag isn't running as an app here, so it can't replace itself."))
         })?;
@@ -1377,6 +1463,9 @@ impl Updater {
             ctx,
             quiet,
             then_relaunch,
+            #[cfg(windows)]
+            Box::new(windows::prepare),
+            #[cfg(not(windows))]
             Box::new(|release, got, cancelled| {
                 let app = running_app().ok_or_else(|| {
                     by_hand(tr("ZigZag isn't running as an app here, so it can't replace itself."))
@@ -1464,7 +1553,7 @@ impl Updater {
             }
             let to = match fetched {
                 Err(why) => failed(why),
-                Ok(stage) if then_relaunch => match Self::swap_and_relaunch(&stage) {
+                Ok(stage) if then_relaunch => match Self::swap_and_relaunch(&stage, &release) {
                     Ok(true) => Status::Relaunch,
                     Ok(false) => Status::Swapped(release.version),
                     Err(why) => failed(why),
@@ -1495,6 +1584,8 @@ impl Updater {
                     if let Ok(mut f) = auto_failed.lock() {
                         *f = Some(r.version);
                     }
+                    #[cfg(windows)]
+                    windows::failed(r.version);
                     if let Some(app) = running_app() {
                         note_failed(&app, r.version, std::time::SystemTime::now());
                     }
@@ -1526,6 +1617,8 @@ impl Updater {
         }
         self.frames += 1;
         if self.frames == 2 {
+            #[cfg(windows)]
+            windows::settle(self);
             if let Some(app) = running_app() {
                 self.settle_at(&app);
             }
@@ -1783,14 +1876,24 @@ impl crate::app::Studio {
     pub(crate) fn update_tick(&mut self, ctx: &eframe::egui::Context) {
         // (Whatever the settings say: this is what tells the copy that
         // installed this one that it opened.)
-        if cfg!(target_os = "macos") && !self.updater.settle() {
+        if cfg!(any(target_os = "macos", windows)) && !self.updater.settle() {
             return;
         }
         if !self.updates_on || !self.prefs.auto_update {
             return;
         }
-        if self.updater.checked.is_none_or(|t| t.elapsed() >= EVERY) {
-            self.updater.check(ctx, false);
+        let period = if cfg!(windows) && can_install() {
+            self.updater.status.lock().map_or(EVERY, |s| windows_check_interval(&s))
+        } else {
+            EVERY
+        };
+        match self.updater.checked.map(|t| period.saturating_sub(t.elapsed())) {
+            Some(left) if !left.is_zero() => {
+                if period < EVERY {
+                    ctx.request_repaint_after(left);
+                }
+            }
+            _ => self.updater.check(ctx, false),
         }
         // (And one that's found is downloaded and checked, to be ready
         // when it's wanted: nothing changes places until ZigZag is asked
@@ -1817,18 +1920,19 @@ impl crate::app::Studio {
             return;
         }
         let p = crate::theme::pal_ui(ui);
-        let can_install = cfg!(target_os = "macos");
+        let can_install = can_install();
         // What it says, in which color, and whether pressing it does
         // anything.
         let quiet_fill = p.control;
         let (release, icon, label, fill, ink, hint, live, part) = match &status {
+            Status::Available(r) if waiting_for_windows(r, cfg!(windows) && can_install) => return,
             Status::Available(r) => (
                 r.clone(),
                 Icon::Download,
                 tr!("Update to {version}", version = version_name(r.version)),
                 p.accent,
                 Color32::WHITE,
-                if can_install && r.asset.is_some() {
+                if can_fetch(r) {
                     tr("Downloads it and checks it's ZigZag's. Nothing changes until you relaunch.")
                 } else {
                     tr("Opens the release on GitHub in your browser")
@@ -1860,7 +1964,11 @@ impl crate::app::Studio {
                 tr("Checking…").to_string(),
                 quiet_fill,
                 p.text,
-                tr("Checking the update is ZigZag's and runs on this Mac"),
+                if cfg!(windows) {
+                    tr("Checking the update…")
+                } else {
+                    tr("Checking the update is ZigZag's and runs on this Mac")
+                },
                 false,
                 None,
             ),
@@ -1976,7 +2084,7 @@ impl crate::app::Studio {
         let ctx = ui.ctx().clone();
         if main.clicked() {
             match &status {
-                Status::Available(r) if can_install && r.asset.is_some() => {
+                Status::Available(r) if can_fetch(r) => {
                     self.updater.fetch(&ctx)
                 }
                 Status::Available(r) => open_page(&r.page),
@@ -2153,6 +2261,13 @@ impl crate::app::Studio {
         // Installed: quit, and the new one opens (every tab comes back,
         // as after any quit).
         if status == Status::Relaunch {
+            #[cfg(windows)]
+            if let Err(failure) = windows::before_quit(|| self.save_for_update()) {
+                self.updater.show(failure);
+                self.updater.open = true;
+                ctx.request_repaint();
+                return;
+            }
             // (Without asking about unsaved changes: they come back.)
             self.tabs.quit = crate::tabs::Quit::Go;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -2164,7 +2279,7 @@ impl crate::app::Studio {
             return;
         }
         let here = env!("CARGO_PKG_VERSION");
-        let can_install = cfg!(target_os = "macos");
+        let can_install = can_install();
         let (mut close, mut install, mut download, mut cancel, mut again) =
             (false, false, false, false, false);
         let (mut back, mut quit) = (false, false);
@@ -2237,8 +2352,14 @@ impl crate::app::Studio {
                         );
                         dialog::body(ui, &tr!("You have {version}.", version = here));
                         notes(ui, &r.notes);
+                        let waiting = waiting_for_windows(r, cfg!(windows) && can_install);
+                        if waiting {
+                            dialog::body(ui, tr("The Windows download isn't ready yet. Try again in a few minutes."));
+                        }
                         dialog::buttons(ui, |ui| {
-                            if can_install && r.asset.is_some() {
+                            if waiting {
+                                again = dialog::primary(ui, tr("Try Again"), true).clicked();
+                            } else if can_fetch(r) {
                                 install = dialog::primary(ui, tr("Install and Relaunch"), true)
                                     .on_hover_text(tr("Downloads it, checks it's signed by ZigZag's developer, puts it in place of this one and opens it. Your open documents come back."))
                                     .clicked();
@@ -2327,14 +2448,26 @@ impl crate::app::Studio {
                         );
                         dialog::body(ui, why);
                         dialog::buttons(ui, |ui| {
-                            download = dialog::primary(ui, tr("Download"), true)
-                                .on_hover_text(tr("Opens the release on GitHub in your browser"))
-                                .clicked();
-                            close = dialog::secondary(ui, tr("Close")).clicked();
-                            if can_install && r.asset.is_some() {
-                                again = dialog::apart(ui, |ui| {
-                                    dialog::secondary(ui, tr("Try Again")).clicked()
+                            // (Close before the one set apart, which
+                            // takes the rest of the row: see `apart`.)
+                            if cfg!(windows) && can_install {
+                                again = dialog::primary(ui, tr("Try Again"), true).clicked();
+                                close = dialog::secondary(ui, tr("Close")).clicked();
+                                download = dialog::apart(ui, |ui| {
+                                    dialog::secondary(ui, tr("Download"))
+                                        .on_hover_text(tr("Opens the release on GitHub in your browser"))
+                                        .clicked()
                                 });
+                            } else {
+                                download = dialog::primary(ui, tr("Download"), true)
+                                    .on_hover_text(tr("Opens the release on GitHub in your browser"))
+                                    .clicked();
+                                close = dialog::secondary(ui, tr("Close")).clicked();
+                                if can_fetch(r) {
+                                    again = dialog::apart(ui, |ui| {
+                                        dialog::secondary(ui, tr("Try Again")).clicked()
+                                    });
+                                }
                             }
                         });
                     }
@@ -2350,7 +2483,7 @@ impl crate::app::Studio {
                 }
             },
         );
-        if install || (again && self.updater.available().is_some()) {
+        if install || (again && self.updater.available().as_ref().is_some_and(can_fetch)) {
             self.updater.install(ctx);
         } else if again {
             self.updater.check(ctx, true);
@@ -2540,10 +2673,31 @@ mod tests {
                 at("SHA256SUMS-windows.txt".into()),
                 at("SHA256SUMS.txt".into()),
                 at(format!("ZigZag-{v}-x86_64-windows.zip")),
+                at(format!("ZigZag-{v}-x86_64-windows-setup.exe")),
                 at(format!("ZigZag-{v}.dmg")),
                 at("ZigZag.dmg".into()),
             ],
         })
+    }
+
+    #[test]
+    fn installed_windows_waits_for_both_assets_in_either_upload_order() {
+        let mut data = github("v99.1.0");
+        let assets = data["assets"].as_array_mut().unwrap();
+        let sums = assets.remove(0);
+        let exe = assets.remove(2);
+        for (first, second) in [(&sums, &exe), (&exe, &sums)] {
+            let mut feed = data.clone();
+            for (next, waiting) in [(None, true), (Some(first), true), (Some(second), false)] {
+                if let Some(asset) = next {
+                    feed["assets"].as_array_mut().unwrap().push(asset.clone());
+                }
+                let r = release_from_json(&feed, "windows").unwrap();
+                assert_eq!(waiting_for_windows(&r, true), waiting);
+                assert!(!waiting_for_windows(&r, false), "portable copies use the page");
+                assert_eq!(windows_check_interval(&Status::Available(r)) < EVERY, waiting);
+            }
+        }
     }
 
     #[test]
@@ -2565,7 +2719,12 @@ mod tests {
         // Windows has its own download and checksums; Linux has neither,
         // and is still told there's a release.
         let w = release_from_json(&github("v0.1.4"), "windows").unwrap();
-        assert_eq!(w.asset.unwrap().name, "ZigZag-0.1.4-x86_64-windows.zip");
+        assert_eq!(w.asset.unwrap().name, "ZigZag-0.1.4-x86_64-windows-setup.exe");
+        let mut zip_only = github("v0.1.4");
+        zip_only["assets"].as_array_mut().unwrap().retain(|a| {
+            !a["name"].as_str().unwrap().ends_with("-setup.exe")
+        });
+        assert!(release_from_json(&zip_only, "windows").unwrap().asset.is_none());
         assert!(w.sums.unwrap().ends_with("/SHA256SUMS-windows.txt"));
         let l = release_from_json(&github("v0.1.4"), "linux").unwrap();
         assert_eq!((l.asset, l.sums), (None, None));
@@ -3129,7 +3288,6 @@ mod tests {
         dir
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_download_thats_all_there_is_being_checked_whatever_size_was_said() {
         let ctx = eframe::egui::Context::default();
@@ -3170,7 +3328,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_cancelled_download_is_on_offer_and_isnt_begun_again_unasked() {
         let ctx = eframe::egui::Context::default();
@@ -3188,7 +3345,6 @@ mod tests {
         assert!(matches!(u.status(), Status::Available(_)), "{:?}", u.status());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_version_skipped_while_it_downloads_stays_skipped() {
         let ctx = eframe::egui::Context::default();
@@ -3216,7 +3372,6 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_late_answer_from_the_feed_doesnt_undo_a_relaunch_or_a_skip() {
         let ctx = eframe::egui::Context::default();
@@ -3230,13 +3385,13 @@ mod tests {
         };
         let ready = || Status::Ready {
             release: release_99(),
-            stage: PathBuf::from("/nowhere"),
+            stage: std::env::temp_dir().join(format!("zigzag-skip-{}", std::process::id())),
         };
         // Relaunched into the ready one while the feed was being asked.
         let mut u = Updater::default();
         u.show(ready());
         let done = Arc::new(AtomicBool::new(false));
-        u.check_with(&ctx, false, asking(done.clone()));
+        u.check_with(&ctx, false, None, asking(done.clone()));
         assert!(matches!(u.status(), Status::Ready { .. }), "ready meanwhile");
         u.show(Status::Relaunch);
         done.store(true, Ordering::SeqCst);
@@ -3246,7 +3401,7 @@ mod tests {
         let mut u = Updater::default();
         u.show(ready());
         let done = Arc::new(AtomicBool::new(false));
-        u.check_with(&ctx, false, asking(done.clone()));
+        u.check_with(&ctx, false, None, asking(done.clone()));
         u.skip_version([99, 0, 0]);
         done.store(true, Ordering::SeqCst);
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -3255,12 +3410,41 @@ mod tests {
         let mut u = Updater::default();
         u.show(ready());
         let done = Arc::new(AtomicBool::new(true));
-        u.check_with(&ctx, false, asking(done));
+        u.check_with(&ctx, false, None, asking(done));
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(matches!(u.status(), Status::Ready { .. }));
     }
 
-    #[cfg(unix)]
+    #[test]
+    fn a_ready_windows_installer_must_still_match_the_published_checksum() {
+        let stage = a_stage("rebuilt-setup");
+        std::fs::write(stage.join(READY), "a".repeat(64)).unwrap();
+        let ctx = eframe::egui::Context::default();
+        let mut u = Updater::default();
+        let was = Status::Ready { release: release_99(), stage: stage.clone() };
+        let latest = || Ok(Release { notes: "New notes".into(), ..release_99() });
+        u.show(was.clone());
+        u.check_with(&ctx, false, Some(|_, _| Ok("a".repeat(64))), latest);
+        assert!(wait_for(|| matches!(u.status(), Status::Ready { release, .. } if release.notes == "New notes")));
+        u.check_with(&ctx, false, Some(|_, _| Ok("b".repeat(64))), latest);
+        assert!(wait_for(|| matches!(u.status(), Status::Available(_))));
+        u.show(was);
+        u.check_with(&ctx, true, Some(|_, _| Err("offline".into())), latest);
+        assert!(wait_for(|| matches!(u.status(), Status::Available(_))));
+        clear_stage(&stage);
+    }
+
+    #[test]
+    fn withdrawing_only_the_installer_also_revokes_a_ready_update() {
+        let mut u = Updater::default();
+        let stage = a_stage("withdrawn-setup");
+        u.show(Status::Ready { release: release_99(), stage: stage.clone() });
+        u.check_with(&eframe::egui::Context::default(), false, Some(listed_checksum), || {
+            Ok(Release { asset: None, ..release_99() })
+        });
+        assert!(wait_for(|| matches!(u.status(), Status::Available(_)) && !stage.exists()));
+    }
+
     #[test]
     fn a_release_taken_back_isnt_left_ready_to_install() {
         let ctx = eframe::egui::Context::default();
@@ -3275,7 +3459,7 @@ mod tests {
                 stage: stage.clone(),
             });
             // The feed's latest is the one before it now.
-            u.check_with(&ctx, asked, || Ok(release_99()));
+            u.check_with(&ctx, asked, None, || Ok(release_99()));
             let want = if asked { Status::UpToDate } else { Status::Idle };
             assert!(wait_for(|| u.status() == want), "{:?}", u.status());
             assert!(wait_for(|| !stage.exists()), "what was downloaded of it goes");

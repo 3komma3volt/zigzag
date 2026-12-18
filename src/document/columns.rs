@@ -1,4 +1,4 @@
-//! Object › Break into Columns: a satin worked out from a shape's outline,
+//! Stitch › Break into Columns: a satin worked out from a shape's outline,
 //! made the objects it's sewn as, to see and change: each column a
 //! two-rail satin of its own (its rails and rungs), in the order and the
 //! way round the planner sews them, so that what's sewn is as it was. As

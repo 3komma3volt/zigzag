@@ -22,7 +22,7 @@
 //!   pairs or more are a satin (a point without its partner is left out).
 //!
 //! What it makes is one object and one undo step: a two-rail satin, its
-//! rails and rungs a path like any other, as Object › Break into Columns
+//! rails and rungs a path like any other, as Stitch › Break into Columns
 //! makes them. Direct Selection moves a rung's ends or a rail's points
 //! afterwards.
 

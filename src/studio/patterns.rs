@@ -1,4 +1,5 @@
-//! Pattern Fill gallery and single-tile editor. Arranging swatches never applies them.
+//! Pattern Fill: the gallery, the dialog a pattern is named and filed in,
+//! and the canvas tab it's drawn in. Arranging swatches never applies them.
 use crate::{app::Studio, dialog, icons::Icon, theme};
 use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use zigzag::document::Document;
@@ -10,7 +11,8 @@ use zigzag::params::Kind;
 enum Source {
     Selection,
     Gallery,
-    NewDrawing,
+    /// Nothing drawn yet.
+    New,
     Svg,
 }
 
@@ -19,10 +21,11 @@ pub(crate) struct PatternEditor {
     targets: Vec<usize>, // object uids
     source: Source,
     import_error: Option<String>,
-    drag: Option<(Vec<(usize, usize)>, Pos2, f32)>,
-    /// Points dropped exactly on others: they look joined, but still come
-    /// apart. (Line and point of each.)
-    stacked: Vec<[(usize, usize); 2]>,
+    /// The name being typed for a folder that isn't there yet, in place of
+    /// the one the drawing is in.
+    new_folder: Option<String>,
+    /// Its field, just shown, is to be typed in.
+    name_folder: bool,
 }
 
 // Both numbers are stable tab recovery IDs. Tab indices change on reorder.
@@ -37,6 +40,10 @@ pub(crate) struct PatternTab {
     original: Option<Pattern>,
     targets: Vec<usize>,
     source_ids: Vec<Option<u64>>,
+    /// A pattern drawn from nothing (or an imported drawing), until it's
+    /// saved. It's sized as it's drawn, and goes in the gallery whatever
+    /// has become of the shapes it was started from.
+    fresh: bool,
 }
 
 impl PatternTab {
@@ -44,13 +51,26 @@ impl PatternTab {
     // owner's sewing order and validate their swatches before reconnecting.
     pub(crate) fn recovery(&self, studio: &Studio) -> Option<serde_json::Value> {
         let doc = studio.pattern_document(self.owner)?;
-        let positions = if self.original.is_none() {
+        let pack = |p: &Pattern| serde_json::json!([p.id, p.name, p.folder, p.lines]);
+        let positions = if self.fresh {
+            // (Those it was started from that are still there.)
+            let at = |uid: &usize| doc.shapes.iter().position(|s| s.uid == *uid);
+            let found = self.targets.iter().zip(&self.source_ids);
+            let found: Vec<_> = found.filter_map(|(uid, id)| Some((at(uid)?, *id))).collect();
+            return Some(serde_json::json!({
+                "owner": self.owner,
+                "drawing": pack(&self.drawing),
+                "canvas": self.canvas,
+                "positions": found.iter().map(|f| f.0).collect::<Vec<_>>(),
+                "source_ids": found.iter().map(|f| f.1).collect::<Vec<_>>(),
+                "fresh": true,
+            }));
+        } else if self.original.is_none() {
             self.targets.iter().map(|uid| doc.shapes.iter().position(|s| s.uid == *uid))
                 .collect::<Option<Vec<_>>>()?
         } else {
             Vec::new()
         };
-        let pack = |p: &Pattern| serde_json::json!([p.id, p.name, p.folder, p.lines]);
         Some(serde_json::json!({
             "owner": self.owner,
             "drawing": pack(&self.drawing),
@@ -67,10 +87,12 @@ impl PatternTab {
             return None;
         }
         let doc = studio.pattern_document(owner)?;
+        let fresh = data["fresh"].as_bool() == Some(true);
         let unpack = |v: &serde_json::Value| {
             let (id, name, folder, lines) = serde_json::from_value(v.clone()).ok()?;
             let p = Pattern { id, name, folder, lines };
-            p.valid().then_some(p)
+            // (Nothing in a new one until it's saved.)
+            (p.valid() || fresh && p.id == 0 && p.lines.is_empty()).then_some(p)
         };
         let drawing = unpack(&data["drawing"])?;
         let canvas: Lines = serde_json::from_value(data["canvas"].clone()).ok()?;
@@ -83,7 +105,7 @@ impl PatternTab {
             }
             for (&i, expected) in positions.iter().zip(&source_ids) {
                 let shape = doc.shapes.get(i)?;
-                if shape.params.pattern_id != *expected || shape.params.motif.is_none() {
+                if !fresh && (shape.params.pattern_id != *expected || shape.params.motif.is_none()) {
                     return None;
                 }
                 targets.push(shape.uid);
@@ -97,7 +119,7 @@ impl PatternTab {
             // Retain the saved original so Save detects a conflicting edit.
             Some(original)
         };
-        Some(Self { owner, drawing, canvas, original, targets, source_ids })
+        Some(Self { owner, drawing, canvas, original, targets, source_ids, fresh })
     }
 }
 
@@ -130,26 +152,15 @@ fn fit(lines: &Lines, rect: Rect) -> (Pos2, f32) {
     )
 }
 
-fn paint(ui: &egui::Ui, rect: Rect, lines: &Lines, origin: Pos2, scale: f32, points: bool) {
+fn paint(ui: &egui::Ui, rect: Rect, lines: &Lines, origin: Pos2, scale: f32, width: f32) {
     let pal = theme::pal_ui(ui);
     let painter = ui.painter_at(rect);
-    for l in lines {
+    for l in lines.iter().filter(|l| l.len() >= 2) {
         let path: Vec<_> = l
             .iter()
             .map(|&(x, y)| origin + Vec2::new(x as f32, y as f32) * scale)
             .collect();
-        if path.len() >= 2 {
-            painter.add(egui::Shape::line(
-                path,
-                Stroke::new(if points { 1.5 } else { 1.2 }, pal.text),
-            ));
-        }
-        if points {
-            for &(x, y) in l {
-                let pt = origin + Vec2::new(x as f32, y as f32) * scale;
-                painter.circle_filled(pt, 3.5, pal.accent);
-            }
-        }
+        painter.add(egui::Shape::line(path, Stroke::new(width, pal.text)));
     }
 }
 
@@ -163,14 +174,8 @@ fn folder_label(name: &str) -> &str {
     }
 }
 
-// Keep stable folder keys in the design across language changes.
-fn folder_field(name: &str) -> String {
-    if name.is_empty() {
-        String::new()
-    } else {
-        folder_label(name).to_owned()
-    }
-}
+/// The tallest the gallery's menu gets.
+const GALLERY_HEIGHT: f32 = 250.;
 
 enum GalleryAction {
     Pick(u64),
@@ -206,7 +211,7 @@ fn folder_dropdown(
     let all = tr("All");
     let icon = egui::Atom::paint([14., 12.], |ui, args| {
         let p = args.rect.min;
-        let c = theme::pal_ui(ui).accent;
+        let c = args.fallback_text_color;
         ui.painter()
             .rect_filled(Rect::from_min_size(p, Vec2::new(6., 5.)), 1.5, c);
         ui.painter().rect_filled(
@@ -215,22 +220,14 @@ fn folder_dropdown(
             c,
         );
     });
-    let arrow = egui::Atom::paint([12., 12.], |ui, args| {
-        crate::icons::paint(
-            ui.painter(),
-            args.rect,
-            Icon::ChevronDown,
-            args.fallback_text_color,
-        );
+    // (Not a ComboBox, which a swatch dragged over it couldn't open: it
+    // looks like one.)
+    let side = ui.spacing().icon_width;
+    let arrow = egui::Atom::paint([side, side], |ui, args| {
+        theme::menu_arrow(ui.painter(), args.rect, args.fallback_text_color);
     });
     let name = filter.selected.as_deref().map_or(all, folder_label);
-    let button = egui::Button::new((
-        icon,
-        egui::RichText::new(name).font(theme::semibold(12.)),
-        arrow,
-    ))
-    .frame(false)
-    .truncate();
+    let button = egui::Button::new((icon, name, arrow)).truncate();
     let r = ui.add(button).on_hover_text(name);
     if r.clicked() {
         filter.open = !filter.open;
@@ -358,7 +355,7 @@ fn gallery(
                                 );
                             }
                             let (origin, scale) = fit(&p.lines, rect.shrink(4.));
-                            paint(ui, rect, &p.lines, origin, scale, false);
+                            paint(ui, rect, &p.lines, origin, scale, 1.2);
                         }
                         if r.dnd_hover_payload::<SwatchDrag>().is_some() {
                             drop_outline(ui, rect);
@@ -397,6 +394,20 @@ fn gallery(
 }
 
 impl Studio {
+    /// The dialog for a new pattern, or for a copy of one in the gallery.
+    #[cfg(test)]
+    pub(crate) fn show_pattern_dialog(&mut self, new: bool) {
+        let mut drawing = zigzag::document::patterns::STARTERS[0].clone();
+        drawing.id = 0;
+        let source = if new {
+            drawing.lines.clear();
+            Source::New
+        } else {
+            Source::Gallery
+        };
+        self.pattern_editor = Some(PatternEditor::new(drawing, vec![], source));
+    }
+
     pub(crate) fn pattern_source(&self) -> Option<(usize, Vec<usize>)> {
         let indices = self.ed.sel_indices();
         let pair = match indices.as_slice() {
@@ -426,13 +437,11 @@ impl Studio {
             );
             return;
         }
-        self.pattern_editor = Some(PatternEditor {
+        self.pattern_editor = Some(PatternEditor::new(
             drawing,
-            targets: targets.iter().map(|&j| d.shapes[j].uid).collect(),
-            source: Source::Selection,
-            import_error: None,
-            drag: None, stacked: Vec::new(),
-        });
+            targets.iter().map(|&j| d.shapes[j].uid).collect(),
+            Source::Selection,
+        ));
     }
 
     // Return early after structural edits and when the modes have no common settings.
@@ -472,8 +481,9 @@ impl Studio {
                 let mut filter = ui
                     .data(|d| d.get_temp::<FolderFilter>(id))
                     .unwrap_or_default();
+                use theme::ShowValue as _;
                 let menu = egui::ComboBox::from_id_salt("pattern-gallery")
-                    .height(250.)
+                    .height(GALLERY_HEIGHT)
                     .close_behavior(if filter.open {
                         egui::PopupCloseBehavior::IgnoreClicks
                     } else {
@@ -485,7 +495,7 @@ impl Studio {
                 let menu = if let Some(lines) = swatch.filter(|_| space >= 84.) {
                     let icon = egui::Atom::paint([16., 14.], move |ui, args| {
                         let (origin, scale) = fit(lines, args.rect.shrink(1.));
-                        paint(ui, args.rect, lines, origin, scale, false);
+                        paint(ui, args.rect, lines, origin, scale, 1.2);
                     });
                     menu.selected_text((icon, name))
                 } else {
@@ -493,13 +503,27 @@ impl Studio {
                 };
                 // ComboBox::width sets a minimum. Constrain its available
                 // width too, so long names cannot push Edit and Remove out.
+                let before = filter.selected.clone();
+                let mut layer = None;
                 let picker = ui
                     .allocate_ui(Vec2::new(space.max(40.), side), |ui| {
-                        menu.show_ui(ui, |ui| {
+                        menu.show_value(ui, |ui| {
+                            layer = Some(ui.layer_id());
                             gallery(ui, &doc.settings, current.map(|p| p.id), &mut filter)
                         })
                     })
                     .inner;
+                // A menu is only ever as tall as it last was, scrolling what's
+                // past that: another folder has all the room again, to take
+                // what it needs of.
+                if let Some(layer) = layer.filter(|_| filter.selected != before)
+                    && let Some(mut state) = egui::AreaState::load(ui.ctx(), layer.id)
+                    && let Some(size) = &mut state.size
+                {
+                    size.y = size.y.max(GALLERY_HEIGHT);
+                    ui.ctx().memory_mut(|m| m.areas_mut().set_state(layer, state));
+                    ui.ctx().request_repaint();
+                }
                 ui.data_mut(|d| {
                     if picker.inner.is_some() {
                         d.insert_temp(id, filter);
@@ -535,18 +559,16 @@ impl Studio {
         });
         let picked = match action {
             Some(GalleryAction::Create(folder)) => {
-                self.pattern_editor = Some(PatternEditor {
-                    drawing: Pattern {
+                self.pattern_editor = Some(PatternEditor::new(
+                    Pattern {
                         id: 0,
                         name: format!("{} {}", tr("Pattern"), doc.settings.patterns.len() + 1),
-                        folder: folder_field(&folder),
-                        lines: vec![Vec::new()],
+                        folder,
+                        lines: Vec::new(),
                     },
-                    targets: indices.iter().map(|&i| doc.shapes[i].uid).collect(),
-                    source: Source::NewDrawing,
-                    import_error: None,
-                    drag: None, stacked: Vec::new(),
-                });
+                    indices.iter().map(|&i| doc.shapes[i].uid).collect(),
+                    Source::New,
+                ));
                 return true;
             }
             Some(GalleryAction::Pick(id)) => Some(id),
@@ -579,16 +601,12 @@ impl Studio {
                 drawing.name = format!("{} {}", title(&drawing), doc.settings.patterns.len() + 1);
                 drawing.id = 0;
                 drawing.folder.clear();
-            } else {
-                drawing.folder = folder_field(&drawing.folder);
             }
-            self.pattern_editor = Some(PatternEditor {
+            self.pattern_editor = Some(PatternEditor::new(
                 drawing,
-                targets: indices.iter().map(|&i| doc.shapes[i].uid).collect(),
-                source: Source::Gallery,
-                import_error: None,
-                drag: None, stacked: Vec::new(),
-            });
+                indices.iter().map(|&i| doc.shapes[i].uid).collect(),
+                Source::Gallery,
+            ));
         }
         if remove {
             self.set_kind_of(indices, Kind::Fill);
@@ -621,7 +639,7 @@ impl Studio {
         let Some(w) = self.pattern_editor.as_mut() else {
             return;
         };
-        if !matches!(w.source, Source::NewDrawing | Source::Svg) {
+        if !matches!(w.source, Source::New | Source::Svg) {
             return;
         }
         let loaded = zigzag::svg::load_file(path).map(|shapes| {
@@ -644,7 +662,6 @@ impl Studio {
             Ok(drawing) if drawing.valid() => {
                 w.source = Source::Svg;
                 w.drawing = drawing;
-                w.drag = None;
                 w.import_error = None;
             }
             _ => {
@@ -659,11 +676,11 @@ impl Studio {
             return;
         };
         let (mut save, mut cancel, mut delete) = (false, false, false);
-        let mut import = false;
-        let mut canvas = false;
+        let (mut import, mut canvas) = (false, false);
         let custom = w.drawing.id != 0;
         let editing = w.source == Source::Gallery;
         let apply = !w.targets.is_empty();
+        let folders = self.ed.doc.settings.pattern_folders();
         let modal = dialog::show(
             ctx,
             egui::Id::unique("pattern-editor"),
@@ -674,90 +691,64 @@ impl Studio {
                     if editing {
                         tr("Edit Pattern")
                     } else {
-                        tr("Create Pattern…")
+                        // (The button's name, less what says it opens this.)
+                        tr("Create Pattern…").trim_end_matches('…').trim_end()
                     },
                 );
-                dialog::body(
-                    ui,
-                    if w.source == Source::NewDrawing {
-                        tr("Click to add points. Drag to move them.")
-                    } else if w.source == Source::Svg {
-                        tr("Drag points to adjust the imported outlines.")
-                    } else if custom {
-                        tr("Drag points to edit every use of this pattern in the design.")
-                    } else if editing {
-                        tr("Drag points to edit a copy. The original stays in the gallery.")
-                    } else {
-                        tr("Drag points to edit. The drawing on the canvas stays as it is.")
-                    },
-                );
-                ui.horizontal(|ui| {
-                    let label = ui.label(tr("Name"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut w.drawing.name)
-                            .desired_width(ui.available_width())
-                            .char_limit(64),
-                    )
-                    .labelled_by(label.id);
-                });
-                ui.horizontal(|ui| {
-                    let label = ui.label(tr("Folder"));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut w.drawing.folder)
-                            .desired_width(ui.available_width())
-                            .hint_text(tr("My patterns"))
-                            .char_limit(48),
-                    )
-                    .labelled_by(label.id);
-                });
-                w.canvas(ui);
-                if matches!(w.source, Source::NewDrawing | Source::Svg) {
-                    ui.horizontal(|ui| {
-                        import = ui.small_button(tr("Import SVG…")).clicked();
-                        if w.source == Source::NewDrawing {
-                            let line = &mut w.drawing.lines[0];
-                            if ui
-                                .add_enabled(
-                                    !line.is_empty(),
-                                    egui::Button::new(tr("Undo")).small(),
-                                )
-                                .clicked()
-                            {
-                                line.pop();
-                            }
-                        }
-                    });
-                    if let Some(err) = &w.import_error {
-                        ui.colored_label(theme::pal_ui(ui).warning, err);
+                if editing {
+                    dialog::body(
+                        ui,
+                        if custom {
+                            tr("Changes every use of this pattern in the design.")
+                        } else {
+                            tr("Edits a copy. The original stays in the gallery.")
+                        },
+                    );
+                    ui.add_space(theme::space::S);
+                }
+                w.fields(ui, &folders);
+                if w.source != Source::New {
+                    ui.add_space(theme::space::S);
+                    w.preview(ui);
+                    if custom {
+                        delete = ui
+                            .button(tr("Remove from gallery"))
+                            .on_hover_text(tr("Keep the stitches on each shape."))
+                            .clicked();
                     }
                 }
-                if editing {
-                    ui.horizontal(|ui| {
-                        canvas = ui
-                            .add_enabled(w.drawing.valid(), egui::Button::new(tr("Edit on Canvas")))
-                            .on_hover_text(tr(
-                                "Opens a new tab. Save there to update the pattern in this design.",
-                            ))
-                            .clicked();
-                        if custom {
-                            delete = ui
-                                .small_button(tr("Remove from gallery"))
-                                .on_hover_text(tr("Keep the stitches on each shape."))
-                                .clicked();
-                        }
-                    });
-                    if let Some(err) = &w.import_error {
-                        ui.colored_label(theme::pal_ui(ui).warning, err);
-                    }
+                if let Some(err) = &w.import_error {
+                    ui.colored_label(theme::pal_ui(ui).warning, err);
                 }
                 dialog::buttons(ui, |ui| {
-                    let label = if apply && !editing {
-                        tr("Save and Apply")
+                    if w.source == Source::New {
+                        canvas = dialog::primary(ui, tr("Create on Canvas"), w.named())
+                            .on_hover_text(tr(
+                                "Opens this pattern in a tab of its own, with all the drawing tools",
+                            ))
+                            .clicked();
+                        cancel = dialog::secondary(ui, tr("Cancel")).clicked();
+                        import = dialog::apart(ui, |ui| {
+                            dialog::secondary(ui, tr("Import SVG…")).clicked()
+                        });
                     } else {
-                        tr("Save")
-                    };
-                    save = dialog::primary(ui, label, w.drawing.valid()).clicked();
-                    cancel = dialog::secondary(ui, tr("Cancel")).clicked();
+                        let label = if apply && !editing {
+                            tr("Save and Apply")
+                        } else {
+                            tr("Save")
+                        };
+                        save = dialog::primary(ui, label, w.drawing.valid()).clicked();
+                        cancel = dialog::secondary(ui, tr("Cancel")).clicked();
+                        // (Artwork from the canvas is there to be edited
+                        // already.)
+                        if w.source != Source::Selection {
+                            canvas = dialog::apart(ui, |ui| {
+                                dialog::secondary(ui, tr("Edit on Canvas")).on_hover_text(tr(
+                                    "Opens this pattern in a tab of its own, with all the drawing tools",
+                                )).clicked()
+                            });
+                        }
+                    }
                 });
             },
         );
@@ -793,6 +784,84 @@ impl Studio {
                 self.ws.status = tr("Pattern saved. Select a shape and choose Pattern Fill.").into()
             }
             _ => {}
+        }
+    }
+
+    /// The bar over a pattern's own tab: what it's for, and the way back to
+    /// the design, with the pattern saved or not.
+    pub(crate) fn pattern_bar(&mut self, ctx: &egui::Context, rect: Rect) {
+        let Some(link) = self.pattern_tabs.get(&self.session.rec) else {
+            return;
+        };
+        let hint = if link.fresh {
+            tr("Draw one repeat of the pattern, then save it to your design.")
+        } else {
+            tr("Edit one repeat of the pattern, then save it to your design.")
+        };
+        let (mut save, mut cancel) = (false, false);
+        egui::Area::new(egui::Id::unique("pattern-bar"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(rect.left_top() + Vec2::new(12.0, 10.0))
+            .constrain_to(rect)
+            .show(ctx, |ui| {
+                ui.set_max_width(theme::canvas_bar_width(rect));
+                let p = theme::pal_ui(ui);
+                egui::Frame::new()
+                    .fill(p.toolbar)
+                    .stroke(Stroke::new(1.0, p.separator))
+                    .corner_radius(7.0)
+                    .inner_margin(egui::Margin::symmetric(
+                        theme::space::S as i8,
+                        theme::space::XS as i8,
+                    ))
+                    .show(ui, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = theme::space::XS;
+                            save = ui
+                                .add(egui::Button::new(tr("Save Pattern")).small())
+                                .on_hover_text(tr("Save the pattern and go back to the design"))
+                                .clicked();
+                            cancel = ui
+                                .add(egui::Button::new(tr("Cancel")).small())
+                                .on_hover_text(tr("Go back to the design without saving the pattern"))
+                                .clicked();
+                            ui.add_space(theme::space::XS);
+                            ui.label(egui::RichText::new(hint).size(12.0).color(p.secondary));
+                        });
+                    });
+            });
+        if save {
+            if self.save(None) {
+                let said = self.ws.status.clone();
+                self.leave_pattern_tab();
+                self.ws.status = said;
+            }
+        } else if cancel {
+            self.finish_document_input();
+            let link = &self.pattern_tabs[&self.session.rec];
+            if pattern_lines(&self.ed.doc.shapes) == link.canvas {
+                self.leave_pattern_tab();
+            } else {
+                // (There's a drawing to lose: asked, as closing the tab does.)
+                self.close_tab(self.active_tab());
+            }
+        }
+    }
+
+    /// Where the bar over a pattern's tab ends, for what else goes at the
+    /// top of the canvas to keep below it.
+    pub(crate) fn pattern_bar_bottom(&self, ctx: &egui::Context, canvas: Rect) -> Option<f32> {
+        let last = ctx.memory(|m| m.area_rect(egui::Id::unique("pattern-bar")));
+        // (One row, before it's first been drawn.)
+        self.is_pattern_tab().then(|| last.map_or(canvas.top() + 40.0, |r| r.bottom()))
+    }
+
+    /// Close the pattern's tab in front, and show the design it's for.
+    fn leave_pattern_tab(&mut self) {
+        let owner = self.pattern_tabs[&self.session.rec].owner;
+        self.discard_tab(self.active_tab());
+        if let Some(i) = self.tab_of(owner) {
+            self.switch_tab(i);
         }
     }
 }
@@ -860,7 +929,8 @@ impl Studio {
             })
             .collect();
         let ((x, y), (w, h)) = bounds(&drawing.lines);
-        let path = drawing
+        let fresh = matches!(editor.source, Source::New | Source::Svg);
+        let path: zigzag::bezier::BezPath = drawing
             .lines
             .iter()
             .map(|line| SubPath {
@@ -882,8 +952,12 @@ impl Studio {
             .iter()
             .find(|s| targets.contains(&s.uid))
             .map_or([40, 40, 40], |s| s.color);
-        let i = doc.add_drawing_path(&path, color, Kind::Run)?;
-        let changed = original.as_ref() != Some(&drawing);
+        let drawn = if path.is_empty() {
+            None
+        } else {
+            Some(doc.add_drawing_path(&path, color, Kind::Run)?)
+        };
+        let changed = drawn.is_some() && original.as_ref() != Some(&drawing);
         let link = PatternTab {
             owner: self.session.rec,
             canvas: pattern_lines(&doc.shapes),
@@ -891,13 +965,14 @@ impl Studio {
             original,
             targets,
             source_ids,
+            fresh,
         };
         self.new_tab();
         self.set_document(doc);
         self.pattern_tabs.insert(self.session.rec, link);
         self.ed.modified = changed;
-        self.select_index(Some(i));
-        self.set_tool(crate::app::Tool::Direct);
+        self.select_index(drawn);
+        self.set_tool(if drawn.is_some() { crate::app::Tool::Direct } else { crate::app::Tool::Pen });
         Ok(())
     }
 
@@ -907,8 +982,13 @@ impl Studio {
             return false;
         };
         let canvas = pattern_lines(&self.ed.doc.shapes);
+        if canvas.is_empty() {
+            self.ws.status = tr("Draw the pattern first, then save it.").into();
+            return false;
+        }
         if canvas != link.canvas {
             link.drawing.lines = canvas.clone();
+            zigzag::editor::tools::agent::simplify_pattern(&mut link.drawing.lines);
             link.canvas = canvas;
         }
         if !link.drawing.valid() {
@@ -925,6 +1005,23 @@ impl Studio {
             let conflict = tr("The original pattern changed. Use Save As to keep this drawing.");
             if let Some(original) = &link.original {
                 anyhow::ensure!(d.pattern(id) == Some(original), "{}", conflict);
+            } else if link.fresh {
+                // (It goes in the gallery in any case, and on the shapes it
+                // was started from that haven't been given another since.)
+                let kept = |uid: usize, id: Option<u64>| {
+                    d.shapes.iter().any(|s| {
+                        s.uid == uid
+                            && s.params.pattern_id == id
+                            && matches!(s.params.kind.unwrap_or(Kind::Fill), Kind::Fill | Kind::Motif)
+                    })
+                };
+                let was = std::mem::take(&mut link.targets);
+                link.targets = was
+                    .into_iter()
+                    .zip(&link.source_ids)
+                    .filter(|&(uid, &id)| kept(uid, id))
+                    .map(|(uid, _)| uid)
+                    .collect();
             } else {
                 for (uid, expected) in link.targets.iter().zip(&link.source_ids) {
                     anyhow::ensure!(
@@ -938,11 +1035,12 @@ impl Studio {
             }
             if link.original.as_ref() != Some(&link.drawing) {
                 let mut saved = id;
+                let source = if link.fresh { Source::New } else { Source::Gallery };
                 s.structural(|doc| {
-                    saved =
-                        store_pattern(doc, link.drawing.clone(), &link.targets, Source::Gallery)?;
+                    saved = store_pattern(doc, link.drawing.clone(), &link.targets, source)?;
                     Ok(())
                 })?;
+                link.fresh = false;
                 link.drawing.id = saved;
                 link.original = Some(link.drawing.clone());
             }
@@ -965,15 +1063,38 @@ impl Studio {
 }
 
 impl PatternEditor {
+    fn new(drawing: Pattern, targets: Vec<usize>, source: Source) -> PatternEditor {
+        PatternEditor {
+            drawing,
+            targets,
+            source,
+            import_error: None,
+            new_folder: None,
+            name_folder: false,
+        }
+    }
+
+    fn named(&self) -> bool {
+        !self.drawing.name.trim().is_empty()
+    }
+
     fn prepared(&self) -> Pattern {
         let mut drawing = self.drawing.clone();
         drawing.name = drawing.name.trim().to_owned();
-        let name = drawing.folder.trim();
-        drawing.folder = STARTERS
-            .iter()
-            .find(|p| tr(&p.folder) == name)
-            .map_or(name, |p| &p.folder)
-            .to_owned();
+        let typed = self.new_folder.as_deref().map(str::trim).filter(|n| !n.is_empty());
+        if let Some(name) = typed {
+            // (Stable folder keys in the design, whatever the language: one
+            // of the gallery's own, named as it's shown, is that one.)
+            drawing.folder = if name == tr("My patterns") {
+                String::new()
+            } else {
+                STARTERS
+                    .iter()
+                    .find(|p| tr(&p.folder) == name)
+                    .map_or(name, |p| &p.folder)
+                    .to_owned()
+            };
+        }
         drawing
     }
 
@@ -981,163 +1102,74 @@ impl PatternEditor {
         store_pattern(doc, self.prepared(), &self.targets, self.source)
     }
 
-    fn canvas(&mut self, ui: &mut egui::Ui) {
-        let drawing = self.source == Source::NewDrawing;
-        let sense = if drawing {
-            Sense::click_and_drag()
-        } else {
-            Sense::drag()
-        };
-        let (rect, r) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 170.), sense);
-        let pal = theme::pal_ui(ui);
-        ui.painter().rect_filled(rect, 5., pal.control);
-        let lines = &mut self.drawing.lines;
-        // A new line starts on an empty 10 mm wide canvas. Keep its
-        // coordinates fixed as points are added, including the first one.
-        let (origin, scale) = if drawing {
-            let area = rect.shrink(5.);
-            (area.left_top(), area.width() / 10.)
-        } else {
-            fit(lines, rect.shrink(18.))
-        };
-        let coords = |pt: Pos2, origin: Pos2, scale: f32| {
-            let q = (rect.shrink(5.).clamp(pt) - origin) / scale;
-            let round = |v: f32| (v as f64 * 100.).round() / 100.;
-            (round(q.x), round(q.y))
-        };
-        if drawing {
-            r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Canvas, true, tr("Pattern")));
-            if r.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-            }
-            if r.clicked()
-                && let Some(pt) = r.interact_pointer_pos()
-            {
-                let point = coords(pt, origin, scale);
-                let line = &mut lines[0];
-                if line.len() < 400 && line.last() != Some(&point) {
-                    line.push(point);
-                }
-            }
-        }
-        if r.drag_started()
-            && let Some(start) = ui.input(|i| i.pointer.press_origin())
-        {
-            let mut nearest = 10.;
-            let mut picked = None;
-            for (i, line) in lines.iter().enumerate() {
-                for (j, &(x, y)) in line.iter().enumerate() {
-                    let distance = start.distance(origin + Vec2::new(x as f32, y as f32) * scale);
-                    if distance < nearest {
-                        picked = Some((i, j));
-                        nearest = distance;
+    /// The pattern's name, and the folder it's in.
+    fn fields(&mut self, ui: &mut egui::Ui, folders: &[String]) {
+        egui::Grid::new("pattern-fields").num_columns(2).show(ui, |ui| {
+            let label = ui.label(tr("Name"));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.drawing.name)
+                    .desired_width(ui.available_width())
+                    .char_limit(64),
+            )
+            .labelled_by(label.id);
+            ui.end_row();
+            let label = ui.label(tr("Folder"));
+            // A new one's name is typed where the menu was.
+            if let Some(name) = &mut self.new_folder {
+                let mut back = false;
+                ui.horizontal(|ui| {
+                    const SIDE: f32 = 22.;
+                    let width = ui.available_width() - SIDE - ui.spacing().item_spacing.x;
+                    let field = ui
+                        .add(
+                            egui::TextEdit::singleline(name)
+                                .desired_width(width)
+                                .hint_text(tr("Folder name"))
+                                .char_limit(48),
+                        )
+                        .labelled_by(label.id);
+                    if std::mem::take(&mut self.name_folder) {
+                        field.request_focus();
                     }
+                    back = theme::icon_button(ui, Icon::Close, tr("Choose a folder"), false, SIDE).clicked();
+                });
+                if back {
+                    self.new_folder = None;
                 }
-            }
-            let at = |(i, j): (usize, usize)| lines.get(i).and_then(|l| l.get(j)).copied();
-            self.stacked.retain(|[a, b]| at(*a).is_some() && at(*a) == at(*b));
-            // The points drawn joined to it come too.
-            self.drag = picked.map(|of| {
-                let mut moving = vec![of];
-                for (i, line) in lines.iter().enumerate() {
-                    for (j, p) in line.iter().enumerate() {
-                        let q = (i, j);
-                        if q != of && Some(*p) == at(of)
-                            && !self.stacked.iter().any(|s| *s == [of, q] || *s == [q, of])
-                        {
-                            moving.push(q);
+            } else {
+                egui::ComboBox::from_id_salt("pattern-folder")
+                    .selected_text(folder_label(&self.drawing.folder))
+                    .width(ui.available_width())
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        let mine = String::new();
+                        let others = folders.iter().filter(|f| !f.is_empty());
+                        for name in std::iter::once(&mine).chain(others) {
+                            let on = self.drawing.folder == *name;
+                            if ui.selectable_label(on, folder_label(name)).clicked() {
+                                self.drawing.folder = name.clone();
+                            }
                         }
-                    }
-                }
-                (moving, origin, scale)
-            });
-        }
-        if r.drag_stopped()
-            && let Some((moved, ..)) = self.drag.take()
-        {
-            let at = lines[moved[0].0][moved[0].1];
-            for (i, line) in lines.iter().enumerate() {
-                for (j, p) in line.iter().enumerate() {
-                    if *p == at && !moved.contains(&(i, j)) {
-                        self.stacked.extend(moved.iter().map(|m| [*m, (i, j)]));
-                    }
-                }
+                        ui.separator();
+                        if ui.selectable_label(false, tr("New Folder…")).clicked() {
+                            self.new_folder = Some(String::new());
+                            self.name_folder = true;
+                        }
+                    })
+                    .response
+                    .labelled_by(label.id);
             }
-        }
-        if let Some((moving, origin, scale)) = &self.drag {
-            let (origin, scale) = (*origin, *scale);
-            if let Some(pt) = r.interact_pointer_pos() {
-                let moved = coords(pt, origin, scale);
-                for &(i, j) in moving {
-                    lines[i][j] = moved;
-                }
-            }
-            paint(ui, rect, lines, origin, scale, true);
-        } else {
-            paint(ui, rect, lines, origin, scale, true);
-        }
+            ui.end_row();
+        });
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    type State = (PatternEditor, Rect);
-
-    #[test]
-    fn points_dropped_on_each_other_come_apart() {
-        let editor = PatternEditor {
-            drawing: Pattern {
-                id: 1,
-                name: "Test".into(),
-                folder: String::new(),
-                // Two lines joined at (5, 5), and one by itself.
-                lines: vec![
-                    vec![(0., 0.), (5., 5.)],
-                    vec![(5., 5.), (10., 0.)],
-                    vec![(0., 10.), (10., 10.)],
-                ],
-            },
-            targets: Vec::new(),
-            source: Source::Gallery,
-            import_error: None,
-            drag: None,
-            stacked: Vec::new(),
-        };
-        let mut h = egui_kittest::Harness::builder()
-            .with_size(Vec2::new(300., 200.))
-            .build_ui_state(|ui, s: &mut State| {
-                s.1 = Rect::from_min_size(ui.cursor().min, Vec2::new(ui.available_width(), 170.));
-                s.0.canvas(ui);
-            }, (editor, Rect::NOTHING));
-        h.run_steps(2);
-        let place = |h: &egui_kittest::Harness<'_, State>, (x, y): (f64, f64)| {
-            let (e, rect) = h.state();
-            let (origin, scale) = fit(&e.drawing.lines, rect.shrink(18.));
-            origin + Vec2::new(x as f32, y as f32) * scale
-        };
-        let drag = |h: &mut egui_kittest::Harness<'_, State>, from, to| {
-            let (a, b) = (place(h, from), place(h, to));
-            h.hover_at(a);
-            h.run_steps(1);
-            h.drag_at(a);
-            h.run_steps(1);
-            h.hover_at(b);
-            h.run_steps(2);
-            h.drop_at(b);
-            h.run_steps(2);
-        };
-        // Joined as drawn: both ends come.
-        drag(&mut h, (5., 5.), (5., 6.));
-        let l = h.state().0.drawing.lines.clone();
-        assert!(l[0][1] == l[1][0] && l[0][1] != (5., 5.), "{l:?}");
-        // Dropped on another line's end, and dragged off again.
-        drag(&mut h, (0., 0.), (0., 10.));
-        let l = h.state().0.drawing.lines.clone();
-        assert_eq!(l[0][0], l[2][0], "{l:?}");
-        drag(&mut h, l[0][0], (3., 8.));
-        let l = h.state().0.drawing.lines.clone();
-        assert_ne!(l[0][0], l[2][0], "{l:?}");
+    /// The drawing: one repeat, as large as fits.
+    fn preview(&self, ui: &mut egui::Ui) {
+        let (rect, r) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 170.), Sense::hover());
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, tr("Pattern")));
+        ui.painter().rect_filled(rect, 5., theme::pal_ui(ui).control);
+        let (origin, scale) = fit(&self.drawing.lines, rect.shrink(18.));
+        paint(ui, rect, &self.drawing.lines, origin, scale, 1.5);
     }
 }

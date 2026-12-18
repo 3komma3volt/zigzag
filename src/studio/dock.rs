@@ -339,6 +339,8 @@ pub struct DockUi {
     /// What ZigZag does after each object of its own accord, and the
     /// plan that's of: see `Studio::planned_after`.
     planned_after: Option<(u64, std::rc::Rc<PlannedAfter>)>,
+    /// What the Stitch panel's Row Shape menu shows.
+    laid_rows: LaidRows,
     /// A panel's menu held open for a screenshot (capture mode's
     /// `ZIGZAG_CAPTURE_SHOW=agent-menu`).
     pub peek_menu: Option<PanelId>,
@@ -5306,7 +5308,7 @@ impl Studio {
                 if ui.button(tr("Add Text…")).clicked() {
                     self.open_text_window();
                 }
-                if ui.button(tr("Place…")).clicked() {
+                if ui.button(tr("Import…")).clicked() {
                     self.run_action(crate::commands::Action::Place);
                 }
                 if ui.button(tr("Draw with Pen")).clicked() {
@@ -5971,7 +5973,7 @@ impl Studio {
                                                 if can_ask && !is_hidden {
                                                     let r = ui
                                                         .add_enabled_ui(!busy, |ui| {
-                                                            theme::icon_button(ui, Icon::Sparkle, &tr!("Ask {agent}", agent = agent), false, ICON)
+                                                            theme::icon_control(ui, Icon::Sparkle, &tr!("Ask {agent}", agent = agent), false, ICON)
                                                         })
                                                         .inner
                                                         .on_hover_text(tr!("Ask {agent} to fix this in the design", agent = agent));
@@ -6377,37 +6379,18 @@ impl Studio {
         // (What the settings are of, for where their rows are.)
         let uids: Vec<usize> = subjects.iter().map(|&j| self.ed.doc.shapes[j].uid).collect();
         let of = (self.active_tab(), uids, current);
-        let mut to_angle_tool = false;
-        let mut follow_shape = false;
-        // (A line on any of the objects shown here, not only the first:
-        // Sew Straight takes every one of them away.)
-        let any_line = self.ed.doc.shapes[i].params.guide.is_some()
-            || self.sewn_alike(i).into_iter().any(|j| self.ed.doc.shapes[j].params.guide.is_some());
-        let mut sew_straight = false;
-        let mut lay_rows: Option<zigzag::document::RowShape> = None;
-        // Which row icon is lit: none of a line laid by hand. (Worked out
-        // again only when the line, its angle or the outline changes: an
-        // arc is searched for.)
-        let row_shape = {
-            let s = &self.ed.doc.shapes[i];
-            let mut made: u64 = 0xcbf29ce484222325;
-            let mut mix = |v: f64| made = (made ^ v.to_bits()).wrapping_mul(0x100000001b3);
-            mix(s.params.fill_angle());
-            for q in s.params.guide.iter().flatten() {
-                for v in [q.x, q.y, q.h_in.0, q.h_in.1, q.h_out.0, q.h_out.1] {
-                    mix(v);
-                }
-            }
-            let key = (s.uid, self.ed.doc.plan_rev(), made);
-            let id = egui::Id::unique("row-shape");
-            match ui.data(|d| d.get_temp::<((usize, u64, u64), Option<(zigzag::document::RowShape, bool)>)>(id)) {
-                Some((k, v)) if k == key => v,
-                _ => {
-                    let v = s.params.guide.as_ref().and_then(|_| self.ed.doc.row_shape(i));
-                    ui.data_mut(|d| d.insert_temp(id, (key, v)));
-                    v
-                }
-            }
+        let mut to_satin_direction = false;
+        // What was chosen in the Row Shape menu.
+        let mut laying: Option<RowsChoice> = None;
+        // (Not looked for where it isn't shown.)
+        let laid = if zigzag::editor::tools::select::sewn_at_an_angle(&self.ed.doc.shapes[i]) {
+            let fills: Vec<usize> = std::iter::once(i)
+                .chain(self.sewn_alike(i))
+                .filter(|&j| zigzag::editor::tools::select::sewn_at_an_angle(&self.ed.doc.shapes[j]))
+                .collect();
+            self.laid_rows(ui, &fills)
+        } else {
+            Some(Laid::Straight)
         };
         // (Their angles as they were, to turn the lines of those whose
         // angle is set.)
@@ -6458,116 +6441,13 @@ impl Studio {
                 if fm.basic() {
                     motif_rows(fm, pr, &mixed, &warnings);
                     repeat_spacing(fm, pr, &mixed, &warnings);
-                    fm.row(tr("Angle"), |ui, lid| {
-                        let shown = pr.angle.unwrap_or(defaults::FILL_ANGLE);
-                        let mut v = shown;
-                        // (As long as the others': the Angle tool's button
-                        // is past the value.)
-                        const TOOL: f32 = 22.0;
-                        ui.spacing_mut().slider_width = theme::slider_w(ui, 100.0, 0.0);
-                        let many = mixed.has(Setting::Angle);
-                        let r = theme::slider_of(ui, &mut v, many, -90.0..=90.0, 1.0).labelled_by(lid);
-                        let (d, typed) = theme::number_of(ui, &mut v, many, "°", |d| d.range(-90.0..=90.0));
-                        // Only a user's change counts: the slider snaps to whole
-                        // degrees, and a non-uniform scale leaves fractions.
-                        let touched = r.dragged()
-                            || r.clicked()
-                            || r.has_focus()
-                            || d.dragged()
-                            || d.has_focus()
-                            || d.lost_focus();
-                        let set = many && (theme::slid(&r) || typed);
-                        mixed.set(Setting::Angle, set);
-                        if set || ((r.changed() || d.changed()) && touched && v != shown) {
-                            // (A line laid across it goes round with it:
-                            // see `turn_line`, below.)
-                            pr.angle = Some(v);
-                        }
-                        let tip = tr("Drag across the shape to set the angle; click its line to add points and bend it (G)");
-                        let clicked = if theme::snug(ui) {
-                            // (Beside the value, or in what's left at the
-                            // panel's edge and a little of its margin,
-                            // clear of the value at its widest, -90°; in a
-                            // narrow panel always there,
-                            // so as not to move with the value. It's given
-                            // no room in the row, whose bar would be
-                            // shorter for it.)
-                            const SIDE: f32 = TOOL - 2.0;
-                            let beside = d.rect.right() + ui.spacing().item_spacing.x + SIDE / 2.0;
-                            let edge = ui.max_rect().right() - 2.0;
-                            let x = if theme::narrow(ui) { edge } else { beside.min(edge) };
-                            let at = Pos2::new(x, d.rect.center().y);
-                            let place = Rect::from_center_size(at, Vec2::splat(SIDE));
-                            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(place));
-                            icon_button(&mut over, Icon::Angle, tip, false, SIDE).clicked()
-                        } else {
-                            icon_button(ui, Icon::Angle, tip, false, TOOL).clicked()
-                        };
-                        if clicked {
-                            to_angle_tool = true;
-                        }
-                    });
+                    only_pattern_row(fm, pr, &mixed);
+                    // (Above, the pattern's settings; below, the fill's.)
+                    if pr.motif.is_some() {
+                        fm.divider();
+                    }
+                    laying = angle_row(fm, pr, &mixed, laid).or(laying.take());
                     motif_warning(fm, &warnings, WarningAt::Angle);
-                }
-                // Its rows the way the shape goes, or along the line
-                // across it: a path, edited with the Fill Angle tool and
-                // the path tools. (Compact: with the advanced settings,
-                // unless the fill has a line.)
-                if fm.rare(pr.guide.is_some()) {
-                    fm.wide(|ui| {
-                        ui.horizontal(|ui| {
-                            use crate::icons::Rows;
-                            use zigzag::document::RowShape;
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            const SIDE: f32 = 28.0;
-                            let lined = pr.guide.is_some();
-                            let lit = |shape: RowShape| row_shape.filter(|r| r.0 == shape && lined);
-                            if crate::theme::icon_control(ui, Icon::Rows(Rows::Straight, false), &tr("Sew Straight"), !any_line, SIDE)
-                                .on_hover_text(tr("Rows straight across at the fill angle, with no line"))
-                                .clicked()
-                            {
-                                pr.guide = None;
-                                sew_straight = true;
-                            }
-                            if crate::theme::icon_control(ui, Icon::Rows(Rows::Follow, false), &tr("Follow Shape"), false, SIDE)
-                                .on_hover_text(tr(
-                                    "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends",
-                                ))
-                                .clicked()
-                            {
-                                follow_shape = true;
-                            }
-                            for (shape, icon, label, tip) in [
-                                (
-                                    RowShape::Arc,
-                                    Rows::Arc,
-                                    tr("Arc"),
-                                    tr("Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"),
-                                ),
-                                (
-                                    RowShape::Peak,
-                                    Rows::Peak,
-                                    tr("Peak"),
-                                    tr("Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"),
-                                ),
-                                (
-                                    RowShape::Wave,
-                                    Rows::Wave,
-                                    tr("Wave"),
-                                    tr("Rows in an S: the line laid as a wave from side to side. Click again to turn it over"),
-                                ),
-                            ] {
-                                let on = lit(shape);
-                                let over = on.is_some_and(|r| r.1);
-                                if crate::theme::icon_control(ui, Icon::Rows(icon, over), &label, on.is_some(), SIDE)
-                                    .on_hover_text(tip)
-                                    .clicked()
-                                {
-                                    lay_rows = Some(shape);
-                                }
-                            }
-                        });
-                    });
                 }
                 if fm.basic() {
                     set_row(
@@ -6592,13 +6472,12 @@ impl Studio {
                         let many = mixed.has(Setting::Fade);
                         let flip = if shown != 0.0 && !many { theme::small_button_w(ui, tr("Flip")) } else { 0.0 };
                         ui.spacing_mut().slider_width = theme::slider_w(ui, 100.0, flip);
-                        let r = theme::slider_of(ui, &mut v, many, 0.0..=100.0, 1.0)
-                            .labelled_by(lid)
-                            .on_hover_text(tr(
-                                "Opens the rows up across the shape, down to bare cloth at 100%",
-                            ));
+                        let (r, back) = theme::slider_home(ui, &mut v, many, 0.0..=100.0, 1.0, 0.0);
+                        let r = r.labelled_by(lid).on_hover_text(tr(
+                            "Opens the rows up across the shape, down to bare cloth at 100%",
+                        ));
                         let (d, typed) = theme::number_of(ui, &mut v, many, "%", |d| d.range(0.0..=100.0));
-                        let set = many && (theme::slid(&r) || typed);
+                        let set = many && (theme::slid(&r) || typed || back);
                         mixed.set(Setting::Fade, set);
                         if set || ((r.changed() || d.changed()) && v != shown.abs()) {
                             // (None said outright, `fade=0`: in a group that
@@ -6622,15 +6501,19 @@ impl Studio {
                         }
                     });
                 }
-                if fm.advanced(pr.len.is_some() || mixed.has(Setting::Len)) {
+                if fm.advanced(pr.len.is_some() || pr.pattern_only() || mixed.has(Setting::Len)) {
+                    // (A pattern's own needle points break up a row, and
+                    // longer stitches between them show it better.)
+                    let longest = if pr.motif.is_some() { defaults::PATTERN_LEN } else { 7.0 };
+                    let usual = pr.usual_fill_len(&f);
                     set_row(
                         fm,
                         &mixed,
                         Setting::Len,
                         tr("Length"),
                         &mut pr.len,
-                        f.fill_len,
-                        1.5..=7.0,
+                        usual,
+                        1.5..=longest,
                         " mm",
                         0.1,
                         tr("Longest stitch in a row"),
@@ -6766,7 +6649,7 @@ impl Studio {
                             }
                             let tip = tr("Click the satin to place a line or drag across it to set the angle (G)");
                             if icon_button(ui, Icon::Angle, tip, drawing, 22.0).clicked() {
-                                to_angle_tool = true;
+                                to_satin_direction = true;
                             }
                             if resettable {
                                 let (reset, tip) = if divided {
@@ -6787,10 +6670,9 @@ impl Studio {
                         satin_shape_rows(fm, pr, &mixed, satin_id.with("shape"), default_width);
                     }
                 }
-                if on_its_line
-                    && !mixed.has(Setting::Border)
-                    && fm.advanced(pr.satin_brush.is_some() || mixed.has(Setting::Brush))
-                {
+                // (Always there for a satin on its line: it's how a line
+                // gets a calligraphy pen's thick and thin.)
+                if on_its_line && !mixed.has(Setting::Border) && fm.basic() {
                     fm.row(trc("tool", "Brush"), |ui, lid| {
                         use zigzag::editor::tools::brush::brush_name;
                         use zigzag::stitch::satin::SatinBrush;
@@ -6815,6 +6697,11 @@ impl Studio {
                                     )
                                     .clicked()
                                     {
+                                        // (Another brush is held its own
+                                        // way to begin with.)
+                                        if many || nib != brush {
+                                            pr.satin_brush_turn = None;
+                                        }
                                         pr.satin_brush = Some(brush);
                                         mixed.set(Setting::Brush, true);
                                         ui.close();
@@ -6824,6 +6711,29 @@ impl Studio {
                             .response
                             .labelled_by(lid);
                     });
+                    // A flat or an oval brush has an edge to hold: a
+                    // calligraphy pen's angle.
+                    let edged = pr.satin_brush.filter(|b| b.axis().is_some() && !mixed.has(Setting::Brush));
+                    if let Some(brush) = edged {
+                        let own = brush.angle(0.0).unwrap_or(0.0);
+                        let was = pr.satin_brush_turn.and_then(|t| brush.angle(t));
+                        let mut angle = was;
+                        set_row(
+                            fm,
+                            &mixed,
+                            Setting::BrushAngle,
+                            tr("Angle"),
+                            &mut angle,
+                            own,
+                            0.0..=179.0,
+                            "°",
+                            1.0,
+                            zigzag::editor::tools::brush::angle_tip(),
+                        );
+                        if angle != was {
+                            pr.set_satin_brush_angle(angle);
+                        }
+                    }
                 }
                 satin_stitch_rows(fm, pr, &mixed, satin_id.with("stitch"));
                 if fm.advanced(pr.colors.is_some() || mixed.has(Setting::Colors)) {
@@ -6992,12 +6902,99 @@ impl Studio {
                 if filled {
                     fm.row(tr("Shape"), |ui, _| {
                         let mut fills = pr.couching_fills();
-                        if mixed_choice(&mixed, Setting::Border, |many| theme::segmented_of(
+                        if mixed_choice(&mixed, Setting::Border, |many| theme::segmented_tips_of(
                             ui,
                             "couching-shape",
                             &mut fills,
-                            &[(false, tr("Outline")), (true, tr("Fill"))], many)) {
-                            pr.border = fills.then_some(false);
+                            &[(false, tr("Outline")), (true, tr("Fill"))],
+                            &[
+                                tr("Couches one line of yarn round the shape's outline"),
+                                tr("Fills the shape with rows of yarn"),
+                            ],
+                            many)) {
+                            pr.border = Some(!fills);
+                        }
+                    });
+                }
+                if filled && pr.couching_fills() {
+                    use zigzag::stitch::couching::{Sequence, Start};
+                    let o = pr.couching_order();
+                    fm.row(tr("Sequence"), |ui, _| {
+                        let mut q = o.sequence;
+                        if mixed_choice(&mixed, Setting::Sequence, |many| theme::segmented_tips_of(
+                            ui,
+                            "couching-sequence",
+                            &mut q,
+                            &[(Sequence::Spiral, tr("Spiral")), (Sequence::Zigzag, tr("Zigzag"))],
+                            &[
+                                tr("The yarn goes round and round, following the outline"),
+                                tr("The yarn goes back and forth in straight rows"),
+                            ],
+                            many)) {
+                            // An absent setting would inherit the group's sequence on reopen.
+                            pr.sequence = Some(q);
+                        }
+                    });
+                    fm.row(tr("Start"), |ui, _| match o.sequence {
+                        Sequence::Spiral => {
+                            let mut center = o.start.spiral_from_center();
+                            if mixed_choice(&mixed, Setting::From, |many| theme::segmented_tips_of(
+                                ui,
+                                "couching-from",
+                                &mut center,
+                                &[(false, tr("Edge")), (true, tr("Center"))],
+                                &[
+                                    tr("Starts at the outline and winds inward"),
+                                    tr("Starts in the middle and winds outward"),
+                                ],
+                                many)) {
+                                pr.from = Some(if center { Start::Center } else { Start::Edge });
+                            }
+                        }
+                        Sequence::Zigzag => {
+                            let mut c = o.start.corner();
+                            let tip = tr("The corner the first row starts in, as the rows are turned by the angle");
+                            if mixed_choice(&mixed, Setting::From, |many| theme::segmented_tips_of(
+                                ui,
+                                "couching-corner",
+                                &mut c,
+                                &[
+                                    (Start::Auto, tr("Auto")),
+                                    (Start::TopLeft, tr("Top left")),
+                                    (Start::TopRight, tr("Top right")),
+                                    (Start::BottomLeft, tr("Bottom left")),
+                                    (Start::BottomRight, tr("Bottom right")),
+                                ],
+                                &[
+                                    tr("Starts at whichever corner lays the least yarn between the shape's parts"),
+                                    tip,
+                                    tip,
+                                    tip,
+                                    tip,
+                                ],
+                                many)) {
+                                pr.from = Some(c);
+                            }
+                        }
+                    });
+                    if o.sequence == Sequence::Zigzag {
+                        laying = angle_row(fm, pr, &mixed, laid).or(laying.take());
+                    }
+                    fm.row(tr("End"), |ui, _| {
+                        let mut back = o.back;
+                        let opposite = match o.sequence {
+                            Sequence::Spiral if o.start.spiral_from_center() => tr("Ends on the outline, after winding outward"),
+                            Sequence::Spiral => tr("Ends in the middle, after winding inward"),
+                            Sequence::Zigzag => tr("Ends at the far side of the shape from the first row"),
+                        };
+                        if mixed_choice(&mixed, Setting::Back, |many| theme::segmented_tips_of(
+                            ui,
+                            "couching-end",
+                            &mut back,
+                            &[(false, tr("Opposite")), (true, tr("At start"))],
+                            &[opposite, tr("Ends beside where it began, by sewing some rows on the way in and the rest on the way back")],
+                            many)) {
+                            pr.back = Some(back);
                         }
                     });
                 }
@@ -7353,7 +7350,7 @@ impl Studio {
                 self.ed.doc.shapes[j].params.set_fill_texture(texture);
             }
         }
-        if sew_straight {
+        if matches!(laying, Some(RowsChoice::Straight)) {
             for j in self.sewn_alike(i) {
                 self.ed.doc.shapes[j].params.guide = None;
             }
@@ -7368,18 +7365,14 @@ impl Studio {
         if let Some(add) = direction {
             self.satin_direction_asked(i, add);
         }
-        if to_angle_tool {
-            if directs {
-                self.activate_satin_editor(false);
-            } else {
-                self.set_tool(Tool::Angle);
-            }
+        if to_satin_direction {
+            self.activate_satin_editor(false);
         }
-        if follow_shape {
-            self.follow_shape_selected();
-        }
-        if let Some(shape) = lay_rows {
-            self.lay_rows_selected(shape);
+        match laying {
+            Some(RowsChoice::Follow) => self.follow_shape_selected(),
+            Some(RowsChoice::Lay(shape)) => self.lay_rows_selected(shape, false),
+            Some(RowsChoice::Flip(shape)) => self.lay_rows_selected(shape, true),
+            Some(RowsChoice::Straight) | None => {}
         }
         // (Where one object starts and ends, and what its thread does after
         // it, are that object's: not shown for several.)
@@ -7516,7 +7509,7 @@ impl Studio {
             // its name (lit as the Layers bar lights them: an agent's as
             // quiet as ZigZag's own).
             fm.row(tr("Sewing"), |ui, lid| {
-                use crate::flyout::{RowIcon, menu_row};
+                use crate::flyout::{RowIcon, menu_row, menu_row_told};
                 let lit = if pr.agent_set == Some(true) { p.text } else { p.accent };
                 let join = if routed { Some(Join::Run) } else { pr.join };
                 let (start, before) = (pr.start.is_some(), pr.trim_before == Some(true));
@@ -7565,8 +7558,7 @@ impl Studio {
                     (!started.is_empty()).then_some((started.len() as f32 * SLOT, &start_marks as &dyn Fn(&egui::Painter, Rect, Color32))),
                     start_w,
                     |ui| {
-                        if menu_row(ui, RowIcon::Mark(Mark::SewStart), tr("Set Start Point"), "", start || picking == Some(Marker::Start), true)
-                            .on_hover_text(tr("Click on the outline where this object should start sewing (drag the marker to move it)"))
+                        if menu_row_told(ui, RowIcon::Mark(Mark::SewStart), tr("Set Start Point"), "", start || picking == Some(Marker::Start), true, tr("Click on the outline where this object should start sewing (drag the marker to move it)"))
                             .clicked()
                         {
                             pick = Some(Some(Marker::Start));
@@ -7612,8 +7604,7 @@ impl Studio {
                     (!ended.is_empty()).then_some((ended.len() as f32 * SLOT, &end_marks as &dyn Fn(&egui::Painter, Rect, Color32))),
                     end_w,
                     |ui| {
-                        if menu_row(ui, RowIcon::Mark(Mark::SewEnd), tr("Set End Point"), "", end || picking == Some(Marker::End), true)
-                            .on_hover_text(tr("Click on the outline where this object should finish (the thread goes on from there)"))
+                        if menu_row_told(ui, RowIcon::Mark(Mark::SewEnd), tr("Set End Point"), "", end || picking == Some(Marker::End), true, tr("Click on the outline where this object should finish (the thread goes on from there)"))
                             .clicked()
                         {
                             pick = Some(Some(Marker::End));
@@ -7844,7 +7835,7 @@ impl Studio {
             });
             if fm.basic() {
                 // (Connect and Blend, which trade cuts for thread that shows,
-                // are in Object › Simplify Design…, with what they save.)
+                // are in Stitch › Simplify Design…, with what they save.)
                 fm.row(tr("Preview on"), |ui, lid| {
                     ui.color_edit_button_srgb(&mut self.ed.doc.settings.cloth)
                         .labelled_by(lid)
@@ -8965,21 +8956,14 @@ mod tests {
         open(&mut h, "Waves");
         h.get_by_label("Create Pattern…").click();
         h.run_steps(6);
-        let pad = h.query_all_by_role(egui::Role::Canvas)
-            .find(|n| n.accesskit_node().label().as_deref() == Some("Pattern"))
-            .expect("drawing area").rect();
-        for (x, y) in [(-80., 20.), (0., -20.), (80., 20.), (90., 10.)] {
-            let pt = pad.center() + Vec2::new(x, y);
-            h.hover_at(pt);
-            h.run_steps(1);
-            h.drag_at(pt);
-            h.drop_at(pt);
-            h.run_steps(2);
-        }
-        h.get_by_label("Undo").click();
-        h.run_steps(2);
-        h.get_by_label("Save and Apply").click();
+        assert!(h.query_by_label("Save and Apply").is_none(), "nothing to save yet");
+        h.get_by_label("Create on Canvas").click();
         h.run_steps(6);
+        draw_pattern(h.state_mut(), "M0 0 L40 30 L80 0");
+        h.run_steps(4);
+        h.get_by_label("Save Pattern").click();
+        h.run_steps(6);
+        assert_eq!(h.state().tab_count(), 1);
         let d = &h.state().ed.doc;
         assert_eq!(d.settings.patterns.len(), 1);
         let pattern = &d.settings.patterns[0];
@@ -9007,6 +8991,203 @@ mod tests {
         h.get_by_label("Ribbons").click();
         h.run_steps(6);
         assert_eq!(h.state().ed.doc.shapes[0].params.pattern_id, Some(48));
+    }
+
+    /// Draw a line in the pattern's tab in front: `M`/`L` path data, in
+    /// design units.
+    fn draw_pattern(s: &mut Studio, path: &str) {
+        assert!(s.is_pattern_tab());
+        let anchors = path
+            .split(['M', 'L'])
+            .filter(|p| !p.trim().is_empty())
+            .map(|p| {
+                let (x, y) = p.trim().split_once(' ').unwrap();
+                zigzag::bezier::Anchor::corner(zigzag::geom::P::new(x.parse().unwrap(), y.parse().unwrap()))
+            })
+            .collect();
+        let path = vec![zigzag::bezier::SubPath { anchors, closed: false }];
+        s.structural(|d| d.add_drawing_path(&path, [0; 3], Kind::Run).map(|_| ())).unwrap();
+    }
+
+    /// Open the menu that says `name` now (the pattern gallery, its folder).
+    fn open_gallery(h: &mut Harness<'_, Studio>, name: &str) {
+        use egui_kittest::kittest::NodeT;
+        h.query_all_by_role(egui::Role::ComboBox)
+            .find(|n| n.accesskit_node().value().as_deref() == Some(name))
+            .expect("the menu").click();
+        h.run_steps(6);
+    }
+
+    #[test]
+    fn the_pattern_gallery_is_as_tall_as_its_folder_needs_there_and_back() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        let mut one = zigzag::document::patterns::STARTERS[0].clone();
+        (one.id, one.name, one.folder) = (0, "Only".into(), "One".into());
+        h.state_mut().ed.doc.save_pattern(one).unwrap();
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Motif);
+        h.run_steps(6);
+        // (The first swatch is one's own.)
+        open_gallery(&mut h, "Only");
+        // The menu's own height.
+        let tall = |h: &Harness<'_, Studio>| {
+            // (The smallest area "+", in its header, is in.)
+            let plus = h.get_by_label("Create Pattern…").rect();
+            h.ctx.memory(|m| m.areas().visible_layer_ids().iter()
+                .filter_map(|l| m.area_rect(l.id)).filter(|r| r.contains_rect(plus))
+                .map(|r| r.height()).fold(f32::INFINITY, f32::min))
+        };
+        let all = tall(&h);
+        assert!(all > 120.0, "{all}");
+        let pick = |h: &mut Harness<'_, Studio>, now: &str, folder: &str| {
+            h.get_by_label(now).click();
+            h.run_steps(6);
+            h.get_by_label(folder).click();
+            h.run_steps(8);
+        };
+        pick(&mut h, "All", "One");
+        assert!(h.query_by_label("Chevrons").is_none());
+        let one = tall(&h);
+        assert!(one < all - 40.0, "{one} of {all}");
+        pick(&mut h, "One", "All");
+        assert!((tall(&h) - all).abs() < 1.0, "{} of {all}", tall(&h));
+    }
+
+    #[test]
+    fn a_pattern_made_on_the_canvas_goes_to_its_shape_and_folder() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Motif);
+        h.run_steps(6);
+        open_gallery(&mut h, "Waves");
+        h.get_by_label("Create Pattern…").click();
+        h.run_steps(6);
+        // A folder of its own, by the menu.
+        open_gallery(&mut h, "My patterns");
+        assert!(h.query_by_label("Nature").is_some());
+        h.get_by_label("New Folder…").click();
+        h.run_steps(4);
+        h.event(egui::Event::Text("Quilts".into()));
+        h.run_steps(3);
+        h.get_by_label("Create on Canvas").click();
+        h.run_steps(6);
+        let s = h.state();
+        assert!(s.is_pattern_tab() && s.ed.doc.shapes.is_empty() && !s.ed.modified);
+        assert_eq!(s.ws.tool, crate::app::Tool::Pen);
+        // The Pen's own options keep clear of the bar.
+        let bar = h.get_by_label("Save Pattern").rect();
+        let pen = h.ctx.memory(|m| m.areas().visible_layer_ids().iter()
+            .filter_map(|l| m.area_rect(l.id)).filter(|r| r.height() < 60.0 && r.intersects(bar)).count());
+        assert_eq!(pen, 1, "only its own bar is there");
+        // Nothing drawn: said, and it stays.
+        h.get_by_label("Save Pattern").click();
+        h.run_steps(4);
+        assert!(h.state().is_pattern_tab());
+        assert_eq!(h.state().ws.status, "Draw the pattern first, then save it.");
+        draw_pattern(h.state_mut(), "M0 0 L50 30 L100 0");
+        h.run_steps(3);
+        // The shape it was for has gone: the pattern's kept all the same.
+        let owner = 0;
+        h.state_mut().visit(owner, |s| s.structural(|d| d.delete(0))).unwrap();
+        h.get_by_label("Save Pattern").click();
+        h.run_steps(6);
+        let s = h.state();
+        assert_eq!((s.tab_count(), s.is_pattern_tab()), (1, false));
+        let p = &s.ed.doc.settings.patterns[0];
+        assert_eq!((p.folder.as_str(), p.lines[0].len()), ("Quilts", 3));
+        assert!(s.ed.doc.shapes.iter().all(|s| s.params.pattern_id != Some(p.id)));
+    }
+
+    #[test]
+    fn canceling_a_pattern_tab_goes_back_and_asks_only_for_a_drawing() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Motif);
+        h.run_steps(6);
+        for draws in [false, true] {
+            h.get_by_label("Edit Pattern").click();
+            h.run_steps(5);
+            h.get_by_label("Edit on Canvas").click();
+            h.run_steps(6);
+            if draws {
+                draw_pattern(h.state_mut(), "M0 0 L50 30");
+                h.run_steps(3);
+            }
+            h.get_by_label("Cancel").click();
+            h.run_steps(6);
+            assert_eq!(h.state().is_pattern_tab(), draws);
+            assert_eq!(h.state().tabs.asking, draws);
+        }
+        assert!(h.state().ed.doc.settings.patterns.is_empty());
+    }
+
+    #[test]
+    fn a_new_pattern_tab_comes_back_after_a_crash() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        let dir = std::env::temp_dir().join(format!("zigzag-new-pattern-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        h.state_mut().session = crate::session::SessionState::in_dir(Some(dir.clone()));
+        h.state_mut().ed.modified = true;
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Motif);
+        h.run_steps(6);
+        open_gallery(&mut h, "Waves");
+        h.get_by_label("Create Pattern…").click();
+        h.run_steps(6);
+        h.get_by_label("Create on Canvas").click();
+        h.run_steps(6);
+        draw_pattern(h.state_mut(), "M0 0 L50 30 L100 0");
+        h.state_mut().flush_session();
+        drop(h);
+        let mut back = Studio::with_file(None, None);
+        back.session = crate::session::SessionState::in_dir(Some(dir.clone()));
+        assert!(back.restore_session());
+        assert!(back.is_pattern_tab());
+        assert!(back.save(None), "{}", back.ws.status);
+        back.switch_tab(0);
+        let d = &back.ed.doc;
+        assert_eq!(d.shapes[0].params.pattern_id, Some(d.settings.patterns[0].id));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A Texture's own settings are parted from the fill's under them.
+    #[test]
+    fn a_divider_parts_a_textures_settings_from_its_fills() {
+        let mut d = three_squares();
+        zigzag::document::patterns::STARTERS[0].apply(&mut d.shapes[0].params, false);
+        d.shapes[0].params.kind = Some(Kind::Fill);
+        let mut h = compact_harness(PanelId::Stitch, d);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(6);
+        let top = |h: &Harness<'_, Studio>, name: &str| h.query_all_by_label(name).next().expect(name).rect().top();
+        let row = top(&h, "Spacing") - top(&h, "Angle");
+        let parted = top(&h, "Angle") - top(&h, "Pattern only");
+        assert!(parted > row + 15.0, "{parted} from Pattern only to Angle, {row} from row to row");
+    }
+
+    #[test]
+    fn a_texture_can_be_only_its_pattern_with_longer_stitches() {
+        let mut doc = three_squares();
+        let p = &mut doc.shapes[0].params;
+        zigzag::document::patterns::STARTERS[0].apply(p, false);
+        p.kind = Some(Kind::Fill);
+        let mut h = compact_harness(PanelId::Stitch, doc);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(6);
+        assert_eq!(h.query_all_by_label("Length").count(), 0, "an advanced one, unset");
+        h.get_by_label("Pattern only").click();
+        h.run_steps(6);
+        let p = &h.state().ed.doc.shapes[0].params;
+        assert!(p.pattern_only() && p.len.is_none(), "{p:?}");
+        assert_eq!(p.fill_len(&h.state().ed.doc.settings.fabric()), 12.0);
+        assert!(h.query_all_by_label("Length").count() > 0);
+        h.get_by_label("Pattern only").click();
+        h.run_steps(6);
+        assert_eq!(h.state().ed.doc.shapes[0].params.only_pattern, Some(false));
+        // A motif fill has no needle points off it to leave out.
+        h.get_by_label("Motif").click();
+        h.run_steps(6);
+        assert!(h.query_by_label("Pattern only").is_none());
     }
 
     #[test]
@@ -9231,7 +9412,7 @@ mod tests {
             let right = satin_arrow(&h, "Underlay").right();
             for (name, last_tab, first, last) in [
                 ("Shape", "Border", "Corners", "Corners"),
-                ("Stitch", "Zig-zag", "Short stitches", "Auto split"),
+                ("Stitch", "Zig-zag", "Short stitches", "Randomness"),
                 ("Underlay", "", "Inset", "Zigzag gap"),
             ] {
                 let arrow = satin_arrow(&h, name);
@@ -9283,7 +9464,7 @@ mod tests {
                 assert!(h.query_by_label(label).is_none(), "{label} starts folded");
             }
             toggle_satin_details(&mut h, "Stitch");
-            for label in ["Short stitches", "Even", "Lean", "Auto split"] {
+            for label in ["Short stitches", "Even", "Lean", "Auto split", "Randomness"] {
                 assert!(h.query_by_label(label).is_some(), "{label} opens with Stitch");
             }
             toggle_satin_details(&mut h, "Shape");
@@ -11115,11 +11296,11 @@ mod tests {
         );
     }
 
-    /// A fill's Angle bar is as long as the others under it, its tool's
-    /// button past the value, in the panel and to be clicked: as narrow as
-    /// it goes, at its widest value, and with the panel no wider for it.
+    /// A fill's Row Shape menu is past its Angle's value, on its line and
+    /// in the panel: as narrow as it goes, at its widest value, and with
+    /// the panel no wider for it. The bar starts where the others do.
     #[test]
-    fn the_angle_bar_is_as_long_as_the_others() {
+    fn the_row_shape_menu_fits_beside_the_angle() {
         use egui::accesskit::Role;
         use egui_kittest::kittest::{NodeT, Queryable};
         for narrower in [0.0, 25.0, 35.0, 60.0, 90.0, 150.0] {
@@ -11142,31 +11323,37 @@ mod tests {
                     .unwrap_or_else(|| panic!("no {name}"))
             };
             let (angle, spacing) = (bar(&h, "Angle"), bar(&h, "Spacing"));
-            assert!((angle.width() - spacing.width()).abs() < 1.0, "{angle:?} {spacing:?}");
+            // (Shorter where there's no room for the menu.)
+            assert!(angle.width() >= 24.0 && angle.width() <= spacing.width() + 1.0, "{angle:?} {spacing:?}");
             assert!((angle.left() - spacing.left()).abs() < 1.0);
             let value = h
                 .query_all_by_role(Role::SpinButton)
                 .map(|n| n.rect())
                 .find(|r| (r.center().y - angle.center().y).abs() < 3.0 && r.left() > angle.right())
                 .expect("its value");
-            let button = h
-                .get_by_role_and_label(Role::Button, "Drag across the shape to set the angle; click its line to add points and bend it (G)")
-                .rect();
-            // (Its icon is its middle; round it, it's only to click.)
-            let icon = button.shrink(button.width() * 0.22);
-            assert!(icon.left() > value.right() + 4.0, "{narrower}: {value:?} {icon:?}");
-            assert!(icon.left() - value.right() < 16.0, "by it: {narrower}: {value:?} {icon:?}");
+            let menu = h.get_by_role_and_label(Role::ComboBox, "Row Shape").rect();
+            // (As far from it as it is from the bar, however short the
+            // value is; in a narrow panel, where it has no box, at its
+            // widest. The menu stays where it is.)
+            let gap = value.left() - angle.right();
+            assert!((menu.left() - value.right() - gap).abs() < 1.0, "{narrower}: {angle:?} {value:?} {menu:?}");
+            let boxed = value.width() > 35.0;
+            for now in [0.0, 45.0] {
+                h.state_mut().ed.doc.shapes[0].params.angle = Some(now);
+                h.run_steps(4);
+                assert_eq!(h.get_by_role_and_label(Role::ComboBox, "Row Shape").rect(), menu, "{narrower}: {now}");
+                let shorter = h
+                    .query_all_by_role(Role::SpinButton)
+                    .map(|n| n.rect())
+                    .find(|r| (r.center().y - angle.center().y).abs() < 3.0 && r.left() > angle.right())
+                    .expect("its value");
+                assert!(!boxed || (shorter.width() - value.width()).abs() < 0.5, "{narrower}: {now}: {shorter:?} {value:?}");
+            }
+            assert!(boxed || narrower >= 60.0, "{narrower}: {value:?}");
             // (No more than a little into the panel's margin, 12 wide.)
-            assert!(icon.right() <= 952.0, "{narrower}: {icon:?}");
+            assert!(menu.right() <= 960.0, "{narrower}: {menu:?}");
+            assert!((menu.center().y - angle.center().y).abs() < 2.0, "on the same line");
             assert_eq!(h.state().ws.canvas_rect.max.x, dock);
-            let c = icon.center();
-            h.hover_at(c);
-            h.run_steps(2);
-            h.drag_at(c);
-            h.run_steps(1);
-            h.drop_at(c);
-            h.run_steps(4);
-            assert_eq!(h.state().ws.tool, Tool::Angle, "{narrower}");
         }
     }
 
@@ -11582,8 +11769,7 @@ mod tests {
     }
 
     #[test]
-    fn follow_shape_lays_a_fills_line_down_its_middle_and_sew_straight_takes_it_away() {
-        use egui_kittest::kittest::Queryable;
+    fn follow_shape_lays_a_fills_line_down_its_middle_and_straight_takes_it_away() {
         use zigzag::geom::P;
         // A bow 14 mm wide, round 140° of a circle 30 mm in radius.
         let mut doc = wide_satin_stroke();
@@ -11594,9 +11780,9 @@ mod tests {
         h.state_mut().prefs.compact = false;
         h.state_mut().set_selection(&[0]);
         h.run_steps(5);
-        assert!(row_icon_lit(&h, "Sew Straight"), "no line yet");
-        h.get_by_label("Follow Shape").click();
-        h.run_steps(5);
+        assert_eq!(rows_now(&mut h), "Straight", "no line yet");
+        choose_rows(&mut h, "Follow Shape");
+        assert_eq!(rows_now(&mut h), "Follow Shape");
         let s = h.state();
         assert_eq!(s.ed.undo.len(), 1, "one step to undo");
         let line = zigzag::design::fill_line(&s.ed.doc.shapes[0]).expect("a line down its middle");
@@ -11635,11 +11821,9 @@ mod tests {
         }
         assert!(all > 200 && round * 10 > all * 9, "{round} of {all} stitches go round");
 
-        h.get_by_label("Sew Straight").click();
-        h.run_steps(5);
+        choose_rows(&mut h, "Straight");
         assert_eq!(h.state().ed.doc.shapes[0].params.guide, None);
-        h.run_steps(2);
-        assert!(row_icon_lit(&h, "Sew Straight"));
+        assert_eq!(rows_now(&mut h), "Straight");
     }
 
     #[test]
@@ -11744,7 +11928,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_keeps_the_row_icons_with_the_advanced_settings_until_a_line_is_laid() {
+    fn compact_has_the_row_shape_menu_among_the_basic_settings() {
         use egui_kittest::kittest::Queryable;
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
             <rect id="banner" x="20" y="40" width="60" height="20" fill="#c00000"/></svg>"##;
@@ -11752,20 +11936,10 @@ mod tests {
         let mut h = compact_harness(PanelId::Stitch, doc);
         h.state_mut().set_selection(&[0]);
         h.run_steps(5);
-        assert!(h.query_by_label("Angle").is_some());
-        assert!(h.query_by_label("Arc").is_none(), "not among the basic settings");
-        h.get_by_label("More").click();
-        h.run_steps(5);
-        h.get_by_label("Arc").click();
-        h.run_steps(5);
+        assert!(h.query_by_label("More").is_some(), "the advanced ones folded away");
+        choose_rows(&mut h, "Arc");
         assert_eq!(h.state().ed.doc.row_shape(0).map(|r| r.0), Some(zigzag::document::RowShape::Arc));
-        h.get_by_label("Less").click();
-        h.run_steps(5);
-        assert!(row_icon_lit(&h, "Arc"), "with a line laid, among the basic ones");
-        // Sew Straight: back with the advanced settings.
-        h.get_by_label("Sew Straight").click();
-        h.run_steps(5);
-        assert!(h.query_by_label("Arc").is_none());
+        assert_eq!(rows_now(&mut h), "Arc");
     }
 
     #[test]
@@ -11778,8 +11952,7 @@ mod tests {
         h.state_mut().prefs.compact = false;
         h.state_mut().set_selection(&[0]);
         h.run_steps(5);
-        h.get_by_label("Peak").click();
-        h.run_steps(5);
+        choose_rows(&mut h, "Peak");
         // The angle slider dragged.
         let bar = h.get_by_role_and_label(egui::accesskit::Role::Slider, "Angle").rect();
         let c = bar.center();
@@ -11797,65 +11970,119 @@ mod tests {
         let angle = s.ed.doc.shapes[0].params.angle.unwrap();
         assert!(angle > 10.0, "{angle}");
         assert_eq!(s.ed.doc.row_shape(0), Some((zigzag::document::RowShape::Peak, false)), "laid again at {angle}°");
-        assert!(row_icon_lit(&h, "Peak"));
+        assert_eq!(rows_now(&mut h), "Peak");
     }
 
-    /// Whether the Stitch panel's row icon `label` shows as the one the
-    /// fill's rows are laid in.
-    fn row_icon_lit(h: &Harness<'_, Studio>, label: &str) -> bool {
-        use egui_kittest::kittest::NodeT;
-        h.get_by_label(label).accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+    /// What the Stitch panel's Row Shape menu says it's set to, once
+    /// that's worked out.
+    fn rows_now(h: &mut Harness<'_, Studio>) -> String {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        h.run_steps(1);
+        for _ in 0..2000 {
+            if h.state().dock_ui.laid_rows.finding.is_none() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.run_steps(1);
+        }
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Row Shape")
+            .accesskit_node()
+            .value()
+            .expect("what it's set to")
+    }
+
+    /// Choose `name` in the Stitch panel's Row Shape menu.
+    fn choose_rows(h: &mut Harness<'_, Studio>, name: &str) {
+        use egui_kittest::kittest::Queryable;
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Row Shape").click();
+        h.run_steps(4);
+        h.get_by_role_and_label(egui::accesskit::Role::MenuItem, name).click();
+        h.run_steps(5);
     }
 
     #[test]
-    fn the_row_icons_lay_peaks_and_waves_and_show_which_is_laid() {
-        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
-            <rect id="banner" x="20" y="40" width="60" height="20" fill="#c00000"/></svg>"##;
-        let mut doc = zigzag::document::Document::from_svg(svg, "t", None).unwrap();
-        doc.shapes[0].params.angle = Some(0.0);
-        let mut h = compact_harness(PanelId::Stitch, doc);
-        h.state_mut().prefs.compact = false;
+    fn the_row_shape_menu_lays_peaks_and_waves_and_shows_which_is_laid() {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        use zigzag::document::RowShape;
+        // (Yarn couched in zigzag rows has the same menu.)
+        for id in ["banner", "banner couching border=0 seq=zigzag"] {
+            let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+                <rect id="{id}" x="20" y="40" width="60" height="20" fill="#c00000"/></svg>"##);
+            let mut doc = zigzag::document::Document::from_svg(&svg, "t", None).unwrap();
+            doc.shapes[0].params.angle = Some(0.0);
+            let mut h = compact_harness(PanelId::Stitch, doc);
+            h.state_mut().prefs.compact = false;
+            h.state_mut().set_selection(&[0]);
+            h.run_steps(5);
+            assert_eq!(rows_now(&mut h), "Straight");
+            // Nothing to turn over yet.
+            h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Row Shape").click();
+            h.run_steps(4);
+            let flip = h.get_by_role_and_label(egui::accesskit::Role::MenuItem, "Flip");
+            assert!(flip.accesskit_node().is_disabled());
+            h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "Row Shape").click();
+            h.run_steps(4);
+            for (label, shape, points) in [
+                ("Peak", RowShape::Peak, 3),
+                ("Wave", RowShape::Wave, 5),
+                ("Arc", RowShape::Arc, 3),
+            ] {
+                choose_rows(&mut h, label);
+                assert_eq!(h.state().ed.doc.shapes[0].params.guide.as_ref().map(|g| g.len()), Some(points));
+                assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, false)), "{label}");
+                assert_eq!(rows_now(&mut h), label);
+                choose_rows(&mut h, "Flip");
+                assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, true)), "{label} turned over");
+                assert_eq!(rows_now(&mut h), label, "still {label}");
+                let undo = h.state().ed.undo.len();
+                choose_rows(&mut h, label);
+                assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, true)), "what it is already: no change");
+                assert_eq!(h.state().ed.undo.len(), undo);
+            }
+            assert_eq!(h.state().ed.undo.len(), 6, "a step each");
+            // A line bent by hand is none of them.
+            h.state_mut()
+                .structural(|d| {
+                    let mut line = zigzag::design::fill_line_path(&d.shapes[0]).unwrap();
+                    line.anchors[1].p.y -= 40.0;
+                    zigzag::design::set_fill_line(&mut d.shapes[0], Some(&line));
+                    Ok(())
+                })
+                .unwrap();
+            h.run_steps(5);
+            assert_eq!(rows_now(&mut h), "Custom Line");
+        }
+    }
+
+    #[test]
+    fn the_row_shape_menu_is_for_every_fill_selected() {
+        use zigzag::document::RowShape;
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        let rows = |h: &Harness<'_, Studio>| [0, 1, 2].map(|i| h.state().ed.doc.row_shape(i));
         h.state_mut().set_selection(&[0]);
         h.run_steps(5);
-        let lit = |h: &Harness<'_, Studio>| {
-            ["Sew Straight", "Follow Shape", "Arc", "Peak", "Wave"]
-                .into_iter()
-                .filter(|l| row_icon_lit(h, l))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(lit(&h), ["Sew Straight"]);
-        for (label, shape, points) in [
-            ("Peak", zigzag::document::RowShape::Peak, 3),
-            ("Wave", zigzag::document::RowShape::Wave, 5),
-            ("Arc", zigzag::document::RowShape::Arc, 3),
-        ] {
-            h.get_by_label(label).click();
-            h.run_steps(5);
-            assert_eq!(h.state().ed.doc.shapes[0].params.guide.as_ref().map(|g| g.len()), Some(points));
-            assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, false)), "{label}");
-            assert_eq!(lit(&h), [label]);
-            h.get_by_label(label).click();
-            h.run_steps(5);
-            assert_eq!(h.state().ed.doc.row_shape(0), Some((shape, true)), "{label} again");
-            assert_eq!(lit(&h), [label], "still {label}, turned over");
-        }
-        assert_eq!(h.state().ed.undo.len(), 6, "a step each");
-        // A line bent by hand is none of them.
-        h.state_mut()
-            .structural(|d| {
-                let mut line = zigzag::design::fill_line_path(&d.shapes[0]).unwrap();
-                line.anchors[1].p.y -= 40.0;
-                zigzag::design::set_fill_line(&mut d.shapes[0], Some(&line));
-                Ok(())
-            })
-            .unwrap();
+        choose_rows(&mut h, "Peak");
+        choose_rows(&mut h, "Flip");
+        h.state_mut().set_selection(&[0, 1]);
         h.run_steps(5);
-        assert!(lit(&h).is_empty(), "{:?}", lit(&h));
+        assert_eq!(rows_now(&mut h), "Mixed");
+        // The one that's a peak already stays as it is.
+        choose_rows(&mut h, "Peak");
+        assert_eq!(rows(&h), [Some((RowShape::Peak, true)), Some((RowShape::Peak, false)), None]);
+        assert_eq!(rows_now(&mut h), "Peak");
+        choose_rows(&mut h, "Flip");
+        assert_eq!(rows(&h), [Some((RowShape::Peak, false)), Some((RowShape::Peak, true)), None]);
+        // With only the second one's line, Straight takes it away too.
+        h.state_mut().ed.doc.shapes[0].params.guide = None;
+        h.run_steps(5);
+        assert_eq!(rows_now(&mut h), "Mixed");
+        choose_rows(&mut h, "Straight");
+        assert_eq!(rows(&h), [None; 3]);
+        assert_eq!(rows_now(&mut h), "Straight");
     }
 
     #[test]
-    fn arc_lays_a_fills_line_as_an_arc_and_again_bends_it_the_other_way() {
-        use egui_kittest::kittest::Queryable;
+    fn arc_lays_a_fills_line_as_an_arc_and_flip_bends_it_the_other_way() {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
             <rect id="banner" x="20" y="40" width="60" height="20" fill="#c00000"/></svg>"##;
         let mut doc = zigzag::document::Document::from_svg(svg, "t", None).unwrap();
@@ -11870,21 +12097,18 @@ mod tests {
             let [a, m, b] = [0, 1, 2].map(|k| p.anchors[k].p);
             zigzag::geom::cross(b - a, m - a).signum()
         };
-        h.get_by_label("Arc").click();
-        h.run_steps(5);
+        choose_rows(&mut h, "Arc");
         let s = h.state();
         assert_eq!(s.ed.undo.len(), 1, "one step to undo");
         assert_eq!(s.ed.doc.shapes[0].params.guide.as_ref().unwrap().len(), 3);
         assert_eq!(s.ed.doc.shapes[0].params.angle, Some(0.0));
         assert_eq!(bulge(s), -1.0);
         assert!(s.ws.status.contains("line"), "{}", s.ws.status);
-        h.get_by_label("Arc").click();
-        h.run_steps(5);
+        choose_rows(&mut h, "Flip");
         assert_eq!(h.state().ed.undo.len(), 2);
         assert_eq!(bulge(h.state()), 1.0);
-        // Sew Straight takes it away, as any line.
-        h.get_by_label("Sew Straight").click();
-        h.run_steps(5);
+        // Straight takes it away, as any line.
+        choose_rows(&mut h, "Straight");
         assert_eq!(h.state().ed.doc.shapes[0].params.guide, None);
     }
 
@@ -12580,6 +12804,38 @@ mod tests {
         assert!(zigzag::editor::objects::takes_kind(&h.state().ed.doc.shapes[1], Kind::Ripple));
         // (Three rows of four, with the Stitch panel wide enough for four.)
         assert_eq!(crate::widgets::ALL_KINDS.iter().filter(|&&k| k != Kind::Skip).count(), 12);
+    }
+
+    #[test]
+    fn couching_choices_override_the_group_after_saving() {
+        use zigzag::{document::Document, stitch::couching::Sequence};
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">
+            <g id="group_couching_border=0_seq=zigzag_ends=start">
+                <rect id="a" width="18" height="40" fill="red"/>
+                <rect id="b" x="22" width="18" height="40" fill="blue"/>
+            </g></svg>"#;
+        let read = |xml: &str| Document::from_svg(xml, "group", None).unwrap();
+        let mut h = compact_harness(PanelId::Stitch, read(svg));
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(6);
+        for (row, choice) in [("Sequence", "Spiral"), ("End", "Opposite")] {
+            if let Some(menu) = h.query_by_role_and_label(egui::accesskit::Role::ComboBox, row) {
+                menu.click();
+                h.run_steps(3);
+            }
+            h.get_by_label(choice).click();
+            h.run_steps(6);
+        }
+        let d = read(&h.state().ed.doc.to_svg().unwrap());
+        let first = d.shapes[0].params.couching_order();
+        let other = d.shapes[1].params.couching_order();
+        assert_eq!((first.sequence, first.back), (Sequence::Spiral, false));
+        assert_eq!((other.sequence, other.back), (Sequence::Zigzag, true));
+        h.get_by_role_and_label(egui::accesskit::Role::Tab, "Outline").click();
+        h.run_steps(6);
+        let d = read(&h.state().ed.doc.to_svg().unwrap());
+        assert!(!d.shapes[0].params.couching_fills());
+        assert!(d.shapes[1].params.couching_fills());
     }
 
     #[test]
@@ -13669,6 +13925,142 @@ mod tests {
             click(&mut h, "Automatic");
             assert_eq!((asked(&h, 0).1, asked(&h, 1).1), (None, None), "compact {compact}");
         }
+    }
+
+    /// A Spacing row (0.1 to 1 mm, 0.4 by default), and where on its bar a
+    /// value is.
+    fn spacing_row(value: Option<f64>) -> egui_kittest::Harness<'static, Option<f64>> {
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(320.0, 100.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, v: &mut Option<f64>| {
+                    theme::form(ui, "default-test", |f| {
+                        value_row(f, "Spacing", v, 0.4, 0.1..=1.0, " mm", 0.01, "");
+                    });
+                },
+                value,
+            );
+        h.run_steps(3);
+        h
+    }
+
+    fn on_bar<S>(h: &egui_kittest::Harness<'_, S>, name: &str, t: f64) -> Pos2 {
+        use egui_kittest::kittest::{NodeT, Queryable};
+        let r = h
+            .query_all_by_label(name)
+            .find(|n| n.accesskit_node().role() == egui::accesskit::Role::Slider)
+            .unwrap_or_else(|| panic!("no {name}"))
+            .rect();
+        let inset = r.height() / 2.5 * 0.75;
+        Pos2::new(egui::lerp(r.left() + inset..=r.right() - inset, t as f32), r.center().y)
+    }
+
+    /// A slider dragged to its default is caught there, and unset once it's
+    /// let go, not while it's dragged past; a little further off it isn't.
+    #[test]
+    fn a_slider_is_caught_at_its_default_and_unset() {
+        let mut h = spacing_row(Some(0.7));
+        let home = on_bar(&h, "Spacing", 1.0 / 3.0);
+        let from = on_bar(&h, "Spacing", 2.0 / 3.0);
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        for off in [2.0, 0.0, -2.0] {
+            h.hover_at(home + Vec2::new(off, 0.0));
+            h.run_steps(1);
+            assert_eq!(*h.state(), Some(0.4), "caught {off} off, and still its own while held");
+        }
+        h.hover_at(home - Vec2::new(8.0, 0.0));
+        h.run_steps(1);
+        assert!(h.state().unwrap() < 0.36, "past it: {:?}", h.state());
+        h.hover_at(home + Vec2::new(5.0, 0.0));
+        h.run_steps(1);
+        assert!(h.state().unwrap() > 0.42, "near it isn't on it: {:?}", h.state());
+        h.hover_at(home + Vec2::new(1.0, 0.0));
+        h.run_steps(1);
+        h.drop_at(home + Vec2::new(1.0, 0.0));
+        h.run_steps(2);
+        assert_eq!(*h.state(), None, "let go there");
+    }
+
+    /// Beside the default is still to be had: typed, or with the arrow
+    /// keys; and a value there stays when the mouse is down elsewhere.
+    #[test]
+    fn a_value_beside_the_default_isnt_caught_unless_its_dragged() {
+        let mut h = spacing_row(Some(0.41));
+        h.hover_at(Pos2::new(300.0, 90.0));
+        h.drag_at(Pos2::new(300.0, 90.0));
+        h.run_steps(2);
+        h.drop_at(Pos2::new(300.0, 90.0));
+        h.run_steps(2);
+        assert_eq!(*h.state(), Some(0.41));
+        use egui_kittest::kittest::Queryable;
+        h.get_by_role(egui::accesskit::Role::Slider).focus();
+        h.run_steps(2);
+        h.key_press(egui::Key::ArrowRight);
+        h.run_steps(2);
+        assert!((h.state().unwrap() - 0.42).abs() < 1e-9, "{:?}", h.state());
+    }
+
+    #[test]
+    fn a_default_reads_as_its_field_does() {
+        assert_eq!(theme::length_said(0.25, 0.01), "0.25 mm");
+        assert_eq!(theme::length_said(0.4, 0.1), "0.4 mm");
+    }
+
+    #[test]
+    fn a_double_click_puts_a_slider_back_to_its_default() {
+        let mut h = spacing_row(Some(0.7));
+        let at = on_bar(&h, "Spacing", 0.8);
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false, true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+        h.run_steps(3);
+        assert_eq!(*h.state(), None);
+        // One click only sets it.
+        let mut h = spacing_row(Some(0.7));
+        h.hover_at(at);
+        h.run_steps(1);
+        h.drag_at(at);
+        h.run_steps(1);
+        h.drop_at(at);
+        h.run_steps(3);
+        assert!((h.state().unwrap() - 0.82).abs() < 0.02, "{:?}", h.state());
+    }
+
+    /// In the panel: all that's selected goes back, a fill's line turns
+    /// with its angle, and it's undone.
+    #[test]
+    fn letting_go_at_the_default_resets_all_thats_selected() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        h.state_mut().prefs.compact = false;
+        for (i, s) in [0.6, 0.7, 0.7].into_iter().enumerate() {
+            h.state_mut().ed.doc.shapes[i].params.spacing = Some(s);
+            h.state_mut().ed.doc.shapes[i].params.angle = Some(50.0);
+        }
+        h.state_mut().set_selection(&[0, 1]);
+        h.run_steps(10);
+        let undo = h.state().ed.undo.len();
+        let usual = h.state().ed.doc.settings.fabric().fill_spacing;
+        for (name, t) in [("Spacing", (usual - 0.15) / (0.8 - 0.15)), ("Angle", 0.5)] {
+            let home = on_bar(&h, name, t);
+            drag(&mut h, home + Vec2::new(30.0, 0.0), home);
+            h.run_steps(10);
+        }
+        let s = h.state();
+        let is = |i: usize| (s.ed.doc.shapes[i].params.spacing, s.ed.doc.shapes[i].params.angle);
+        assert_eq!((is(0), is(1)), ((None, None), (None, None)));
+        assert_eq!(is(2), (Some(0.7), Some(50.0)), "not selected");
+        assert_eq!(s.ed.undo.len(), undo + 2, "a step each");
     }
 
     /// A number typed for a mixed setting is for all of them, the first
@@ -15328,6 +15720,144 @@ mod tests {
         assert!(h.state().agent_showing(), "the conversation in view");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A slider let go at its default unsets the value. In a group that
+    /// has settings the default is said outright instead: unset, the
+    /// object would take the group's value when the file is opened again.
+    #[test]
+    fn a_slider_reset_in_a_group_stays_reset_on_reopening() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm" viewBox="0 0 100 40">
+            <g id="L01-ground_fill_a=-45_s=0.6">
+                <rect id="one_fill_a=-45_s=0.6" x="5" y="5" width="15" height="15" fill="#c00000"/>
+            </g>
+            <rect id="two" x="25" y="5" width="15" height="15" fill="#00a000"/>
+        </svg>"##;
+        let read = |xml: &str| zigzag::document::Document::from_svg(xml, "t", None).unwrap();
+        let mut h = compact_harness(PanelId::Stitch, read(svg));
+        h.state_mut().prefs.compact = false;
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(10);
+        let f = h.state().ed.doc.settings.fabric();
+        let usual = f.fill_spacing;
+        for (name, t) in [("Spacing", (usual - 0.15) / (0.8 - 0.15)), ("Angle", 0.5)] {
+            let home = on_bar(&h, name, t);
+            drag(&mut h, home + Vec2::new(30.0, 0.0), home);
+            h.run_steps(10);
+        }
+        let p = h.state().ed.doc.shapes[0].params.clone();
+        let shown = (p.fill_angle(), p.fill_spacing(&f));
+        assert_eq!(shown, (0.0, usual), "both back at their defaults");
+        let xml = h.state().ed.doc.to_svg().unwrap();
+        let again = read(&xml);
+        let q = &again.shapes[0].params;
+        assert_eq!((q.fill_angle(), q.fill_spacing(&f)), shown, "reopened as it was saved");
+    }
+
+    /// A double-click on a slider is one change to undo, back to what it was.
+    #[test]
+    fn a_double_click_reset_is_one_undo_step() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        h.state_mut().prefs.compact = false;
+        h.state_mut().ed.doc.shapes[0].params.angle = Some(50.0);
+        // (As the design was opened: not an edit to undo.)
+        h.state_mut().ed.stable.shapes[0].params.angle = Some(50.0);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(10);
+        let undo = h.state().ed.undo.len();
+        // (Away from the handle, as a person aiming at the bar would.)
+        let at = on_bar(&h, "Angle", 0.2);
+        h.hover_at(at);
+        h.run_steps(2);
+        for pressed in [true, false, true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+            h.run_steps(1);
+        }
+        h.run_steps(10);
+        assert_eq!(h.state().ed.doc.shapes[0].params.angle, None);
+        let steps = h.state().ed.undo.len() - undo;
+        h.state_mut().run_action(crate::commands::Action::Undo);
+        h.run_steps(5);
+        let back = h.state().ed.doc.shapes[0].params.angle;
+        assert_eq!((steps, back), (1, Some(50.0)));
+    }
+
+    /// A slider that can't be set isn't reset by a double-click either.
+    #[test]
+    fn a_disabled_slider_isnt_reset_by_a_double_click() {
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(Vec2::new(320.0, 100.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, v: &mut Option<f64>| {
+                    ui.add_enabled_ui(false, |ui| {
+                        theme::form(ui, "default-test", |f| {
+                            value_row(f, "Spacing", v, 0.4, 0.1..=1.0, " mm", 0.01, "");
+                        });
+                    });
+                },
+                Some(0.7),
+            );
+        h.run_steps(3);
+        let at = on_bar(&h, "Spacing", 0.8);
+        h.hover_at(at);
+        h.run_steps(1);
+        for pressed in [true, false, true, false] {
+            h.event(egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            });
+        }
+        h.run_steps(3);
+        assert_eq!(*h.state(), Some(0.7));
+    }
+
+
+
+    /// A Pattern Fill's Size bar dragged slowly follows the pointer: it has
+    /// no default to catch at (the size it has would be one that follows
+    /// the handle).
+    #[test]
+    fn a_motifs_size_bar_follows_a_slow_drag() {
+        let mut h = compact_harness(PanelId::Stitch, three_squares());
+        h.state_mut().prefs.compact = false;
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Motif);
+        h.run_steps(10);
+        let size = |h: &Harness<'_, Studio>| {
+            let lines = h.state().ed.doc.shapes[0].params.motif.clone().unwrap_or_default();
+            let (mut lo, mut hi) = ((f64::INFINITY, f64::INFINITY), (f64::NEG_INFINITY, f64::NEG_INFINITY));
+            for &(x, y) in lines.iter().flatten() {
+                lo = (lo.0.min(x), lo.1.min(y));
+                hi = (hi.0.max(x), hi.1.max(y));
+            }
+            (hi.0 - lo.0).max(hi.1 - lo.1)
+        };
+        let start = size(&h);
+        let from = on_bar(&h, "Size", (start - 1.0) / 29.0);
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        let mut seen = vec![start];
+        for px in 1..=16 {
+            h.hover_at(from + Vec2::new(px as f32, 0.0));
+            h.run_steps(1);
+            seen.push(size(&h));
+        }
+        h.drop_at(from + Vec2::new(16.0, 0.0));
+        h.run_steps(3);
+        let moves = seen.windows(2).filter(|w| (w[1] - w[0]).abs() > 1e-6).count();
+        let biggest = seen.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+        eprintln!("sizes a point at a time: {seen:.2?}; {moves} moves in 16 points, biggest {biggest:.2} mm; ends {:.2}", size(&h));
+        assert!(moves >= 10 && biggest < 0.6, "{moves} moves, biggest jump {biggest:.2} mm");
+    }
 }
 
 /// What a menu of checkboxes says is on: their names, or none.
@@ -15490,11 +16020,13 @@ fn satin_stitch_rows(fm: &mut Form, pr: &mut Params, mixed: &Mixed, id: egui::Id
         || pr.satin_even() != defaults::SATIN_EVEN
         || pr.satin_lean() != 0.0
         || pr.satin_split() != Some(defaults::SATIN_SPLIT)
+        || pr.satin_split_random() != 0.0
         || [
             Setting::ShortStitches,
             Setting::Even,
             Setting::Lean,
             Setting::Split,
+            Setting::SplitRandom,
         ]
         .into_iter()
         .any(|s| mixed.has(s));
@@ -15595,6 +16127,12 @@ fn satin_stitch_controls(fm: &mut Form, pr: &mut Params, mixed: &Mixed) {
             }
         }
     });
+    if pr.satin_split().is_some() || mixed.has(Setting::Split) || mixed.has(Setting::SplitRandom) {
+        let randomness = tr("Randomness");
+        fm.fit_narrow_label(randomness);
+        set_row(fm, mixed, Setting::SplitRandom, randomness, &mut pr.split_random, 0.0,
+            0.0..=100.0, "%", 1.0, tr("Vary where long stitches are split"));
+    }
 }
 
 /// Keep the selector and its details together, including when a custom
@@ -15776,8 +16314,12 @@ fn set_row(
     tip: &str,
 ) {
     let many = mixed.has(s);
-    let (_, set) =
+    let (r, set) =
         theme::value_row_of(fm, label, value, default, range, suffix, step, tip, many);
+    // (Let go at its default, the row unsets it: see `Mixed::unset`.)
+    if r.changed() && value.is_none() {
+        *value = mixed.unset((default / step).round() * step);
+    }
     mixed.set(s, set);
 }
 
@@ -15794,6 +16336,72 @@ fn coverage_row(fm: &mut Form, open: bool, many: bool, set: &mut Option<bool>) {
     });
 }
 
+
+/// The Angle row Fill has (and couching in zigzag rows): a slider, the
+/// value, and the Row Shape menu, how the rows are laid now (`laid`).
+/// Returns what was chosen in the menu.
+fn angle_row(fm: &mut Form, pr: &mut Params, mixed: &Mixed, laid: Option<Laid>) -> Option<RowsChoice> {
+    let mut chosen = None;
+    fm.row(tr("Angle"), |ui, lid| {
+        let shown = pr.angle.unwrap_or(defaults::FILL_ANGLE);
+        let mut v = shown;
+        // (Shorter than the others' where there isn't room: past the
+        // value is the Row Shape menu. It keeps its place, whatever the
+        // value, whose box is always as wide as its widest takes.)
+        let value_w = {
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let text = ui.painter().layout_no_wrap("-90°".to_string(), font, Color32::WHITE);
+            if theme::narrow(ui) {
+                text.size().x
+            } else {
+                (text.size().x + 2.0 * ui.spacing().button_padding.x).max(ui.spacing().interact_size.x)
+            }
+        };
+        let menu_w = theme::icon_menu_w(ui);
+        let gap = ui.spacing().item_spacing.x;
+        let past = gap + value_w + gap + menu_w;
+        ui.spacing_mut().slider_width = (ui.available_width() - past).clamp(24.0, 100.0);
+        let many = mixed.has(Setting::Angle);
+        let usual = defaults::FILL_ANGLE;
+        let (r, back) =
+            theme::slider_home(ui, &mut v, many, -90.0..=90.0, 1.0, usual);
+        let r = r
+            .labelled_by(lid)
+            .on_hover_text(tr("Or drag across the shape with the Fill Angle tool (G)"));
+        let least = std::mem::replace(&mut ui.spacing_mut().interact_size.x, value_w);
+        let (d, typed) = theme::number_of(ui, &mut v, many, "°", |d| d.range(-90.0..=90.0));
+        ui.spacing_mut().interact_size.x = least;
+        // Only a user's change counts: the slider snaps to whole
+        // degrees, and a non-uniform scale leaves fractions.
+        let touched = r.dragged()
+            || r.clicked()
+            || r.has_focus()
+            || d.dragged()
+            || d.has_focus()
+            || d.lost_focus();
+        let set = many && (theme::slid(&r) || typed);
+        mixed.set(Setting::Angle, set);
+        if set || ((r.changed() || d.changed()) && touched && v != shown) {
+            // (A line laid across it goes round with it: see `turn_line`.)
+            pr.angle = Some(v);
+        }
+        if back {
+            pr.angle = mixed.unset(usual);
+            mixed.set(Setting::Angle, many);
+        }
+        let menu = Rect::from_min_size(
+            Pos2::new(r.rect.right() + gap + value_w + gap, d.rect.top()),
+            Vec2::new(menu_w, d.rect.height()),
+        );
+        chosen = row_shape_menu(ui, menu, laid);
+        ui.advance_cursor_after_rect(menu);
+        if matches!(chosen, Some(RowsChoice::Straight)) {
+            pr.guide = None;
+        }
+    });
+    chosen
+}
+
 fn mixed_choice(mixed: &Mixed, s: Setting, choose: impl FnOnce(bool) -> bool) -> bool {
     let chosen = choose(mixed.has(s));
     mixed.set(s, chosen);
@@ -15802,33 +16410,259 @@ fn mixed_choice(mixed: &Mixed, s: Setting, choose: impl FnOnce(bool) -> bool) ->
 
 /// Miniature stitch rows, drawn in the menu's own foreground color.
 fn fill_style_icon(t: zigzag::stitch::fill::Texture) -> egui::Atom<'static> {
-    use zigzag::stitch::fill::Texture;
     egui::Atom::paint([22.0, 14.0], move |ui, args| {
-        let painter = ui.painter();
-        let color = args.fallback_text_color;
-        let line = |x: f32, y: f32, end: f32, rise: f32| {
-            let start = args.rect.min + egui::vec2(x, y);
-            painter.line_segment([start, start + egui::vec2(end - x, -rise)], Stroke::new(1.4, color));
-        };
-        if t == Texture::STANDARD || t == Texture::NATURAL {
-            let splits = if t == Texture::STANDARD { [5., 9., 13., 17.] } else { [14., 6., 17., 9.] };
-            for (i, split) in splits.into_iter().enumerate() {
-                let y = 2.5 + 3.0 * i as f32;
-                line(1., y, split - 1.5, 0.);
-                line(split + 1.5, y, 21., 0.);
-            }
-        } else if t == Texture::FUR {
-            for (i, (a, b)) in [(5., 17.), (1., 21.), (4., 15.), (2., 19.)].into_iter().enumerate() {
-                line(a, 4.0 + 3.0 * i as f32, b, 3.);
-            }
-        } else if t == Texture::THREAD_PAINTING {
-            for (i, end) in [12., 19., 15., 21., 10.].into_iter().enumerate() {
-                line(1., 1.5 + 2.75 * i as f32, end, 0.);
-            }
-        } else {
-            icons::paint(painter, Rect::from_center_size(args.rect.center(), Vec2::splat(14.0)), Icon::ViewOptions, color);
-        }
+        paint_fill_style(ui.painter(), args.rect, t, args.fallback_text_color);
     })
+}
+
+/// A fill style's picture, 22 by 14 points, in the middle of `at`.
+pub(crate) fn paint_fill_style(
+    painter: &egui::Painter,
+    at: Rect,
+    t: zigzag::stitch::fill::Texture,
+    color: Color32,
+) {
+    use zigzag::stitch::fill::Texture;
+    let rect = Rect::from_center_size(at.center(), Vec2::new(22.0, 14.0));
+    let line = |x: f32, y: f32, end: f32, rise: f32| {
+        let start = rect.min + egui::vec2(x, y);
+        painter.line_segment([start, start + egui::vec2(end - x, -rise)], Stroke::new(1.4, color));
+    };
+    if t == Texture::STANDARD || t == Texture::NATURAL {
+        let splits = if t == Texture::STANDARD { [5., 9., 13., 17.] } else { [14., 6., 17., 9.] };
+        for (i, split) in splits.into_iter().enumerate() {
+            let y = 2.5 + 3.0 * i as f32;
+            line(1., y, split - 1.5, 0.);
+            line(split + 1.5, y, 21., 0.);
+        }
+    } else if t == Texture::FUR {
+        for (i, (a, b)) in [(5., 17.), (1., 21.), (4., 15.), (2., 19.)].into_iter().enumerate() {
+            line(a, 4.0 + 3.0 * i as f32, b, 3.);
+        }
+    } else if t == Texture::THREAD_PAINTING {
+        for (i, end) in [12., 19., 15., 21., 10.].into_iter().enumerate() {
+            line(1., 1.5 + 2.75 * i as f32, end, 0.);
+        }
+    } else {
+        icons::paint(painter, Rect::from_center_size(rect.center(), Vec2::splat(14.0)), Icon::ViewOptions, color);
+    }
+}
+
+/// How a fill's rows are laid: what the Row Shape menu shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Laid {
+    /// At its angle, with no line.
+    Straight,
+    /// Along the line [`zigzag::document::Document::follow_shape`] lays.
+    Follow,
+    /// Along one of the shapes' lines, turned over or not.
+    Shape(zigzag::document::RowShape, bool),
+    /// Along a line of its own, bent by hand.
+    Custom,
+    /// Along one of those two, which being worked out.
+    Line,
+}
+
+/// Which fills the Row Shape menu is for and how they were (their lines,
+/// the outlines), in hashes.
+type LaidKey = (u64, u64, u64);
+
+/// How the rows of the fills the Row Shape menu is for are laid, kept
+/// between frames: see [`Studio::laid_rows`].
+#[derive(Default)]
+pub struct LaidRows {
+    known: Option<(LaidKey, Option<Laid>)>,
+    /// Whether their lines go down the middles of their shapes, being
+    /// worked out on a thread of its own, and for which fills.
+    finding: Option<(LaidKey, std::sync::mpsc::Receiver<Option<Laid>>)>,
+}
+
+impl Laid {
+    fn icon(self) -> Icon {
+        use crate::icons::Rows;
+        match self {
+            Laid::Straight => Icon::Rows(Rows::Straight, false),
+            Laid::Follow | Laid::Custom | Laid::Line => Icon::Rows(Rows::Follow, false),
+            Laid::Shape(shape, over) => Icon::Rows(row_shape_icon(shape), over),
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Laid::Straight => trc("row shape", "Straight"),
+            Laid::Follow => tr("Follow Shape"),
+            Laid::Shape(shape, _) => row_shape_name(shape),
+            Laid::Custom | Laid::Line => tr("Custom Line"),
+        }
+    }
+}
+
+fn row_shape_icon(shape: zigzag::document::RowShape) -> crate::icons::Rows {
+    use crate::icons::Rows;
+    use zigzag::document::RowShape;
+    match shape {
+        RowShape::Arc => Rows::Arc,
+        RowShape::Peak => Rows::Peak,
+        RowShape::Wave => Rows::Wave,
+    }
+}
+
+fn row_shape_name(shape: zigzag::document::RowShape) -> &'static str {
+    use zigzag::document::RowShape;
+    match shape {
+        RowShape::Arc => tr("Arc"),
+        RowShape::Peak => tr("Peak"),
+        RowShape::Wave => tr("Wave"),
+    }
+}
+
+/// What was chosen in the Row Shape menu.
+enum RowsChoice {
+    Straight,
+    Follow,
+    Lay(zigzag::document::RowShape),
+    Flip(zigzag::document::RowShape),
+}
+
+/// The menu at the end of a fill's Angle row, in `rect`: how its rows are
+/// laid (`laid`; none where the selected fills' differ), and Flip, to turn
+/// an arc, a peak or a wave over. Choosing what it is already does nothing.
+fn row_shape_menu(ui: &mut egui::Ui, rect: Rect, laid: Option<Laid>) -> Option<RowsChoice> {
+    use crate::flyout::{RowIcon, menu_row_told};
+    use zigzag::document::RowShape;
+    let now = laid.map_or(tr("Mixed"), Laid::name);
+    theme::icon_menu(ui, rect, "row-shape", laid.map(Laid::icon), tr("Row Shape"), now, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut chosen = None;
+        let mut row = |ui: &mut egui::Ui, of: Laid, on: bool, tip: &str, choice: Option<RowsChoice>| {
+            if menu_row_told(ui, RowIcon::Icon(of.icon()), of.name(), "", on, true, tip).clicked() {
+                if !on {
+                    chosen = choice;
+                }
+                ui.close();
+            }
+        };
+        row(
+            ui,
+            Laid::Straight,
+            laid == Some(Laid::Straight),
+            tr("Rows straight across at the fill angle, with no line"),
+            Some(RowsChoice::Straight),
+        );
+        row(
+            ui,
+            Laid::Follow,
+            laid == Some(Laid::Follow),
+            tr("Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"),
+            Some(RowsChoice::Follow),
+        );
+        let is = |shape: RowShape| matches!(laid, Some(Laid::Shape(s, _)) if s == shape);
+        for (shape, tip) in [
+            (RowShape::Arc, tr("Rows in arcs: the line laid as an arc of a circle from side to side")),
+            (RowShape::Peak, tr("Rows in chevrons: the line laid as two halves meeting in a point")),
+            (RowShape::Wave, tr("Rows in an S: the line laid as a wave from side to side")),
+        ] {
+            row(ui, Laid::Shape(shape, false), is(shape), tip, Some(RowsChoice::Lay(shape)));
+        }
+        // (Only while it has one: what it is, not something to choose.)
+        if laid == Some(Laid::Custom) {
+            row(ui, Laid::Custom, true, tr("A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"), None);
+        }
+        ui.separator();
+        let flips = match laid {
+            Some(Laid::Shape(shape, _)) => Some(shape),
+            _ => None,
+        };
+        if menu_row_told(ui, RowIcon::None, tr("Flip"), "", false, flips.is_some(), tr("Turn an arc, a peak or a wave over"))
+            .clicked()
+        {
+            chosen = flips.map(RowsChoice::Flip);
+            ui.close();
+        }
+        chosen
+    })
+    .flatten()
+}
+
+impl Studio {
+    /// How the rows of `fills` are laid, if all the same way (turned over
+    /// only if all of them are). Worked out again only when a line, its
+    /// angle or an outline has changed, and not before the pointer's let
+    /// go: an arc is searched for. Whether a line is Follow Shape's takes
+    /// finding the middle of the shape, off this thread: till then it's
+    /// [`Laid::Line`], whose icon is the same.
+    fn laid_rows(&mut self, ui: &egui::Ui, fills: &[usize]) -> Option<Laid> {
+        let shapes = &self.ed.doc.shapes;
+        let (mut which, mut made) = (0xcbf29ce484222325_u64, 0xcbf29ce484222325_u64);
+        let mix = |h: &mut u64, v: u64| *h = (*h ^ v).wrapping_mul(0x100000001b3);
+        for &j in fills {
+            let s = &shapes[j];
+            mix(&mut which, s.uid as u64);
+            mix(&mut made, s.params.guide.is_some().into());
+            if let Some(line) = &s.params.guide {
+                mix(&mut made, s.params.fill_angle().to_bits());
+                for q in line {
+                    for v in [q.x, q.y, q.h_in.0, q.h_in.1, q.h_out.0, q.h_out.1] {
+                        mix(&mut made, v.to_bits());
+                    }
+                }
+            }
+        }
+        let key = (which, self.ed.doc.plan_rev(), made);
+        let cache = &mut self.dock_ui.laid_rows;
+        if let Some((of, found)) = &cache.finding {
+            use std::sync::mpsc::TryRecvError;
+            let laid = match found.try_recv() {
+                Ok(laid) => Some(laid),
+                // (It failed: not to be tried again every frame.)
+                Err(TryRecvError::Disconnected) => Some(Some(Laid::Custom)),
+                Err(TryRecvError::Empty) => None,
+            };
+            if let Some(laid) = laid {
+                if cache.known.is_some_and(|k| k.0 == *of) {
+                    cache.known = Some((*of, laid));
+                }
+                cache.finding = None;
+            }
+        }
+        let held = ui.input(|i| i.pointer.any_down());
+        let known = match cache.known {
+            Some((k, laid)) if k == key || (k.0 == which && held) => laid,
+            _ => {
+                let doc = &self.ed.doc;
+                let mut each = fills.iter().map(|&j| {
+                    if shapes[j].params.guide.is_none() {
+                        Laid::Straight
+                    } else {
+                        doc.row_shape(j).map_or(Laid::Line, |(shape, over)| Laid::Shape(shape, over))
+                    }
+                });
+                let first = each.next()?;
+                let laid = each.try_fold(first, |all, one| match (all, one) {
+                    (Laid::Shape(a, x), Laid::Shape(b, y)) if a == b => Some(Laid::Shape(a, x && y)),
+                    _ => (all == one).then_some(all),
+                });
+                cache.known = Some((key, laid));
+                laid
+            }
+        };
+        // (One at a time: an outline that's since changed is looked at
+        // when the one before is done.)
+        if known == Some(Laid::Line) && !held && cache.finding.is_none() {
+            let looks: Vec<_> = fills.iter().map(|&j| self.ed.doc.follows_shape(j)).collect();
+            let (tell, found) = std::sync::mpsc::channel();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let mut each = looks.into_iter().map(|follows| follows());
+                let first = each.next();
+                let alike = first.filter(|&f| each.all(|one| one == f));
+                let _ = tell.send(alike.map(|f| if f { Laid::Follow } else { Laid::Custom }));
+                ctx.request_repaint();
+            });
+            cache.finding = Some((key, found));
+        }
+        known
+    }
 }
 
 /// Presets are combinations of the editable values. They never
@@ -15872,12 +16706,15 @@ fn texture_rows(
             menu.selected_text((fill_style_icon(t), text))
         };
         menu.show_value(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
             for (v, name) in choices {
-                if ui.selectable_label(!many && t == v, (fill_style_icon(v), name)).clicked() {
+                let icon = crate::flyout::RowIcon::FillStyle(v);
+                if crate::flyout::menu_row(ui, icon, name, "", !many && t == v, true).clicked() {
                     if many || t != v {
                         *preset = Some(v);
                         open = false;
                     }
+                    ui.close();
                 }
             }
         })
@@ -15983,11 +16820,12 @@ fn motif_rows(fm: &mut Form, pr: &mut Params, mixed: &Mixed, warnings: &[(Warnin
     }
     let width = (hi.0 - lo.0).max(hi.1 - lo.1);
     let mut size = Some(width);
+    // (No default to mark or catch at: it's whatever size it is.)
     let r = value_row(
         fm,
         tr("Size"),
         &mut size,
-        width,
+        f64::NAN,
         1.0..=30.0,
         " mm",
         0.1,
@@ -16034,6 +16872,27 @@ fn motif_rows(fm: &mut Form, pr: &mut Params, mixed: &Mixed, warnings: &[(Warnin
             })
             .response
             .labelled_by(lid);
+    });
+}
+
+/// Whether a Texture has needle points off its pattern.
+fn only_pattern_row(fm: &mut Form, pr: &mut Params, mixed: &Mixed) {
+    // (One that fades has no pattern to keep to.)
+    if mixed.has(Setting::Motif) || pr.motif.is_none() || pr.fill_fade() != 0.0 {
+        return;
+    }
+    fm.row(tr("Pattern only"), |ui, lid| {
+        let mut on = pr.only_pattern == Some(true);
+        if theme::check_of(ui, &mut on, "", mixed.has(Setting::OnlyPattern))
+            .labelled_by(lid)
+            .on_hover_text(tr(
+                "Needle points only on the pattern, and where a stitch would be longer than Length",
+            ))
+            .changed()
+        {
+            mixed.set(Setting::OnlyPattern, true);
+            pr.only_pattern = Some(on);
+        }
     });
 }
 

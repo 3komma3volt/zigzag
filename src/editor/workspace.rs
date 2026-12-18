@@ -323,9 +323,9 @@ impl Workspace {
         self.view_tools.stitch_edit = None;
         self.view_tools.lasso.clear();
         self.view_tools.build.cancel();
-        self.view_tools.build.scissors_path = None;
         self.view_tools.build.scissors_boxes = None;
         self.view_tools.build.faces = None;
+        self.view_tools.build.bucket = Default::default();
         self.view_tools.rotate = Default::default();
     }
 
@@ -336,6 +336,7 @@ impl Workspace {
             Tool::Brush => Some(self.brush_bar()),
             Tool::Smooth => Some(self.smooth_bar()),
             Tool::Blob => Some(self.blob_bar()),
+            Tool::PaintBucket => Some(self.bucket_bar()),
             Tool::Eraser => Some(self.eraser_bar()),
             Tool::Shape => Some(self.shape_bar()),
             _ => None,
@@ -349,6 +350,7 @@ impl Workspace {
             Tool::Brush => self.set_brush_option(change),
             Tool::Smooth => self.set_smooth_option(change),
             Tool::Blob => self.set_blob_option(change),
+            Tool::PaintBucket => self.set_bucket_option(change),
             Tool::Eraser => self.set_eraser_option(change),
             Tool::Shape => self.set_shape_option(change),
             _ => {}
@@ -422,7 +424,8 @@ impl Workspace {
         self.view_tools.measuring = false;
         self.view_tools.marker_pick = None;
         self.view_tools.marker_drag = None;
-        self.view_tools.build.cancel();
+        self.cancel_build();
+        self.view_tools.rotate.held = None;
         self.view_tools.lasso.clear();
         self.brush.call_off();
         self.shapes.cancel();
@@ -457,7 +460,8 @@ impl Workspace {
             || self.view_tools.pen_press.is_some()
             || self.view_tools.curve.held.is_some()
             || self.view_tools.curve.grab.is_some()
-            || !self.view_tools.build.samples.is_empty()
+            || self.view_tools.build.active()
+            || self.view_tools.rotate.held.is_some()
             || !self.view_tools.lasso.is_empty()
     }
 
@@ -512,8 +516,12 @@ impl Workspace {
             self.repaint = true;
             return true;
         }
-        if !self.view_tools.build.samples.is_empty() {
-            self.view_tools.build.cancel();
+        if self.view_tools.build.active() {
+            self.cancel_build();
+            self.repaint = true;
+            return true;
+        }
+        if self.view_tools.rotate.held.take().is_some() {
             self.repaint = true;
             return true;
         }
@@ -675,6 +683,14 @@ impl Workspace {
         if !ed.step(h) {
             return false;
         }
+        // A stroke still being drawn (the Brush, a shape, the Eraser, the
+        // Knife, Smooth) goes with the step: let go afterwards, it would
+        // edit the document stepped to, and clear the steps to redo.
+        self.brush.call_off();
+        self.shapes.call_off();
+        self.gesture = Default::default();
+        self.view_tools.build.cancel();
+        self.view_tools.rotate.held = None;
         self.status = match h {
             super::History::Undo => crate::i18n::tr("Undone.").into(),
             super::History::Redo => crate::i18n::tr("Redone.").into(),

@@ -282,14 +282,11 @@ impl DistortDialog {
                             .size(12.0)
                             .color(p.secondary),
                     );
-                    ui.add(
-                        egui::Slider::new(amount, -200.0..=200.0)
-                            .show_value(false)
-                            .step_by(1.0),
-                    )
-                    .on_hover_text(tr(
-                        "Left pulls the points out and the sides in; right bulges the sides out",
-                    ));
+                    crate::theme::slider_home(ui, amount, false, -200.0..=200.0, 1.0, 0.0)
+                        .0
+                        .on_hover_text(tr(
+                            "Left pulls the points out and the sides in; right bulges the sides out",
+                        ));
                     ui.label(
                         egui::RichText::new(tr("Bloat"))
                             .size(12.0)

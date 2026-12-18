@@ -41,6 +41,38 @@ mod tests {
     }
 
     #[test]
+    fn a_slip_as_the_button_comes_up_doesnt_turn_the_strokes_end() {
+        for slip in [1.0f32, 2.0, 3.0] {
+            let mut h = Harness::builder()
+                .with_size(Vec2::new(1400.0, 1000.0))
+                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+            h.run_steps(2);
+            h.key_press(Key::B);
+            h.run_steps(1);
+            let c = h.state().ws.canvas_rect.center();
+            h.hover_at(c);
+            h.run_steps(1);
+            h.drag_at(c);
+            for i in 1..=40 {
+                h.hover_at(c + Vec2::new(4.0 * i as f32, 0.0));
+                h.run_steps(1);
+            }
+            let end = c + Vec2::new(160.0, slip);
+            h.hover_at(end);
+            h.run_steps(1);
+            h.drop_at(end);
+            h.run_steps(3);
+            let path = h.state().ed.doc.edit_path(0).unwrap();
+            let n = path[0].anchors.len();
+            let s = path[0].cubic(n - 2, n - 1);
+            let from = if s[2] == s[3] { s[0] } else { s[2] };
+            let d = s[3] - from;
+            let turned = d.y.atan2(d.x).to_degrees();
+            assert!(turned.abs() < 15.0, "a slip of {slip} turned the end {turned}°");
+        }
+    }
+
+    #[test]
     fn choose_a_brush_draw_save_and_reopen_the_editable_stroke() {
         use egui_kittest::kittest::Queryable;
         use zigzag::stitch::satin::SatinBrush;
@@ -77,6 +109,72 @@ mod tests {
         h.key_press_modifiers(egui::Modifiers::COMMAND, Key::Z);
         h.run_steps(3);
         assert!(h.state().ed.doc.shapes.is_empty());
+    }
+
+    /// A flat brush's Angle, in the Brush's bar: a line painted along the
+    /// edge sews thin, and the Stitch panel's Angle row has the same
+    /// angle, and changes it.
+    #[test]
+    fn a_flat_brush_held_at_an_angle_paints_thin_along_its_edge() {
+        use egui_kittest::kittest::Queryable;
+        use zigzag::editor::bars::Change;
+        use zigzag::stitch::satin::SatinBrush;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400., 1000.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), Studio::with_file(None, None));
+        h.run_steps(3);
+        h.key_press(Key::B);
+        h.run_steps(3);
+        let ids = |s: &Studio| -> Vec<&'static str> {
+            s.tool_bar().unwrap().items.iter().map(zigzag::editor::bars::Item::id).collect()
+        };
+        assert!(!ids(h.state()).contains(&"angle"), "a round brush has no edge");
+        h.get_by_label("Brush style").click();
+        h.run_steps(3);
+        h.get_by_label("Flat").click();
+        h.run_steps(3);
+        assert!(ids(h.state()).contains(&"angle"));
+        assert_eq!(h.state().ws.brush.angle, 45.0);
+        h.state_mut().set_tool_option(&Change::Set("angle", 0.0));
+        h.state_mut().ws.brush.width_mm = 4.0;
+        h.run_steps(2);
+        // Along the edge (lying flat): left to right.
+        let c = h.state().ws.canvas_rect.center();
+        let end = c + Vec2::new(180., 0.);
+        h.hover_at(c);
+        h.run_steps(1);
+        h.drag_at(c);
+        h.run_steps(1);
+        h.hover_at(end);
+        h.run_steps(1);
+        h.drop_at(end);
+        h.run_steps(3);
+        let wide = |s: &Studio| {
+            let rails = zigzag::design::satin_rails(&s.ed.doc.shapes[0]).remove(0).unwrap();
+            let m = rails.a.len() / 2;
+            rails.a[m].dist(rails.b[m]) / 10.0
+        };
+        let p = h.state().ed.doc.shapes[0].params.clone();
+        assert_eq!((p.satin_brush, p.satin_brush_angle()), (Some(SatinBrush::Flat), Some(0.0)));
+        assert!((wide(h.state()) - 2.0).abs() < 0.05, "{}", wide(h.state()));
+        // The stroke is selected: its Angle row is in the Stitch panel
+        // (the bar's own put away, with a round brush in hand).
+        h.state_mut().set_tool_option(&Change::Choose("nib", 0));
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Angle").next().is_some(), "the Stitch panel's row");
+        // Upright, the same line is across the edge: all its width.
+        h.state_mut().ed.doc.shapes[0].params.set_satin_brush_angle(Some(90.0));
+        h.run_steps(2);
+        assert!((wide(h.state()) - 4.0).abs() < 0.05, "{}", wide(h.state()));
+        // A round brush has no edge to hold: no row.
+        h.state_mut().ed.doc.shapes[0].params.set_satin_brush(None);
+        h.run_steps(3);
+        assert!(h.query_all_by_label("Angle").next().is_none());
+        // Another brush in the bar starts at its own angle.
+        h.state_mut().set_tool_option(&Change::Choose("nib", 1));
+        h.state_mut().set_tool_option(&Change::Set("angle", 30.0));
+        h.state_mut().set_tool_option(&Change::Choose("nib", 2));
+        assert_eq!((h.state().ws.brush.nib, h.state().ws.brush.angle), (SatinBrush::Oval, 0.0));
     }
 
     #[test]

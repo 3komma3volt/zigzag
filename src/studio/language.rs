@@ -1229,7 +1229,7 @@ mod fits {
     use crate::app::Studio;
     use crate::settings::Section;
     use eframe::egui::{self, Rect, Vec2, epaint};
-    use egui_kittest::Harness;
+    use egui_kittest::{Harness, kittest::Queryable};
     use zigzag::i18n;
 
     /// A screen to check: its name, and what to do to the studio to show it.
@@ -1323,6 +1323,8 @@ mod fits {
                 selected(s);
                 s.open_swatch_dialog();
             }),
+            ("Create Pattern", |s| s.show_pattern_dialog(true)),
+            ("Edit Pattern", |s| s.show_pattern_dialog(false)),
             ("Add Text", |s| s.open_text_window()),
             ("Offset Path", |s| {
                 selected(s);
@@ -1427,36 +1429,42 @@ mod fits {
         out
     }
 
+    /// The studio with a screen showing, in a language.
+    fn scene(language: Option<&str>, show: fn(&mut Studio)) -> Harness<'static, Studio> {
+        // (The harness draws a frame as it's made: in English, before
+        // the fonts below are there; then in the language.)
+        i18n::set_thread_language(None);
+        let mut s = Studio::with_file(None, None);
+        show(&mut s);
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 900.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        i18n::set_thread_language(language);
+        crate::theme::install_look(&h.ctx);
+        // Characters the UI font hasn't got (Japanese, Chinese,
+        // Korean) from the system's fonts, as the app has them; a
+        // box where the system hasn't any, rather than stopping.
+        // (One for every scene: making it reads the system's fonts.)
+        static FONTS: std::sync::OnceLock<
+            std::sync::Arc<egui_system_font_provider::SystemFontProvider>,
+        > = std::sync::OnceLock::new();
+        h.ctx.add_font_provider(
+            FONTS
+                .get_or_init(|| {
+                    std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new())
+                })
+                .clone(),
+        );
+        h.ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
+        h.ctx.set_theme(egui::ThemePreference::Light);
+        h.run_steps(4);
+        h
+    }
+
     fn check(language: Option<&str>) -> Vec<String> {
         let mut found = Vec::new();
         for (name, show) in scenes() {
-            // (The harness draws a frame as it's made: in English, before
-            // the fonts below are there; then in the language.)
-            i18n::set_thread_language(None);
-            let mut s = Studio::with_file(None, None);
-            show(&mut s);
-            let mut h = Harness::builder()
-                .with_size(Vec2::new(1400.0, 900.0))
-                .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
-            i18n::set_thread_language(language);
-            crate::theme::install_look(&h.ctx);
-            // Characters the UI font hasn't got (Japanese, Chinese,
-            // Korean) from the system's fonts, as the app has them; a
-            // box where the system hasn't any, rather than stopping.
-            // (One for every scene: making it reads the system's fonts.)
-            static FONTS: std::sync::OnceLock<
-                std::sync::Arc<egui_system_font_provider::SystemFontProvider>,
-            > = std::sync::OnceLock::new();
-            h.ctx.add_font_provider(
-                FONTS
-                    .get_or_init(|| {
-                        std::sync::Arc::new(egui_system_font_provider::SystemFontProvider::new())
-                    })
-                    .clone(),
-            );
-            h.ctx.set_missing_glyph_policy(egui::epaint::text::MissingGlyphPolicy::Tofu);
-            h.ctx.set_theme(egui::ThemePreference::Light);
-            h.run_steps(4);
+            let h = scene(language, show);
             for p in problems(&h.output().shapes) {
                 found.push(format!("{name}: {p}"));
             }
@@ -1485,6 +1493,32 @@ mod fits {
         let found = problems(&h.output().shapes);
         assert!(found.iter().any(|p| p.starts_with("cut off: \"A label much")), "{found:?}");
         assert!(found.iter().any(|p| p.contains("on top of each other")), "{found:?}");
+    }
+
+    /// The pattern dialogs have three buttons in a row: each keeps clear of
+    /// the next, however long its name is.
+    #[test]
+    fn the_pattern_dialogs_buttons_keep_apart() {
+        use zigzag::i18n::tr;
+        let dialogs: [(fn(&mut Studio), [&'static str; 3]); 2] = [
+            (|s| s.show_pattern_dialog(true), ["Import SVG…", "Cancel", "Create on Canvas"]),
+            (|s| s.show_pattern_dialog(false), ["Edit on Canvas", "Cancel", "Save"]),
+        ];
+        let mut tight = Vec::new();
+        for code in std::iter::once(None).chain(i18n::LANGUAGES.iter().map(|l| Some(l.code))) {
+            for (show, names) in dialogs {
+                let h = scene(code, show);
+                let at = names.map(|n| h.get_by_label(tr(n)).rect());
+                for i in [0, 1] {
+                    let gap = at[i + 1].left() - at[i].right();
+                    if gap < 7.5 {
+                        tight.push(format!("{code:?}: {gap:.0} from {:?} to {:?}", tr(names[i]), tr(names[i + 1])));
+                    }
+                }
+            }
+        }
+        i18n::set_thread_language(None);
+        assert!(tight.is_empty(), "{tight:#?}");
     }
 
     #[test]

@@ -77,8 +77,14 @@ and to *Open with* for SVG and stitch files, and can put `zigzag-cli` on the
 PATH. Uninstall it from Settings › Apps. The
 `ZigZag-<version>-x86_64-windows.zip` asset holds the same files without an
 installer: unzip it and double-click **ZigZag.exe**. Windows SmartScreen may
-warn the first time a download runs; click *More info* → *Run anyway*. No
-Rust installation is needed.
+warn the first time a download runs. Check the digital signature before
+opening it. No Rust installation is needed.
+
+Starting with 0.1.26, the installed app downloads future updates in the
+background. Choose **Relaunch to Update** when you're ready. Windows may
+ask for administrator approval if you installed for everyone. If you have
+0.1.25 or earlier, run the new installer once. Portable ZIP copies still
+open the GitHub release page.
 
 ### Linux
 

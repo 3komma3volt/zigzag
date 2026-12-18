@@ -31,9 +31,9 @@ msgstr "メニューを消去"
 msgid "Browse…"
 msgstr "ブラウズ…"
 
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Place…"
-msgstr "配置…"
+#: src/studio/app.rs src/studio/check_limits.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Import…"
+msgstr "読み込む…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
@@ -131,7 +131,7 @@ msgstr "ミシンに送信…"
 msgid "Edit"
 msgstr "編集"
 
-#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "取り消す"
 
@@ -199,73 +199,13 @@ msgstr "オブジェクトを再配色…"
 msgid "Keyboard Shortcuts…"
 msgstr "キーボードショートカット…"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/teach.rs
 msgid "Object"
 msgstr "オブジェクト"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Stitch Type"
-msgstr "ステッチの種類"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
-msgid "Fill"
-msgstr "タタミ"
-
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Satin"
-msgstr "サテン"
-
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Run"
-msgstr "ランニング"
-
-#: src/studio/commands.rs
-msgid "Contour Fill"
-msgstr "輪郭フィル"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Blanket"
-msgstr "ブランケット"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Appliqué"
-msgstr "アップリケ"
-
-#: src/studio/commands.rs
-msgid "Meander Fill"
-msgstr "メアンダーフィル"
-
-#: src/studio/commands.rs
-msgid "Cross-Stitch"
-msgstr "クロスステッチ"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Tartan"
-msgstr "タータン"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Pattern Fill"
-msgstr "パターン縫い"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "カウチング"
-
-#: src/editor/tools/pen.rs src/studio/commands.rs
-msgid "Manual Stitches"
-msgstr "手動ステッチ"
-
-#: src/studio/commands.rs
-msgid "Don't Stitch"
-msgstr "縫わない"
 
 #: src/studio/commands.rs
 msgid "Transform Again"
 msgstr "変形の繰り返し"
-
-#: src/studio/commands.rs
-msgid "Rotate Tool"
-msgstr "回転ツール"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
@@ -280,20 +220,20 @@ msgid "Flip Vertical"
 msgstr "上下に反転"
 
 #: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Left 90°"
-msgstr "左に90°回転"
-
-#: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Right 90°"
-msgstr "右に90°回転"
-
-#: src/studio/commands.rs src/studio/layout.rs
 msgid "Center in Hoop"
 msgstr "枠の中央に配置"
 
 #: src/studio/commands.rs src/studio/layout.rs
 msgid "Fit to Hoop"
 msgstr "枠に合わせる"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Group"
+msgstr "グループ"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Ungroup"
+msgstr "グループ解除"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
@@ -310,38 +250,6 @@ msgstr "隠す"
 #: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "すべてを表示"
-
-#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Edit Stitches"
-msgstr "ステッチを編集"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Discard Stitch Edits"
-msgstr "ステッチの編集を破棄"
-
-#: src/studio/commands.rs
-msgid "Break into Columns"
-msgstr "コラムに分割"
-
-#: src/studio/commands.rs
-msgid "Break Apart Appliqué"
-msgstr "アップリケを分解"
-
-#: src/studio/commands.rs
-msgid "Sew Appliqué Steps Together"
-msgstr "アップリケの工程をまとめて縫う"
-
-#: src/studio/commands.rs
-msgid "All Fabric at Once"
-msgstr "すべての布を一度に"
-
-#: src/studio/commands.rs
-msgid "One Piece at a Time"
-msgstr "1枚ずつ"
-
-#: src/studio/commands.rs src/studio/patterns.rs
-msgid "Create Pattern…"
-msgstr "パターンを作成…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -471,13 +379,157 @@ msgstr "ジグザグ…"
 msgid "Remove Effect"
 msgstr "効果を削除"
 
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Group"
-msgstr "グループ"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "パターンを作成…"
+
+#: src/studio/commands.rs
+msgid "Type"
+msgstr "書式"
+
+#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Add Text…"
+msgstr "テキストを追加…"
+
+#: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "フォントブラウザ…"
+
+#: src/studio/commands.rs
+msgid "Type on a Path"
+msgstr "パス上文字"
+
+#: src/studio/commands.rs
+msgid "Change Case"
+msgstr "大文字と小文字"
+
+#: src/studio/commands.rs
+msgid "UPPERCASE"
+msgstr "大文字"
+
+#: src/studio/commands.rs
+msgid "lowercase"
+msgstr "小文字"
+
+#: src/studio/commands.rs
+msgid "Title Case"
+msgstr "単語の先頭を大文字"
+
+#: src/studio/commands.rs
+msgid "As Typed"
+msgstr "入力どおり"
+
+#: src/studio/commands.rs src/studio/lettering.rs
+msgid "Align"
+msgstr "整列"
+
+#: src/studio/commands.rs
+msgid "Left"
+msgstr "左"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Center"
+msgstr "中央"
+
+#: src/studio/commands.rs
+msgid "Right"
+msgstr "右"
+
+#: src/studio/commands.rs
+msgid "Create Outlines"
+msgstr "アウトラインを作成"
+
+#: src/studio/commands.rs
+msgid "Convert to Text"
+msgstr "テキストに変換"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
+msgid "Stitch"
+msgstr "ステッチ"
 
 #: src/studio/commands.rs src/studio/dock.rs
-msgid "Ungroup"
-msgstr "グループ解除"
+msgid "Stitch Type"
+msgstr "ステッチの種類"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+msgid "Fill"
+msgstr "タタミ"
+
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Satin"
+msgstr "サテン"
+
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Run"
+msgstr "ランニング"
+
+#: src/studio/commands.rs
+msgid "Contour Fill"
+msgstr "輪郭フィル"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Blanket"
+msgstr "ブランケット"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Appliqué"
+msgstr "アップリケ"
+
+#: src/studio/commands.rs
+msgid "Meander Fill"
+msgstr "メアンダーフィル"
+
+#: src/studio/commands.rs
+msgid "Cross-Stitch"
+msgstr "クロスステッチ"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Tartan"
+msgstr "タータン"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "パターン縫い"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "カウチング"
+
+#: src/editor/tools/pen.rs src/studio/commands.rs
+msgid "Manual Stitches"
+msgstr "手動ステッチ"
+
+#: src/studio/commands.rs
+msgid "Don't Stitch"
+msgstr "縫わない"
+
+#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Edit Stitches"
+msgstr "ステッチを編集"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Discard Stitch Edits"
+msgstr "ステッチの編集を破棄"
+
+#: src/studio/commands.rs
+msgid "Break into Columns"
+msgstr "コラムに分割"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "アップリケを分解"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "アップリケの工程をまとめて縫う"
+
+#: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "すべての布を一度に"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "1枚ずつ"
 
 #: src/studio/commands.rs
 msgid "Sewing Order"
@@ -532,66 +584,6 @@ msgid "Test Swatches…"
 msgstr "試し縫い…"
 
 #: src/studio/commands.rs
-msgid "Type"
-msgstr "書式"
-
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Add Text…"
-msgstr "テキストを追加…"
-
-#: src/studio/commands.rs
-msgid "Font Explorer…"
-msgstr "フォントブラウザ…"
-
-#: src/studio/commands.rs
-msgid "Type on a Path"
-msgstr "パス上文字"
-
-#: src/studio/commands.rs
-msgid "Change Case"
-msgstr "大文字と小文字"
-
-#: src/studio/commands.rs
-msgid "UPPERCASE"
-msgstr "大文字"
-
-#: src/studio/commands.rs
-msgid "lowercase"
-msgstr "小文字"
-
-#: src/studio/commands.rs
-msgid "Title Case"
-msgstr "単語の先頭を大文字"
-
-#: src/studio/commands.rs
-msgid "As Typed"
-msgstr "入力どおり"
-
-#: src/studio/commands.rs src/studio/lettering.rs
-msgid "Align"
-msgstr "整列"
-
-#: src/studio/commands.rs
-msgid "Left"
-msgstr "左"
-
-#: src/studio/commands.rs src/studio/issue_spot.rs
-msgid "Center"
-msgstr "中央"
-
-#: src/studio/commands.rs
-msgid "Right"
-msgstr "右"
-
-#: src/studio/commands.rs
-msgid "Create Outlines"
-msgstr "アウトラインを作成"
-
-#: src/studio/commands.rs
-msgid "Convert to Text"
-msgstr "テキストに変換"
-
-#: src/studio/commands.rs
 msgid "View"
 msgstr "表示"
 
@@ -615,6 +607,10 @@ msgstr "実寸表示"
 msgid "Shapes"
 msgstr "シェイプ"
 
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs
+msgid "Thread"
+msgstr "糸"
+
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "ステッチ線"
@@ -623,7 +619,7 @@ msgstr "ステッチ線"
 msgid "Rulers"
 msgstr "定規"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Guides"
 msgstr "ガイド"
 
@@ -638,14 +634,6 @@ msgstr "グリッド"
 #: src/studio/commands.rs
 msgid "Smart Guides"
 msgstr "スマートガイド"
-
-#: src/studio/commands.rs
-msgid "Editable Stitch Direction"
-msgstr "ステッチ方向を編集可能"
-
-#: src/studio/commands.rs
-msgid "Editable Connections"
-msgstr "接続を編集可能"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Units"
@@ -672,8 +660,8 @@ msgid "Pixels"
 msgstr "ピクセル"
 
 #: src/studio/commands.rs
-msgid "Contextual Task Bar"
-msgstr "コンテキストタスクバー"
+msgid "Realistic Thread"
+msgstr "リアルな糸"
 
 #: src/studio/commands.rs
 msgid "Needle Points"
@@ -684,12 +672,20 @@ msgid "Jump Stitches"
 msgstr "ジャンプ糸"
 
 #: src/studio/commands.rs
-msgid "Realistic Thread"
-msgstr "リアルな糸"
-
-#: src/studio/commands.rs
 msgid "Density Map"
 msgstr "密度マップ"
+
+#: src/studio/commands.rs
+msgid "Editable Stitch Direction"
+msgstr "ステッチ方向を編集可能"
+
+#: src/studio/commands.rs
+msgid "Editable Connections"
+msgstr "接続を編集可能"
+
+#: src/studio/commands.rs
+msgid "Contextual Task Bar"
+msgstr "コンテキストタスクバー"
 
 #: src/studio/commands.rs
 msgid "Play Stitch-Out"
@@ -746,10 +742,6 @@ msgstr "シーケンス"
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Issues"
 msgstr "問題"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
-msgid "Stitch"
-msgstr "ステッチ"
 
 #: src/studio/commands.rs src/studio/distort.rs src/studio/dock.rs
 msgid "Transform"
@@ -1458,10 +1450,6 @@ msgstr "最小すき間"
 #: src/limits.rs
 msgid "Holes and gaps in a fill narrower than this close up when sewn."
 msgstr "タタミの中の穴やすき間は、これより狭いと縫ったときにふさがります。"
-
-#: src/limits.rs src/studio/chrome.rs
-msgid "Thread"
-msgstr "糸"
 
 #: src/limits.rs
 msgid "Longest jump"
@@ -2263,6 +2251,11 @@ msgstr "塗りブラシ"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "塗りつぶし"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "スムーズ"
 
@@ -2893,12 +2886,16 @@ msgid "That route is straight: draw a line for it and use Route Thread Along Pat
 msgstr "その経路はまっすぐです。線を描いて「パスに沿って糸を通す」を使ってください。"
 
 #: src/editor/tools/agent.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "緑の線の形を整えてから、オブジェクト › パスに沿って糸を通す を選んでください。"
+msgid "Reshape the green line, then Stitch › Route Thread Along Path."
+msgstr "緑の線の形を整えてから、ステッチ › パスに沿って糸を通す を選んでください。"
 
 #: src/editor/tools/agent.rs
 msgid "Couldn't make its line: {error}"
 msgstr "線を作成できませんでした：{error}"
+
+#: src/editor/tools/brush.rs
+msgid "How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow"
+msgstr "ブラシの刃先の傾き。カリグラフィーペンと同じで、0° は水平、90° は垂直です。刃先を横切る線は太く、刃先に沿う線は細く縫われます"
 
 #: src/editor/tools/brush.rs src/studio/layout.rs
 msgid "Round"
@@ -2959,6 +2956,10 @@ msgstr "ランニングステッチの線を描きました。"
 #: src/editor/tools/brush.rs
 msgid "Brush style"
 msgstr "ブラシの種類"
+
+#: src/editor/tools/brush.rs src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Angle"
+msgstr "角度"
 
 #: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
@@ -3094,6 +3095,38 @@ msgstr "それらの部分を削除しました。"
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "それらの部分を 1 つのシェイプにしました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "図形や線で囲まれた領域の内側をクリックして、塗りの図形にします"
+
+#: src/editor/tools/build_tools.rs
+msgid "Finding what encloses that spot…"
+msgstr "その場所を囲むものを探しています…"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "囲まれた領域を新しい図形で塗りつぶしました。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "その場所を囲むものがありません：輪郭の内側をクリックするか、すき間をもっと閉じてください。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "すき間を閉じる"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "これより狭い輪郭の切れ目を閉じ、塗りが内側に収まるようにします"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "重なり"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "塗りが周りの輪郭の下にどれだけ入り込むか（間に生地が見えないように）"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
@@ -4812,8 +4845,8 @@ msgid "Send to Device…"
 msgstr "デバイスに送信…"
 
 #: src/studio/browse.rs
-msgid "Place in This Design"
-msgstr "このデザインに配置"
+msgid "Import into This Design"
+msgstr "このデザインに読み込む"
 
 #: src/studio/browse.rs
 msgid "Show in Finder"
@@ -4901,10 +4934,6 @@ msgstr "自分の制限"
 #: src/studio/check_limits.rs
 msgid "What these limits are called in the file they're exported to: your shop's name, say."
 msgstr "書き出したファイルでのこの制限の名前。たとえばお店の名前。"
-
-#: src/studio/check_limits.rs
-msgid "Import…"
-msgstr "読み込む…"
 
 #: src/studio/check_limits.rs
 msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
@@ -5357,10 +5386,6 @@ msgstr "垂直方向"
 #: src/studio/distort.rs
 msgid "Move"
 msgstr "移動"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Angle"
-msgstr "角度"
 
 #: src/studio/distort.rs src/studio/rotate.rs
 msgid "A positive angle turns clockwise, as in the Transform panel"
@@ -6021,50 +6046,6 @@ msgstr "オフ：縫いません。縫うにはステッチの種類を選んで
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "幅が広い部分を {width} に狭め、1 針で渡れるようにします"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "シェイプの上をドラッグして角度を設定。線をクリックしてポイントを追加し、曲げられます (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "まっすぐ縫う"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "線なしで、フィル角度のまっすぐな列"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "シェイプに沿う"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "シェイプの中央に線を引きます。列はシェイプの向きに、曲がりにも沿って進みます"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "円弧"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "弧の列：線を端から端までの円弧にします。もう一度クリックすると反転します"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "山形"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "山形の列：線を一点で合わさる二本の直線にします。もう一度クリックすると反転します"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "波"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S字の列：線を端から端までの波にします。もう一度クリックすると反転します"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "間隔"
@@ -6247,6 +6228,98 @@ msgid "Shape"
 msgstr "形状"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "形の輪郭に沿って糸を1本留めます"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "形を糸の列で埋めます"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "ジグザグ"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "糸が輪郭に沿ってぐるぐる回ります"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "糸がまっすぐな列で行き来します"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "スタート"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "外周"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "輪郭から始まり内側へ巻いていきます"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "中心から始まり外側へ巻いていきます"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "最初の列が始まる角(角度で回した列に対して)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "自動"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "左上"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "右上"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "左下"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "右下"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "形のパーツ間に渡る糸がいちばん少ない角から始めます"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "終点"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "外側へ巻いて輪郭で終わる"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "内側へ巻いて中央で終わる"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "最初の列と反対側で終わる"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "反対側"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "開始点"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "行きで一部の列、帰りで残りを縫い、開始点の隣で終わる"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "毛糸を押さえる三角形の間隔"
 
@@ -6350,10 +6423,6 @@ msgstr "このステッチの種類を生地のデフォルトに戻します"
 msgctxt "marker"
 msgid "Start"
 msgstr "始点"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "終点"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6613,6 @@ msgstr "重ね"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "このテキストは重ねたストロークに設定されていますが、この設定は提供を終了しました：コラムより継ぎ目や盛り上がったサテンが多くなるためです。「ストローク」で元に戻せます。"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "自動"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6619,6 +6684,14 @@ msgid "Split length"
 msgstr "分割の長さ"
 
 #: src/studio/dock.rs
+msgid "Randomness"
+msgstr "ランダム"
+
+#: src/studio/dock.rs
+msgid "Vary where long stitches are split"
+msgstr "長い針目を分割する位置を変える"
+
+#: src/studio/dock.rs
 msgctxt "underlay"
 msgid "Center"
 msgstr "中央"
@@ -6630,10 +6703,6 @@ msgstr "中央に沿ったランニング：細いコラムを固定します"
 #: src/studio/dock.rs
 msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "両端のすぐ内側を走るランニング：太いコラムの縁をくっきりさせます"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "ジグザグ"
 
 #: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
@@ -6702,6 +6771,71 @@ msgid "Open"
 msgstr "粗い"
 
 #: src/studio/dock.rs
+msgid "Or drag across the shape with the Fill Angle tool (G)"
+msgstr "フィル角度ツール (G) でシェイプの上をドラッグしても設定できます"
+
+#: src/studio/dock.rs
+msgctxt "row shape"
+msgid "Straight"
+msgstr "直線"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "シェイプに沿う"
+
+#: src/studio/dock.rs
+msgid "Custom Line"
+msgstr "カスタム線"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "円弧"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "山形"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波"
+
+#: src/studio/dock.rs src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "混在"
+
+#: src/studio/dock.rs
+msgid "Row Shape"
+msgstr "列の形"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "線なしで、フィル角度のまっすぐな列"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "シェイプの中央に線を引きます。列はシェイプの向きに、曲がりにも沿って進みます"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side"
+msgstr "弧の列：線を端から端までの円弧にします"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point"
+msgstr "山形の列：線を一点で合わさる二本の直線にします"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side"
+msgstr "S字の列：線を端から端までの波にします"
+
+#: src/studio/dock.rs
+msgid "A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"
+msgstr "フィル角度ツール (G) またはパスツールで手で引いた、または曲げた線"
+
+#: src/studio/dock.rs
+msgid "Turn an arc, a peak or a wave over"
+msgstr "円弧、山形、波を反転します"
+
+#: src/studio/dock.rs
 msgid "Fill Style"
 msgstr "塗りの種類"
 
@@ -6736,10 +6870,6 @@ msgstr "ずらし"
 #: src/studio/dock.rs
 msgid "Rows before the needle positions repeat"
 msgstr "針落ち位置が繰り返すまでの列数"
-
-#: src/studio/dock.rs
-msgid "Randomness"
-msgstr "ランダム"
 
 #: src/studio/dock.rs
 msgid "Vary stitch lengths within each row"
@@ -6784,6 +6914,14 @@ msgstr "モチーフの大きさ（長い辺）"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Layout"
 msgstr "レイアウト"
+
+#: src/studio/dock.rs
+msgid "Pattern only"
+msgstr "パターンのみ"
+
+#: src/studio/dock.rs
+msgid "Needle points only on the pattern, and where a stitch would be longer than Length"
+msgstr "針落ち点はパターン上と、針目が「長さ」を超える箇所だけになります"
 
 #: src/studio/dock.rs
 msgid "Repeat spacing"
@@ -7222,9 +7360,9 @@ msgid "Couldn't follow the shape: {error}"
 msgstr "シェイプに沿えませんでした：{error}"
 
 #: src/studio/layout.rs
-msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
-msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
-msgstr[0] "{n}個のフィルの列が新しい線に沿うようになりました。同じボタンをもう一度押すと反転します。フィル角度ツール (G) で曲げられます。"
+msgid "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them."
+msgstr[0] "{n}個のフィルの列が新しい線に沿うようになりました。同じメニューの「反転」で反転します。フィル角度ツール (G) で曲げられます。"
 
 #: src/studio/layout.rs
 msgid "Couldn't lay the line: {error}"
@@ -7353,6 +7491,14 @@ msgstr "回転角度"
 #: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "適用"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Left 90°"
+msgstr "左に90°回転"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Right 90°"
+msgstr "右に90°回転"
 
 #: src/studio/layout.rs
 msgid "Shape Modes"
@@ -7936,22 +8082,6 @@ msgid "Other"
 msgstr "その他"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length}"
-msgstr "{length} 未満の針目なし"
-
-#: src/studio/machines.rs
-msgid "no locks"
-msgstr "止め縫いなし"
-
-#: src/studio/machines.rs
-msgid "{count} × {length} locks"
-msgstr "止め縫い {count} × {length}"
-
-#: src/studio/machines.rs
-msgid "triangle locks"
-msgstr "三角止め縫い"
-
-#: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
 msgstr "{source} ZigZag から縫製済み。"
 
@@ -7982,10 +8112,6 @@ msgstr "ミシンの設定…"
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
 msgstr "あなたのミシン：追加、変更、削除"
-
-#: src/studio/machines.rs
-msgid "From the machine. To change it, change the machine in Settings."
-msgstr "ミシンの設定です。変更するには、設定でミシンを変更してください。"
 
 #: src/studio/machines.rs
 msgid "My Machines"
@@ -8369,40 +8495,12 @@ msgid "Choose a simpler SVG with visible lines or shapes."
 msgstr "線や図形が見えるシンプルな SVG を選んでください。"
 
 #: src/studio/patterns.rs
-msgid "Click to add points. Drag to move them."
-msgstr "クリックして点を追加し、ドラッグして移動します。"
+msgid "Changes every use of this pattern in the design."
+msgstr "デザイン内の同じパターンがすべて変わります。"
 
 #: src/studio/patterns.rs
-msgid "Drag points to adjust the imported outlines."
-msgstr "点をドラッグして読み込んだ輪郭を調整します。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit every use of this pattern in the design."
-msgstr "点をドラッグすると、デザイン内の同じパターンがすべて変わります。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit a copy. The original stays in the gallery."
-msgstr "点をドラッグしてコピーを編集します。元のパターンはギャラリーに残ります。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit. The drawing on the canvas stays as it is."
-msgstr "点をドラッグして編集します。キャンバスの図はそのまま残ります。"
-
-#: src/studio/patterns.rs src/studio/personalise.rs
-msgid "Folder"
-msgstr "フォルダ"
-
-#: src/studio/patterns.rs
-msgid "Import SVG…"
-msgstr "SVG を読み込む…"
-
-#: src/studio/patterns.rs
-msgid "Edit on Canvas"
-msgstr "キャンバスで編集"
-
-#: src/studio/patterns.rs
-msgid "Opens a new tab. Save there to update the pattern in this design."
-msgstr "新しいタブが開きます。そこで保存すると、このデザインのパターンが更新されます。"
+msgid "Edits a copy. The original stays in the gallery."
+msgstr "コピーを編集します。元のパターンはギャラリーに残ります。"
 
 #: src/studio/patterns.rs
 msgid "Remove from gallery"
@@ -8413,12 +8511,52 @@ msgid "Keep the stitches on each shape."
 msgstr "各図形の縫い目は残します。"
 
 #: src/studio/patterns.rs
+msgid "Create on Canvas"
+msgstr "キャンバスで作成"
+
+#: src/studio/patterns.rs
+msgid "Opens this pattern in a tab of its own, with all the drawing tools"
+msgstr "このパターンを専用のタブで開き、すべての描画ツールを使えます"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG を読み込む…"
+
+#: src/studio/patterns.rs
 msgid "Save and Apply"
 msgstr "保存して適用"
 
 #: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "キャンバスで編集"
+
+#: src/studio/patterns.rs
 msgid "Pattern saved. Select a shape and choose Pattern Fill."
 msgstr "パターンを保存しました。図形を選び、パターン縫いを選んでください。"
+
+#: src/studio/patterns.rs
+msgid "Draw one repeat of the pattern, then save it to your design."
+msgstr "パターンの 1 回分を描いて、デザインに保存します。"
+
+#: src/studio/patterns.rs
+msgid "Edit one repeat of the pattern, then save it to your design."
+msgstr "パターンの 1 回分を編集して、デザインに保存します。"
+
+#: src/studio/patterns.rs
+msgid "Save Pattern"
+msgstr "パターンを保存"
+
+#: src/studio/patterns.rs
+msgid "Save the pattern and go back to the design"
+msgstr "パターンを保存してデザインに戻ります"
+
+#: src/studio/patterns.rs
+msgid "Go back to the design without saving the pattern"
+msgstr "パターンを保存せずにデザインに戻ります"
+
+#: src/studio/patterns.rs
+msgid "Draw the pattern first, then save it."
+msgstr "先にパターンを描いてから保存してください。"
 
 #: src/studio/patterns.rs
 msgid "The original pattern changed. Use Save As to keep this drawing."
@@ -8427,6 +8565,22 @@ msgstr "元のパターンが変更されました。この図を残すには「
 #: src/studio/patterns.rs
 msgid "Pattern updated in {design}."
 msgstr "{design} のパターンを更新しました。"
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "フォルダ"
+
+#: src/studio/patterns.rs
+msgid "Folder name"
+msgstr "フォルダ名"
+
+#: src/studio/patterns.rs
+msgid "Choose a folder"
+msgstr "フォルダを選択"
+
+#: src/studio/patterns.rs
+msgid "New Folder…"
+msgstr "新規フォルダ…"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -8815,10 +8969,6 @@ msgstr "再開"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "もう一度縫う"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "スタート"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
@@ -10271,6 +10421,10 @@ msgid "Link copied."
 msgstr "リンクをコピーしました。"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "スナップを無視（ドラッグ中に押し続ける）"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "すべてのコマンド"
 
@@ -10281,6 +10435,10 @@ msgstr "ショートカットあり"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "変更済み"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "{key} はスナップの無視には使えません。"
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10862,10 +11020,6 @@ msgstr "保存しないと、変更内容は失われます。"
 #: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "ステッチの種類"
-
-#: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "混在"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -11793,6 +11947,38 @@ msgstr "トレースした{what}を配置しました。"
 msgid "Couldn't place the trace: {error}"
 msgstr "トレースを配置できませんでした：{error}"
 
+#: src/studio/update/windows.rs
+msgid "Windows couldn't finish the update. Close other copies of ZigZag and try again."
+msgstr "Windows で更新を完了できませんでした。他の ZigZag を閉じてからもう一度お試しください。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
+msgstr "アップデートが ZigZag の開発者によって署名されていないため、インストールしませんでした。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "This release doesn't have a download ZigZag can install by itself."
+msgstr "このリリースには、ZigZag が自動でインストールできるダウンロードがありません。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "Couldn't copy the update into place ({error})."
+msgstr "アップデートを所定の場所にコピーできませんでした（{error}）。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't keep your unsaved changes. Save your documents and try again."
+msgstr "未保存の変更を ZigZag で保持できませんでした。ドキュメントを保存してからもう一度お試しください。"
+
+#: src/studio/update/windows.rs
+msgid "Close the ZigZag command line and MCP bridge before updating."
+msgstr "更新前に ZigZag のコマンドラインと MCP ブリッジを終了してください。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't verify the update and the recovery installer."
+msgstr "ZigZag は更新と復旧用インストーラーを検証できませんでした。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't reopen after the update. Run the previous installer at {path}"
+msgstr "更新後に ZigZag を再起動できませんでした。以前のインストーラーを実行してください（{path}）。"
+
 #: src/studio/update.rs
 msgid "{why} Download it from GitHub instead."
 msgstr "{why} 代わりに GitHub からダウンロードしてください。"
@@ -11830,10 +12016,6 @@ msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "アップデートの署名が無効なため、インストールしませんでした（{error}）。"
 
 #: src/studio/update.rs
-msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
-msgstr "アップデートが ZigZag の開発者によって署名されていないため、インストールしませんでした。"
-
-#: src/studio/update.rs
 msgid "ZigZag couldn't tell where it's installed."
 msgstr "ZigZag のインストール場所を特定できませんでした。"
 
@@ -11858,8 +12040,20 @@ msgid "Couldn't put the earlier version in place ({error}), and this ZigZag is n
 msgstr "以前のバージョンを配置できませんでした（{error}）。この ZigZag は現在 {old} にあります。{app} に戻してください。"
 
 #: src/studio/update.rs
-msgid "This release doesn't have a download ZigZag can install by itself."
-msgstr "このリリースには、ZigZag が自動でインストールできるダウンロードがありません。"
+msgid "Couldn't start the download ({error})."
+msgstr "ダウンロードを開始できませんでした（{error}）。"
+
+#: src/studio/update.rs
+msgid "The download stopped ({error})."
+msgstr "ダウンロードが停止しました（{error}）。"
+
+#: src/studio/update.rs
+msgid "The download didn't finish ({error})."
+msgstr "ダウンロードが完了しませんでした（{error}）。"
+
+#: src/studio/update.rs
+msgid "The release's checksums couldn't be read, so the download can't be checked."
+msgstr "リリースのチェックサムを読み取れなかったため、ダウンロードを確認できません。"
 
 #: src/studio/update.rs
 msgid "ZigZag is running from where it was downloaded, not from Applications, so it can't replace itself. Move it to Applications first, or download it from GitHub instead."
@@ -11878,22 +12072,6 @@ msgid "ZigZag can't write to {folder} ({error}), so it can't replace itself."
 msgstr "ZigZag は {folder} に書き込めないため（{error}）、自身を置き換えられません。"
 
 #: src/studio/update.rs
-msgid "Couldn't start the download ({error})."
-msgstr "ダウンロードを開始できませんでした（{error}）。"
-
-#: src/studio/update.rs
-msgid "The download stopped ({error})."
-msgstr "ダウンロードが停止しました（{error}）。"
-
-#: src/studio/update.rs
-msgid "The download didn't finish ({error})."
-msgstr "ダウンロードが完了しませんでした（{error}）。"
-
-#: src/studio/update.rs
-msgid "The release's checksums couldn't be read, so the download can't be checked."
-msgstr "リリースのチェックサムを読み取れなかったため、ダウンロードを確認できません。"
-
-#: src/studio/update.rs
 msgid "The download couldn't be checked."
 msgstr "ダウンロードを確認できませんでした。"
 
@@ -11908,10 +12086,6 @@ msgstr "ダウンロードを開けませんでした（{error}）。"
 #: src/studio/update.rs
 msgid "The download isn't ZigZag {version}, so it wasn't installed."
 msgstr "ダウンロードが ZigZag {version} ではないため、インストールしませんでした。"
-
-#: src/studio/update.rs
-msgid "Couldn't copy the update into place ({error})."
-msgstr "アップデートを所定の場所にコピーできませんでした（{error}）。"
 
 #: src/studio/update.rs
 msgid "The update that was ready isn't there any more."
@@ -11964,6 +12138,10 @@ msgstr "アップデートをダウンロード中です。再起動するまで
 #: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "確認中…"
+
+#: src/studio/update.rs
+msgid "Checking the update…"
+msgstr "更新を検証中…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -12092,6 +12270,10 @@ msgstr "ZigZag {version} が利用できます"
 #: src/studio/update.rs
 msgid "You have {version}."
 msgstr "現在のバージョンは {version} です。"
+
+#: src/studio/update.rs
+msgid "The Windows download isn't ready yet. Try again in a few minutes."
+msgstr "Windows 版はまだダウンロードできません。数分後にもう一度お試しください。"
 
 #: src/studio/update.rs
 msgid "Install and Relaunch"

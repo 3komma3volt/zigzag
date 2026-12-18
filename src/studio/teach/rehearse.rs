@@ -1661,7 +1661,7 @@ mod tests {
         let cut = |acts: Value| rehearsable(Lesson::parse(&json!({ "steps": [{ "say": "x", "do": acts }] })).unwrap());
         assert_eq!(cut(json!([{ "panel": "Agent" }])).1, Some("the Agent panel"));
         assert_eq!(cut(json!([{ "click": { "label": "Send", "panel": "Agent" } }])).1, Some("the Agent panel"));
-        assert_eq!(cut(json!([{ "menu": "File › Place…" }])).1, Some("the system's file dialog"));
+        assert_eq!(cut(json!([{ "menu": "File › Import…" }])).1, Some("the system's file dialog"));
         let (l, what) = cut(json!([{ "tool": "Select" }, { "menu": "File › Save As…" }]));
         assert_eq!((l.steps.len(), l.steps[0].acts.len(), what.is_some()), (1, 1, true));
         assert!(cut(json!([{ "menu": "File › Save As…" }])).0.steps.is_empty());

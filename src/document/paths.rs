@@ -806,7 +806,7 @@ pub(super) const RESULT_TOL: f64 = 0.6;
 const NARROWED: f64 = crate::stitch::satin::AUTO_MAX_WIDTH - 2.0;
 
 /// A shape a fill's direction line can be laid in from the Stitch panel's
-/// row icons, so that its rows run that way (see [`Document::lay_rows`]).
+/// Row Shape menu, so that its rows run that way (see [`Document::lay_rows`]).
 /// Each is laid across the fill the way its rows run, from one side to
 /// the other through its middle, bulging up the canvas; laid again on a
 /// fill that has it, the other way.
@@ -998,6 +998,25 @@ fn arc_line(rings: &[Polyline], a: &Across) -> Option<SubPath> {
         }
     }
     (sweep >= 1.0).then(|| arc(sweep))
+}
+
+/// The line down the middle of an outline's biggest part, end to end (see
+/// [`Document::follow_shape`]).
+fn middle_line(rings: &[Polyline], rule: FillRule) -> Option<SubPath> {
+    /// The line keeps this close to the middle found, units: within
+    /// what its fill takes for a side its rows run along (see
+    /// `fill::Level`).
+    const KEEPS: f64 = 1.0;
+    let area = |part: &Vec<Polyline>| -> f64 {
+        part.first().map_or(0.0, |r| {
+            let n = r.len();
+            (0..n).map(|k| crate::geom::cross(r[k], r[(k + 1) % n])).sum::<f64>().abs()
+        })
+    };
+    let part = boolean::parts(rings, rule)
+        .into_iter()
+        .max_by(|a, b| area(a).total_cmp(&area(b)))?;
+    bezier::fit_stroke(&crate::stitch::turning::way_through(&part)?, KEEPS, 0, false)
 }
 
 /// Whether two lines are the same, point for point and handle for handle,
@@ -1334,34 +1353,9 @@ impl Document {
     /// with no ends for a line to run between: a ring.)
     pub fn follow_shape(&mut self, indices: &[usize]) -> Result<usize> {
         self.require_editable_paths(indices.iter().copied())?;
-        /// The line keeps this close to the middle found, units: within
-        /// what its fill takes for a side its rows run along (see
-        /// `fill::Level`).
-        const KEEPS: f64 = 1.0;
-        let area = |part: &Vec<Polyline>| -> f64 {
-            part.first().map_or(0.0, |r| {
-                let n = r.len();
-                (0..n).map(|k| crate::geom::cross(r[k], r[(k + 1) % n])).sum::<f64>().abs()
-            })
-        };
         let mut n = 0;
         for &i in indices {
-            let Some(s) = self.shapes.get(i) else { continue };
-            let Geometry::Fill { rings, rule } = &s.geometry else {
-                continue;
-            };
-            if self.lettering(i).is_some() {
-                continue;
-            }
-            let part = boolean::parts(rings, *rule)
-                .into_iter()
-                .max_by(|a, b| area(a).total_cmp(&area(b)));
-            let Some(line) = part.and_then(|p| crate::stitch::turning::way_through(&p)) else {
-                continue;
-            };
-            let Some(path) = bezier::fit_stroke(&line, KEEPS, 0, false) else {
-                continue;
-            };
+            let Some(path) = self.follow_line(i) else { continue };
             // (A straight middle is an angle: it follows its shape too.)
             crate::design::set_fill_line(&mut self.shapes[i], Some(&path));
             n += 1;
@@ -1370,6 +1364,32 @@ impl Document {
             bail!("nothing selected has a way through it for its rows to follow");
         }
         Ok(n)
+    }
+
+    /// The line down the middle of fill `i`, for [`Document::follow_shape`].
+    fn follow_line(&self, i: usize) -> Option<SubPath> {
+        let Geometry::Fill { rings, rule } = &self.shapes.get(i)?.geometry else {
+            return None;
+        };
+        if self.lettering(i).is_some() {
+            return None;
+        }
+        middle_line(rings, *rule)
+    }
+
+    /// Whether fill `i`'s direction line is the one
+    /// [`Document::follow_shape`] lays: to be worked out, anywhere (the
+    /// middle of a big outline takes a while to find).
+    pub fn follows_shape(&self, i: usize) -> impl FnOnce() -> bool + Send + 'static {
+        let of = match self.shapes.get(i).map(|s| (&s.geometry, crate::design::fill_line_path(s))) {
+            Some((Geometry::Fill { rings, rule }, Some(has))) if self.lettering(i).is_none() => {
+                Some((rings.clone(), *rule, has))
+            }
+            _ => None,
+        };
+        move || {
+            of.is_some_and(|(rings, rule, has)| middle_line(&rings, rule).is_some_and(|l| same_line(&has, &l)))
+        }
     }
 
     /// The Stitch panel's Arc, Peak and Wave: each fill among `indices` is

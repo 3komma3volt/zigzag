@@ -455,6 +455,7 @@ pub enum RowIcon {
     Brush(zigzag::stitch::satin::SatinBrush),
     /// What the thread does after an object, as the layers' rows show it.
     Mark(crate::dock::Mark),
+    FillStyle(zigzag::stitch::fill::Texture),
 }
 
 pub fn menu_icon(icon: crate::tool_options::MenuIcon) -> RowIcon {
@@ -473,6 +474,7 @@ impl RowIcon {
             Self::Icon(i) => icons::paint(painter, r, i, ink),
             Self::Kind(k) => crate::widgets::draw_kind_icon(painter, r, k, ink),
             Self::Mark(m) => crate::dock::paint_mark(painter, r, m, ink),
+            Self::FillStyle(t) => crate::dock::paint_fill_style(painter, r, t, ink),
             Self::Brush(b) => {
                 let at = r.center();
                 let size = r.width() * 0.41;
@@ -512,6 +514,21 @@ pub fn menu_row(
     key: &str,
     current: bool,
     enabled: bool,
+) -> egui::Response {
+    menu_row_told(ui, icon, label, key, current, enabled, "")
+}
+
+/// A [`menu_row`] that says `tip` when it's pointed at. (Given here, not
+/// added to the row after: a row whose name is cut short says its name
+/// too, and a control never shows two tips at once.)
+pub fn menu_row_told(
+    ui: &mut egui::Ui,
+    icon: RowIcon,
+    label: &str,
+    key: &str,
+    current: bool,
+    enabled: bool,
+    tip: &str,
 ) -> egui::Response {
     let p = pal_ui(ui);
     // A menu as wide as its rows: they set it (a popup would let a row
@@ -579,7 +596,12 @@ pub fn menu_row(
         name_end,
         ink,
     );
-    if cut { resp.on_hover_text(label) } else { resp }
+    match (cut, tip.is_empty()) {
+        (true, true) => resp.on_hover_text(label),
+        (true, false) => resp.on_hover_text([label, tip].join("\n")),
+        (false, false) => resp.on_hover_text(tip),
+        (false, true) => resp,
+    }
 }
 
 /// A menu row's name from `at` (its left, at the row's middle), shortened

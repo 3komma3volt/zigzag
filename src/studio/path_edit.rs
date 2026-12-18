@@ -530,6 +530,90 @@ mod tests {
         assert_eq!(h.state().ed.undo.len(), 1, "one undo step");
     }
 
+    /// Two short runs apart: the first's right end, dragged to just beside
+    /// the second's left end, with `mods` held through the drag: where it
+    /// lands, the anchor it was dragged beside, the pointer, and where it was.
+    fn drag_beside_neighbour(
+        free_key: Option<&str>, mods: egui::Modifiers, key: Option<Key>, off: Vec2,
+    ) -> (P, P, P, P) {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100">
+          <path id="a" fill="none" stroke="#000" d="M20 50 L40 50"/>
+          <path id="b" fill="none" stroke="#000" d="M60 30 L80 30"/>
+        </svg>"##;
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 1000.0))
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().set_document(Document::from_svg(svg, "t", None).unwrap());
+        h.state_mut().prefs.smart_guides = true;
+        if let Some(k) = free_key {
+            h.state_mut().prefs.shortcuts.insert(crate::shortcuts::FreeKey::ID.into(), k.into());
+        }
+        h.run_steps(3);
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(2);
+        let end = h.state_mut().editable_path().unwrap()[0].anchors[1].p;
+        let other = h.state().ed.doc.edit_path(1).unwrap()[0].anchors[0].p;
+        let from = screen(&h, end);
+        let to = screen(&h, other) + off;
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        h.event(egui::Event::ModifiersChanged(mods));
+        if let Some(key) = key {
+            h.key_down(key);
+        }
+        for k in 1..=4 {
+            h.hover_at(from + (to - from) * (k as f32 / 4.0));
+            h.run_steps(1);
+        }
+        h.drop_at(to);
+        h.run_steps(3);
+        h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+        if let Some(key) = key {
+            h.key_up(key);
+        }
+        h.run_steps(1);
+        let landed = h.state().ed.doc.edit_path(0).unwrap()[0].anchors[1].p;
+        let pointer = h.state().ws.view.to_design(h.state().ws.canvas_rect, to);
+        (landed, other, pointer, end)
+    }
+
+    #[test]
+    fn a_dragged_point_snaps_onto_a_neighbour_unless_alt_frees_it() {
+        let off = Vec2::new(3.0, -2.0);
+        let (landed, other, ..) = drag_beside_neighbour(None, egui::Modifiers::NONE, None, off);
+        assert!(landed.dist(other) < 1e-6, "snapped: {landed:?} vs {other:?}");
+        let (landed, other, pointer, _) = drag_beside_neighbour(None, egui::Modifiers::ALT, None, off);
+        // (As written to the SVG: a hundredth of a unit, a thousandth of a mm.)
+        assert!(landed.dist(pointer) < 0.05, "under the pointer: {landed:?} vs {pointer:?}");
+        assert!(landed.dist(other) > 1.0, "not on the neighbour");
+        // With no key chosen, Alt frees nothing.
+        let (landed, other, ..) = drag_beside_neighbour(Some(""), egui::Modifiers::ALT, None, off);
+        assert!(landed.dist(other) < 1e-6, "snapped: {landed:?} vs {other:?}");
+        // Another key chosen: it frees the point, and Alt doesn't.
+        let (landed, other, pointer, _) = drag_beside_neighbour(Some("F5"), egui::Modifiers::NONE, Some(Key::F5), off);
+        assert!(landed.dist(pointer) < 0.05 && landed.dist(other) > 1.0, "freed by F5: {landed:?}");
+        let (landed, other, ..) = drag_beside_neighbour(Some("F5"), egui::Modifiers::ALT, None, off);
+        assert!(landed.dist(other) < 1e-6, "Alt isn't the key now: {landed:?}");
+    }
+
+    #[test]
+    fn alt_and_shift_keep_a_freed_point_at_45_degrees() {
+        // (Well off the 45° line through the neighbour, where the pointer is.)
+        let (landed, other, pointer, from) =
+            drag_beside_neighbour(None, egui::Modifiers::ALT | egui::Modifiers::SHIFT, None, Vec2::new(6.0, 14.0));
+        assert!(landed.dist(other) > 1.0, "not on the neighbour");
+        let d = landed - from;
+        let steps = (d.y.atan2(d.x).to_degrees() / 45.0).round() * 45.0;
+        assert!((d.y.atan2(d.x).to_degrees() - steps).abs() < 0.01, "{d:?}");
+        assert!(landed.dist(pointer) > 0.5, "kept to the angle, not the pointer");
+    }
+
     fn square() -> Harness<'static, Studio> {
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100"><rect id="sq" x="20" y="20" width="60" height="60" fill="#c00"/></svg>"##;
         let doc = Document::from_svg(svg, "sq", None).unwrap();
@@ -784,6 +868,133 @@ mod tests {
         assert_eq!(radii(&h, 0), vec![0.0; 8]);
         let svg = h.state().ed.doc.to_svg().unwrap();
         assert_eq!(svg.matches("data-tl-corners").count(), 1, "the copy's");
+    }
+
+    /// The square with every corner rounded by `r`, under Direct Selection.
+    fn rounded(r: f64) -> Harness<'static, Studio> {
+        let mut h = square();
+        h.state_mut()
+            .structural(|d| {
+                let mut live = d.live_corners(0)?;
+                live.radii[0] = vec![r; 4];
+                d.set_live_corners(0, &live)
+            })
+            .unwrap();
+        h.state_mut().set_tool(Tool::Direct);
+        h.state_mut().set_selection(&[0]);
+        h.run_steps(3);
+        h
+    }
+
+    #[test]
+    fn a_moved_point_keeps_the_corners_live() {
+        let mut h = rounded(40.0);
+        let undo = h.state().ed.undo.len();
+        let was = h.state().ed.doc.live_corners(0).unwrap();
+        let path = h.state().ed.doc.edit_path(0).unwrap();
+        assert_eq!(path[0].anchors.len(), 8);
+        // One of the first corner's two points, dragged out: the corner
+        // goes along, round as ever, shown so as it goes.
+        let k = (0..8).find(|&k| path[0].anchors[k].p.dist(was.base[0].anchors[0].p) < 41.0).unwrap();
+        let by = P::new(-60.0, -35.0);
+        let (from, to) = (screen(&h, path[0].anchors[k].p), screen(&h, path[0].anchors[k].p + by));
+        h.hover_at(from);
+        h.run_steps(1);
+        h.drag_at(from);
+        h.run_steps(1);
+        for n in 1..=4 {
+            h.hover_at(from + (to - from) * (n as f32 / 4.0));
+            h.run_steps(1);
+        }
+        let shown = h.state().ws.path_edit.drag.as_ref().unwrap().path.clone();
+        h.drop_at(to);
+        h.run_steps(3);
+        let s = h.state();
+        assert_eq!(s.ed.undo.len(), undo + 1);
+        let live = s.ed.doc.live_corners(0).unwrap();
+        for (r, w) in live.radii[0].iter().zip(&was.radii[0]) {
+            assert!((r - w).abs() < 0.05, "{live:?}");
+        }
+        let d = live.base[0].anchors[0].p - was.base[0].anchors[0].p;
+        assert!(d.dist(by) < 6.0, "the corner moved by {d:?}");
+        for n in 1..4 {
+            assert!(live.base[0].anchors[n].p.dist(was.base[0].anchors[n].p) < 0.05, "{n} stayed");
+        }
+        let drawn = s.ed.doc.edit_path(0).unwrap();
+        assert_eq!(drawn[0].anchors.len(), 8);
+        for (a, b) in shown[0].anchors.iter().zip(&drawn[0].anchors) {
+            assert!(a.p.dist(b.p) < 0.05, "what it showed is what it left");
+        }
+        assert_eq!(h.state().ws.path_edit.selected.len(), 2, "both the corner's points are picked");
+        h.state_mut().ws.path_edit.selected.clear();
+        assert_eq!(widgets(&mut h).len(), 4);
+        // The arrow keys move it too, and a saved file has them all.
+        h.state_mut().ws.path_edit.selected = vec![(0, k)];
+        let base = h.state().ed.doc.live_corners(0).unwrap().base[0].anchors[0].p;
+        h.key_press(Key::ArrowRight);
+        h.run_steps(3);
+        let d = h.state().ed.doc.live_corners(0).unwrap().base[0].anchors[0].p - base;
+        assert!((d.x - 5.0).abs() < 0.05 && d.y.abs() < 0.05, "{d:?}");
+        let svg = h.state().ed.doc.to_svg().unwrap();
+        let live = Document::from_svg(&svg, "sq", None).unwrap().live_corners(0).unwrap();
+        assert!(live.radii[0].iter().all(|r| (r - 40.0).abs() < 0.05), "{live:?}");
+        // Undone, it's the square it was.
+        h.state_mut().apply_history(crate::app::History::Undo);
+        h.state_mut().apply_history(crate::app::History::Undo);
+        h.run_steps(2);
+        assert_eq!(h.state().ed.doc.edit_path(0).unwrap(), path);
+    }
+
+    #[test]
+    fn points_added_and_deleted_keep_the_other_corners_live() {
+        let mut h = rounded(40.0);
+        let was = h.state().ed.doc.live_corners(0).unwrap();
+        let (a, b) = (was.base[0].anchors[0].p, was.base[0].anchors[1].p);
+        // The Add Anchor tool in the middle of a side.
+        h.state_mut().set_tool(Tool::AddAnchor);
+        h.run_steps(2);
+        let at = screen(&h, a.lerp(b, 0.4));
+        click(&mut h, at);
+        let live = h.state().ed.doc.live_corners(0).unwrap();
+        assert_eq!(live.base[0].anchors.len(), 5, "{}", h.state().ws.status);
+        assert_eq!(live.radii[0].iter().filter(|r| (**r - 40.0).abs() < 0.05).count(), 4);
+        assert_eq!(h.state().ws.path_edit.selected.len(), 1, "the new point is picked");
+        assert_eq!(h.state().ed.doc.edit_path(0).unwrap()[0].anchors.len(), 9);
+        // Delete takes it away again.
+        let new = h.state().ws.path_edit.selected.clone();
+        h.state_mut().set_tool(Tool::Direct);
+        h.run_steps(1);
+        h.state_mut().ws.path_edit.selected = new;
+        assert!(h.state_mut().delete_selected_points());
+        h.run_steps(2);
+        let live = h.state().ed.doc.live_corners(0).unwrap();
+        assert_eq!((live.base[0].anchors.len(), live.is_plain()), (4, false));
+        // One point of a round: the corner goes, the other three stay.
+        h.state_mut().editable_path();
+        h.state_mut().ws.path_edit.selected = vec![(0, 0)];
+        assert!(h.state_mut().delete_selected_points());
+        h.run_steps(2);
+        let live = h.state().ed.doc.live_corners(0).unwrap();
+        assert_eq!(live.base[0].anchors.len(), 3);
+        assert!(live.radii[0].iter().all(|r| (r - 40.0).abs() < 0.05), "{live:?}");
+    }
+
+    #[test]
+    fn bending_a_round_makes_its_corners_ordinary_points() {
+        let mut h = rounded(40.0);
+        let mut path = (*h.state_mut().editable_path().unwrap()).clone();
+        let a = &mut path[0].anchors[0];
+        let h_in = a.h_in;
+        a.h_out = a.h_out + P::new(3.0, 9.0);
+        a.h_in = h_in + P::new(2.0, -5.0);
+        let want = path.clone();
+        h.state_mut().commit_path(path, "Reshaped the curve.");
+        h.run_steps(2);
+        assert!(h.state().ed.doc.live_corners(0).unwrap().is_plain());
+        let now = h.state().ed.doc.edit_path(0).unwrap();
+        for (a, b) in now[0].anchors.iter().zip(&want[0].anchors) {
+            assert!(a.p.dist(b.p) < 0.05 && a.h_out.dist(b.h_out) < 0.05);
+        }
     }
 
     #[test]
@@ -1653,6 +1864,60 @@ mod tests {
         assert_eq!(h.state_mut().editable_path().unwrap().len(), 2);
     }
 
+    /// Switching between Fill and Couching doesn't carry the spacing
+    /// over: each has the one it last had, or its own default.
+    #[test]
+    fn couching_and_fill_keep_their_own_spacing() {
+        let mut h = square();
+        let spacing = |h: &Harness<Studio>| h.state().ed.doc.shapes[0].params.spacing;
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(0.6);
+        h.state_mut().set_kind_selected(Kind::Couching);
+        assert_eq!(spacing(&h), None, "couching's own default");
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(4.0);
+        h.state_mut().set_kind_selected(Kind::Fill);
+        assert_eq!(spacing(&h), Some(0.6), "the fill's again");
+        h.state_mut().set_kind_selected(Kind::Couching);
+        assert_eq!(spacing(&h), Some(4.0), "the couching's again");
+        h.state_mut().set_kind_selected(Kind::Satin);
+        assert_eq!(spacing(&h), Some(0.6), "not couched: the fill's");
+        h.state_mut().ed.doc.shapes[0].params.spacing = Some(0.5);
+        h.state_mut().set_kind_selected(Kind::Fill);
+        assert_eq!(spacing(&h), Some(0.5), "kept between the others");
+        // Another design's objects, whose uids start over, have none of it.
+        let other = h.state().ed.doc.clone();
+        h.state_mut().set_document(other);
+        h.state_mut().set_selection(&[0]);
+        h.state_mut().set_kind_selected(Kind::Couching);
+        assert_eq!(spacing(&h), None, "another design's");
+    }
+
+    /// A shape couched in zigzag rows has the fill's arrow, to turn its
+    /// rows with; couched round and round, or as an outline, it has none.
+    #[test]
+    fn zigzag_couching_has_the_angle_arrow() {
+        use zigzag::stitch::couching::Sequence;
+        let (mut h, _) = lined_square();
+        let rect = h.state().ws.canvas_rect;
+        let shown = |h: &Harness<Studio>| { let s = h.state(); s.ws.angle_indicator(&s.ed, rect, 0).is_some() && s.ws.selected_fill(&s.ed).is_some() };
+        {
+            let p = &mut h.state_mut().ed.doc.shapes[0].params;
+            p.kind = Some(Kind::Couching);
+            p.border = Some(false);
+            p.sequence = Some(Sequence::Zigzag);
+        }
+        h.run_steps(2);
+        assert!(shown(&h), "zigzag rows");
+        assert!(h.state().is_fill(0), "its line's ends taken hold of as a fill's are");
+        h.state_mut().ed.doc.shapes[0].params.sequence = Some(Sequence::Spiral);
+        h.run_steps(2);
+        assert!(!shown(&h), "round and round");
+        h.state_mut().ed.doc.shapes[0].params.sequence = Some(Sequence::Zigzag);
+        h.state_mut().ed.doc.shapes[0].params.border = None;
+        h.run_steps(2);
+        assert!(!shown(&h), "an outline");
+    }
+
     /// The Shapes view is the shapes alone: no direction line across a
     /// selected fill, to see or to take hold of. The Fill Angle tool is
     /// for the line, and has it there too.
@@ -2214,6 +2479,41 @@ mod tests {
             assert!(s.ws.over_point(&s.ed, Some(&path), q, 3.0));
             assert_eq!(s.ws.direct_hit(&s.ed, Some(&path), q, 3.0), hit);
         }
+    }
+
+    #[test]
+    fn a_point_over_a_handles_end_takes_the_press() {
+        let mut h = studio();
+        let i = sun(&h);
+        let s = h.state_mut();
+        s.set_selection(&[i]);
+        s.set_tool(Tool::Direct);
+        let mut path = s.ed.doc.edit_path(i).unwrap();
+        // The first point's handle ends 2 units short of the next point.
+        let (a, b) = (path[0].anchors[0].p, path[0].anchors[1].p);
+        let end = b + (a - b).norm() * 2.0;
+        path[0].anchors[0].h_in = a;
+        path[0].anchors[0].h_out = end;
+        path[0].anchors[1].h_in = b;
+        path[0].anchors[1].h_out = b;
+        s.ws.path_edit.selected = vec![(0, 0)];
+        let tol = 5.0;
+        for (q, hit) in [
+            (b, Hit::Anchor((0, 1))),
+            (b + (end - b) * 0.25, Hit::Anchor((0, 1))),
+            (b + (end - b) * 0.75, Hit::Handle((0, 0), true)),
+            (end, Hit::Handle((0, 0), true)),
+        ] {
+            assert_eq!(s.ws.direct_hit(&s.ed, Some(&path), q, tol), hit, "{q:?}");
+        }
+        // Exactly on the point, the end is under it.
+        path[0].anchors[0].h_out = b;
+        assert_eq!(s.ws.direct_hit(&s.ed, Some(&path), b, tol), Hit::Anchor((0, 1)));
+        // Two ends within reach: the nearer.
+        path[0].anchors[0].h_in = a + (b - a) * 0.5;
+        path[0].anchors[0].h_out = a + (b - a) * 0.5 + P::new(0.0, 3.0);
+        let q = path[0].anchors[0].h_out;
+        assert_eq!(s.ws.direct_hit(&s.ed, Some(&path), q, tol), Hit::Handle((0, 0), true));
     }
 
     #[test]

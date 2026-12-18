@@ -44,22 +44,20 @@ impl Studio {
     /// edited: about its needle points, not the object (whose Delete
     /// would take the whole object away).
     pub(crate) fn stitch_point_menu(&mut self, ui: &mut egui::Ui) {
-        use crate::flyout::{RowIcon, menu_row, menu_separator};
+        use crate::flyout::{RowIcon, menu_row, menu_row_told, menu_separator};
         use crate::icons::Icon;
         let Some(i) = self.stitch_edit_index() else {
             return;
         };
         let n = self.ws.path_edit.selected.len();
         let (before, after) = self.stitch_points_beside();
-        if menu_row(ui, RowIcon::Icon(Icon::Plus), tr("Add Point Before"), "", false, before)
-            .on_hover_text(tr("A needle point halfway along the stitch before the one picked"))
+        if menu_row_told(ui, RowIcon::Icon(Icon::Plus), tr("Add Point Before"), "", false, before, tr("A needle point halfway along the stitch before the one picked"))
             .clicked()
         {
             self.add_stitch_beside(false);
             ui.close();
         }
-        if menu_row(ui, RowIcon::Icon(Icon::Plus), tr("Add Point After"), "", false, after)
-            .on_hover_text(tr("A needle point halfway along the stitch after the one picked"))
+        if menu_row_told(ui, RowIcon::Icon(Icon::Plus), tr("Add Point After"), "", false, after, tr("A needle point halfway along the stitch after the one picked"))
             .clicked()
         {
             self.add_stitch_beside(true);
@@ -580,7 +578,7 @@ mod tests {
     }
 
     /// As it was reported: a rectangle made an appliqué, then a
-    /// double-click on it, or Object › Edit Stitches.
+    /// double-click on it, or Stitch › Edit Stitches.
     #[test]
     fn an_appliques_stitches_are_edited_and_its_stops_stay() {
         let (mut h, i) = studio();
@@ -591,7 +589,7 @@ mod tests {
         // tack-down, a stop, its cover.)
         assert_eq!(h.state().ed.design.blocks.len(), 3);
         assert_eq!(h.state().ed.design.shape_stitch_stops(i), [false, true, true]);
-        assert!(h.state().can_edit_stitches(), "Object › Edit Stitches is there for it");
+        assert!(h.state().can_edit_stitches(), "Stitch › Edit Stitches is there for it");
         let own = sewn(&h, i);
         let undo = h.state().ed.undo.len();
 

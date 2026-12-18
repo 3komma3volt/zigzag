@@ -11,7 +11,7 @@
 //! `set_object`'s settings is in the window) names what's on screen only
 //! inside marks, and the tests check every one of them against the window:
 //!
-//! - `**Object › Break into Columns**`: a menu command or submenu, by its
+//! - `**Stitch › Break into Columns**`: a menu command or submenu, by its
 //!   path;
 //! - `**Fill Angle**`: a tool, a panel or a stitch type, by its name;
 //! - `[[Lean]]`: a row, button or choice in a panel, by its label.
@@ -69,7 +69,7 @@ fn panel_holds(p: PanelId) -> &'static str {
 /// the same by hand, or that there's nothing for them to do.
 const BY_HAND: &[(&str, &str)] = &[
     ("get_design", "Nothing to do by hand: the canvas and the **Layers** panel show the design, and what's selected is lit in both."),
-    ("add_svg", "**File › Place…** adds an SVG file to the open design (**File › Open…** opens it in a tab of its own). Or draw: the **Pen**, **Brush** and **Shapes** tools."),
+    ("add_svg", "**File › Import…** adds an SVG file to the open design (**File › Open…** opens it in a tab of its own). Or draw: the **Pen**, **Brush** and **Shapes** tools."),
     ("set_object", "The **Stitch** panel, with the object selected. Each setting's row is in the settings topic. One object at a time: with several selected, the panel has their settings only when they share a stitch type (a value set there then sets them all); with different types it shows a Multiple tile and no settings, until one object is selected or a tile gives them all one type."),
     ("delete_object", "Select it and press Backspace (**Edit › Delete**)."),
     ("rename_object", "Double-click its name in the **Layers** panel; Enter keeps the new name."),
@@ -77,7 +77,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("ungroup_objects", "**Object › Ungroup**."),
     ("align_objects", "There's no align command by hand yet. **View › Smart Guides** snaps an object into line with the others as it's dragged, and **Object › Center in Hoop** centers the selection."),
     ("combine_shapes", "**Object › Pathfinder**, with two or more objects selected. Its buttons are in the **Transform** panel too."),
-    ("move_object", "Drag its row to another place in the **Layers** panel, or use **Object › Sewing Order**."),
+    ("move_object", "Drag its row to another place in the **Layers** panel, or use **Stitch › Sewing Order**."),
     ("transform_objects", "With **Select**: drag the object to move it, a handle of its box to resize it, just outside a corner to turn it. Or type its place and size in the **Transform** panel. **Object › Rotate…**, **Object › Flip Horizontal**, **Object › Flip Vertical** and **Object › Fit to Hoop** are in the menu."),
     ("duplicate_objects", "**Edit › Duplicate**, or {alt}-drag the object for a copy. For a copy exactly over or under its original: **Edit › Copy**, then **Edit › Paste in Front** or **Edit › Paste in Back**."),
     ("add_text", "The **Type** tool: click on the canvas and type. (**Type › Add Text…** asks for the words in a window instead.)"),
@@ -87,7 +87,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("list_documents", "The tabs over the canvas, one for each open document."),
     ("switch_document", "Click the document's tab over the canvas, or **Window › Next Document**."),
     ("new_document", "**File › New**."),
-    ("group_colors", "**Object › Sewing Order › Group Colors**."),
+    ("group_colors", "**Stitch › Sewing Order › Group Colors**."),
     ("set_document", "The **Document** panel: the machine, [[Fabric]], [[Hoop]], [[Size]] and [[Preview on]]."),
     ("list_machines", "The machine menu in the **Document** panel, by brand and model."),
     ("render_preview", "Nothing to do by hand: the canvas already shows the stitches as they'll be sewn. **View › Shapes** shows the artwork instead, **View › Jump Stitches** the jumps, **View › Needle Points** each needle point, and **View › Play Stitch-Out** sews the design on screen."),
@@ -100,7 +100,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("offer_choices", "The agent's own: a card of choices in the **Agent** panel that the person answers with a click."),
     ("ask_teach_or_do", "The agent's own: a card in the **Agent** panel asking whether to show how a thing is done or to do it, answered with a click on Teach me or Do it. The mortarboard switch at the foot of the panel has every request shown."),
     ("check_design", "**Window › Issues**, or a click on the warning sign at the right end of the status bar: the design's problems, each linked to its object."),
-    ("get_cuts", "With an object selected, the connection the thread arrives by is drawn in green on the canvas; where the thread is cut before it instead, there's a red mark and no connection to take hold of. **View › Jump Stitches** shows where the thread travels, and the **Sequence** panel the color blocks in the order they're sewn. To save a cut by hand, give the thread a way to be sewn there out of sight: draw it with the **Pen** (a line from where the thread leaves to where the next object starts, under what's sewn later or along an edge in a like color), select that line and the object together, and choose **Object › Thread Route › Route Thread Along Path**. A cut between the parts of one object has no route to give: those are saved for the whole design by Connect and Blend in **Object › Simplify Design…**, or by Sew over fill in the **Document** panel's Travel row, and each leaves thread that shows."),
+    ("get_cuts", "With an object selected, the connection the thread arrives by is drawn in green on the canvas; where the thread is cut before it instead, there's a red mark and no connection to take hold of. **View › Jump Stitches** shows where the thread travels, and the **Sequence** panel the color blocks in the order they're sewn. To save a cut by hand, give the thread a way to be sewn there out of sight: draw it with the **Pen** (a line from where the thread leaves to where the next object starts, under what's sewn later or along an edge in a like color), select that line and the object together, and choose **Stitch › Thread Route › Route Thread Along Path**. A cut between the parts of one object has no route to give: those are saved for the whole design by Connect and Blend in **Stitch › Simplify Design…**, or by Sew over fill in the **Document** panel's Travel row, and each leaves thread that shows."),
     ("get_svg", "Nothing to do by hand: **File › Save** writes the design as an SVG file."),
     ("select", "Click the object with **Select**, or its row in the **Layers** panel; {Shift}-click adds another or takes one away. **Edit › Select All**, **Edit › Deselect All** and **Edit › Select Same Stitch Type** are in the menu."),
     ("undo", "**Edit › Undo**."),
@@ -108,13 +108,13 @@ const BY_HAND: &[(&str, &str)] = &[
     ("save", "**File › Save**, or **File › Save As…** for a new file."),
     ("export", "**File › Export**, then the machine's format, or **File › Export › Export All Formats…** for every one at once in a folder or .zip. **File › Print › Worksheet…** prints the worksheet. **File › Print › Template…** saves a PDF sheet at actual size, with the design (in color or black and white), its outline and center cross, to place the hoop by."),
     ("export_names", "**File › Export Names…**: paste the names (or open a CSV), choose the text, the format and a folder, and Export."),
-    ("place_file", "**File › Place…**"),
+    ("place_file", "**File › Import…** (Illustrator's Place)"),
     ("reference_shapes", "**File › Import Reference Image…** puts a picture under the canvas, faded and locked, to draw over by hand: a part at a time, back to front, with the **Shapes** tool (its ellipse or rectangle) or point by point with **Curvature** (Alt-click for a corner), each part's thread picked as it's drawn."),
     ("make_picture", "There's no command for it: a picture to draw over comes from anywhere (a drawing, a photo, one made elsewhere), and **File › Import Reference Image…** puts it under the canvas."),
-    ("trace_image", "Open, drop or place an image (**File › Open…**, **File › Place…**): the Trace Image window traces it into shapes, with the number of colors, the detail and the thread chart to choose there."),
+    ("trace_image", "Open, drop or place an image (**File › Open…**, **File › Import…**): the Trace Image window traces it into shapes, with the number of colors, the detail and the thread chart to choose there."),
     ("add_outline", "**Object › Path › Add Outline**; **Object › Path › Remove Outline** takes it off."),
-    ("break_into_columns", "**Object › Break into Columns**, with the satin shape selected. Afterwards **Direct Selection** moves a rung's ends or a rail's points. A new column is drawn with the **Satin Column** tool, each pair of clicks a rung."),
-    ("break_apart_applique", "**Object › Break Apart Appliqué**, with the appliqué selected; with several selected, **Object › Sew Appliqué Steps Together › All Fabric at Once** sews every placement line, then every tack-down, then every cover; **Object › Sew Appliqué Steps Together › One Piece at a Time** stops after each tack-down too, for fabric laid down a piece at a time."),
+    ("break_into_columns", "**Stitch › Break into Columns**, with the satin shape selected. Afterwards **Direct Selection** moves a rung's ends or a rail's points. A new column is drawn with the **Satin Column** tool, each pair of clicks a rung."),
+    ("break_apart_applique", "**Stitch › Appliqué › Break Apart Appliqué**, with the appliqué selected; with several selected, **Stitch › Appliqué › Sew Appliqué Steps Together › All Fabric at Once** sews every placement line, then every tack-down, then every cover; **Stitch › Appliqué › Sew Appliqué Steps Together › One Piece at a Time** stops after each tack-down too, for fabric laid down a piece at a time."),
     ("measure_stitching", "The agent's own count: there's no such list by hand. Zoomed in, **View › Needle Points** and **View › Density Map** show where stitches crowd."),
     ("create_outlines", "**Type › Create Outlines**."),
     ("convert_trace", "Select the trace, then the Convert to Stitches button in the Stitch panel. Edit Trace beside it, or a double-click, opens the picture again instead."),
@@ -122,13 +122,13 @@ const BY_HAND: &[(&str, &str)] = &[
     ("edit_path", "**Direct Selection** drags points, handles and segments; **Add Anchor Point** and **Delete Anchor Point** click a point in or out. A satin column's rails and rungs are moved the same way. There's no way yet to add a rung to a column that's already drawn by hand: draw it again with the **Satin Column** tool."),
     ("narrow_to_satin", "**Object › Path › Narrow to Satin Width**."),
     ("distort", "**Object › Distort & Transform**, then the effect; **Object › Distort & Transform › Remove Effect** takes it off."),
-    ("get_stitches", "**Object › Edit Stitches**, or a double-click on the object with **Direct Selection**: its needle points are shown, the rest of the design dimmed."),
-    ("edit_stitches", "**Object › Edit Stitches**, or a double-click on the object with **Direct Selection**: drag a needle point to move it, Delete takes the picked ones out, Esc when done. **Object › Discard Stitch Edits** makes its stitches afresh."),
+    ("get_stitches", "**Stitch › Edit Stitches**, or a double-click on the object with **Direct Selection**: its needle points are shown, the rest of the design dimmed."),
+    ("edit_stitches", "**Stitch › Edit Stitches**, or a double-click on the object with **Direct Selection**: drag a needle point to move it, Delete takes the picked ones out, Esc when done. **Stitch › Discard Stitch Edits** makes its stitches afresh."),
     ("round_corners", "**Object › Path › Round Corners…**, or with **Direct Selection** drag the small circle inside a sharp corner."),
     ("simplify", "**Object › Path › Simplify…**"),
     ("clean_up", "**Object › Path › Clean Up…**"),
-    ("fix_issues", "Fix All, the button at the top of the Issues list (**Window › Issues**, or the warning sign at the right of the status bar), or **Object › Fix Issues**."),
-    ("simplify_design", "**Object › Simplify Design…**"),
+    ("fix_issues", "Fix All, the button at the top of the Issues list (**Window › Issues**, or the warning sign at the right of the status bar), or **Stitch › Fix Issues**."),
+    ("simplify_design", "**Stitch › Simplify Design…**"),
     ("batch", "The agent's own: several changes as one step, which one **Edit › Undo** takes back."),
     ("send_to_skitch", "**File › Send to Machine…**"),
     ("send_to_machine", "**File › Send to Machine…**"),
@@ -139,19 +139,21 @@ const BY_HAND: &[(&str, &str)] = &[
 
 /// Where each of `set_object`'s settings is in the window.
 const SETTINGS: &[(&str, &str)] = &[
-    ("kind", "The stitch type tiles at the top of the **Stitch** panel, or **Object › Stitch Type**, where each type's key is shown."),
+    ("kind", "The stitch type tiles at the top of the **Stitch** panel, or **Stitch › Stitch Type**, where each type's key is shown."),
     ("angle", "**Stitch** panel, [[Angle]] (a fill's rows, a tartan's). Or the **Fill Angle** tool: drag across the fill. On a selected satin fill in Column mode, **Fill Angle** edits Stitch Direction and Virtual Divisions. See workflows for guided satin. Lean tilts the stitches."),
-    ("direction_mm", "The **Fill Angle** tool: drag across the fill for a straight line, then drag the line's middle point to bend it, or click the line for another point. In the **Stitch** panel's [[Angle]] row, [[Follow Shape]] lays the line down the middle of the shape and [[Sew Straight]] takes it off."),
+    ("direction_mm", "The **Fill Angle** tool: drag across the fill for a straight line, then drag the line's middle point to bend it, or click the line for another point. In the **Stitch** panel, the [[Row Shape]] menu at the end of the [[Angle]] row lays the line for you: [[Follow Shape]] down the middle of the shape, or [[Arc]], [[Peak]] or [[Wave]] across it ([[Flip]] turns it over). [[Straight]] takes it off."),
     ("spacing_mm", "**Stitch** panel, [[Spacing]]. On a satin, and on an appliqué's cover, the row is [[Density]]: the same setting, mm from one stitch to the next, so a smaller number is denser."),
     ("length_mm", "**Stitch** panel, [[Length]] or [[Stitch length]] in Motif mode."),
     ("pull_mm", "**Stitch** panel, [[Pull comp.]]."),
     ("width_mm", "In the **Stitch** panel, use [[Width]] for a satin stroke or border (expand [[Shape]] for a border), [[Cover]] for an appliqué or [[Prong]] for a blanket stitch."),
     ("satin_position_pct", "In the **Stitch** panel, find [[Position]] under [[Width]] for a satin stroke or border (expand [[Shape]] for a border), or under [[Cover]] for an appliqué."),
     ("satin_brush", "**Stitch** panel, [[Brush]] row (a satin stroke or border): Round, Flat, Oval or Tapered. For new strokes, the **Brush** tool's bar."),
+    ("satin_brush_angle", "**Stitch** panel, the [[Angle]] row under [[Brush]], once Flat or Oval is chosen there: a calligraphy pen's angle. For new strokes, Angle in the **Brush** tool's bar."),
     ("split_mm", "For satin, expand [[Stitch]] in the **Stitch** panel to reach [[Auto split]]."),
+    ("split_randomness", "For satin, expand [[Stitch]] in the **Stitch** panel to reach [[Randomness]], under [[Auto split]]."),
     ("lean", "For satin, expand [[Stitch]] in the **Stitch** panel to reach [[Lean]]."),
     ("even", "For satin, expand [[Stitch]] in the **Stitch** panel. The [[Stitches]] row has the [[Even]] box."),
-    ("rails", "Nothing to set by hand: a column drawn with the **Satin Column** tool, or made by **Object › Break into Columns**, has its two rails marked already."),
+    ("rails", "Nothing to set by hand: a column drawn with the **Satin Column** tool, or made by **Stitch › Break into Columns**, has its two rails marked already."),
     ("border", "**Stitch** panel, [[Shape]] row: [[Column]] or [[Border]] (satin on a filled shape)."),
     ("cut", "For satin columns on a filled shape, expand [[Shape]] in the **Stitch** panel. Choose [[Cut]], [[Auto]] or [[Mitred]] under [[Corners]]."),
     ("mitred", "In the **Stitch** panel, expand [[Shape]] and choose [[Mitred]] under [[Corners]]."),
@@ -172,12 +174,13 @@ const SETTINGS: &[(&str, &str)] = &[
     ("trim", "**Stitch** panel, [[Sewing]] row, [[End]] menu: [[Trim After]]."),
     ("stop", "**Stitch** panel, [[Sewing]] row, [[End]] menu: [[Stop]]."),
     ("join", "**Stitch** panel, [[Sewing]] row, [[End]] menu: [[Jump to Next]] or [[Run to Next]]; [[Automatic]] lets the planner choose without changing the end point or stop."),
-    ("route_mm", "With **Select**, click the green connection the thread arrives by, then drag one of its points, or a stretch of it for a new point (there is one only where the thread is sewn to the object in the open; where it's cut, a route is given with a drawn line). **Object › Thread Route › Route Thread Along Path** uses a path drawn for it, and **Object › Thread Route › Clear Thread Route** takes the route off."),
+    ("route_mm", "With **Select**, click the green connection the thread arrives by, then drag one of its points, or a stretch of it for a new point (there is one only where the thread is sewn to the object in the open; where it's cut, a route is given with a drawn line). **Stitch › Thread Route › Route Thread Along Path** uses a path drawn for it, and **Stitch › Thread Route › Clear Thread Route** takes the route off."),
     ("hidden", "**Object › Hide**; **Object › Show All** brings everything back."),
     ("locked", "**Object › Lock**; **Object › Unlock All** undoes it."),
-    ("motif", "Select a shape and choose **Pattern Fill** in **Stitch**. Choose a swatch, then Texture or Motif. Click the pencil beside the pattern to edit it. Choose Edit on Canvas to use the drawing tools in a new tab. Save there to update the pattern, then save the original design to keep the change. Save As makes the pattern tab a separate file. The gallery opens with All selected. Use the folder dropdown at the top left to filter patterns. To move a swatch, drag it over the dropdown and drop it on a folder. Drag one swatch onto another to reorder them. You can also reorder folders in the dropdown. Use + to draw a pattern or import an SVG. Enter a new folder name to create a folder. For artwork on the canvas, choose **Object › Create Pattern…** to add a swatch."),
+    ("motif", "Select a shape and choose **Pattern Fill** in **Stitch**. Choose a swatch, then Texture or Motif. Click the pencil beside the pattern to rename it, put it in a folder or change its drawing. Choose Edit on Canvas to use the drawing tools in a new tab. Click Save Pattern in the bar at the top of the canvas to update the pattern and go back to the design, then save the design to keep the change. Cancel leaves the pattern as it was. Save As makes the pattern tab a separate file. The gallery opens with All selected. Use the folder dropdown at the top left to filter patterns. To move a swatch, drag it over the dropdown and drop it on a folder. Drag one swatch onto another to reorder them. You can also reorder folders in the dropdown. Use + to make a pattern: Create on Canvas to draw it, or Import SVG. Choose New Folder… in the Folder menu to create a folder. For artwork on the canvas, choose **Object › Create Pattern…** to add a swatch."),
     ("tile_mm", "**Stitch** panel, [[Repeat spacing]]. Set the horizontal and vertical distances between repeats. Click the diagonal arrows ([[Fit spacing to motif]]) to make copies touch."),
     ("layout", "**Stitch** panel, [[Layout]], once the shape has a motif."),
+    ("pattern_only", "**Stitch** panel, [[Pattern only]], once the shape has a pattern sewn as [[Texture]]. [[Length]] is then the longest stitch between its needle points."),
     ("cell_mm", "**Stitch** panel, [[Cell]] (cross-stitch)."),
     ("fade", "**Stitch** panel, [[Fade]] (fill)."),
     ("texture", "**Stitch** panel, [[Fill Style]] (fill). Choose [[Tatami]], [[Natural]], [[Fur]] or [[Thread Painting]]. For interlocking colors, overlap the base and feather the upper fill."),
@@ -339,7 +342,7 @@ fn stitch_types_json(studio: Option<&Studio>) -> Vec<Value> {
                 "stitch_type": e.name,
                 "sews": plain(e.summary),
                 "use_for": plain(e.use_for),
-                "set_with": format!("Object › Stitch Type › {}, or its tile in the Stitch panel", e.name),
+                "set_with": format!("Stitch › Stitch Type › {}, or its tile in the Stitch panel", e.name),
             });
             if let Some(s) = studio {
                 let action = Action::Kind(k);
@@ -423,14 +426,14 @@ const WINDOWS: &[(&str, &str)] = &[
     ("In any dialog", "A dialog (Settings, Simplify Design, Simplify, Rotate, Round Corners) has to be answered before anything behind it can be used: its OK or Done, or Cancel. Enter is its main button and Escape its Cancel, so a value typed into one of its fields is entered with Tab. A window that floats (Trace Image, Clean Up, Test Swatches, Add Text, Offset Path) leaves the rest usable, but covers what's under it."),
     ("Settings", "Settings… is in the ZigZag menu on a Mac and at the foot of the Edit menu elsewhere. A dialog with its parts listed at the left: Machines, General, Agent, Account. Done closes it. Machines: Your Machines, with Add Machine… (a menu of brands, then the brand's models; Custom Machine… for one of your own) and Remove Machine. The machine picked in the list shows three parts below, Machine (Name, File format, Connection), Stitches (Min stitch, Tie-ins & tie-offs) and Hoops (Sizes), each with a pencil at the right of its heading that shows while the pointer is over that part (Edit Machine, Edit Stitches, Edit Hoops): it turns the part's values into fields, and Done Editing Machine / Hoops / Stitches ends that. Min stitch: no stitch shorter than this, 0.3 mm unless the machine says otherwise (what a shop's pre-flight check passes); lower, tiny stitches one after another can break the thread, which the Tiny stitches issue says. A machine's settings apply to a document once it's the document's machine: Machine, at the top of the **Document** panel (Any machine has none of its own). General: Language, Units, Show advanced settings, Theme (Match System, Light, Dark), Interface size, Layout (Standard, Compact), Use AI features, Draw stitches on the GPU, and updates. Agent: the agent the **Agent** panel talks to (Codex, Claude Code, Antigravity), Model, Effort, chat history, and the server other agents connect to (Let agents connect, Port)."),
     ("Issues", "**Window › Issues**, or the warning sign at the right end of the status bar: a list that opens over the panels at the right, a row for each problem under its object's name; a click on a row selects that object. Its header has a Fix button when ZigZag can fix some of them by itself, with no agent: what each one's own words say to do, the same every time (a narrow fill in Satin, a speck in Run, a wide satin split, the shortest stitch back to 0.3 mm, the design centered or turned to fit the hoop), all in one undo step; the rest are left for a closer look. Ask and the agent's name, a button beside it when an agent is set up, has ZigZag fix those first and then asks the agent about what's left. It isn't a panel: it stays open, covering what's under it, until Escape or a click somewhere else. Escape also lets go of the selection, so select again after."),
-    ("Simplify Design", "**Object › Simplify Design…**: a dialog for the whole design, shown on the canvas as it's set, with the counts Now and Simplified beside each other (threads, thread changes, trims, stitches, sewing time). Threads: how many to keep. Details: the smallest detail to keep, in mm. Connect: gaps up to this long are sewn across with running stitches instead of the thread being cut (the line under it says how many cuts that leaves; these stitches show). Blend: sews across gaps up to this long where the thread is close in color to what it crosses. Order: Sew each thread together. Unite: Off, Similar Layers, All That Touch. Reset, Cancel, OK."),
+    ("Simplify Design", "**Stitch › Simplify Design…**: a dialog for the whole design, shown on the canvas as it's set, with the counts Now and Simplified beside each other (threads, thread changes, trims, stitches, sewing time). Threads: how many to keep. Details: the smallest detail to keep, in mm. Connect: gaps up to this long are sewn across with running stitches instead of the thread being cut (the line under it says how many cuts that leaves; these stitches show). Blend: sews across gaps up to this long where the thread is close in color to what it crosses. Order: Sew each thread together. Unite: Off, Similar Layers, All That Touch. Reset, Cancel, OK."),
     ("Simplify", "**Object › Path › Simplify…**, with objects selected: a slider from Fewer points to More detail, Auto-Simplify, and how many points it leaves. Cancel, OK."),
-    ("Rotate", "**Object › Rotate…**, with objects selected: a dialog with Angle (in degrees; a positive angle turns clockwise, as in the Transform panel), Copy (make a transformed copy) and Preview. Cancel, OK."),
+    ("Rotate", "**Object › Rotate…**, with objects selected: a dialog with Angle (in degrees; a positive angle turns clockwise, as in the Transform panel), a button beside it for a quarter turn more either way (Rotate Left 90°, Rotate Right 90°), Copy (make a transformed copy) and Preview. Cancel, OK."),
     ("Add Text", "**Type › Add Text…**: a window that floats, for words typed into a field instead of on the canvas. It holds the Lettering panel's rows (Text, Font, Style, Height, Tracking, Leading, Align, Stitch). Cancel; Add to Design puts the words in the hoop."),
     ("Clean Up", "**Object › Path › Clean Up…**: Stray points, Objects smaller than (mm), Extra points, each with how many it finds. Cancel, OK."),
-    ("Test Swatches", "**Object › Test Swatches…**, with an object selected: copies of it, each with one setting stepped, to stitch out and compare. Setting, From, To, Swatches, Columns, Labels. Cancel, Make."),
-    ("Trace Image", "Opens when an image is placed (**File › Place…**): the picture beside what it traces to, with Colors, Detail, Width, Remove background, Sew thin lines as lines, and a checkbox to use the machine's thread colors. Cancel; Place puts the traced shapes in the hoop."),
-    ("Edit Stitches", "**Object › Edit Stitches** (or a double-click on the object) isn't a window but a mode: the rest of the design dims, and a bar over the canvas has Done, the Underlay checkbox and Discard Edits. Escape lets go of the points that are picked, and pressed again leaves the mode, as Done does. With **View › Smart Guides** on, a point that's dragged snaps to the points and lines near it: turn it off first where the exact spot matters."),
+    ("Test Swatches", "**Stitch › Test Swatches…**, with an object selected: copies of it, each with one setting stepped, to stitch out and compare. Setting, From, To, Swatches, Columns, Labels. Cancel, Make."),
+    ("Trace Image", "Opens when an image is placed (**File › Import…**): the picture beside what it traces to, with Colors, Detail, Width, Remove background, Sew thin lines as lines, and a checkbox to use the machine's thread colors. Cancel; Place puts the traced shapes in the hoop."),
+    ("Edit Stitches", "**Stitch › Edit Stitches** (or a double-click on the object) isn't a window but a mode: the rest of the design dims, and a bar over the canvas has Done, the Underlay checkbox and Discard Edits. Escape lets go of the points that are picked, and pressed again leaves the mode, as Done does. With **View › Smart Guides** on, a point that's dragged snaps to the points and lines near it: turn it off first where the exact spot matters."),
     ("The view", "**View › Zoom In**, **View › Zoom Out** and **View › Zoom to Fit** work about the middle of the canvas. A pinch, or the mouse wheel, zooms about the pointer: that's how a spot is brought close. Two fingers on a trackpad, the Hand tool, or Space and a drag move the view."),
 ];
 
@@ -736,7 +739,7 @@ mod tests {
         assert!(setting["by_hand"].as_str().unwrap().contains("Stitch Direction and Virtual Divisions"), "{setting}");
 
         let columns = gui_guide(&json!({ "find": "Break into Columns", "topic": "menus" })).unwrap();
-        assert_eq!(columns["menus"][0]["command"], "Object › Break into Columns");
+        assert_eq!(columns["menus"][0]["command"], "Stitch › Break into Columns");
         assert!(columns.get("tools").is_none(), "only the topic asked for");
 
         let group = gui_guide(&json!({ "find": "object › group", "topic": "menus" })).unwrap();

@@ -9,7 +9,7 @@
 | **Run** | Running stitch, single, double (out and back) or triple | Strokes and outlines |
 | **Contour** | Rows that follow the outline inward, or one spiral out from the center (Ink/Stitch's circular fill). **Coverage** is Solid, or Open for light running-stitch rows spaced apart (`ripple` in ids and agent tools) | Filled shapes |
 | **Blanket** | E-stitch: a line with prongs into the shape | Edges, appliqué |
-| **Couching** | Yarn held down by small triangles, each pointing the way the line is sewn, for Brother's couching foot "Y" (Stellaire, Luminaire); the thread is cut and the machine stops before each line, so the yarn can be cut and laid at the next. A filled shape can also be filled with rows of yarn (`border=0`) | Strokes, outlines and filled shapes |
+| **Couching** | Yarn held down by small triangles, each pointing the way the line is sewn, for Brother's couching foot "Y" (Stellaire, Luminaire); the thread is cut and the machine stops before each line, so the yarn can be cut and laid at the next. A filled shape can also be filled with yarn (`border=0`): in a spiral, from the edge in or the center out, or in zigzag rows, from any corner and ending opposite it or back at the start | Strokes, outlines and filled shapes |
 | **Appliqué** | Placement line → stop → tack-down → stop → satin cover | Filled shapes |
 | **Manual** | Every path point is a needle point | Imported machine files, pen tool |
 | **Meander** | One wandering line through the shape, quilting style: light and soft | Filled shapes |
@@ -18,6 +18,13 @@
 
 Satins wider than 7 mm are **auto-split** (shorter, staggered stitches) and
 use **auto spacing** (narrow columns more open, wide ones denser).
+
+The splits are staggered from stitch to stitch. If that shows as a moiré or
+as lines down a wide satin, raise **Randomness** under **Auto split** (expand
+**Stitch** in the Stitch panel). At about 25% the splits no longer repeat;
+more varies the stitch lengths further. No stitch gets longer than the Auto
+split length, so there can be a few more of them. The splits stay the same
+when you reopen or export the design.
 
 ## Fill styles
 
@@ -70,7 +77,7 @@ Tatami and Natural across the top, Fur and Thread Painting below.
 - **Remove overlaps:** fill hidden under later objects isn't sewn (keeps 0.5 mm of overlap).
 - **Cap order:** center-out, bottom-up, grouped by color, still respecting layering.
 - **Routing:** travel stitches stay out of sight: straight across where a straight line stays inside the fill, otherwise round the inside of its outline (Ink/Stitch's underpath), otherwise any way through the fill (round its holes, through its necks), under a satin that's about to be sewn, or under whatever is sewn later on top. An object's last piece is sewn toward the end the next object can be reached from. So satin lettering sewn stroke by stroke needs cuts only between letters when each stroke is followed by one that covers the way to it (a T's stem before its bar; an E's bars before its stem). A fill in separate parts is sewn part by part, each part's underlay and top together. So a fill with cut-outs, or a dither in scattered blocks under another color, is sewn with few or no cuts. Trims only where none of that works (up to 50 mm of travel).
-- **Sewing control per object:** a start and an end point (where the thread comes in and leaves, so the next object is close), trim after, stop after (to lay foam or trim appliqué). What's left to cut is the document's Connect bar (Object › Simplify Design…): drag it to sew across gaps up to N mm (between objects, or the parts of one) with running stitches instead of cuts. Those stitches show, so the window counts the cuts saved as you drag and the canvas lights up what would be sewn.
+- **Sewing control per object:** a start and an end point (where the thread comes in and leaves, so the next object is close), trim after, stop after (to lay foam or trim appliqué). What's left to cut is the document's Connect bar (Stitch › Simplify Design…): drag it to sew across gaps up to N mm (between objects, or the parts of one) with running stitches instead of cuts. Those stitches show, so the window counts the cuts saved as you drag and the canvas lights up what would be sewn.
 - **Fabric presets:** standard, light woven, thin cotton cap, structured cap, knit, performance knit, towel and high pile, leather and vinyl.
 - **Checks:** narrow fills, wide/narrow satins, small lettering, tiny gaps, fully covered objects, hoop fit.
 - **Group colors:** reorder to cut thread changes without breaking layering.

@@ -1096,15 +1096,33 @@ impl Studio {
     }
 
     /// Write the session synchronously (shutdown & tests).
-    fn write_session_sync(&mut self) {
+    fn write_session_sync(&mut self) -> bool {
         self.session.due = None;
         self.session.since = None;
         let Some(job) = self.build_session_job(0, None) else {
-            return;
+            return false;
         };
-        if let (_, Ok(ack)) = execute_job(job) {
-            self.apply_session_ack(ack);
+        let (_, Ok(ack)) = execute_job(job) else {
+            return false;
+        };
+        self.apply_session_ack(ack);
+        true
+    }
+
+    /// A Windows update closes the editor without a Save dialog. Refuse
+    /// to do that unless the recovery writer can commit all modified tabs.
+    #[cfg(any(windows, test))]
+    pub(crate) fn save_for_update(&mut self) -> bool {
+        self.teach_end();
+        if self.previewing() {
+            self.cancel_previews();
         }
+        // As for Save, finish input that still lives outside the document
+        // before deciding which tabs need recovery files.
+        self.cancel_point_drag();
+        self.finish_document_input();
+        self.wait_session_writer();
+        self.unsaved_tabs().is_empty() || self.write_session_sync()
     }
 
     /// Offload atomic writes and `sync_all()` to the background `"zigzag-session"`
@@ -2369,6 +2387,42 @@ mod tests {
         c.write_session();
         let mut d = studio_in(&dir);
         assert!(!d.restore_session());
+    }
+
+    #[test]
+    fn an_update_keeps_a_path_still_being_drawn() {
+        use zigzag::{bezier::Anchor, geom::P};
+        let dir = temp_dir("update-pen");
+        let mut a = studio_in(&dir);
+        a.set_tool(crate::app::Tool::Pen);
+        a.ws.view_tools.pen = vec![
+            Anchor::corner(P::new(0.0, 0.0)),
+            Anchor::corner(P::new(50.0, 0.0)),
+        ];
+        assert!(a.unsaved_tabs().is_empty() && a.ws.can_finish_pen(false));
+        assert!(a.save_for_update());
+        let mut b = studio_in(&dir);
+        assert!(b.restore_session());
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.shapes.len(), 1);
+    }
+
+    #[test]
+    fn an_update_waits_for_unsaved_tabs_to_be_recoverable() {
+        let dir = temp_dir("update-recovery");
+        let mut a = studio_in(&dir);
+        a.set_document(Document::from_svg(SVG, "drawing", None).unwrap());
+        a.ed.modified = true;
+        let blocker = dir.join("recovery.svg");
+        std::fs::create_dir_all(&blocker).unwrap();
+        assert!(!a.save_for_update());
+        assert!(a.ed.modified && a.session.saved_doc.is_none());
+        std::fs::remove_dir(&blocker).unwrap();
+        assert!(a.save_for_update());
+        let mut b = studio_in(&dir);
+        assert!(b.restore_session());
+        assert!(b.ed.modified);
+        assert_eq!(b.ed.doc.name, a.ed.doc.name);
     }
 
     #[test]

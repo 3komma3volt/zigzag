@@ -22,18 +22,23 @@ pub(super) fn dimensions(f: &mut theme::Form, width_mm: &mut f64, aspect: f64) {
     });
 }
 
+/// A slider for `value` and its number, with a line at its `default`: see
+/// [`theme::slider_home`].
 pub(super) fn slider(
     f: &mut theme::Form,
     label: &str,
     value: &mut f64,
+    default: f64,
     range: std::ops::RangeInclusive<f64>,
     suffix: &str,
 ) -> egui::Response {
     f.row(label, |ui, l| {
         ui.spacing_mut().slider_width = SLIDER_WIDTH;
         ui.spacing_mut().item_spacing.x = space::XS;
-        ui.add(egui::Slider::new(value, range).step_by(1.).fixed_decimals(0).suffix(suffix))
-            .labelled_by(l)
+        let (r, _) = theme::slider_home(ui, value, false, range.clone(), 1., default);
+        let r = r.labelled_by(l);
+        let number = egui::DragValue::new(value).speed(1.).range(range).fixed_decimals(0).suffix(suffix);
+        r | ui.add(number).labelled_by(l)
     })
 }
 
@@ -163,8 +168,8 @@ impl TraceUi {
                 }
             });
             let Some(a) = &mut self.cleanup else { return };
-            slider(f, tr("Strength"), &mut a.strength, 0.0..=254.0, "");
-            slider(f, tr("Fill gaps"), &mut a.fill_gaps, 0.0..=40.0, " px");
+            slider(f, tr("Strength"), &mut a.strength, MaskOptions::default().strength, 0.0..=254.0, "");
+            slider(f, tr("Fill gaps"), &mut a.fill_gaps, MaskOptions::default().fill_gaps, 0.0..=40.0, " px");
             f.row("", |ui, _| {
                 ui.checkbox(&mut a.keep_all, tr("Keep detached parts"));
             });
@@ -208,7 +213,7 @@ impl TraceUi {
                 }
                 self.line_settings.method_row(f);
                 if self.line_settings.method.is_none() {
-                    slider(f, tr("Threshold"), &mut self.threshold, 1.0..=255.0, "");
+                    slider(f, tr("Threshold"), &mut self.threshold, super::THRESHOLD, 1.0..=255.0, "");
                 }
             } else {
                 f.row(tr("Colors"), |ui, l| {
@@ -263,7 +268,7 @@ impl TraceUi {
             if self.editing.is_none() {
                 dimensions(f, &mut o.width_mm, self.aspect);
             }
-            slider(f, tr("Detail"), &mut o.detail, 0.0..=100.0, "%")
+            slider(f, tr("Detail"), &mut o.detail, TraceOptions::default().detail, 0.0..=100.0, "%")
                 .on_hover_text(tr("Left for fewer points, right to keep closer to the original"));
             if o.lines || self.drawing {
                 f.row(tr("Up to"), |ui, l| {
@@ -334,16 +339,7 @@ impl TraceUi {
                 (tr("Saturation"), &mut self.edits.saturation, 100., "%"),
                 (tr("Brightness"), &mut self.edits.brightness, 100., "%"),
             ] {
-                let bar = slider(f, label, value, -most..=most, suffix);
-                // On a 100-point rail the thumb covers the center for about
-                // 16% of its travel. Keep the white mark off the thumb.
-                if value.abs() > most * 0.16 {
-                    // The response also includes the number after the rail.
-                    let x = bar.rect.left() + SLIDER_WIDTH / 2.;
-                    let y = bar.rect.center().y;
-                    let radius = f.ui.spacing().slider_rail_height / 2.;
-                    f.ui.painter().vline(x, y - radius..=y + radius, (1., Color32::WHITE));
-                }
+                slider(f, label, value, 0.0, -most..=most, suffix);
             }
         });
         if self.view == View::Original && !self.cropping() && (!open || self.edits != before) {

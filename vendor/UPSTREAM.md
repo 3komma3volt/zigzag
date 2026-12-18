@@ -41,9 +41,10 @@ out.
 | Piece | Ours | Upstream |
 | --- | --- | --- |
 | Corner cutting (Round Corners) | `src/bezier.rs` | `crates/geom/src/corners.rs` |
-| Live Corners | `src/bezier.rs`, `src/document/paths.rs`, `src/document/edit.rs`, `src/studio/path_edit.rs` | `crates/doc/src/corners.rs` `crates/tools/src/corners.rs` |
+| Live Corners | `src/bezier.rs`, `src/document/paths.rs`, `src/document/edit.rs`, `src/editor/tools/path_edit.rs` | `crates/doc/src/corners.rs` `crates/tools/src/corners.rs` |
 | Curve fitting (least squares) | `src/bezier.rs` | `crates/pathops/src/fit.rs` |
 | Freehand fit (Brush) | `src/bezier.rs` (`fit_stroke`), `src/studio/brush.rs` | `crates/engine/src/cmd/draw2/freehand.rs` |
+| A stroke's ends without the hand's wobble (Brush) | `src/bezier.rs` (`settle_ends`), `src/editor/tools/brush.rs` | `crates/tools/src/draw2/gesture/settle.rs` |
 | Pencil (Fill, Fidelity) | `src/editor/tools/brush.rs` (`finish_pencil`, `pencil_bar`) | `crates/tools/src/draw2/gesture.rs` |
 | Curvature tool's curve and edit rules | `src/bezier.rs` (`curvature_*`), `src/studio/curvature.rs` | `crates/tools/src/draw2.rs` `crates/tools/src/draw2/curvature.rs` |
 | Distort & Transform effects | `src/distort.rs`, `src/studio/distort.rs`, `src/document/effects.rs` | `crates/effects/src/distort.rs` `crates/effects/src/util.rs` `crates/doc/src/live/warp.rs` |
@@ -64,6 +65,11 @@ Differences kept on purpose:
   attributes on the element here.
 - Distort & Transform: one effect an element, not a list; sizes in
   millimetres; the other differences are at the top of `src/distort.rs`.
+- Live Corners kept through point edits (`LiveCorners::carried`) are told
+  from the drawn path before and after the edit, not from the command, and
+  a handle moved away from any round keeps them too.
+- `settle_ends` settles a stroke's two ends only; upstream also takes a
+  wobble at a pause out of its middle.
 - Sizes that upstream gives in typographic points are converted to design
   units (0.1 mm).
 

@@ -4,6 +4,7 @@
 //! sections, segmented controls).
 
 use crate::icons::{self, Icon};
+use egui::style::HandleShape;
 use egui::{
     Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, Margin, Pos2, Rect,
     Response, Sense, Shadow, Stroke, TextStyle, Theme, Vec2, Visuals,
@@ -631,7 +632,11 @@ pub fn slider_of(
     range: std::ops::RangeInclusive<f64>,
     step: f64,
 ) -> Response {
-    let slider = egui::Slider::new(v, range).show_value(false).step_by(step);
+    bar(ui, egui::Slider::new(v, range), mixed, step)
+}
+
+fn bar(ui: &mut egui::Ui, slider: egui::Slider<'_>, mixed: bool, step: f64) -> Response {
+    let slider = slider.show_value(false).step_by(step);
     if !mixed {
         return ui.add(slider);
     }
@@ -648,10 +653,139 @@ pub fn slider_of(
     let r = ui.add(
         slider
             .trailing_fill(false)
-            .handle_shape(egui::style::HandleShape::Rect { aspect_ratio: 0.0 }),
+            .handle_shape(HandleShape::Rect { aspect_ratio: 0.0 }),
     );
     ui.visuals_mut().widgets = was;
     r
+}
+
+/// How near its default a slider dragged there is caught by it, points
+/// along the bar. (Little: a point is 0.01 mm of some of them, and what's
+/// beside the default is to be had too. Typed, or with the arrow keys,
+/// it's never caught.)
+const CATCH: f32 = 3.0;
+
+/// A [`slider_of`] with a line across its bar at its default, `home`
+/// while it's off it: dragged there it's caught by it, and a double-click
+/// goes back to it. (The line says so: there's no tip about it.) Whether it was let go at its default, to be unset. (A
+/// default at an end of the bar needs no line or catching: the end's
+/// enough.)
+#[allow(clippy::too_many_arguments)]
+pub fn slider_home(
+    ui: &mut egui::Ui,
+    v: &mut f64,
+    mixed: bool,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    home: f64,
+) -> (Response, bool) {
+    home_of(ui, v, mixed, range, step, home, egui::SliderClamping::Always)
+}
+
+fn reset_joins_id() -> egui::Id {
+    egui::Id::unique("slider-reset-joins")
+}
+
+/// Whether a slider was double-clicked back to its default this frame,
+/// its first click having moved it: the two are one step to undo. (Asked
+/// once a frame, after the panels are drawn.)
+pub fn reset_joins(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(reset_joins_id())).unwrap_or(false)
+}
+
+/// [`slider_home`], a value past the range left as it is until it's set.
+#[allow(clippy::too_many_arguments)]
+pub fn slider_home_past(
+    ui: &mut egui::Ui,
+    v: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    home: f64,
+) -> (Response, bool) {
+    home_of(ui, v, false, range, step, home, egui::SliderClamping::Edits)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn home_of(
+    ui: &mut egui::Ui,
+    v: &mut f64,
+    mixed: bool,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+    home: f64,
+    clamping: egui::SliderClamping,
+) -> (Response, bool) {
+    let (lo, hi) = (*range.start(), *range.end());
+    let within = lo < home && home < hi;
+    // The handle's middle goes from `inset` in from one end to the other.
+    let shape = if mixed { HandleShape::Rect { aspect_ratio: 0.0 } } else { ui.visuals().handle_shape };
+    let inset = |height: f32| {
+        height / 2.5
+            * match shape {
+                HandleShape::Circle => 1.0,
+                HandleShape::Rect { aspect_ratio } => aspect_ratio,
+            }
+    };
+    let height = ui.text_style_height(&egui::TextStyle::Body).max(ui.spacing().interact_size.y);
+    let travel = (ui.spacing().slider_width - 2.0 * inset(height)).max(1.0);
+    let near = if within { f64::from(CATCH / travel) * (hi - lo) } else { 0.0 };
+    // (Only while it's this one that's held: its id, as it last was. The
+    // slider goes over its value whenever it's shown.)
+    let key = ui.next_auto_id().with("slider-home");
+    let held = ui.data(|d| d.get_temp::<egui::Id>(key)).is_some_and(|id| {
+        ui.ctx().is_being_dragged(id) || ui.ctx().drag_stopped_id() == Some(id)
+    });
+    let slider = egui::Slider::from_get_set(range, |to| {
+        if let Some(to) = to {
+            *v = if held && (to - home).abs() <= near { home } else { to };
+        }
+        *v
+    })
+    .clamping(clamping);
+    let mut r = bar(ui, slider, mixed, step);
+    ui.data_mut(|d| d.insert_temp(key, r.id));
+    // (By where the pointer is: both clicks can come in one slow frame,
+    // which no drag starts or stops in.)
+    // (Nor one that's disabled, which the pointer is still over; nor one
+    // with no default to go back to.)
+    let twice = r.enabled()
+        && home.is_finite()
+        && r.contains_pointer()
+        && ui.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+    // A double-click's first click has usually moved the handle to where
+    // it was clicked: the going back is one change with that (see
+    // [`reset_joins`]), for one Undo to put back what was there before.
+    let now = ui.input(|i| i.time);
+    let moved = egui::Id::unique("slider-pressed-to");
+    if twice && *v != home {
+        let first: Option<(egui::Id, f64)> = ui.data(|d| d.get_temp(moved));
+        if first.is_some_and(|(id, t)| id == r.id && now - t < 0.6) {
+            ui.data_mut(|d| d.insert_temp(reset_joins_id(), true));
+        }
+        *v = home;
+        r.mark_changed();
+    } else if r.changed() && ui.input(|i| i.pointer.primary_pressed()) {
+        // (The press that moved it, not the frames of a drag after it.)
+        ui.data_mut(|d| d.insert_temp(moved, (r.id, now)));
+    }
+    let back = (r.drag_stopped() || twice) && *v == home;
+    let off = mixed || (*v - home).abs() > step * 1e-3;
+    if off && within {
+        let inset = inset(r.rect.height());
+        let at = |v: f64| {
+            let t = ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+            egui::lerp(r.rect.left() + inset..=r.rect.right() - inset, t)
+        };
+        // (Not over the handle, which is all but on it.)
+        let x = at(home);
+        if mixed || (x - at(*v)).abs() > inset + 1.0 {
+            let y = r.rect.center().y;
+            let half = ui.spacing().slider_rail_height / 2.0 + 2.5;
+            let x = ui.painter().round_to_pixel_center(x);
+            ui.painter().vline(x, y - half..=y + half, Stroke::new(1.5, pal_ui(ui).secondary));
+        }
+    }
+    (r, back)
 }
 
 /// Whether a person is setting a slider: with the pointer, or its keys.
@@ -1462,6 +1596,22 @@ impl Form<'_> {
         }
     }
 
+    /// A divider across the panel, between the rows before it and after.
+    pub fn divider(&mut self) {
+        if self.tight.is_some() {
+            return section_break(self.ui);
+        }
+        let ui = &mut *self.ui;
+        let row = Rect::from_min_size(ui.cursor().min, Vec2::new(0.0, ui.spacing().interact_size.y));
+        let left = ui.max_rect().left();
+        let right = self.wrap_at.unwrap_or(ui.max_rect().right());
+        let stroke = Stroke::new(1.0, pal_ui(ui).separator);
+        ui.painter().hline(left..=right, row.center().y, stroke);
+        // (Just its height: the line spans both columns of the grid.)
+        ui.allocate_space(row.size());
+        ui.end_row();
+    }
+
     /// A line of controls that keeps to the form's columns itself (see
     /// [`narrow_label_w`]); with its label where there's room for it.
     pub fn columns<R>(&mut self, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -1563,6 +1713,18 @@ fn tight_line<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     .inner
 }
 
+/// The decimals of a length set `step` mm at a time, shown in `u`.
+fn length_decimals(u: crate::units::Unit, step: f64) -> usize {
+    u.decimals().max((u.mm() / step).log10().ceil() as usize)
+}
+
+/// `mm` with its unit, as a [`length_of`] with the same `step` has it: a
+/// readout's one decimal would make 0.25 mm into 0.2.
+pub fn length_said(mm: f64, step: f64) -> String {
+    let u = crate::units::current();
+    format!("{:.*} {}", length_decimals(u, step), mm / u.mm(), u.suffix())
+}
+
 /// Lengths are stored in mm. Convert only at the field boundary, preserving
 /// an unrounded value when the unit changes or the field just gets focus.
 pub fn length_of(
@@ -1576,7 +1738,7 @@ pub fn length_of(
     let k = u.mm();
     let suffix = format!(" {}", u.suffix());
     let mut shown = *mm / k;
-    let decimals = u.decimals().max((k / step).log10().ceil() as usize);
+    let decimals = length_decimals(u, step);
     let (r, set) = number_of(ui, &mut shown, mixed, unit(ui, &suffix), |d| {
         d.range(range.start() / k..=range.end() / k)
             .speed(step / k)
@@ -1591,7 +1753,9 @@ pub fn length_of(
 }
 
 /// Slider plus an editable value field, for a setting that falls back to a
-/// default until changed. Returns the slider's response.
+/// default until changed. Returns the slider's response. (A `default`
+/// that's not a number, for a value that has none: nothing is marked on
+/// the bar, and the value is never unset.)
 #[allow(clippy::too_many_arguments)]
 pub fn value_row(
     f: &mut Form,
@@ -1621,16 +1785,19 @@ pub fn value_row_of(
     mixed: bool,
 ) -> (Response, bool) {
     f.row(label, |ui, lid| {
-        let shown = value.unwrap_or((default / step).round() * step);
+        let usual = (default / step).round() * step;
+        let shown = value.unwrap_or(usual);
         let mut v = shown;
         // (Wide enough for what the value is now: a control narrower than
         // its value would pull the value in just by being shown.)
         let range = range.start().min(shown)..=range.end().max(shown);
         let length = suffix == " mm";
+        let decimals = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
         let suffix = unit(ui, suffix);
         let more = if (length && !drops_units(ui)) || (!length && suffix.len() > 2) { UNIT_W } else { 0.0 };
         ui.spacing_mut().slider_width = slider_w(ui, 100.0, more);
-        let r = slider_of(ui, &mut v, mixed, range.clone(), step).labelled_by(lid);
+        let (r, back) = slider_home(ui, &mut v, mixed, range.clone(), step, usual);
+        let r = r.labelled_by(lid);
         let r = if tip.is_empty() {
             r
         } else {
@@ -1642,7 +1809,6 @@ pub fn value_row_of(
         let (field, typed) = if length {
             length_of(ui, &mut v, mixed, range, step)
         } else {
-            let decimals = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
             number_of(ui, &mut v, mixed, suffix, |d| {
                 d.range(range).speed(step).fixed_decimals(decimals)
             })
@@ -1655,10 +1821,18 @@ pub fn value_row_of(
             || field.dragged()
             || field.has_focus()
             || field.lost_focus();
-        let set = mixed && (slid(&r) || typed);
+        let mut set = mixed && (slid(&r) || typed);
         let mut r = r;
         if set || ((r.changed() || field.changed()) && touched && v != shown) {
             *value = Some(v);
+            r.mark_changed();
+        }
+        // Back at its default: unset, as it was before it was changed.
+        // (Not till it's let go: a row that's only there for being set
+        // would go from under the pointer dragging it past.)
+        if back && (mixed || value.is_some()) {
+            *value = None;
+            set = mixed;
             r.mark_changed();
         }
         (r, set)
@@ -1755,6 +1929,85 @@ fn paint_icon_control(
     icons::paint(ui.painter(), rect.shrink(rect.width() * 0.22), icon, c);
 }
 
+/// How big an [`icon_menu`]'s icon is (a square, but for what's left off it
+/// above and below), and its arrow in a narrow panel.
+const MENU_ICON: f32 = 18.0;
+const SMALL_ARROW: f32 = 7.0;
+
+/// How wide an [`icon_menu`] is.
+pub fn icon_menu_w(ui: &egui::Ui) -> f32 {
+    let gap = ui.spacing().icon_spacing;
+    if narrow(ui) {
+        MENU_ICON + gap + SMALL_ARROW
+    } else {
+        MENU_ICON + gap + ui.spacing().icon_width + 2.0 * ui.spacing().button_padding.x
+    }
+}
+
+/// A menu of choices like the others, at the end of a row, in `rect`, that
+/// shows what's chosen in it by its icon alone ([`MIXED`] for none). Its
+/// name is `label`, and what's chosen `now`. (In a narrow panel it keeps a
+/// small arrow: there's no underlined text to say it's a menu.)
+pub fn icon_menu<R>(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: &str,
+    icon: Option<Icon>,
+    label: &str,
+    now: &str,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let mut ui = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(id)
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let small = narrow(&ui);
+    if small {
+        as_text(&mut ui);
+        ui.spacing_mut().icon_width = SMALL_ARROW;
+    }
+    let menu = egui::ComboBox::from_id_salt(id).width(rect.width()).height(400.0);
+    let menu = match icon {
+        Some(icon) => menu.selected_text(egui::Atom::paint([MENU_ICON, 14.0], move |ui, args| {
+            let square = Rect::from_center_size(args.rect.center(), Vec2::splat(MENU_ICON));
+            icons::paint(ui.painter(), square, icon, args.fallback_text_color);
+        })),
+        None => menu.selected_text(MIXED),
+    };
+    let menu = if small {
+        menu.icon(|ui, rect, visuals, _| {
+            let r = Rect::from_center_size(rect.center(), Vec2::splat(SMALL_ARROW / 0.7));
+            menu_arrow(ui.painter(), r, visuals.fg_stroke.color);
+        })
+    } else {
+        menu
+    };
+    let shown = menu.show_ui(&mut ui, add);
+    name_menu(shown.response, label, now);
+    shown.inner
+}
+
+/// Name a menu that has no label beside it (`label`), for what it's set to
+/// (`now`) to be told from others', and say both when it's pointed at.
+pub fn name_menu(menu: Response, label: &str, now: &str) -> Response {
+    menu.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, menu.enabled(), label);
+        info.current_text_value = Some(now.to_string());
+        info
+    });
+    menu.on_hover_text([label, now].join(": "))
+}
+
+/// The arrow of every menu of choices, in the square `rect`: an
+/// [`egui::ComboBox`]'s own, for what can't be one. (A chevron is for what
+/// folds open in place, and for menus that aren't settings.)
+pub fn menu_arrow(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let r = Rect::from_center_size(rect.center(), Vec2::new(rect.width() * 0.7, rect.height() * 0.45));
+    painter.add(egui::Shape::rotated_triangle(r, 0.0, color));
+}
+
 /// Mac segmented control. Returns true when the value changed.
 pub fn segmented<T: PartialEq + Copy>(
     ui: &mut egui::Ui,
@@ -1772,6 +2025,18 @@ pub fn segmented_of<T: PartialEq + Copy>(
     id: &str,
     value: &mut T,
     options: &[(T, &str)],
+    mixed: bool,
+) -> bool {
+    segmented_tips_of(ui, id, value, options, &[], mixed)
+}
+
+/// [`segmented_of`], each option with hover text from `tips` (in order).
+pub fn segmented_tips_of<T: PartialEq + Copy>(
+    ui: &mut egui::Ui,
+    id: &str,
+    value: &mut T,
+    options: &[(T, &str)],
+    tips: &[&str],
     mixed: bool,
 ) -> bool {
     let p = pal_ui(ui);
@@ -1800,9 +2065,13 @@ pub fn segmented_of<T: PartialEq + Copy>(
                 .width(ui.available_width())
                 .truncate()
                 .show_value(ui, |ui| {
-                    for (v, label) in options {
+                    for (k, (v, label)) in options.iter().enumerate() {
                         let on = !mixed && *v == was;
-                        if ui.selectable_label(on, *label).clicked() && !on {
+                        let mut r = ui.selectable_label(on, *label);
+                        if let Some(t) = tips.get(k) {
+                            r = r.on_hover_text(*t);
+                        }
+                        if r.clicked() && !on {
                             *value = *v;
                             changed = true;
                         }
@@ -1827,7 +2096,10 @@ pub fn segmented_of<T: PartialEq + Copy>(
             Pos2::new(x, rect.top() + 2.0),
             Vec2::new(*w, rect.height() - 4.0),
         );
-        let resp = ui.interact(r, ui.make_persistent_id((id, k)), Sense::click());
+        let mut resp = ui.interact(r, ui.make_persistent_id((id, k)), Sense::click());
+        if let Some(t) = tips.get(k) {
+            resp = resp.on_hover_text(*t);
+        }
         let on = !mixed && *value == *v;
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, *label));
         if on {

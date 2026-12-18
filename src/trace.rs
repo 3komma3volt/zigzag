@@ -590,6 +590,7 @@ fn fill_angle(rings: &[crate::geom::Polyline], near: &[i32]) -> i32 {
             min_stitch: 1.0,
             origin: P::default(),
             pattern: None,
+            pattern_only: None,
             fade: 0.0,
         };
         crate::stitch::fill::tatami(rings, FillRule::EvenOdd, &p).len()
