@@ -4,18 +4,19 @@
 //! so it lies wherever the needle has been; the stitch only has to hold it.
 //!
 //! Brother's couching stitch is a row of small triangles, each pointing
-//! the way the line is sewn. The needle goes forward along the line to
-//! the triangle's point, back to one corner of its base, across the yarn
-//! to the other corner, forward to the point again, and on along the line
-//! to the next triangle. Only one stitch of each goes backward: stitches
-//! that go back over the yarn catch on the foot.
+//! the way the line is sewn. The needle goes back from the triangle's
+//! point to one corner of its base, across the yarn to the other corner,
+//! forward to the point again, and then straight on along the line to the
+//! next triangle's point, never touching the line where a base crosses
+//! it. Only one stitch of each goes backward: stitches that go back over
+//! the yarn catch on the foot.
 //!
 //! ```text
-//!        BL
-//!        |\
-//!   ---- B--A ---- B--A ---->  the way it's sewn
-//!        |/
-//!        BR
+//!        BL          BL
+//!        |\          |\
+//!   ---- |  A ------ |  A ---->  the way it's sewn
+//!        |/          |/
+//!        BR          BR
 //! ```
 
 use crate::boolean;
@@ -117,7 +118,8 @@ pub fn triangle_length(pitch: f64, width: f64) -> f64 {
 
 /// Couching along `line`: a triangle `width` across every `pitch` (both
 /// units), each pointing the way the line goes, with running stitch to
-/// the first one and on from the last. The triangles are spread so the
+/// the first one's point and on from the last. From one point to the
+/// next is always one straight stitch, round bends too. The triangles are spread so the
 /// line's two ends are left the same. A line too short for one triangle
 /// is sewn as running stitch.
 pub fn couching(line: &[P], closed: bool, pitch: f64, width: f64) -> Polyline {
@@ -139,10 +141,17 @@ pub fn couching(line: &[P], closed: bool, pitch: f64, width: f64) -> Polyline {
     let mut here = 0.0;
     for k in 0..n {
         let s = lead + k as f64 * pitch;
-        run(&mut out, &m, here, s);
         let (b, a) = (m.point(s), m.point(s + len));
+        // To this triangle's point: running stitch from the start, then
+        // one straight stitch from the last point, even round a bend:
+        // points between would let the yarn bunch up under the foot.
+        if k == 0 {
+            run(&mut out, &m, here, s + len);
+        } else {
+            out.push(a);
+        }
         let side = (a - b).norm().perp() * half;
-        out.extend([a, b + side, b - side, a]);
+        out.extend([b + side, b - side, a]);
         here = s + len;
     }
     run(&mut out, &m, here, total);
@@ -1749,6 +1758,14 @@ mod tests {
                 "within half the width of the ring: {r}"
             );
         }
+        // From each base's second corner to the point, then straight on
+        // to the next base's first corner: nothing between.
+        let off2 = |p: &P| (p.len() - 200.0).abs() > 8.0;
+        for i in 2..pts.len() - 2 {
+            if off2(&pts[i - 2]) && off2(&pts[i - 1]) && !off2(&pts[i]) && off2(&pts[i + 2]) {
+                assert!(!off2(&pts[i + 1]));
+            }
+        }
         // About one triangle per 3 mm of its 125.7 mm.
         // (A base: both its ends off the ring.)
         let off = |p: &P| (p.len() - 200.0).abs() > 8.0;
@@ -1757,9 +1774,35 @@ mod tests {
     }
 
     #[test]
-    fn no_stitch_is_longer_than_a_lead() {
+    fn no_stitch_is_longer_than_a_lead_or_a_pitch() {
         let pts = couching(&straight(1000.0), false, 60.0, 18.0);
-        assert!(pts.windows(2).all(|w| w[0].dist(w[1]) <= LEAD_LEN + 1e-6));
+        assert!(pts.windows(2).all(|w| w[0].dist(w[1]) <= 60.0 + 1e-6));
+        // The runs at the ends are kept to leads.
+        let first_base = pts.iter().position(|p| p.y.abs() > 1.0).unwrap();
+        assert!(pts[..first_base].windows(2).all(|w| w[0].dist(w[1]) <= LEAD_LEN + 1e-6));
+    }
+
+    #[test]
+    fn from_point_to_point_in_one_stitch() {
+        // As Brother sews it: from a triangle's point straight to the
+        // next one's, not down to where its base crosses the line first.
+        let pts = couching(&straight(300.0), false, 30.0, 18.0);
+        let corner = |p: &P| p.y.abs() > 1.0;
+        let mut steps = 0;
+        for i in 1..pts.len() - 2 {
+            // A triangle's point (just after its base), and another
+            // triangle's base after the next stitch...
+            if !corner(&pts[i]) && corner(&pts[i - 1]) && corner(&pts[i + 2]) {
+                // ...so that stitch went straight to the next point.
+                assert!(!corner(&pts[i + 1]));
+                assert!((pts[i + 1].x - pts[i].x - 30.0).abs() < 1e-6, "{:?}", &pts[i..i + 3]);
+                steps += 1;
+            }
+        }
+        assert_eq!(steps, 9);
+        // And no needle point on the line where a base crosses it.
+        let bases: Vec<f64> = pts.iter().filter(|p| corner(p)).map(|p| p.x).collect();
+        assert!(pts.iter().filter(|p| !corner(p)).all(|p| bases.iter().all(|&x| (p.x - x).abs() > 1e-6)));
     }
 
     #[test]
