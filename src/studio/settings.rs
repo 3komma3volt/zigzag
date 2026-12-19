@@ -2673,6 +2673,32 @@ mod tests {
     }
 
     #[test]
+    fn view_options_lists_the_stitch_overlays_as_the_view_menu_does() {
+        use egui_kittest::kittest::Queryable;
+        let s = Studio::with_file(None, None);
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(1360.0, 860.0))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        h.run_steps(5);
+        h.get_by_label("View Options").click();
+        h.run_steps(5);
+        let labels = ["Realistic thread", "Needle points", "Jump stitches", "Density map", "Sewing order"];
+        let tops: Vec<f32> = labels.iter().map(|l| h.get_by_label(l).rect().top()).collect();
+        assert!(tops.is_sorted_by(|a, b| a < b), "{labels:?} at {tops:?}");
+        // They do what the View menu's do.
+        let v = |h: &egui_kittest::Harness<'_, Studio>| (h.state().ws.view_tools.density, h.state().ws.view_tools.order_labels);
+        let before = v(&h);
+        assert!(!before.0, "the density map starts off");
+        h.state_mut().ws.status.clear();
+        h.get_by_label("Density map").click();
+        h.run_steps(4);
+        h.get_by_label("Sewing order").click();
+        h.run_steps(4);
+        assert_eq!(v(&h), (!before.0, !before.1));
+        assert!(!h.state().ws.status.is_empty(), "the density map says what its colors mean");
+    }
+
+    #[test]
     fn tie_settings_are_visible_above_a_long_list_of_hoops() {
         use egui_kittest::kittest::Queryable;
         let mut s = Studio::with_file(None, None);

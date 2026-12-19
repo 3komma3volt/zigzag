@@ -5004,6 +5004,14 @@ msgid "View Options"
 msgstr "表示オプション"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "リアルな糸"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "ステッチを GPU で描画しているときのみ（設定 › 一般）。"
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "針落ち点"
 
@@ -5012,12 +5020,12 @@ msgid "Jump stitches"
 msgstr "ジャンプ糸"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "リアルな糸"
+msgid "Density map"
+msgstr "密度マップ"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "ステッチを GPU で描画しているときのみ（設定 › 一般）。"
+msgid "Sewing order"
+msgstr "縫製順"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

@@ -150,8 +150,8 @@ impl Studio {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
                         ui.set_min_width(200.0);
-                        // (In the View menu's groups: what helps to place
-                        // things, then what's drawn of the stitches.)
+                        // (In the View menu's groups and order: what helps to
+                        // place things, then what's drawn of the stitches.)
                         let v = &mut self.ws.view_tools;
                         let mut guides = !v.hide_guides;
                         let mut changed = ui.checkbox(&mut v.rulers, tr("Rulers")).changed();
@@ -159,16 +159,6 @@ impl Studio {
                         v.hide_guides = !guides;
                         changed |= ui.checkbox(&mut v.grid, tr("Grid")).changed();
                         ui.separator();
-                        changed |= ui.checkbox(&mut v.points, tr("Needle points")).changed();
-                        if changed {
-                            self.keep_view();
-                        }
-                        if ui
-                            .checkbox(&mut self.prefs.show_jumps, tr("Jump stitches"))
-                            .changed()
-                        {
-                            self.prefs.save();
-                        }
                         // (Unticked while the CPU draws: it draws plainly.)
                         let possible = self.realistic_thread_possible();
                         let mut on = self.prefs.realistic_thread && possible;
@@ -179,6 +169,28 @@ impl Studio {
                         {
                             self.prefs.realistic_thread = on;
                             self.prefs.save();
+                        }
+                        changed |= ui.checkbox(&mut self.ws.view_tools.points, tr("Needle points")).changed();
+                        if changed {
+                            self.keep_view();
+                        }
+                        if ui
+                            .checkbox(&mut self.prefs.show_jumps, tr("Jump stitches"))
+                            .changed()
+                        {
+                            self.prefs.save();
+                        }
+                        // (Run as the View menu runs them: turning the
+                        // density map on also says what its colors mean.)
+                        use crate::commands::Action;
+                        for (action, label) in [
+                            (Action::ToggleDensity, tr("Density map")),
+                            (Action::ToggleOrder, tr("Sewing order")),
+                        ] {
+                            let mut on = self.action_checked(action) == Some(true);
+                            if ui.checkbox(&mut on, label).changed() {
+                                self.run_action(action);
+                            }
                         }
                         ui.horizontal(|ui| {
                             use crate::tools::{PREVIEW_THREAD_DEFAULT_MM, PREVIEW_THREAD_MIN_MM, PREVIEW_THREAD_MAX_MM};

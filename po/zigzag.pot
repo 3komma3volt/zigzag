@@ -5067,6 +5067,14 @@ msgid "View Options"
 msgstr ""
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr ""
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr ""
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr ""
 
@@ -5075,11 +5083,11 @@ msgid "Jump stitches"
 msgstr ""
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
+msgid "Density map"
 msgstr ""
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgid "Sewing order"
 msgstr ""
 
 #: src/studio/chrome.rs

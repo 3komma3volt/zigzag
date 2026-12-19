@@ -5070,6 +5070,14 @@ msgid "View Options"
 msgstr "व्यू के विकल्प"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "असली जैसा धागा"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "सिर्फ़ तब, जब स्टिच GPU से दिखाए जाएँ (सेटिंग › जनरल)।"
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "नीडल पॉइंट"
 
@@ -5078,12 +5086,12 @@ msgid "Jump stitches"
 msgstr "जंप स्टिच"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "असली जैसा धागा"
+msgid "Density map"
+msgstr "डेंसिटी मैप"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "सिर्फ़ तब, जब स्टिच GPU से दिखाए जाएँ (सेटिंग › जनरल)।"
+msgid "Sewing order"
+msgstr "सिलाई का क्रम"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

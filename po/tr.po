@@ -5070,6 +5070,14 @@ msgid "View Options"
 msgstr "Görüntü Seçenekleri"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Gerçekçi iplik"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Yalnızca dikişler GPU ile çizildiğinde (Ayarlar › Genel)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "İğne noktaları"
 
@@ -5078,12 +5086,12 @@ msgid "Jump stitches"
 msgstr "Atlama dikişleri"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "Gerçekçi iplik"
+msgid "Density map"
+msgstr "Yoğunluk haritası"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "Yalnızca dikişler GPU ile çizildiğinde (Ayarlar › Genel)."
+msgid "Sewing order"
+msgstr "Dikiş sırası"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

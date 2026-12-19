@@ -5070,6 +5070,14 @@ msgid "View Options"
 msgstr "Weergaveopties"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Realistisch garen"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Alleen als steken op de GPU worden getekend (Instellingen › Algemeen)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "Naaldpunten"
 
@@ -5078,12 +5086,12 @@ msgid "Jump stitches"
 msgstr "Sprongsteken"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "Realistisch garen"
+msgid "Density map"
+msgstr "Dichtheidskaart"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "Alleen als steken op de GPU worden getekend (Instellingen › Algemeen)."
+msgid "Sewing order"
+msgstr "Borduurvolgorde"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

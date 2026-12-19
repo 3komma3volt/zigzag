@@ -5004,6 +5004,14 @@ msgid "View Options"
 msgstr "Tùy chọn xem"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Chỉ như thật"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Chỉ khi mũi thêu được vẽ bằng GPU (Cài đặt › Chung)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "Điểm kim"
 
@@ -5012,12 +5020,12 @@ msgid "Jump stitches"
 msgstr "Mũi nhảy"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "Chỉ như thật"
+msgid "Density map"
+msgstr "Bản đồ mật độ"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "Chỉ khi mũi thêu được vẽ bằng GPU (Cài đặt › Chung)."
+msgid "Sewing order"
+msgstr "Thứ tự thêu"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

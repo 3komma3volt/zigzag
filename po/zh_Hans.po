@@ -5004,6 +5004,14 @@ msgid "View Options"
 msgstr "显示选项"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "逼真绣线"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "针点"
 
@@ -5012,12 +5020,12 @@ msgid "Jump stitches"
 msgstr "跳针"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "逼真绣线"
+msgid "Density map"
+msgstr "密度图"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
+msgid "Sewing order"
+msgstr "刺绣顺序"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

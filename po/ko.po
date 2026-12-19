@@ -5004,6 +5004,14 @@ msgid "View Options"
 msgstr "보기 옵션"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "사실적인 실"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "스티치를 GPU로 그릴 때만 사용할 수 있습니다(설정 › 일반)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "바늘 땀"
 
@@ -5012,12 +5020,12 @@ msgid "Jump stitches"
 msgstr "점프 스티치"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "사실적인 실"
+msgid "Density map"
+msgstr "밀도 맵"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "스티치를 GPU로 그릴 때만 사용할 수 있습니다(설정 › 일반)."
+msgid "Sewing order"
+msgstr "자수 순서"
 
 #: src/studio/chrome.rs
 msgid "Thread width"

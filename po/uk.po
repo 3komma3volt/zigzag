@@ -5342,6 +5342,14 @@ msgid "View Options"
 msgstr "Параметри перегляду"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Реалістичні нитки"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Лише коли стібки відображаються за допомогою графічного процесора (Налаштування › Загальні)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "Точки проколів"
 
@@ -5350,12 +5358,12 @@ msgid "Jump stitches"
 msgstr "Протяжки"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "Реалістичні нитки"
+msgid "Density map"
+msgstr "Карта щільності"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "Лише коли стібки відображаються за допомогою графічного процесора (Налаштування › Загальні)."
+msgid "Sewing order"
+msgstr "Послідовність вишивання"
 
 #: src/studio/chrome.rs
 msgid "Thread width"
