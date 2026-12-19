@@ -191,6 +191,7 @@ impl Params {
         self.motif = None;
         self.layout = None;
         self.tile = None;
+        self.only_pattern = None;
     }
 }
 

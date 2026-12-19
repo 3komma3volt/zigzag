@@ -25,6 +25,8 @@ pub type Overrides = BTreeMap<String, String>;
 pub enum Target {
     Action(Action),
     Shape(ShapeKind),
+    /// The key held to drag a point without snapping (see `FreeKey`).
+    IgnoreSnapping,
 }
 
 impl Target {
@@ -34,15 +36,127 @@ impl Target {
         match self {
             Self::Action(a) => format!("{a:?}"),
             Self::Shape(k) => format!("Shape({k:?})"),
+            Self::IgnoreSnapping => FreeKey::ID.into(),
         }
     }
 
     pub fn action(self) -> Option<Action> {
         match self {
             Self::Action(a) => Some(a),
-            Self::Shape(_) => None,
+            Self::Shape(_) | Self::IgnoreSnapping => None,
         }
     }
+}
+
+/// The key held while dragging a point to place it without snapping
+/// (Ignore Snapping, last of the Tools in Keyboard Shortcuts): a modifier,
+/// or any key a command could have, on its own. Kept in the shortcuts'
+/// overrides under `FreeKey::ID`, so the dialog's Undo, Cancel and Restore
+/// Defaults cover it. Shift (the drag's 45°) and Ctrl outside a Mac (⌘,
+/// which lends Direct Selection) can't be given.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FreeKey {
+    #[default]
+    Alt,
+    Control,
+    Key(Key),
+    None,
+}
+
+impl FreeKey {
+    pub const ID: &'static str = "Modifier(IgnoreSnapping)";
+
+    fn encode(self) -> String {
+        match self {
+            FreeKey::Alt => "Alt".into(),
+            FreeKey::Control => "Control".into(),
+            FreeKey::Key(k) => k.name().into(),
+            FreeKey::None => String::new(),
+        }
+    }
+
+    fn decode(s: &str) -> Option<FreeKey> {
+        match s {
+            "Alt" => Some(FreeKey::Alt),
+            "Control" => cfg!(target_os = "macos").then_some(FreeKey::Control),
+            "" => Some(FreeKey::None),
+            _ => Key::from_name(s).map(FreeKey::Key).filter(|k| k.sc().is_some_and(assignable)),
+        }
+    }
+
+    /// A key's own shortcut, to find who else has it; none for a modifier.
+    fn sc(self) -> Option<Sc> {
+        match self {
+            FreeKey::Key(key) => Some(Sc { key, cmd: false, shift: false, alt: false }),
+            _ => None,
+        }
+    }
+
+    /// As the key caps show keys: ⌥ or Alt, ⌃ or Ctrl, F5; none for None.
+    pub fn text(self, ctx: &egui::Context) -> String {
+        match self {
+            FreeKey::Alt => ctx.format_modifiers(egui::Modifiers::ALT),
+            FreeKey::Control => ctx.format_modifiers(egui::Modifiers::CTRL),
+            FreeKey::Key(_) => self.sc().map(|sc| key_text(ctx, sc)).unwrap_or_default(),
+            FreeKey::None => String::new(),
+        }
+    }
+
+    pub fn held(self, i: &egui::InputState) -> bool {
+        match self {
+            FreeKey::Alt => i.modifiers.alt,
+            FreeKey::Control => cfg!(target_os = "macos") && i.modifiers.ctrl,
+            FreeKey::Key(k) => i.key_down(k),
+            FreeKey::None => false,
+        }
+    }
+
+    /// What a press while recording gives: a key pressed on its own, or a
+    /// modifier held alone; else the keys that can't be held (as they're
+    /// shown, to say so). Nothing yet while no key is down.
+    fn pressed(
+        ctx: &egui::Context, key: Option<Key>, m: egui::Modifiers,
+    ) -> Option<Result<FreeKey, String>> {
+        // (On a Mac, ⌘ is `mac_cmd` and Control is `ctrl`; elsewhere Ctrl is
+        // both `ctrl` and `command`.)
+        let reserved = if cfg!(target_os = "macos") {
+            m.shift || m.mac_cmd
+        } else {
+            m.shift || m.ctrl || m.command
+        };
+        if let Some(key) = key {
+            let sc = Sc { key, cmd: m.command, shift: m.shift, alt: m.alt };
+            let alone = FreeKey::Key(key);
+            return Some(if m.is_none() && alone.sc().is_some_and(assignable) {
+                Ok(alone)
+            } else {
+                let mut text = key_text(ctx, sc);
+                if m.ctrl && cfg!(target_os = "macos") {
+                    text = format!("{}{text}", ctx.format_modifiers(egui::Modifiers::CTRL));
+                }
+                Err(text)
+            });
+        }
+        if reserved {
+            return Some(Err(ctx.format_modifiers(m)));
+        }
+        match (m.alt, m.ctrl) {
+            (true, false) => Some(Ok(FreeKey::Alt)),
+            (false, true) => Some(Ok(FreeKey::Control)),
+            _ => None,
+        }
+    }
+}
+
+pub fn free_key(overrides: &Overrides) -> FreeKey {
+    overrides
+        .get(FreeKey::ID)
+        .and_then(|s| FreeKey::decode(s))
+        .unwrap_or_default()
+}
+
+fn free_label() -> &'static str {
+    tr("Ignore Snapping (hold while dragging)")
 }
 
 fn encode(sc: Sc) -> String {
@@ -269,6 +383,17 @@ pub fn bindings() -> Vec<Binding> {
                 group: Some(menu),
             });
         }
+        // (Not `menu`: with no row in the Mac's menu bar to take their
+        // shortcut, it's the window's to.)
+        for (a, label, _) in crate::commands::PANEL_ACTIONS.into_iter().filter(|p| p.2 == menu) {
+            out.push(Binding {
+                target: Target::Action(a),
+                label: tr(label),
+                default: None,
+                menu: false,
+                group: Some(menu),
+            });
+        }
     }
     for t in crate::glossary::TOOLS {
         if t == Tool::Shape {
@@ -320,6 +445,9 @@ pub fn load(value: &serde_json::Value) -> Overrides {
     let mut out: Overrides = serde_json::from_value(value.clone()).unwrap_or_default();
     let all = bindings();
     out.retain(|id, value| {
+        if id == FreeKey::ID {
+            return FreeKey::decode(value).is_some_and(|k| k != FreeKey::default());
+        }
         all.iter().any(|b| {
             b.target.id() == *id
                 && !b.fixed()
@@ -330,18 +458,31 @@ pub fn load(value: &serde_json::Value) -> Overrides {
                 }
         })
     });
-    // Unknown, invalid or conflicting saved values never replace defaults.
+    // Unknown or invalid saved values never replace defaults. Nor does one
+    // that takes a key another saved value has. A key someone gave a
+    // command stays theirs, though, when a later version gives it to a new
+    // command by default: that one goes without, as if the key had been
+    // taken from it in the dialog.
     loop {
-        let invalid = all
-            .iter()
-            .find(|b| {
-                out.contains_key(&b.target.id())
-                    && b.effective(&out)
-                        .is_some_and(|sc| !conflicts(&all, **b, sc, &out).is_empty())
-            })
-            .map(|b| b.target.id());
-        let Some(id) = invalid else { break };
-        out.remove(&id);
+        let invalid = all.iter().find_map(|b| {
+            let sc = b.effective(&out).filter(|_| out.contains_key(&b.target.id()))?;
+            let others = conflicts(&all, *b, sc, &out);
+            (!others.is_empty()).then(|| (b.target.id(), others))
+        });
+        let Some((id, others)) = invalid else { break };
+        if others.iter().all(|o| !o.fixed() && !out.contains_key(&o.target.id())) {
+            for o in others {
+                out.insert(o.target.id(), String::new());
+            }
+        } else {
+            out.remove(&id);
+        }
+    }
+    // (Nor does a held key a command has: that runs the command.)
+    if let Some(sc) = free_key(&out).sc()
+        && all.iter().any(|b| b.held_keys(&out).contains(&sc))
+    {
+        out.remove(FreeKey::ID);
     }
     out
 }
@@ -418,6 +559,10 @@ pub struct KeysDialog {
     pub recording: Option<Target>,
     /// What was pressed for it (with Control held alone, on a Mac).
     pressed: Option<(Sc, bool)>,
+    /// Ignore Snapping's key is being recorded: a modifier held down.
+    pub recording_free: bool,
+    /// What was held for it, or the keys that can't be (as they're shown).
+    free_pressed: Option<Result<FreeKey, String>>,
     clash: Option<Clash>,
     message: Option<String>,
     /// The shortcuts as they were when the dialog opened: Cancel's.
@@ -511,7 +656,7 @@ impl Studio {
         let Some(d) = &mut self.keys_dialog else {
             return false;
         };
-        if d.recording.is_some() {
+        if d.recording.is_some() || d.recording_free {
             let got = ctx.input_mut(|i| {
                 let mut got = None;
                 i.events.retain(|e| match e {
@@ -532,7 +677,17 @@ impl Studio {
                 });
                 got
             });
-            if let Some((key, m)) = got {
+            if d.recording_free {
+                // (A modifier alone sends no key: it's read as held.)
+                match got {
+                    Some((Key::Escape, m)) if m.is_none() => d.recording_free = false,
+                    Some((key, m)) => d.free_pressed = FreeKey::pressed(ctx, Some(key), m),
+                    None => {
+                        let held = ctx.input(|i| i.modifiers);
+                        d.free_pressed = FreeKey::pressed(ctx, None, held);
+                    }
+                }
+            } else if let Some((key, m)) = got {
                 if key == Key::Escape && m.is_none() {
                     d.recording = None;
                 } else {
@@ -563,6 +718,42 @@ impl Studio {
         let all = bindings();
         let find = |t: Target| all.iter().copied().find(|b| b.target == t);
 
+        // A key held for Ignore Snapping.
+        if let Some(got) = d.free_pressed.take() {
+            d.recording_free = false;
+            d.message = None;
+            d.clash = None;
+            match got {
+                Ok(k) if k == free_key(&self.prefs.shortcuts) => {}
+                Ok(k) => {
+                    // (A key a command has would run it too: it's taken, or left.)
+                    let holders: Vec<Binding> = k
+                        .sc()
+                        .map(|sc| {
+                            all.iter()
+                                .copied()
+                                .filter(|b| b.held_keys(&self.prefs.shortcuts).contains(&sc))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if let (Some(sc), false) = (k.sc(), holders.is_empty()) {
+                        d.clash = Some(Clash {
+                            target: Target::IgnoreSnapping,
+                            sc,
+                            holder_label: holders.iter().map(|o| o.label).collect::<Vec<_>>().join(", "),
+                            holders: holders.into_iter().map(|o| o.target).collect(),
+                        });
+                    } else {
+                        d.undo.push(self.prefs.shortcuts.clone());
+                        self.put_free_key(k);
+                    }
+                }
+                Err(keys) => {
+                    d.message = Some(tr!("{key} can't be held to ignore snapping.", key = keys));
+                }
+            }
+        }
+
         // A key pressed for the command being recorded.
         if let Some((sc, ctrl)) = d.pressed.take()
             && let Some(b) = d.recording.take().and_then(find)
@@ -579,17 +770,19 @@ impl Studio {
                 };
                 d.message = Some(tr!("{key} is reserved.", key = key));
             } else if Some(sc) != b.effective(&self.prefs.shortcuts) {
-                let others = conflicts(&all, b, sc, &self.prefs.shortcuts);
+                let mut others: Vec<(Target, &str)> = conflicts(&all, b, sc, &self.prefs.shortcuts)
+                    .into_iter()
+                    .map(|o| (o.target, o.label))
+                    .collect();
+                if free_key(&self.prefs.shortcuts).sc().is_some_and(|f| b.keys(sc).contains(&f)) {
+                    others.push((Target::IgnoreSnapping, free_label()));
+                }
                 if !others.is_empty() {
-                    let holder_label = others
-                        .iter()
-                        .map(|o| o.label)
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    let holder_label = others.iter().map(|o| o.1).collect::<Vec<_>>().join(", ");
                     d.clash = Some(Clash {
                         target: b.target,
                         sc,
-                        holders: others.into_iter().map(|o| o.target).collect(),
+                        holders: others.into_iter().map(|o| o.0).collect(),
                         holder_label,
                     });
                 } else {
@@ -642,7 +835,7 @@ impl Studio {
             },
         );
         // (Escape while recording is the recorder's: it never gets here.)
-        if modal.should_close() && d.recording.is_none() {
+        if modal.should_close() && d.recording.is_none() && !d.recording_free {
             cancel = true;
         }
         if cancel {
@@ -670,6 +863,7 @@ impl Studio {
             );
             if d.area != was {
                 d.recording = None;
+                d.recording_free = false;
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let search = ui
@@ -681,6 +875,7 @@ impl Studio {
                     .on_hover_text(tr("A command's name, or its keys"));
                 if search.gained_focus() {
                     d.recording = None;
+                    d.recording_free = false;
                 }
                 egui::ComboBox::from_id_salt("keys-filter")
                     .selected_text(d.filter.label())
@@ -718,6 +913,16 @@ impl Studio {
             .filter(|b| (d.area == Area::Tools) == b.tool())
             .filter(|b| shown(b, &self.prefs.shortcuts))
             .collect();
+        let free = free_key(&self.prefs.shortcuts);
+        let free_shown = d.area == Area::Tools
+            && match d.filter {
+                Filter::All => true,
+                Filter::WithShortcut => free != FreeKey::None,
+                Filter::Changed => self.prefs.shortcuts.contains_key(FreeKey::ID),
+            }
+            && (query.is_empty()
+                || free_label().to_lowercase().contains(&query)
+                || free.text(&ctx).to_lowercase().contains(&query));
         let frame = egui::Frame::NONE
             .fill(p.dock)
             .stroke(egui::Stroke::new(1.0, p.separator))
@@ -731,7 +936,7 @@ impl Studio {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.set_width(ui.available_width());
-                    if rows.is_empty() {
+                    if rows.is_empty() && !free_shown {
                         ui.add_space(12.0);
                         ui.vertical_centered(|ui| {
                             ui.label(
@@ -765,6 +970,9 @@ impl Studio {
                         }
                         stripe = !stripe;
                         self.keys_row(ui, d, b, stripe, all);
+                    }
+                    if free_shown {
+                        self.free_key_row(ui, d, !stripe);
                     }
                 });
         });
@@ -840,6 +1048,7 @@ impl Studio {
             cap_resp.on_hover_text(tr("Copy and Paste keys are the system's."));
         } else if cap_resp.clicked() {
             d.recording = if recording { None } else { Some(b.target) };
+            d.recording_free = false;
             d.clash = None;
             d.message = None;
             ui.ctx().memory_mut(|m| m.stop_text_input());
@@ -872,12 +1081,119 @@ impl Studio {
                     for other in conflicts(all, b, sc, &self.prefs.shortcuts) {
                         self.put_shortcut_unsaved(other, None);
                     }
+                    if free_key(&self.prefs.shortcuts).sc().is_some_and(|f| b.keys(sc).contains(&f)) {
+                        self.put_free_key_unsaved(FreeKey::None);
+                    }
                 }
                 self.put_shortcut_unsaved(b, b.default);
                 self.shortcuts_changed();
                 d.clash = None;
                 d.message = None;
             }
+        }
+    }
+
+    /// Ignore Snapping, after the tools: the key held while dragging a
+    /// point to place it freely. Its keys are recorded as a command's are,
+    /// but only a modifier can be held through a drag.
+    fn free_key_row(&mut self, ui: &mut egui::Ui, d: &mut KeysDialog, stripe: bool) {
+        let p = crate::theme::pal_ui(ui);
+        let ctx = ui.ctx().clone();
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_H), egui::Sense::hover());
+        if stripe {
+            ui.painter().rect_filled(rect, 0, p.hover);
+        }
+        let current = free_key(&self.prefs.shortcuts);
+        let changed = self.prefs.shortcuts.contains_key(FreeKey::ID);
+        let recording = d.recording_free;
+        // Right to left: restore, take away, the key (as `keys_row`).
+        let icon = 22.0;
+        let mut x = rect.right() - 8.0;
+        let restore = egui::Rect::from_center_size(
+            egui::pos2(x - icon / 2.0, rect.center().y),
+            egui::Vec2::splat(icon),
+        );
+        x -= icon + 2.0;
+        let remove = egui::Rect::from_center_size(
+            egui::pos2(x - icon / 2.0, rect.center().y),
+            egui::Vec2::splat(icon),
+        );
+        x -= icon + 6.0;
+        let cap = egui::Rect::from_min_size(
+            egui::pos2(x - CAP_W, rect.center().y - 11.0),
+            egui::vec2(CAP_W, 22.0),
+        );
+        let label_rect = egui::Rect::from_min_max(
+            egui::pos2(rect.left() + 12.0, rect.top()),
+            egui::pos2(cap.left() - 8.0, rect.bottom()),
+        );
+        let name = ui
+            .scope_builder(
+                egui::UiBuilder::new()
+                    .max_rect(label_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(free_label()).color(p.text))
+                            .truncate()
+                            .selectable(false),
+                    )
+                },
+            )
+            .inner;
+        let text = if recording {
+            tr("Type keys…").to_owned()
+        } else {
+            current.text(&ctx)
+        };
+        let cap_resp = ui
+            .put(cap, KeyCap { text: &text, recording, enabled: true })
+            .labelled_by(name.id);
+        if cap_resp.clicked() {
+            d.recording_free = !recording;
+            d.recording = None;
+            d.clash = None;
+            d.message = None;
+            ui.ctx().memory_mut(|m| m.stop_text_input());
+        }
+        let mut put = None;
+        if current != FreeKey::None && !recording && ui.rect_contains_pointer(rect) {
+            let r = ui.put(remove, |ui: &mut egui::Ui| {
+                crate::theme::icon_button(ui, crate::icons::Icon::Close, tr("No Shortcut"), false, icon)
+            });
+            if r.on_hover_text(tr("No Shortcut")).clicked() {
+                put = Some(FreeKey::None);
+            }
+        }
+        if changed && !recording {
+            let tip = tr!("Restore Default ({key})", key = FreeKey::default().text(&ctx));
+            let r = ui.put(restore, |ui: &mut egui::Ui| {
+                crate::theme::icon_button(ui, crate::icons::Icon::Refresh, &tip, false, icon)
+            });
+            if r.on_hover_text(&tip).clicked() {
+                put = Some(FreeKey::default());
+            }
+        }
+        if let Some(k) = put {
+            d.undo.push(self.prefs.shortcuts.clone());
+            self.put_free_key(k);
+            d.clash = None;
+            d.message = None;
+        }
+    }
+
+    /// Gives Ignore Snapping the key `k`, saved at once.
+    fn put_free_key(&mut self, k: FreeKey) {
+        self.put_free_key_unsaved(k);
+        self.shortcuts_changed();
+    }
+
+    fn put_free_key_unsaved(&mut self, k: FreeKey) {
+        if k == FreeKey::default() {
+            self.prefs.shortcuts.remove(FreeKey::ID);
+        } else {
+            self.prefs.shortcuts.insert(FreeKey::ID.into(), k.encode());
         }
     }
 
@@ -900,16 +1216,20 @@ impl Studio {
                     );
                     if ui.button(tr("Take It")).clicked() {
                         let find = |t| all.iter().copied().find(|b| b.target == t);
-                        if let Some(b) = find(c.target) {
-                            d.undo.push(self.prefs.shortcuts.clone());
-                            for h in &c.holders {
-                                if let Some(holder) = find(*h) {
-                                    self.put_shortcut_unsaved(holder, None);
-                                }
+                        d.undo.push(self.prefs.shortcuts.clone());
+                        for h in &c.holders {
+                            if *h == Target::IgnoreSnapping {
+                                self.put_free_key_unsaved(FreeKey::None);
+                            } else if let Some(holder) = find(*h) {
+                                self.put_shortcut_unsaved(holder, None);
                             }
-                            self.put_shortcut_unsaved(b, Some(c.sc));
-                            self.shortcuts_changed();
                         }
+                        if c.target == Target::IgnoreSnapping {
+                            self.put_free_key_unsaved(FreeKey::Key(c.sc.key));
+                        } else if let Some(b) = find(c.target) {
+                            self.put_shortcut_unsaved(b, Some(c.sc));
+                        }
+                        self.shortcuts_changed();
                         d.clash = None;
                     }
                     if ui.button(tr("Leave It")).clicked() {
@@ -917,7 +1237,7 @@ impl Studio {
                     }
                 } else if let Some(m) = &d.message {
                     ui.label(egui::RichText::new(m).color(p.warning));
-                } else if d.recording.is_some() {
+                } else if d.recording.is_some() || d.recording_free {
                     ui.label(
                         egui::RichText::new(tr("Type the new keys. Escape stops."))
                             .color(p.secondary),
@@ -1074,7 +1394,14 @@ mod tests {
         }
         // (Duplicate has no key of its own: it can be given one.)
         assert!(binding(Action::Duplicate).default.is_none());
-        assert!(binding(Action::Tool(Tool::Rotate)).tool());
+        // The Rotate tool isn't in a menu, and keeps its key.
+        let rotate = binding(Action::Tool(Tool::Rotate));
+        assert!(rotate.tool());
+        assert_eq!(rotate.default.map(encode).as_deref(), Some("Shift+R"));
+        // A quarter turn has buttons, no menu row, and can still be given a
+        // key, which the window takes (no menu row has it).
+        let quarter = binding(Action::RotateLeft);
+        assert!(!quarter.tool() && !quarter.menu && quarter.default.is_none());
     }
 
     #[test]
@@ -1111,6 +1438,43 @@ mod tests {
         assert!(load(&invalid).is_empty());
         s.set_shortcut(b, old).unwrap();
         assert!(s.prefs.shortcuts.is_empty());
+    }
+
+    #[test]
+    fn the_key_that_frees_a_dragged_point_is_kept_when_valid() {
+        let id = FreeKey::ID;
+        assert_eq!(free_key(&Overrides::new()), FreeKey::Alt, "Alt by default");
+        let none = load(&serde_json::json!({ id: "" }));
+        assert_eq!(free_key(&none), FreeKey::None);
+        let f5 = load(&serde_json::json!({ id: "F5" }));
+        assert_eq!(free_key(&f5), FreeKey::Key(Key::F5));
+        assert!(load(&serde_json::json!({ id: "Shift" })).is_empty(), "not offered");
+        assert!(load(&serde_json::json!({ id: "Escape" })).is_empty(), "not a command's key");
+        assert!(load(&serde_json::json!({ id: "Alt" })).is_empty(), "the default isn't stored");
+        let control = load(&serde_json::json!({ id: "Control" }));
+        assert_eq!(control.is_empty(), !cfg!(target_os = "macos"), "Control on a Mac only");
+        // A key a command has stays the command's.
+        let pen = pen_key().key.name();
+        assert!(load(&serde_json::json!({ id: pen })).is_empty());
+    }
+
+    #[test]
+    fn a_saved_key_is_kept_when_a_new_default_takes_it() {
+        // Shift+K was free in 0.1.25: 0.1.26 gives it to the Paint Bucket.
+        let bucket = binding(Action::Tool(Tool::PaintBucket));
+        let key = bucket.default.expect("the Paint Bucket has a key");
+        let dup = binding(Action::Duplicate);
+        let saved = serde_json::json!({ dup.target.id(): encode(key) });
+        let o = load(&saved);
+        assert_eq!(dup.effective(&o), Some(key), "{o:?}");
+        assert_eq!(bucket.effective(&o), None, "the new command goes without");
+        assert_eq!(load(&serde_json::json!(o)), o, "and it stays so");
+        // Two saved values with one key: only one of them has it.
+        let pen = binding(Action::Tool(Tool::Pen));
+        let both = serde_json::json!({ dup.target.id(): "F7", pen.target.id(): "F7" });
+        let o = load(&both);
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert_ne!(pen.effective(&o), dup.effective(&o), "{o:?}");
     }
 
     #[test]
@@ -1168,6 +1532,72 @@ mod tests {
         h.key_press(Key::J);
         h.run_steps(2);
         assert_eq!(h.state().ws.tool, Tool::Pen);
+    }
+
+    #[test]
+    fn ignore_snapping_is_a_tool_row_and_records_a_held_key() {
+        let mut h = harness();
+        h.state_mut().prefs.shortcuts.insert(FreeKey::ID.into(), String::new());
+        h.state_mut().open_keys_dialog();
+        h.run_steps(3);
+        h.get_by_label(free_label());
+        let record = |h: &mut Harness<'static, Studio>| {
+            h.state_mut().keys_dialog.as_mut().unwrap().recording_free = true;
+            h.run_steps(1);
+        };
+        let held = |h: &mut Harness<'static, Studio>, m: egui::Modifiers| {
+            record(h);
+            h.event(egui::Event::ModifiersChanged(m));
+            h.run_steps(2);
+            h.event(egui::Event::ModifiersChanged(egui::Modifiers::NONE));
+            h.run_steps(1);
+        };
+        let now = |h: &Harness<'static, Studio>| free_key(&h.state().prefs.shortcuts);
+        // Shift is the drag's 45°: said, and nothing changes.
+        held(&mut h, egui::Modifiers::SHIFT);
+        assert_eq!(now(&h), FreeKey::None);
+        let d = h.state().keys_dialog.as_ref().unwrap();
+        assert!(!d.recording_free && d.message.is_some());
+        // Alt is taken, back to the default.
+        held(&mut h, egui::Modifiers::ALT);
+        assert_eq!(now(&h), FreeKey::Alt);
+        assert!(!h.state().prefs.shortcuts.contains_key(FreeKey::ID));
+        // A key no command has, pressed on its own, runs nothing.
+        record(&mut h);
+        h.key_press(Key::F5);
+        h.run_steps(2);
+        assert_eq!(now(&h), FreeKey::Key(Key::F5));
+        assert_eq!(h.state().ws.tool, Tool::Select);
+        // The Pen's key: asked, and taken from it.
+        record(&mut h);
+        h.key_press(pen_key().key);
+        h.run_steps(2);
+        assert_eq!(h.state().ws.tool, Tool::Select, "the Pen didn't run");
+        assert_eq!(now(&h), FreeKey::Key(Key::F5), "not yet");
+        h.get_by_label("Take It").click();
+        h.run_steps(2);
+        assert_eq!(now(&h), FreeKey::Key(pen_key().key));
+        let pen = binding(Action::Tool(Tool::Pen));
+        assert_eq!(pen.effective(&h.state().prefs.shortcuts), None);
+        // Giving the Pen its key back asks too, and takes it from here.
+        h.state_mut().keys_dialog.as_mut().unwrap().recording = Some(pen.target);
+        h.run_steps(1);
+        h.key_press(pen_key().key);
+        h.run_steps(2);
+        h.get_by_label("Take It").click();
+        h.run_steps(2);
+        assert_eq!(pen.effective(&h.state().prefs.shortcuts), Some(pen_key()));
+        assert_eq!(now(&h), FreeKey::None);
+        // Escape stops recording and leaves the dialog open.
+        record(&mut h);
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        let d = h.state().keys_dialog.as_ref().expect("still open");
+        assert!(!d.recording_free);
+        // Undo goes back a step at a time.
+        h.get_by_label("Undo").click();
+        h.run_steps(2);
+        assert_eq!(now(&h), FreeKey::Key(pen_key().key));
     }
 
     #[test]

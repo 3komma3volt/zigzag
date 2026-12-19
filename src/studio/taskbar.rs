@@ -908,7 +908,7 @@ mod tests {
         // Duplicate from the bar.
         let n = h.state().ed.doc.shapes.len();
         h.get_all_by_label("Duplicate")
-            .find(|n| (n.rect().top() - bar.top()).abs() <= 2.0)
+            .find(|n| (n.rect().center().y - bar.center().y).abs() <= 2.0)
             .expect("the bar's Duplicate")
             .click();
         h.run_steps(3);
@@ -933,7 +933,7 @@ mod tests {
         let shape = h.state().sel_index().unwrap();
         let bar_outline = |h: &Harness<Studio>| {
             h.get_all_by_label("Outline")
-                .find(|n| n.rect().top() >= bar.top() - 2.0 && n.rect().height() < 40.0)
+                .find(|n| n.rect().center().y >= bar.center().y - 2.0 && n.rect().height() < 40.0)
                 .expect("the bar's Outline")
                 .rect()
                 .center()

@@ -495,6 +495,9 @@ pub struct Guides {
     pub grid: Option<f64>,
     pub smart: bool,
     pub exact: bool,
+    /// The key that frees a dragged point is held: it goes where the
+    /// pointer is, caught by nothing.
+    pub free: bool,
 }
 
 /// Project onto nearby ruler guides. Prefer a crossing within reach;

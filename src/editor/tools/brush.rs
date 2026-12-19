@@ -21,6 +21,12 @@ use crate::tr;
 use epaint::emath::{Pos2, Rect};
 use epaint::{Color32, Shape, Stroke};
 
+/// What the Angle of a flat or an oval brush is, where it's set (here and
+/// in the Stitch panel).
+pub fn angle_tip() -> &'static str {
+    tr("How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow")
+}
+
 pub fn brush_name(brush: SatinBrush) -> &'static str {
     match brush {
         SatinBrush::Round => tr("Round"),
@@ -33,6 +39,12 @@ pub fn brush_name(brush: SatinBrush) -> &'static str {
 /// Preview the same width changes as the sewn column. Work in screen
 /// points so a long stroke never needs resampling on every pointer move.
 pub fn brush_preview(brush: SatinBrush, points: &[Pos2], width: f32, ink: Color32) -> Shape {
+    brush_preview_turned(brush, 0.0, points, width, ink)
+}
+
+/// [`brush_preview`], the brush turned by `turn` degrees from the way it's
+/// held (see `SatinBrush::turn_for`).
+pub fn brush_preview_turned(brush: SatinBrush, turn: f64, points: &[Pos2], width: f32, ink: Color32) -> Shape {
     if points.len() < 2 {
         return Shape::Noop;
     }
@@ -57,7 +69,7 @@ pub fn brush_preview(brush: SatinBrush, points: &[Pos2], width: f32, ink: Color3
         let next = points[(i + 1).min(points.len() - 1)];
         let t = (next - prev).normalized();
         d += p.distance(prev);
-        let ratio = brush.width_factor(P::new(t.x as f64, t.y as f64), (d / len.max(0.01)) as f64);
+        let ratio = brush.turned_width_factor(P::new(t.x as f64, t.y as f64), (d / len.max(0.01)) as f64, turn);
         let side = t.rot90() * (width * ratio as f32 * 0.5);
         mesh.colored_vertex(p + side, ink);
         mesh.colored_vertex(p - side, ink);
@@ -77,6 +89,9 @@ pub struct BrushState {
     pub repeats: u32,
     /// Cross section of new satin strokes.
     pub nib: SatinBrush,
+    /// The angle a flat or an oval brush's edge is held at for new strokes,
+    /// degrees (see `SatinBrush::angle`): the brush's own until it's set.
+    pub angle: f64,
     /// Satin column width (mm).
     pub width_mm: f64,
     /// 0–100: how much of the hand's wobble is smoothed away.
@@ -108,14 +123,21 @@ impl Default for BrushState {
             kind: Kind::Satin,
             repeats: 1,
             nib: SatinBrush::Round,
+            angle: FLAT_ANGLE,
             width_mm: 2.0,
-            smoothness: 50.0,
-            smooth_tool: 50.0,
+            smoothness: SMOOTHNESS,
+            smooth_tool: SMOOTHNESS,
             samples: Vec::new(),
             straight: false,
         }
     }
 }
+
+/// The angle a flat brush is held at to begin with: an italic pen's.
+const FLAT_ANGLE: f64 = 45.0;
+
+/// What the Brush's and the Smooth tool's smoothness start as.
+pub(crate) const SMOOTHNESS: f64 = 50.0;
 
 /// How much of the hand's wobble the Pencil takes out (0–100).
 const PENCIL_SMOOTHNESS: f64 = 50.0;
@@ -128,6 +150,19 @@ impl BrushState {
         // stitch type, set after, is what it sews.)
         let s = if pencil { PENCIL_SMOOTHNESS } else { self.smoothness }.clamp(0.0, 100.0) / 100.0;
         (0.6 + 7.4 * s, (s * 4.0).round() as usize)
+    }
+    /// The stroke `samples` with no hook where the hand pressed or let go
+    /// (`bezier::settle_ends`). Not one drawn straight: that's two points.
+    fn settled(&self, samples: &[P], px: f64) -> Vec<P> {
+        if self.straight {
+            return samples.to_vec();
+        }
+        bezier::settle_ends(samples, self.fidelity(false).0 / px, px)
+    }
+    /// How far the brush chosen is turned from the way it's held, for the
+    /// angle it's set to (none for a brush without an edge).
+    fn turn(&self) -> f64 {
+        self.nib.turn_for(self.angle).unwrap_or(0.0)
     }
     /// How wide the line sews (mm): the satin width, or a run's thin line.
     fn sewn_width(&self) -> f64 {
@@ -173,19 +208,17 @@ impl Workspace {
         }
         // The stroke so far, at the width it will sew.
         if self.brush.samples.len() > 1 {
-            let pts: Vec<Pos2> = self
-                .brush
-                .samples
-                .iter()
-                .map(|&p| self.view.to_screen(rect, p))
-                .collect();
+            let samples = &self.brush.samples;
+            let settled = if pencil { samples.clone() } else { self.brush.settled(samples, px) };
+            let pts: Vec<Pos2> = settled.iter().map(|&p| self.view.to_screen(rect, p)).collect();
             let nib = if !pencil && self.brush.kind == Kind::Satin {
                 self.brush.nib
             } else {
                 SatinBrush::Round
             };
-            overlay.add(brush_preview(
+            overlay.add(brush_preview_turned(
                 nib,
+                self.brush.turn(),
                 &pts,
                 (radius * 2.0).max(1.5),
                 ink.gamma_multiply(0.55),
@@ -231,7 +264,9 @@ impl Workspace {
         let sp = if self.brush.straight {
             bezier::line(samples[0], samples[samples.len() - 1]).remove(0)
         } else {
-            let Some(sp) = bezier::fit_stroke(samples, tol, passes, closed) else {
+            // (One that closes has no ends to settle.)
+            let samples = if closed { samples.to_vec() } else { self.brush.settled(samples, px) };
+            let Some(sp) = bezier::fit_stroke(&samples, tol, passes, closed) else {
                 return;
             };
             sp
@@ -239,7 +274,7 @@ impl Workspace {
         let n = sp.anchors.len();
         let path = vec![sp];
         let repeats = self.brush.repeats;
-        let nib = self.brush.nib;
+        let (nib, turn) = (self.brush.nib, self.brush.turn());
         let (kind, width) = (self.brush.kind, self.brush.sewn_width());
         let color = ed.new_shape_color();
         let mut idx = 0;
@@ -250,6 +285,7 @@ impl Workspace {
             } else {
                 let p = &mut d.shapes[idx].params;
                 p.satin_brush = (nib != SatinBrush::Round).then_some(nib);
+                p.satin_brush_turn = (turn != 0.0).then_some(turn);
                 // A closed drawing is a fill in the SVG. Sew its edge.
                 if closed {
                     p.border = Some(true);
@@ -357,6 +393,21 @@ impl Workspace {
                     .collect(),
                 chosen: SatinBrush::ALL.iter().position(|&nib| nib == b.nib),
             });
+            // (A flat or an oval brush has an edge to hold: a calligraphy
+            // pen's angle.)
+            if b.nib.axis().is_some() {
+                items.push(Item::Number(Number {
+                    id: "angle",
+                    label: tr("Angle").into(),
+                    value: b.angle,
+                    range: (0.0, 179.0),
+                    speed: 1.0,
+                    unit: Unit::Degrees,
+                    tip: Some(angle_tip().into()),
+                    name: None,
+                    late: false,
+                }));
+            }
             items.push(Item::Number(Number {
                 id: "width",
                 label: tr("Width").into(),
@@ -379,6 +430,7 @@ impl Workspace {
             id: "smoothness",
             label: tr("Smoothness").into(),
             value: b.smoothness,
+            home: SMOOTHNESS,
             range: (0.0, 100.0),
             tip: tr("How much of the hand's wobble is taken out").into(),
         });
@@ -390,7 +442,15 @@ impl Workspace {
             Change::Choose("kind", k) => {
                 self.brush.kind = if k == 0 { Kind::Satin } else { Kind::Run }
             }
-            Change::Choose("nib", k) if k < SatinBrush::ALL.len() => self.brush.nib = SatinBrush::ALL[k],
+            Change::Choose("nib", k) if k < SatinBrush::ALL.len() => {
+                let nib = SatinBrush::ALL[k];
+                // (Another brush, held its own way to begin with.)
+                if nib != self.brush.nib {
+                    self.brush.angle = nib.angle(0.0).unwrap_or(FLAT_ANGLE);
+                }
+                self.brush.nib = nib;
+            }
+            Change::Set("angle", v) if v.is_finite() => self.brush.angle = v.clamp(0.0, 179.0),
             Change::Choose("passes", k) if k < 3 => self.brush.repeats = k as u32 + 1,
             Change::Set("width", v) if v.is_finite() => self.brush.width_mm = v.clamp(0.5, 8.0),
             Change::Set("smoothness", v) if v.is_finite() => self.brush.smoothness = v.clamp(0.0, 100.0),

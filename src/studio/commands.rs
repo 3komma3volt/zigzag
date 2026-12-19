@@ -12,7 +12,7 @@ use zigzag::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
-    /// Object › Route Thread Along Path, Edit Thread Route, Clear Thread Route.
+    /// Stitch › Route Thread Along Path, Edit Thread Route, Clear Thread Route.
     RouteThread,
     /// Object › Create Pattern….
     CreatePattern,
@@ -24,6 +24,8 @@ pub enum Action {
     /// `recent.rs`), and Clear Menu at its foot.
     OpenRecent(usize),
     ClearRecent,
+    /// File › Open Recent › Show More…: the designs window on its Recent tab.
+    ShowRecent,
     /// File › Close: the tab in front (asks first if it has unsaved changes).
     CloseTab,
     NextTab,
@@ -120,7 +122,7 @@ pub enum Action {
     AddOutline,
     /// Object › Path › Remove Outline: a shape's outline, taken off.
     RemoveOutline,
-    /// Object › Break into Columns: a satin shape as the columns it's sewn
+    /// Stitch › Break into Columns: a satin shape as the columns it's sewn
     /// as, two-rail satins of their own to adjust.
     BreakIntoColumns,
     BreakApartApplique,
@@ -138,9 +140,9 @@ pub enum Action {
     Distort(zigzag::distort::Kind),
     /// Object › Distort & Transform › Remove Effect.
     RemoveEffect,
-    /// Object › Simplify Design…: fewer threads, small details and trims.
+    /// Stitch › Simplify Design…: fewer threads, small details and trims.
     SimplifyDesign,
-    /// Object › Fix Issues: every issue's first fix made, as the Issues
+    /// Stitch › Fix Issues: every issue's first fix made, as the Issues
     /// list's Fix All does (see `Studio::auto_fix_issues`).
     FixIssues,
     RoundCorners,
@@ -152,7 +154,7 @@ pub enum Action {
     /// Object › Path › Reverse Direction: sew the selection's paths the
     /// other way (a satin from its other end).
     ReversePath,
-    /// Object › Test Swatches….
+    /// Stitch › Test Swatches….
     TestSwatches,
     /// Type › Create Outlines: lettering into plain paths.
     CreateOutlines,
@@ -166,6 +168,8 @@ pub enum Action {
     TypeOnPath,
     CleanUp,
     ToggleShapes,
+    /// View › Thread: the view between Shapes and Stitch Lines.
+    ShowThread,
     ToggleStitchLines,
     TogglePoints,
     ToggleJumps,
@@ -254,14 +258,6 @@ const fn cmd_shift(key: Key) -> Option<Sc> {
         alt: false,
     })
 }
-const fn shift(key: Key) -> Option<Sc> {
-    Some(Sc {
-        key,
-        cmd: false,
-        shift: true,
-        alt: false,
-    })
-}
 const fn plain(key: Key) -> Option<Sc> {
     Some(Sc {
         key,
@@ -310,6 +306,7 @@ pub const MACHINE_LABEL: &str = "Your Machine…";
 /// The Open Recent submenu's title, and the item that empties it.
 pub const RECENT_TITLE: &str = "Open Recent";
 pub const CLEAR_RECENT: &str = "Clear Menu";
+pub const SHOW_MORE_RECENT: &str = "Show More…";
 
 use Entry::{Item, Sep, Sub};
 use Entry::Recent as RecentMenu;
@@ -354,7 +351,10 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::Open, "Open…", cmd(Key::O)),
                 RecentMenu,
                 Item(Action::Browse, "Browse…", None),
-                Item(Action::Place, "Place…", cmd_shift(Key::P)),
+                Sep,
+                // Into the design that's open. (Illustrator's Place, and its
+                // key; embroidery software says Import.)
+                Item(Action::Place, "Import…", cmd_shift(Key::P)),
                 Item(Action::ImportReference, "Import Reference Image…", None),
                 Sep,
                 Item(Action::CloseTab, "Close", cmd(Key::W)),
@@ -422,39 +422,27 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
             .collect(),
         ),
         (
+            // What a shape is and where it goes. (How it's sewn: Stitch.)
             "Object",
             vec![
-                Sub("Stitch Type", kinds),
-                Sep,
                 Item(Action::TransformAgain, "Transform Again", cmd(Key::D)),
-                // (R alone is the Run stitch.)
-                Item(Action::Tool(Tool::Rotate), "Rotate Tool", shift(Key::R)),
+                // (The Rotate tool is in the tool strip, and the quarter
+                // turns in its window and the Transform panel: see
+                // `PANEL_ACTIONS`.)
                 Item(Action::RotateDialog, "Rotate…", None),
                 Item(Action::FlipH, "Flip Horizontal", None),
                 Item(Action::FlipV, "Flip Vertical", None),
-                Item(Action::RotateLeft, "Rotate Left 90°", None),
-                Item(Action::RotateRight, "Rotate Right 90°", None),
                 Item(Action::CenterInHoop, "Center in Hoop", None),
                 Item(Action::FitToHoop, "Fit to Hoop", None),
+                Sep,
+                Item(Action::Group, "Group", cmd(Key::G)),
+                Item(Action::Ungroup, "Ungroup", cmd_shift(Key::G)),
                 Sep,
                 Item(Action::Lock, "Lock", cmd(Key::Num2)),
                 Item(Action::UnlockAll, "Unlock All", None),
                 Item(Action::Hide, "Hide", cmd(Key::Num3)),
                 Item(Action::ShowAll, "Show All", None),
                 Sep,
-                Item(Action::EditStitches, "Edit Stitches", None),
-                Item(Action::DiscardStitchEdits, "Discard Stitch Edits", None),
-                Sep,
-                Item(Action::BreakIntoColumns, "Break into Columns", None),
-                Item(Action::BreakApartApplique, "Break Apart Appliqué", None),
-                Sub(
-                    "Sew Appliqué Steps Together",
-                    vec![
-                        Item(Action::SewAppliqueTogether, "All Fabric at Once", None),
-                        Item(Action::SewAppliqueEachPiece, "One Piece at a Time", None),
-                    ],
-                ),
-                Item(Action::CreatePattern, "Create Pattern…", None),
                 Sub(
                     "Path",
                     vec![
@@ -500,37 +488,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                         .chain([Sep, Item(Action::RemoveEffect, "Remove Effect", None)])
                         .collect(),
                 ),
-                Sep,
-                Item(Action::Group, "Group", cmd(Key::G)),
-                Item(Action::Ungroup, "Ungroup", cmd_shift(Key::G)),
-                Sep,
-                Sub(
-                    "Sewing Order",
-                    vec![
-                        Item(
-                            Action::BringToFront,
-                            "Sew Last (on Top)",
-                            cmd_shift(Key::CloseBracket),
-                        ),
-                        Item(Action::BringForward, "Sew Later", cmd(Key::CloseBracket)),
-                        Item(Action::SendBackward, "Sew Earlier", cmd(Key::OpenBracket)),
-                        Item(Action::SendToBack, "Sew First", cmd_shift(Key::OpenBracket)),
-                        Sep,
-                        Item(Action::GroupColors, "Group Colors", None),
-                    ],
-                ),
-                Sub(
-                    "Thread Route",
-                    vec![
-                        Item(Action::RouteThread, "Route Thread Along Path", None),
-                        Item(Action::EditRoute, "Edit Thread Route as Path", None),
-                        Item(Action::ClearRoute, "Clear Thread Route", None),
-                    ],
-                ),
-                Item(Action::SimplifyDesign, "Simplify Design…", None),
-                Item(Action::FixIssues, "Fix Issues", None),
-                Sep,
-                Item(Action::TestSwatches, "Test Swatches…", None),
+                Item(Action::CreatePattern, "Create Pattern…", None),
             ],
         ),
         (
@@ -591,6 +549,60 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
             ],
         ),
         (
+            // How it's sewn. (After Type: "Stitch" beside "Type" would read
+            // as its own first command.)
+            "Stitch",
+            vec![
+                Sub("Stitch Type", kinds),
+                Sep,
+                Item(Action::EditStitches, "Edit Stitches", None),
+                Item(Action::DiscardStitchEdits, "Discard Stitch Edits", None),
+                Sep,
+                Item(Action::BreakIntoColumns, "Break into Columns", None),
+                Sub(
+                    "Appliqué",
+                    vec![
+                        Item(Action::BreakApartApplique, "Break Apart Appliqué", None),
+                        Sub(
+                            "Sew Appliqué Steps Together",
+                            vec![
+                                Item(Action::SewAppliqueTogether, "All Fabric at Once", None),
+                                Item(Action::SewAppliqueEachPiece, "One Piece at a Time", None),
+                            ],
+                        ),
+                    ],
+                ),
+                Sep,
+                Sub(
+                    "Sewing Order",
+                    vec![
+                        Item(
+                            Action::BringToFront,
+                            "Sew Last (on Top)",
+                            cmd_shift(Key::CloseBracket),
+                        ),
+                        Item(Action::BringForward, "Sew Later", cmd(Key::CloseBracket)),
+                        Item(Action::SendBackward, "Sew Earlier", cmd(Key::OpenBracket)),
+                        Item(Action::SendToBack, "Sew First", cmd_shift(Key::OpenBracket)),
+                        Sep,
+                        Item(Action::GroupColors, "Group Colors", None),
+                    ],
+                ),
+                Sub(
+                    "Thread Route",
+                    vec![
+                        Item(Action::RouteThread, "Route Thread Along Path", None),
+                        Item(Action::EditRoute, "Edit Thread Route as Path", None),
+                        Item(Action::ClearRoute, "Clear Thread Route", None),
+                    ],
+                ),
+                Sep,
+                Item(Action::SimplifyDesign, "Simplify Design…", None),
+                Item(Action::FixIssues, "Fix Issues", None),
+                Item(Action::TestSwatches, "Test Swatches…", None),
+            ],
+        ),
+        (
             "View",
             vec![
                 Item(Action::ZoomIn, "Zoom In", cmd(Key::Equals)),
@@ -598,15 +610,18 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Item(Action::ZoomFit, "Zoom to Fit", cmd(Key::Num0)),
                 Item(Action::ActualSize, "Actual Size", cmd(Key::Num1)),
                 Sep,
+                // How the design is shown: one of the three, as in the
+                // status bar.
                 Item(Action::ToggleShapes, "Shapes", None),
+                Item(Action::ShowThread, "Thread", None),
                 Item(Action::ToggleStitchLines, "Stitch Lines", cmd(Key::Y)),
+                Sep,
+                // What helps to place things.
                 Item(Action::ToggleRulers, "Rulers", cmd(Key::R)),
                 Item(Action::ToggleGuides, "Guides", None),
                 Item(Action::LockGuides, "Lock Guides", None),
                 Item(Action::ToggleGrid, "Grid", cmd(Key::Quote)),
                 Item(Action::ToggleSmartGuides, "Smart Guides", cmd(Key::U)),
-                Item(Action::ToggleEditDirection, "Editable Stitch Direction", None),
-                Item(Action::ToggleEditConnections, "Editable Connections", None),
                 Sub(
                     "Units",
                     crate::units::Unit::ALL
@@ -614,12 +629,18 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                         .map(|&u| Item(Action::Units(u), u.label(), None))
                         .collect(),
                 ),
-                Item(Action::ToggleTaskBar, "Contextual Task Bar", None),
+                Sep,
+                // What's drawn of the stitches, and over them.
+                Item(Action::ToggleRealisticThread, "Realistic Thread", None),
                 Item(Action::TogglePoints, "Needle Points", None),
                 Item(Action::ToggleJumps, "Jump Stitches", None),
-                Item(Action::ToggleRealisticThread, "Realistic Thread", None),
                 Item(Action::ToggleDensity, "Density Map", None),
                 Item(Action::ToggleOrder, "Sewing Order", None),
+                Sep,
+                // What the pointer can take hold of.
+                Item(Action::ToggleEditDirection, "Editable Stitch Direction", None),
+                Item(Action::ToggleEditConnections, "Editable Connections", None),
+                Item(Action::ToggleTaskBar, "Contextual Task Bar", None),
                 Sep,
                 Item(Action::PlayPause, "Play Stitch-Out", plain(Key::Space)),
                 Item(Action::PrevStop, "Previous Stop", plain(Key::Comma)),
@@ -771,6 +792,14 @@ fn walk(entries: &[Entry], out: &mut Vec<(Action, &'static str, Option<Sc>)>) {
         }
     }
 }
+
+/// Commands with a button and no row in the menus (the quarter turns, in the
+/// Transform panel and the Rotate window). They can still be given a shortcut, listed with
+/// the menu named here (see `shortcuts::bindings`).
+pub const PANEL_ACTIONS: [(Action, &str, &str); 2] = [
+    (Action::RotateLeft, "Rotate Left 90°", "Object"),
+    (Action::RotateRight, "Rotate Right 90°", "Object"),
+];
 
 /// Actions grouped by their existing menus, including the app menu on a Mac.
 pub fn action_groups() -> Vec<(&'static str, Vec<(Action, &'static str, Option<Sc>)>)> {
@@ -997,7 +1026,7 @@ impl Studio {
             Action::UnlockAll => ms.has_locked,
             Action::ShowAll => ms.has_hidden,
             Action::OpenRecent(i) => i < self.recent.files().len(),
-            Action::ClearRecent => !self.recent.files().is_empty(),
+            Action::ClearRecent | Action::ShowRecent => !self.recent.files().is_empty(),
             Action::Undo => !self.ed.undo.is_empty(),
             Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
@@ -1113,7 +1142,7 @@ impl Studio {
                     || self.image_placements().iter().any(|i| i.hidden)
             }
             Action::OpenRecent(i) => i < self.recent.files().len(),
-            Action::ClearRecent => !self.recent.files().is_empty(),
+            Action::ClearRecent | Action::ShowRecent => !self.recent.files().is_empty(),
             Action::Undo => !self.ed.undo.is_empty(),
             Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
@@ -1246,6 +1275,9 @@ impl Studio {
             Action::ToggleShapes => {
                 self.ws.view_tools.stitch_view == crate::canvas::StitchView::Shapes
             }
+            Action::ShowThread => {
+                self.ws.view_tools.stitch_view == crate::canvas::StitchView::Thread
+            }
             Action::ToggleStitchLines => {
                 self.ws.view_tools.stitch_view == crate::canvas::StitchView::Lines
             }
@@ -1346,10 +1378,15 @@ impl Studio {
                 } else {
                     // Moved or deleted since: not offered again.
                     self.recent.forget(&path);
+                    self.recent_changed();
                     self.ws.status = tr!("{file} isn't there any more.", file = path.display());
                 }
             }
-            Action::ClearRecent => self.recent.clear(),
+            Action::ClearRecent => {
+                self.recent.clear();
+                self.recent_changed();
+            }
+            Action::ShowRecent => self.open_recent_gallery(),
             Action::Place => {
                 let mut exts = vec!["svg"];
                 exts.extend(zigzag::trace::IMAGE_FORMATS);
@@ -1463,10 +1500,22 @@ impl Studio {
             Action::AddText => self.open_text_window(),
             Action::FontExplorer => self.open_font_explorer(),
             Action::Tool(t) => self.set_tool(t),
-            Action::ToggleRulers => self.ws.view_tools.rulers = !self.ws.view_tools.rulers,
-            Action::ToggleGuides => self.ws.view_tools.hide_guides = !self.ws.view_tools.hide_guides,
-            Action::LockGuides => self.ws.view_tools.lock_guides = !self.ws.view_tools.lock_guides,
-            Action::ToggleGrid => self.ws.view_tools.grid = !self.ws.view_tools.grid,
+            Action::ToggleRulers => {
+                self.ws.view_tools.rulers = !self.ws.view_tools.rulers;
+                self.keep_view();
+            }
+            Action::ToggleGuides => {
+                self.ws.view_tools.hide_guides = !self.ws.view_tools.hide_guides;
+                self.keep_view();
+            }
+            Action::LockGuides => {
+                self.ws.view_tools.lock_guides = !self.ws.view_tools.lock_guides;
+                self.keep_view();
+            }
+            Action::ToggleGrid => {
+                self.ws.view_tools.grid = !self.ws.view_tools.grid;
+                self.keep_view();
+            }
             Action::Units(u) => self.set_units(u),
             Action::ToggleSmartGuides => {
                 self.prefs.smart_guides = !self.prefs.smart_guides;
@@ -1546,6 +1595,7 @@ impl Studio {
                     _ => StitchView::Lines,
                 });
             }
+            Action::ShowThread => self.set_stitch_view(crate::canvas::StitchView::Thread),
             Action::ToggleShapes => {
                 use crate::canvas::StitchView;
                 self.set_stitch_view(match self.ws.view_tools.stitch_view {
@@ -1553,7 +1603,10 @@ impl Studio {
                     _ => StitchView::Shapes,
                 });
             }
-            Action::TogglePoints => self.ws.view_tools.points = !self.ws.view_tools.points,
+            Action::TogglePoints => {
+                self.ws.view_tools.points = !self.ws.view_tools.points;
+                self.keep_view();
+            }
             Action::ToggleJumps => {
                 self.prefs.show_jumps = !self.prefs.show_jumps;
                 self.prefs.save();
@@ -1752,6 +1805,7 @@ impl Studio {
                     self.ws.shapes.kind = kind;
                     self.set_tool(Tool::Shape);
                 }
+                crate::shortcuts::Target::IgnoreSnapping => {}
             }
         }
     }
@@ -1812,7 +1866,9 @@ impl Studio {
                     })
                     .response;
                 ui.data_mut(|d| d.insert_temp(hangs_from, title_resp.rect.bottom()));
-                if self.capture.as_ref().and_then(|c| c.menu.as_deref()) == Some(title) {
+                if self.capture.as_ref().and_then(|c| c.menu.as_deref())
+                    .is_some_and(|m| m.split(" › ").next() == Some(title))
+                {
                     egui::Popup::open_id(&ctx, egui::Popup::menu(&title_resp).get_id());
                 }
 
@@ -1926,10 +1982,10 @@ impl Studio {
                     }
                 }
                 RecentMenu => {
-                    ui.menu_button(row(false, tr(RECENT_TITLE).into()), |ui| {
+                    let submenu = ui.menu_button(row(false, tr(RECENT_TITLE).into()), |ui| {
                         menu_scrolled(ui, submenu_max_height(ui), |ui| {
                             ui.set_min_width(220.0);
-                            for (i, label) in self.recent.labels().into_iter().enumerate() {
+                            for (i, label) in self.recent.labels().into_iter().take(crate::recent::MENU).enumerate() {
                                 let full = self.recent.files()[i].display().to_string();
                                 if ui.button(label).on_hover_text(full).clicked() {
                                     self.run_action(Action::OpenRecent(i));
@@ -1938,6 +1994,17 @@ impl Studio {
                             }
                             if !self.recent.files().is_empty() {
                                 ui.separator();
+                            }
+                            let more = egui::Button::new(tr(SHOW_MORE_RECENT));
+                            if ui
+                                .add_enabled(
+                                    self.action_enabled_with(Action::ShowRecent, ms),
+                                    more,
+                                )
+                                .clicked()
+                            {
+                                self.run_action(Action::ShowRecent);
+                                ui.close();
                             }
                             let clear = egui::Button::new(tr(CLEAR_RECENT));
                             if ui
@@ -1952,6 +2019,14 @@ impl Studio {
                             }
                         });
                     });
+                    // (Held open for a screenshot: `ZIGZAG_CAPTURE_MENU="File › Open Recent"`.)
+                    if self.capture.as_ref().and_then(|c| c.menu.as_deref())
+                        .is_some_and(|m| m.split(" › ").nth(1) == Some(RECENT_TITLE))
+                    {
+                        let id = egui::containers::menu::SubMenu::id_from_widget_id(submenu.response.id);
+                        egui::containers::menu::MenuState::mark_shown(ctx, id);
+                        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
+                    }
                 }
                 Item(a, label, sc) => {
                     // The check is drawn, not typed: the fallback UI fonts
@@ -2051,6 +2126,34 @@ mod tests {
         let action = Action::Kind(Kind::Couching);
         assert!(s.action_enabled(action));
         assert!(s.action_enabled_with(action, &s.menu_state()));
+    }
+
+    #[test]
+    fn view_has_the_three_views_and_one_of_them_is_ticked() {
+        use crate::canvas::StitchView;
+        let mut s = crate::app::Studio::with_file(None, None);
+        let views = [Action::ToggleShapes, Action::ShowThread, Action::ToggleStitchLines];
+        let ticked = |s: &crate::app::Studio| views.map(|a| s.action_checked(a) == Some(true));
+        s.run_action(Action::ToggleShapes);
+        assert_eq!(ticked(&s), [true, false, false]);
+        s.run_action(Action::ToggleStitchLines);
+        assert_eq!(ticked(&s), [false, false, true]);
+        s.run_action(Action::ShowThread);
+        assert_eq!(ticked(&s), [false, true, false]);
+        // (It's a choice, not a switch: chosen again, it stays.)
+        s.run_action(Action::ShowThread);
+        assert_eq!(s.ws.view_tools.stitch_view, StitchView::Thread);
+    }
+
+    #[test]
+    fn the_menus_have_each_command_once() {
+        let mut seen = std::collections::HashSet::new();
+        for (a, label, _) in all_actions() {
+            assert!(seen.insert(*a), "{label} is in the menus twice");
+        }
+        // One way to turn things in the menus: the dialog.
+        let turns: Vec<_> = all_actions().iter().filter(|(_, l, _)| l.starts_with("Rotate")).map(|(_, l, _)| *l).collect();
+        assert_eq!(turns, ["Rotate…"]);
     }
 
     #[test]
@@ -2186,6 +2289,33 @@ mod tests {
     }
 
     #[test]
+    fn show_more_opens_the_recent_tab_and_the_menu_lists_only_ten() {
+        use egui_kittest::kittest::Queryable;
+        let mut s = crate::app::Studio::with_file(None, None);
+        assert!(!s.action_enabled(Action::ShowRecent));
+        let dir = std::env::temp_dir().join("zigzag-show-more");
+        for i in 0..12 {
+            s.recent.note(&dir.join(format!("design{i:02}.svg")));
+        }
+        assert!(s.action_enabled(Action::ShowRecent));
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::Vec2::new(900.0, 900.0))
+            .build_ui_state(|ui, s: &mut crate::app::Studio| s.menu_bar(ui), s);
+        h.get_by_label("File").click();
+        h.run_steps(4);
+        h.get_by_label("Open Recent").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("design11.svg").is_some());
+        assert!(h.query_by_label("design02.svg").is_some());
+        assert!(h.query_by_label("design01.svg").is_none());
+        h.get_by_label("Show More…").click();
+        h.run_steps(4);
+        let s = h.state();
+        assert!(s.library.open);
+        assert_eq!(s.library.tab, crate::browse::Tab::Recent);
+    }
+
+    #[test]
     fn help_reports_an_issue_on_github_saying_which_zigzag() {
         let help = menus().pop().unwrap();
         assert_eq!(help.0, "Help");
@@ -2235,9 +2365,13 @@ mod tests {
             .build_ui_state(bar, crate::app::Studio::with_file(None, None));
         let menus = h.state().menus();
         let (_, object) = menus.iter().find(|(t, _)| *t == "Object").unwrap();
-        let (Some(Sub(first, _)), Some(Item(_, last, _))) = (object.first(), object.last()) else {
-            panic!("the Object menu no longer starts with a submenu and ends with a command");
+        // (Commands with no shortcut: their label is the whole of their text.)
+        let plain = |e: &Entry| match e {
+            Item(_, label, None) => Some(*label),
+            _ => None,
         };
+        let first = object.iter().find_map(plain).unwrap();
+        let last = object.last().and_then(plain).expect("the Object menu ends with a command with no shortcut");
         let rect = |h: &egui_kittest::Harness<'_, crate::app::Studio>, label: &str| {
             let r = h.get_by_label(label).rect();
             egui::Rect::from_min_max(
@@ -2267,7 +2401,7 @@ mod tests {
         // The bar as the title bar lays it out (the titles centred in a
         // strip taller than they are), and as a plain row.
         for in_titlebar in [true, false] {
-            for height in [300.0, 420.0] {
+            for height in [260.0, 340.0] {
                 let (title_bottom, before, after) =
                     object_menu_in(egui::Vec2::new(600.0, height), move |ui, s| {
                         if in_titlebar {

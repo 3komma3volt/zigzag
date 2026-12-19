@@ -80,7 +80,7 @@ pub struct ViewTools {
     pub build: crate::editor::tools::build_tools::BuildTools,
     /// The path the Curvature tool is drawing.
     pub curve: crate::editor::tools::curvature::CurveDraw,
-    /// The object whose stitches are being edited one by one (Object ›
+    /// The object whose stitches are being edited one by one (Stitch ›
     /// Edit Stitches), if any.
     pub stitch_edit: Option<crate::editor::tools::stitch_edit::StitchEdit>,
     /// The Lasso's loop as drawn so far (design units).
@@ -478,6 +478,7 @@ impl Workspace {
                     | Tool::Eraser
                     | Tool::Scissors
                     | Tool::ShapeBuilder
+                    | Tool::PaintBucket
                     | Tool::Lasso
                     | Tool::Eyedropper
                     | Tool::Shape
@@ -488,7 +489,7 @@ impl Workspace {
             )
         {
             self.view_tools.lasso.clear();
-            self.view_tools.build.cancel();
+            self.cancel_build();
             self.view_tools.measuring = false;
             self.brush.call_off();
             self.shapes.cancel();
@@ -506,6 +507,7 @@ impl Workspace {
             Tool::Scissors => self.scissors_canvas(ed, input, overlay, rect),
             Tool::Blob => self.blob_canvas(ed, input, overlay, rect),
             Tool::ShapeBuilder => self.builder_canvas(ed, input, overlay, rect),
+            Tool::PaintBucket => self.bucket_canvas(ed, input, overlay, rect),
             Tool::Text | Tool::TypeOnPath => self.draw_path_to_type_on(ed, input, overlay, rect),
             Tool::Shape => self.shapes(ed, input, rect, overlay),
             Tool::Rotate => self.draw_rotate(ed, overlay, rect, input.interact_pointer_pos()),

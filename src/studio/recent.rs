@@ -4,8 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// How many the menu lists.
-pub const MAX: usize = 10;
+/// How many are kept (the Recent tab shows them all).
+pub const KEEP: usize = 30;
+/// How many the menu lists; Show More… has the rest.
+pub const MENU: usize = 10;
 
 #[derive(Default)]
 pub struct Recent {
@@ -31,7 +33,7 @@ impl Recent {
                     .into_iter()
                     .flatten()
                     .filter_map(|f| f.as_str().map(PathBuf::from))
-                    .take(MAX)
+                    .take(KEEP)
                     .collect()
             })
             .unwrap_or_default();
@@ -63,7 +65,7 @@ impl Recent {
         }
         self.files.retain(|f| *f != file);
         self.files.insert(0, file);
-        self.files.truncate(MAX);
+        self.files.truncate(KEEP);
         self.save();
     }
 
@@ -118,18 +120,18 @@ mod tests {
     #[test]
     fn the_newest_is_first_once_each_and_only_so_many() {
         let mut r = Recent::default();
-        for i in 0..MAX + 3 {
+        for i in 0..KEEP + 3 {
             r.note(&at(&format!("{i}.svg")));
         }
-        assert_eq!(r.files().len(), MAX);
-        assert_eq!(r.files()[0], at("12.svg"));
+        assert_eq!(r.files().len(), KEEP);
+        assert_eq!(r.files()[0], at("32.svg"));
         // Opened again: moved to the top, not listed twice.
         r.note(&at("5.svg"));
         assert_eq!(r.files()[0], at("5.svg"));
-        assert_eq!(r.files().len(), MAX);
+        assert_eq!(r.files().len(), KEEP);
         assert_eq!(r.files().iter().filter(|f| f.ends_with("5.svg")).count(), 1);
         r.forget(&at("5.svg"));
-        assert_eq!(r.files()[0], at("12.svg"));
+        assert_eq!(r.files()[0], at("32.svg"));
         r.clear();
         assert!(r.files().is_empty());
     }

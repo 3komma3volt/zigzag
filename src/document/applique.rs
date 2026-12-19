@@ -1,10 +1,10 @@
-//! Object › Break Apart Appliqué: an appliqué's three steps (placement
+//! Stitch › Appliqué › Break Apart Appliqué: an appliqué's three steps (placement
 //! line, tack-down, satin cover) made three objects of their own, each
 //! with its own thread, settings and place in the sewing order, the
 //! machine stopping after the first two as before. As Hatch's Break Apart
 //! does for an appliqué.
 //!
-//! Object › Sew Appliqué Steps Together goes on from there for several
+//! Stitch › Appliqué › Sew Appliqué Steps Together goes on from there for several
 //! appliqués at once, as Wilcom's Combine Appliqué Components does: every
 //! placement line, one stop, every tack-down, one stop, every cover. The
 //! hoop comes off twice, not twice for each piece. Or, with the fabric
@@ -32,14 +32,14 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sewn {
     /// Each appliqué's steps where it was, a stop after its placement line
-    /// and its tack-down (Object › Break Apart Appliqué).
+    /// and its tack-down (Stitch › Appliqué › Break Apart Appliqué).
     Apart,
     /// Every placement line, a stop, every tack-down, a stop, every cover:
-    /// all the fabric laid down at once (Object › Sew Appliqué Steps
+    /// all the fabric laid down at once (Stitch › Appliqué › Sew Appliqué Steps
     /// Together › All Fabric at Once).
     Together,
     /// Every placement line, a stop, then each tack-down followed by a
-    /// stop, every cover: the fabric laid down a piece at a time (Object ›
+    /// stop, every cover: the fabric laid down a piece at a time (Stitch › Appliqué ›
     /// Sew Appliqué Steps Together › One Piece at a Time).
     EachPiece,
 }
@@ -82,7 +82,7 @@ impl Document {
                 continue;
             }
             if s.stitches.is_some() {
-                why = "its stitches were edited by hand: discard the edits first (Object › Discard Stitch Edits)";
+                why = "its stitches were edited by hand: discard the edits first (Stitch › Discard Stitch Edits)";
                 continue;
             }
             match s.params.step {

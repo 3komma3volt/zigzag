@@ -28,12 +28,16 @@ msgid "Clear Menu"
 msgstr "Menüyü Temizle"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Daha Fazla Göster…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Göz At…"
 
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Place…"
-msgstr "Yerleştir…"
+#: src/studio/app.rs src/studio/check_limits.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Import…"
+msgstr "İçe Aktar…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
@@ -131,7 +135,7 @@ msgstr "Makineye Gönder…"
 msgid "Edit"
 msgstr "Düzen"
 
-#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "Geri Al"
 
@@ -199,73 +203,13 @@ msgstr "Resmi Yeniden Renklendir…"
 msgid "Keyboard Shortcuts…"
 msgstr "Klavye kısayolları…"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/teach.rs
 msgid "Object"
 msgstr "Nesne"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Stitch Type"
-msgstr "Dikiş Türü"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
-msgid "Fill"
-msgstr "Dolgu"
-
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Satin"
-msgstr "Saten"
-
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Run"
-msgstr "Düz Dikiş"
-
-#: src/studio/commands.rs
-msgid "Contour Fill"
-msgstr "Kontur Dolgu"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Blanket"
-msgstr "Battaniye"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Appliqué"
-msgstr "Aplike"
-
-#: src/studio/commands.rs
-msgid "Meander Fill"
-msgstr "Kıvrımlı Dolgu"
-
-#: src/studio/commands.rs
-msgid "Cross-Stitch"
-msgstr "Kanaviçe"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Tartan"
-msgstr "Ekose"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Pattern Fill"
-msgstr "Desen dolgusu"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "Couching"
-
-#: src/editor/tools/pen.rs src/studio/commands.rs
-msgid "Manual Stitches"
-msgstr "Elle Dikişler"
-
-#: src/studio/commands.rs
-msgid "Don't Stitch"
-msgstr "Dikme"
 
 #: src/studio/commands.rs
 msgid "Transform Again"
 msgstr "Yeniden Dönüştür"
-
-#: src/studio/commands.rs
-msgid "Rotate Tool"
-msgstr "Döndürme Aracı"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
@@ -280,20 +224,20 @@ msgid "Flip Vertical"
 msgstr "Dikey Çevir"
 
 #: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Left 90°"
-msgstr "90° Sola Döndür"
-
-#: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Right 90°"
-msgstr "90° Sağa Döndür"
-
-#: src/studio/commands.rs src/studio/layout.rs
 msgid "Center in Hoop"
 msgstr "Kasnakta Ortala"
 
 #: src/studio/commands.rs src/studio/layout.rs
 msgid "Fit to Hoop"
 msgstr "Kasnağa Sığdır"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Group"
+msgstr "Grupla"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Ungroup"
+msgstr "Grubu Çöz"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
@@ -310,38 +254,6 @@ msgstr "Gizle"
 #: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "Tümünü Göster"
-
-#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Edit Stitches"
-msgstr "Dikişleri Düzenle"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Discard Stitch Edits"
-msgstr "Dikiş Düzenlemelerini At"
-
-#: src/studio/commands.rs
-msgid "Break into Columns"
-msgstr "Sütunlara Böl"
-
-#: src/studio/commands.rs
-msgid "Break Apart Appliqué"
-msgstr "Aplikeyi Ayır"
-
-#: src/studio/commands.rs
-msgid "Sew Appliqué Steps Together"
-msgstr "Aplike Adımlarını Birlikte Dik"
-
-#: src/studio/commands.rs
-msgid "All Fabric at Once"
-msgstr "Tüm Kumaş Bir Kerede"
-
-#: src/studio/commands.rs
-msgid "One Piece at a Time"
-msgstr "Parça Parça"
-
-#: src/studio/commands.rs src/studio/patterns.rs
-msgid "Create Pattern…"
-msgstr "Desen oluştur…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -471,13 +383,157 @@ msgstr "Zikzak…"
 msgid "Remove Effect"
 msgstr "Efekti Kaldır"
 
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Group"
-msgstr "Grupla"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "Desen oluştur…"
+
+#: src/studio/commands.rs
+msgid "Type"
+msgstr "Yazı"
+
+#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Add Text…"
+msgstr "Metin Ekle…"
+
+#: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "Yazı tipi gezgini…"
+
+#: src/studio/commands.rs
+msgid "Type on a Path"
+msgstr "Yol Üzerinde Yazı"
+
+#: src/studio/commands.rs
+msgid "Change Case"
+msgstr "Büyük/Küçük Harf"
+
+#: src/studio/commands.rs
+msgid "UPPERCASE"
+msgstr "BÜYÜK HARF"
+
+#: src/studio/commands.rs
+msgid "lowercase"
+msgstr "küçük harf"
+
+#: src/studio/commands.rs
+msgid "Title Case"
+msgstr "Baş Harfler Büyük"
+
+#: src/studio/commands.rs
+msgid "As Typed"
+msgstr "Yazıldığı Gibi"
+
+#: src/studio/commands.rs src/studio/lettering.rs
+msgid "Align"
+msgstr "Hizala"
+
+#: src/studio/commands.rs
+msgid "Left"
+msgstr "Sol"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Center"
+msgstr "Orta"
+
+#: src/studio/commands.rs
+msgid "Right"
+msgstr "Sağ"
+
+#: src/studio/commands.rs
+msgid "Create Outlines"
+msgstr "Anahat Oluştur"
+
+#: src/studio/commands.rs
+msgid "Convert to Text"
+msgstr "Metne Dönüştür"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
+msgid "Stitch"
+msgstr "Dikiş"
 
 #: src/studio/commands.rs src/studio/dock.rs
-msgid "Ungroup"
-msgstr "Grubu Çöz"
+msgid "Stitch Type"
+msgstr "Dikiş Türü"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+msgid "Fill"
+msgstr "Dolgu"
+
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Satin"
+msgstr "Saten"
+
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Run"
+msgstr "Düz Dikiş"
+
+#: src/studio/commands.rs
+msgid "Contour Fill"
+msgstr "Kontur Dolgu"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Blanket"
+msgstr "Battaniye"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Appliqué"
+msgstr "Aplike"
+
+#: src/studio/commands.rs
+msgid "Meander Fill"
+msgstr "Kıvrımlı Dolgu"
+
+#: src/studio/commands.rs
+msgid "Cross-Stitch"
+msgstr "Kanaviçe"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Tartan"
+msgstr "Ekose"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "Desen dolgusu"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "Couching"
+
+#: src/editor/tools/pen.rs src/studio/commands.rs
+msgid "Manual Stitches"
+msgstr "Elle Dikişler"
+
+#: src/studio/commands.rs
+msgid "Don't Stitch"
+msgstr "Dikme"
+
+#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Edit Stitches"
+msgstr "Dikişleri Düzenle"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Discard Stitch Edits"
+msgstr "Dikiş Düzenlemelerini At"
+
+#: src/studio/commands.rs
+msgid "Break into Columns"
+msgstr "Sütunlara Böl"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "Aplikeyi Ayır"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "Aplike Adımlarını Birlikte Dik"
+
+#: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "Tüm Kumaş Bir Kerede"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "Parça Parça"
 
 #: src/studio/commands.rs
 msgid "Sewing Order"
@@ -532,66 +588,6 @@ msgid "Test Swatches…"
 msgstr "Deneme Örnekleri…"
 
 #: src/studio/commands.rs
-msgid "Type"
-msgstr "Yazı"
-
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Add Text…"
-msgstr "Metin Ekle…"
-
-#: src/studio/commands.rs
-msgid "Font Explorer…"
-msgstr "Yazı tipi gezgini…"
-
-#: src/studio/commands.rs
-msgid "Type on a Path"
-msgstr "Yol Üzerinde Yazı"
-
-#: src/studio/commands.rs
-msgid "Change Case"
-msgstr "Büyük/Küçük Harf"
-
-#: src/studio/commands.rs
-msgid "UPPERCASE"
-msgstr "BÜYÜK HARF"
-
-#: src/studio/commands.rs
-msgid "lowercase"
-msgstr "küçük harf"
-
-#: src/studio/commands.rs
-msgid "Title Case"
-msgstr "Baş Harfler Büyük"
-
-#: src/studio/commands.rs
-msgid "As Typed"
-msgstr "Yazıldığı Gibi"
-
-#: src/studio/commands.rs src/studio/lettering.rs
-msgid "Align"
-msgstr "Hizala"
-
-#: src/studio/commands.rs
-msgid "Left"
-msgstr "Sol"
-
-#: src/studio/commands.rs src/studio/issue_spot.rs
-msgid "Center"
-msgstr "Orta"
-
-#: src/studio/commands.rs
-msgid "Right"
-msgstr "Sağ"
-
-#: src/studio/commands.rs
-msgid "Create Outlines"
-msgstr "Anahat Oluştur"
-
-#: src/studio/commands.rs
-msgid "Convert to Text"
-msgstr "Metne Dönüştür"
-
-#: src/studio/commands.rs
 msgid "View"
 msgstr "Görüntü"
 
@@ -615,6 +611,10 @@ msgstr "Gerçek Boyut"
 msgid "Shapes"
 msgstr "Şekiller"
 
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs
+msgid "Thread"
+msgstr "İplik"
+
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "Dikiş Çizgileri"
@@ -623,7 +623,7 @@ msgstr "Dikiş Çizgileri"
 msgid "Rulers"
 msgstr "Cetveller"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Guides"
 msgstr "Kılavuzlar"
 
@@ -638,14 +638,6 @@ msgstr "Izgara"
 #: src/studio/commands.rs
 msgid "Smart Guides"
 msgstr "Akıllı Kılavuzlar"
-
-#: src/studio/commands.rs
-msgid "Editable Stitch Direction"
-msgstr "Düzenlenebilir dikiş yönü"
-
-#: src/studio/commands.rs
-msgid "Editable Connections"
-msgstr "Düzenlenebilir bağlantılar"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Units"
@@ -672,8 +664,8 @@ msgid "Pixels"
 msgstr "Piksel"
 
 #: src/studio/commands.rs
-msgid "Contextual Task Bar"
-msgstr "Bağlamsal Görev Çubuğu"
+msgid "Realistic Thread"
+msgstr "Gerçekçi İplik"
 
 #: src/studio/commands.rs
 msgid "Needle Points"
@@ -684,12 +676,20 @@ msgid "Jump Stitches"
 msgstr "Atlama Dikişleri"
 
 #: src/studio/commands.rs
-msgid "Realistic Thread"
-msgstr "Gerçekçi İplik"
-
-#: src/studio/commands.rs
 msgid "Density Map"
 msgstr "Yoğunluk Haritası"
+
+#: src/studio/commands.rs
+msgid "Editable Stitch Direction"
+msgstr "Düzenlenebilir dikiş yönü"
+
+#: src/studio/commands.rs
+msgid "Editable Connections"
+msgstr "Düzenlenebilir bağlantılar"
+
+#: src/studio/commands.rs
+msgid "Contextual Task Bar"
+msgstr "Bağlamsal Görev Çubuğu"
 
 #: src/studio/commands.rs
 msgid "Play Stitch-Out"
@@ -746,10 +746,6 @@ msgstr "Sıralama"
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Issues"
 msgstr "Sorunlar"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
-msgid "Stitch"
-msgstr "Dikiş"
 
 #: src/studio/commands.rs src/studio/distort.rs src/studio/dock.rs
 msgid "Transform"
@@ -1458,10 +1454,6 @@ msgstr "En dar boşluk"
 #: src/limits.rs
 msgid "Holes and gaps in a fill narrower than this close up when sewn."
 msgstr "Bir dolgudaki bundan dar delik ve boşluklar dikilince kapanır."
-
-#: src/limits.rs src/studio/chrome.rs
-msgid "Thread"
-msgstr "İplik"
 
 #: src/limits.rs
 msgid "Longest jump"
@@ -2274,6 +2266,11 @@ msgstr "Kabarcık Fırça"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "Boya Kovası"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "Düzgünleştir"
 
@@ -2688,7 +2685,7 @@ msgstr "Makine"
 msgid "Language"
 msgstr "Dil"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Son"
 
@@ -2911,12 +2908,16 @@ msgid "That route is straight: draw a line for it and use Route Thread Along Pat
 msgstr "Bu yol düz: onun için bir çizgi çizin ve İpliği Yol Boyunca Yönlendir'i kullanın."
 
 #: src/editor/tools/agent.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "Yeşil çizgiyi yeniden şekillendirin, ardından Nesne › İpliği Yol Boyunca Yönlendir."
+msgid "Reshape the green line, then Stitch › Route Thread Along Path."
+msgstr "Yeşil çizgiyi yeniden şekillendirin, ardından Dikiş › İpliği Yol Boyunca Yönlendir."
 
 #: src/editor/tools/agent.rs
 msgid "Couldn't make its line: {error}"
 msgstr "Çizgisi oluşturulamadı: {error}"
+
+#: src/editor/tools/brush.rs
+msgid "How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow"
+msgstr "Fırçanın kenarının nasıl tutulduğu, bir kaligrafi kalemi gibi: 0° yatık, 90° dik. Kenarı kesen çizgiler geniş, kenar boyunca giden çizgiler dar işlenir"
 
 #: src/editor/tools/brush.rs src/studio/layout.rs
 msgid "Round"
@@ -2977,6 +2978,10 @@ msgstr "Düz dikiş çizgisi çizildi."
 #: src/editor/tools/brush.rs
 msgid "Brush style"
 msgstr "Fırça stili"
+
+#: src/editor/tools/brush.rs src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Angle"
+msgstr "Açı"
 
 #: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
@@ -3115,6 +3120,38 @@ msgstr "O parçalar çıkarıldı."
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "O parçalardan tek şekil yapıldı."
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "Şekillerin veya çizgilerin çevrelediği bir alanın içine tıklayarak onu dolu bir şekle dönüştürün"
+
+#: src/editor/tools/build_tools.rs
+msgid "Finding what encloses that spot…"
+msgstr "Bu noktayı neyin çevrelediği aranıyor…"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "Kapalı alan yeni bir şekille dolduruldu."
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "Bu noktayı çevreleyen bir şey yok: bir dış hattın içine tıklayın veya daha fazla boşluğu kapatın."
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "Boşlukları kapat"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "Dış hatta bundan dar kopukluklar kapatılır, böylece dolgu içeride kalır"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "Bindirme"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "Dolgunun dış hattın altına ne kadar girdiği, aralarında kumaş görünmesin diye"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
@@ -4827,6 +4864,20 @@ msgid "Refresh"
 msgstr "Yenile"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Açtığınız veya kaydettiğiniz tasarımlar burada görünür."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} seçili"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} tasarım"
+msgstr[1] "{n} tasarım"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Üst Klasör"
 
@@ -4846,16 +4897,6 @@ msgstr "Klasöre bakılıyor…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Burada nakış dosyası yok. ZigZag PES, PEC, DST, EXP, JEF, VP3, ZHS ve CSE dosyalarını ve bunların bulunabileceği klasörleri gösterir."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Değiştirilme"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} tasarım"
-msgstr[1] "{n} tasarım"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4866,17 +4907,25 @@ msgid_plural "{n} folders"
 msgstr[0] "{n} klasör"
 msgstr[1] "{n} klasör"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "{n} seçili"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Değiştirilme"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Cihaza gönder…"
 
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Geçmişi Temizle"
+
 #: src/studio/browse.rs
-msgid "Place in This Design"
-msgstr "Bu Tasarıma Yerleştir"
+msgid "Remove from Recent"
+msgstr "Son Kullanılanlardan Kaldır"
+
+#: src/studio/browse.rs
+msgid "Import into This Design"
+msgstr "Bu Tasarıma İçe Aktar"
 
 #: src/studio/browse.rs
 msgid "Show in Finder"
@@ -4911,6 +4960,10 @@ msgstr[1] "{n} kesme"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Okunamıyor: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Taşınmış veya silinmiş"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -4967,10 +5020,6 @@ msgstr "Sınırlarım"
 #: src/studio/check_limits.rs
 msgid "What these limits are called in the file they're exported to: your shop's name, say."
 msgstr "Bu sınırların dışa aktarıldıkları dosyadaki adı: örneğin dükkânınızın adı."
-
-#: src/studio/check_limits.rs
-msgid "Import…"
-msgstr "İçe Aktar…"
 
 #: src/studio/check_limits.rs
 msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
@@ -5041,6 +5090,14 @@ msgid "View Options"
 msgstr "Görüntü Seçenekleri"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "Gerçekçi iplik"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "Yalnızca dikişler GPU ile çizildiğinde (Ayarlar › Genel)."
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "İğne noktaları"
 
@@ -5049,12 +5106,12 @@ msgid "Jump stitches"
 msgstr "Atlama dikişleri"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "Gerçekçi iplik"
+msgid "Density map"
+msgstr "Yoğunluk haritası"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "Yalnızca dikişler GPU ile çizildiğinde (Ayarlar › Genel)."
+msgid "Sewing order"
+msgstr "Dikiş sırası"
 
 #: src/studio/chrome.rs
 msgid "Thread width"
@@ -5425,10 +5482,6 @@ msgstr "Dikey"
 #: src/studio/distort.rs
 msgid "Move"
 msgstr "Taşı"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Angle"
-msgstr "Açı"
 
 #: src/studio/distort.rs src/studio/rotate.rs
 msgid "A positive angle turns clockwise, as in the Transform panel"
@@ -6100,50 +6153,6 @@ msgstr "Kapalı: işlenmez. İşlemek için bir dikiş türü seçin."
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "Daha geniş olduğu yerlerde {width}’ye daraltır; böylece tek dikiş boydan boya geçer"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "Açıyı ayarlamak için şeklin üzerinde sürükleyin; nokta ekleyip bükmek için çizgisine tıklayın (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "Düz Dik"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "Çizgisiz, dolgu açısında düz sıralar"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "Şekli İzle"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "Çizgiyi şeklin ortasından geçirir: sıralar şeklin gittiği yönde, kıvrımlarında da ilerler"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "Yay"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "Yay sıralar: çizgi bir yandan öbür yana çember yayı olarak. Ters çevirmek için yeniden tıklayın"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "Tepe"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "V sıralar: çizgi bir noktada buluşan iki yarım olarak. Ters çevirmek için yeniden tıklayın"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "Dalga"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S sıralar: çizgi bir yandan öbür yana dalga olarak. Ters çevirmek için yeniden tıklayın"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "Aralık"
@@ -6327,6 +6336,98 @@ msgid "Shape"
 msgstr "Şekil"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "Şeklin dış hattı boyunca bir sıra iplik tutturur"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "Şekli iplik sıralarıyla doldurur"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "Zikzak"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "İplik dış hattı izleyerek döne döne gider"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "İplik düz sıralarla gidip gelir"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "Başlat"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "Kenar"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "Dış hattan başlar ve içe doğru sarılır"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "Ortadan başlar ve dışa doğru sarılır"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "İlk sıranın başladığı köşe (sıralar açıyla döndürülmüş hâliyle)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "Otomatik"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "Sol üst"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "Sağ üst"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "Sol alt"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "Sağ alt"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "Şeklin parçaları arasında en az iplik bırakan köşeden başlar"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "Bitiş"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "Dışa doğru dolanıp kenarda biter"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "İçe doğru dolanıp ortada biter"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "İlk sıranın karşı tarafında biter"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "Karşıda"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "Başta"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "Bazı sıraları giderken, kalanını dönerken diker; başladığı yerin yanında biter"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "Yünü tutan üçgenler arası mesafe"
 
@@ -6430,10 +6531,6 @@ msgstr "Bu dikiş türü için kumaşın varsayılanlarına dön"
 msgctxt "marker"
 msgid "Start"
 msgstr "Başlangıç"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "Bitiş"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6627,10 +6724,6 @@ msgstr "Örtüşen"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "Bu metin artık sunulmayan örtüşen darbelere ayarlı: sütunlara göre daha fazla ek yeri ve üst üste binen saten bırakır. Darbeler eski hâline getirir."
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "Otomatik"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6702,6 +6795,14 @@ msgid "Split length"
 msgstr "Bölme uzunluğu"
 
 #: src/studio/dock.rs
+msgid "Randomness"
+msgstr "Rastgelelik"
+
+#: src/studio/dock.rs
+msgid "Vary where long stitches are split"
+msgstr "Uzun dikişlerin bölündüğü yerleri değiştir"
+
+#: src/studio/dock.rs
 msgctxt "underlay"
 msgid "Center"
 msgstr "Orta"
@@ -6713,10 +6814,6 @@ msgstr "Ortadan geçen düz dikiş: dar sütunları sabitler"
 #: src/studio/dock.rs
 msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "İki kenarın hemen içinden geçen dikişler: geniş sütunlarda keskin kenarlar"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "Zikzak"
 
 #: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
@@ -6785,6 +6882,71 @@ msgid "Open"
 msgstr "Seyrek"
 
 #: src/studio/dock.rs
+msgid "Or drag across the shape with the Fill Angle tool (G)"
+msgstr "Ya da Dolgu Açısı aracıyla (G) şeklin üzerinde sürükleyin"
+
+#: src/studio/dock.rs
+msgctxt "row shape"
+msgid "Straight"
+msgstr "Düz"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "Şekli İzle"
+
+#: src/studio/dock.rs
+msgid "Custom Line"
+msgstr "Özel Çizgi"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "Yay"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "Tepe"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "Dalga"
+
+#: src/studio/dock.rs src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "Karışık"
+
+#: src/studio/dock.rs
+msgid "Row Shape"
+msgstr "Sıra Şekli"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "Çizgisiz, dolgu açısında düz sıralar"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "Çizgiyi şeklin ortasından geçirir: sıralar şeklin gittiği yönde, kıvrımlarında da ilerler"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side"
+msgstr "Yay sıralar: çizgi bir yandan öbür yana çember yayı olarak"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point"
+msgstr "V sıralar: çizgi bir noktada buluşan iki yarım olarak"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side"
+msgstr "S sıralar: çizgi bir yandan öbür yana dalga olarak"
+
+#: src/studio/dock.rs
+msgid "A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"
+msgstr "Dolgu Açısı aracı (G) veya yol araçlarıyla elle konmuş ya da bükülmüş bir çizgi"
+
+#: src/studio/dock.rs
+msgid "Turn an arc, a peak or a wave over"
+msgstr "Yayı, tepeyi veya dalgayı ters çevirir"
+
+#: src/studio/dock.rs
 msgid "Fill Style"
 msgstr "Dolgu Stili"
 
@@ -6819,10 +6981,6 @@ msgstr "Kaydırma"
 #: src/studio/dock.rs
 msgid "Rows before the needle positions repeat"
 msgstr "İğne konumlarının tekrarına kadar geçen sıra sayısı"
-
-#: src/studio/dock.rs
-msgid "Randomness"
-msgstr "Rastgelelik"
 
 #: src/studio/dock.rs
 msgid "Vary stitch lengths within each row"
@@ -6867,6 +7025,14 @@ msgstr "Motifin büyüklüğü (uzun kenarı)"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Layout"
 msgstr "Yerleşim"
+
+#: src/studio/dock.rs
+msgid "Pattern only"
+msgstr "Yalnızca desen"
+
+#: src/studio/dock.rs
+msgid "Needle points only on the pattern, and where a stitch would be longer than Length"
+msgstr "İğne noktaları yalnızca desende ve bir dikişin Uzunluk değerini aşacağı yerlerde"
 
 #: src/studio/dock.rs
 msgid "Repeat spacing"
@@ -7309,10 +7475,10 @@ msgid "Couldn't follow the shape: {error}"
 msgstr "Şekil izlenemedi: {error}"
 
 #: src/studio/layout.rs
-msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
-msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
-msgstr[0] "{n} dolgunun sıraları yeni çizgisini izliyor. Aynı düğme yeniden onu ters koyar; Dolgu Açısı aracı (G) onu büker."
-msgstr[1] "{n} dolgunun sıraları yeni çizgilerini izliyor. Aynı düğme yeniden onları ters koyar; Dolgu Açısı aracı (G) onları büker."
+msgid "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them."
+msgstr[0] "{n} dolgunun sıraları yeni çizgisini izliyor. Aynı menüdeki Çevir onu ters çevirir; Dolgu Açısı aracı (G) onu büker."
+msgstr[1] "{n} dolgunun sıraları yeni çizgilerini izliyor. Aynı menüdeki Çevir onları ters çevirir; Dolgu Açısı aracı (G) onları büker."
 
 #: src/studio/layout.rs
 msgid "Couldn't lay the line: {error}"
@@ -7449,6 +7615,14 @@ msgstr "Döndürme açısı"
 #: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "Uygula"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Left 90°"
+msgstr "90° Sola Döndür"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Right 90°"
+msgstr "90° Sağa Döndür"
 
 #: src/studio/layout.rs
 msgid "Shape Modes"
@@ -8034,22 +8208,6 @@ msgid "Other"
 msgstr "Diğer"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length}"
-msgstr "{length} altında dikiş yok"
-
-#: src/studio/machines.rs
-msgid "no locks"
-msgstr "sabitleme yok"
-
-#: src/studio/machines.rs
-msgid "{count} × {length} locks"
-msgstr "{count} × {length} sabitleme"
-
-#: src/studio/machines.rs
-msgid "triangle locks"
-msgstr "üçgen sabitleme"
-
-#: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
 msgstr "{source} ZigZag’dan dikildi."
 
@@ -8080,10 +8238,6 @@ msgstr "Makine Ayarları…"
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
 msgstr "Makineleriniz: ekleyin, değiştirin ya da kaldırın"
-
-#: src/studio/machines.rs
-msgid "From the machine. To change it, change the machine in Settings."
-msgstr "Makineden. Değiştirmek için Ayarlar’da makineyi değiştirin."
 
 #: src/studio/machines.rs
 msgid "My Machines"
@@ -8474,40 +8628,12 @@ msgid "Choose a simpler SVG with visible lines or shapes."
 msgstr "Görünür çizgi veya şekiller içeren daha basit bir SVG seçin."
 
 #: src/studio/patterns.rs
-msgid "Click to add points. Drag to move them."
-msgstr "Nokta eklemek için tıklayın. Taşımak için sürükleyin."
+msgid "Changes every use of this pattern in the design."
+msgstr "Tasarımda bu desenin kullanıldığı her yeri değiştirir."
 
 #: src/studio/patterns.rs
-msgid "Drag points to adjust the imported outlines."
-msgstr "İçe aktarılan konturları ayarlamak için noktaları sürükleyin."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit every use of this pattern in the design."
-msgstr "Tasarımda bu desenin kullanıldığı her yeri düzenlemek için noktaları sürükleyin."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit a copy. The original stays in the gallery."
-msgstr "Kopyayı düzenlemek için noktaları sürükleyin. Aslı galeride kalır."
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit. The drawing on the canvas stays as it is."
-msgstr "Düzenlemek için noktaları sürükleyin. Tuvaldeki çizim değişmez."
-
-#: src/studio/patterns.rs src/studio/personalise.rs
-msgid "Folder"
-msgstr "Klasör"
-
-#: src/studio/patterns.rs
-msgid "Import SVG…"
-msgstr "SVG içe aktar…"
-
-#: src/studio/patterns.rs
-msgid "Edit on Canvas"
-msgstr "Tuvalde düzenle"
-
-#: src/studio/patterns.rs
-msgid "Opens a new tab. Save there to update the pattern in this design."
-msgstr "Yeni bir sekme açar. Bu tasarımdaki deseni güncellemek için o sekmede kaydedin."
+msgid "Edits a copy. The original stays in the gallery."
+msgstr "Bir kopyayı düzenler. Aslı galeride kalır."
 
 #: src/studio/patterns.rs
 msgid "Remove from gallery"
@@ -8518,12 +8644,52 @@ msgid "Keep the stitches on each shape."
 msgstr "Her şeklin dikişlerini koru."
 
 #: src/studio/patterns.rs
+msgid "Create on Canvas"
+msgstr "Tuvalde oluştur"
+
+#: src/studio/patterns.rs
+msgid "Opens this pattern in a tab of its own, with all the drawing tools"
+msgstr "Bu deseni tüm çizim araçlarıyla kendi sekmesinde açar"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "SVG içe aktar…"
+
+#: src/studio/patterns.rs
 msgid "Save and Apply"
 msgstr "Kaydet ve uygula"
 
 #: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "Tuvalde düzenle"
+
+#: src/studio/patterns.rs
 msgid "Pattern saved. Select a shape and choose Pattern Fill."
 msgstr "Desen kaydedildi. Bir şekil seçip Desen dolgusu seçeneğine tıklayın."
+
+#: src/studio/patterns.rs
+msgid "Draw one repeat of the pattern, then save it to your design."
+msgstr "Desenin bir tekrarını çizin, sonra tasarımınıza kaydedin."
+
+#: src/studio/patterns.rs
+msgid "Edit one repeat of the pattern, then save it to your design."
+msgstr "Desenin bir tekrarını düzenleyin, sonra tasarımınıza kaydedin."
+
+#: src/studio/patterns.rs
+msgid "Save Pattern"
+msgstr "Deseni kaydet"
+
+#: src/studio/patterns.rs
+msgid "Save the pattern and go back to the design"
+msgstr "Deseni kaydet ve tasarıma dön"
+
+#: src/studio/patterns.rs
+msgid "Go back to the design without saving the pattern"
+msgstr "Deseni kaydetmeden tasarıma dön"
+
+#: src/studio/patterns.rs
+msgid "Draw the pattern first, then save it."
+msgstr "Önce deseni çizin, sonra kaydedin."
 
 #: src/studio/patterns.rs
 msgid "The original pattern changed. Use Save As to keep this drawing."
@@ -8532,6 +8698,22 @@ msgstr "Özgün desen değişti. Bu çizimi korumak için Farklı Kaydet’i kul
 #: src/studio/patterns.rs
 msgid "Pattern updated in {design}."
 msgstr "{design} içindeki desen güncellendi."
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "Klasör"
+
+#: src/studio/patterns.rs
+msgid "Folder name"
+msgstr "Klasör adı"
+
+#: src/studio/patterns.rs
+msgid "Choose a folder"
+msgstr "Klasör seç"
+
+#: src/studio/patterns.rs
+msgid "New Folder…"
+msgstr "Yeni klasör…"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -8928,10 +9110,6 @@ msgstr "Sürdür"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "Yeniden Dik"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "Başlat"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
@@ -9678,10 +9856,6 @@ msgid "Keep chats on this computer"
 msgstr "Sohbetleri bu bilgisayarda sakla"
 
 #: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Geçmişi Temizle"
-
-#: src/studio/settings.rs
 msgid "Forget every kept chat"
 msgstr "Saklanan tüm sohbetleri unut"
 
@@ -10393,6 +10567,10 @@ msgid "Link copied."
 msgstr "Bağlantı kopyalandı."
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "Yaslamayı yok say (sürüklerken basılı tut)"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "Tüm komutlar"
 
@@ -10403,6 +10581,10 @@ msgstr "Kısayolu olanlar"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "Değişenler"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "Yaslamayı yok saymak için {key} basılı tutulamaz."
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10991,10 +11173,6 @@ msgstr "Kaydetmezseniz değişiklikleriniz kaybolacak."
 #: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "Dikiş türü"
-
-#: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "Karışık"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -11930,6 +12108,38 @@ msgstr "İzi çıkarılan yerleştirildi: {what}."
 msgid "Couldn't place the trace: {error}"
 msgstr "İz yerleştirilemedi: {error}"
 
+#: src/studio/update/windows.rs
+msgid "Windows couldn't finish the update. Close other copies of ZigZag and try again."
+msgstr "Windows güncellemeyi tamamlayamadı. Diğer ZigZag kopyalarını kapatıp tekrar deneyin."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
+msgstr "Güncelleme ZigZag’ın geliştiricisi tarafından imzalanmamış, bu yüzden yüklenmedi."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "This release doesn't have a download ZigZag can install by itself."
+msgstr "Bu sürümde ZigZag’ın kendi başına yükleyebileceği bir indirme yok."
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "Couldn't copy the update into place ({error})."
+msgstr "Güncelleme yerine kopyalanamadı ({error})."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't keep your unsaved changes. Save your documents and try again."
+msgstr "ZigZag kaydedilmemiş değişikliklerinizi koruyamadı. Belgelerinizi kaydedip tekrar deneyin."
+
+#: src/studio/update/windows.rs
+msgid "Close the ZigZag command line and MCP bridge before updating."
+msgstr "Güncellemeden önce ZigZag komut satırını ve MCP köprüsünü kapatın."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't verify the update and the recovery installer."
+msgstr "ZigZag güncellemeyi ve kurtarma yükleyicisini doğrulayamadı."
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't reopen after the update. Run the previous installer at {path}"
+msgstr "Güncellemeden sonra ZigZag yeniden açılamadı. Önceki yükleyiciyi {path} konumundan çalıştırın."
+
 #: src/studio/update.rs
 msgid "{why} Download it from GitHub instead."
 msgstr "{why} Bunun yerine GitHub’dan indirin."
@@ -11967,10 +12177,6 @@ msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "Güncellemenin imzası geçerli değil, bu yüzden yüklenmedi ({error})."
 
 #: src/studio/update.rs
-msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
-msgstr "Güncelleme ZigZag’ın geliştiricisi tarafından imzalanmamış, bu yüzden yüklenmedi."
-
-#: src/studio/update.rs
 msgid "ZigZag couldn't tell where it's installed."
 msgstr "ZigZag nereye yüklendiğini belirleyemedi."
 
@@ -11995,8 +12201,20 @@ msgid "Couldn't put the earlier version in place ({error}), and this ZigZag is n
 msgstr "Önceki sürüm yerine konamadı ({error}) ve bu ZigZag şimdi şurada: {old}. Onu geri taşıyın: {app}."
 
 #: src/studio/update.rs
-msgid "This release doesn't have a download ZigZag can install by itself."
-msgstr "Bu sürümde ZigZag’ın kendi başına yükleyebileceği bir indirme yok."
+msgid "Couldn't start the download ({error})."
+msgstr "İndirme başlatılamadı ({error})."
+
+#: src/studio/update.rs
+msgid "The download stopped ({error})."
+msgstr "İndirme durdu ({error})."
+
+#: src/studio/update.rs
+msgid "The download didn't finish ({error})."
+msgstr "İndirme tamamlanmadı ({error})."
+
+#: src/studio/update.rs
+msgid "The release's checksums couldn't be read, so the download can't be checked."
+msgstr "Sürümün sağlama toplamları okunamadı, bu yüzden indirme denetlenemiyor."
 
 #: src/studio/update.rs
 msgid "ZigZag is running from where it was downloaded, not from Applications, so it can't replace itself. Move it to Applications first, or download it from GitHub instead."
@@ -12015,22 +12233,6 @@ msgid "ZigZag can't write to {folder} ({error}), so it can't replace itself."
 msgstr "ZigZag şuraya yazamıyor: {folder} ({error}), bu yüzden kendini değiştiremez."
 
 #: src/studio/update.rs
-msgid "Couldn't start the download ({error})."
-msgstr "İndirme başlatılamadı ({error})."
-
-#: src/studio/update.rs
-msgid "The download stopped ({error})."
-msgstr "İndirme durdu ({error})."
-
-#: src/studio/update.rs
-msgid "The download didn't finish ({error})."
-msgstr "İndirme tamamlanmadı ({error})."
-
-#: src/studio/update.rs
-msgid "The release's checksums couldn't be read, so the download can't be checked."
-msgstr "Sürümün sağlama toplamları okunamadı, bu yüzden indirme denetlenemiyor."
-
-#: src/studio/update.rs
 msgid "The download couldn't be checked."
 msgstr "İndirme denetlenemedi."
 
@@ -12045,10 +12247,6 @@ msgstr "İndirme açılamadı ({error})."
 #: src/studio/update.rs
 msgid "The download isn't ZigZag {version}, so it wasn't installed."
 msgstr "İndirilen dosya ZigZag {version} değil, bu yüzden yüklenmedi."
-
-#: src/studio/update.rs
-msgid "Couldn't copy the update into place ({error})."
-msgstr "Güncelleme yerine kopyalanamadı ({error})."
 
 #: src/studio/update.rs
 msgid "The update that was ready isn't there any more."
@@ -12101,6 +12299,10 @@ msgstr "Güncelleme indiriliyor. Yeniden başlatana kadar ZigZag olduğu gibi ka
 #: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "Denetleniyor…"
+
+#: src/studio/update.rs
+msgid "Checking the update…"
+msgstr "Güncelleme doğrulanıyor…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -12229,6 +12431,10 @@ msgstr "ZigZag {version} kullanılabilir"
 #: src/studio/update.rs
 msgid "You have {version}."
 msgstr "Sizdeki sürüm: {version}."
+
+#: src/studio/update.rs
+msgid "The Windows download isn't ready yet. Try again in a few minutes."
+msgstr "Windows indirmesi henüz hazır değil. Birkaç dakika sonra tekrar deneyin."
 
 #: src/studio/update.rs
 msgid "Install and Relaunch"

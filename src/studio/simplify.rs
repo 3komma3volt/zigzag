@@ -1,4 +1,4 @@
-//! Object › Simplify Design…: fewer threads, fewer small details and fewer
+//! Stitch › Simplify Design…: fewer threads, fewer small details and fewer
 //! trims (the design's Connect and Blend are set here), with what the
 //! design costs to sew before and after beside the controls. It previews on the canvas as the controls move (like Object ›
 //! Path › Simplify…); OK keeps it as one undo step, Cancel puts the design
@@ -48,7 +48,7 @@ impl DesignDialog {
 }
 
 impl Studio {
-    /// Open Object › Simplify Design….
+    /// Open Stitch › Simplify Design….
     pub fn open_design_dialog(&mut self) {
         if self.ed.doc.shapes.is_empty() || self.previewing() {
             return;

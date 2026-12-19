@@ -665,6 +665,7 @@ mod tests {
                 size: 0,
                 modified: 0,
                 preview_stamp: 0,
+                missing: false,
                 folder: false,
             })
             .collect()

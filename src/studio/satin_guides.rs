@@ -1978,12 +1978,12 @@ mod tests {
     }
 
     #[test]
-    fn fill_keeps_its_angle_button_without_satin_controls() {
+    fn a_fill_has_the_angle_tool_without_satin_controls() {
         let mut h = shape(BAR);
         h.state_mut().ed.doc.shapes[0].params.kind = Some(Kind::Fill);
         h.run_steps(4);
         assert!(h.query_by_label("Add Line").is_none());
-        h.get_by_label("Drag across the shape to set the angle; click its line to add points and bend it (G)").click();
+        h.state_mut().set_tool(Tool::Angle);
         h.run_steps(4);
         assert_eq!(h.state().ws.tool, Tool::Angle);
         assert!(h.query_by_label("Add Line").is_none());

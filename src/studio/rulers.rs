@@ -184,6 +184,7 @@ impl Studio {
                     }
                 } else if rect.contains(pos) && d.preview != d.original {
                     self.ws.view_tools.hide_guides = false;
+                    self.keep_view();
                     self.change_guide(d.index, d.original, Some(d.preview));
                 } else if strip && d.index.is_some() && !d.rotate {
                     self.change_guide(d.index, d.original, None);

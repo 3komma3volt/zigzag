@@ -14,6 +14,7 @@
 
 use crate::geom::{FillRule, P, Polyline, cross, point_inside, polyline_length};
 use crate::params::underlay;
+use super::fill::{Texture, noise};
 
 #[derive(Clone, Debug)]
 pub struct Rails {
@@ -71,6 +72,9 @@ pub struct SatinParams {
     pub short_stitches: bool,
     /// Split top stitches longer than this, units (auto-split for wide columns).
     pub split: Option<f64>,
+    /// How far those splits (and the needle points of `rows`) stray from
+    /// their regular stagger, 0 to 1.
+    pub split_random: f64,
     /// How the top stitches cross the column.
     pub style: SatinStyle,
     /// How far the top stitches lean from square across the column,
@@ -1186,12 +1190,12 @@ impl Top {
 fn finish_top(top: Top, p: &SatinParams, at_end: bool) -> Polyline {
     let Top { pts: mut top, full } = top;
     if let Some(len) = p.rows {
-        top = rows_split(&top, &full, len);
+        top = rows_split(&top, &full, len, p.split_random);
     } else {
         match p.style {
             SatinStyle::Plain => {
                 if let Some(max) = p.split.filter(|m| *m > 0.0) {
-                    top = split_long(&top, max);
+                    top = split_top(&top, max, p.split_random);
                 }
             }
             SatinStyle::SStitch => top = s_stitch(&top),
@@ -1458,8 +1462,8 @@ fn s_stitch(pts: &[P]) -> Polyline {
     out
 }
 
-/// Auto-split: break stitches longer than `max` into shorter ones, staggering
-/// the split points from stitch to stitch so they don't line up into a groove.
+/// Break an underlay's stitches longer than `max` into shorter ones,
+/// staggering the split points from stitch to stitch.
 fn split_long(pts: &[P], max: f64) -> Polyline {
     if !max.is_finite() || max <= 0.0 {
         return pts.to_vec();
@@ -1488,6 +1492,92 @@ fn split_long(pts: &[P], max: f64) -> Polyline {
     out
 }
 
+/// The least room, units, the top stitches' split points are given to move
+/// either way: less, and they line up into a groove down the column.
+const SPLIT_ROOM: f64 = 5.0;
+
+/// Auto-split: break top stitches longer than `max` into shorter ones, none
+/// longer than that, staggering the split points from stitch to stitch so
+/// they don't line up into a groove. One just under a whole number of
+/// `max`s long, with no room for that, is broken into one piece more.
+///
+/// `random` (0 to 1) varies where they fall: up to a quarter, it takes the
+/// place of the stagger, whose repeat can show as a moiré; and the pieces'
+/// lengths vary by that share, one from the next.
+fn split_top(pts: &[P], max: f64, random: f64) -> Polyline {
+    if !max.is_finite() || max <= 0.0 {
+        return pts.to_vec();
+    }
+    let random = random.clamp(0.0, 1.0);
+    let room = (max * 0.4 * random).max(SPLIT_ROOM.min(max * 0.15));
+    let mut out = Vec::with_capacity(pts.len() * 2);
+    let mut pieces: Vec<f64> = Vec::new();
+    for (k, w) in pts.windows(2).enumerate() {
+        if k == 0 {
+            out.push(w[0]);
+        }
+        let len = w[0].dist(w[1]);
+        if len > max {
+            let n = (len / (max - room)).ceil().max(2.0) as usize;
+            let share = len / n as f64;
+            let stagger = [0.0, 0.33, -0.33][k % 3];
+            if random <= 0.0 {
+                // (The longer end piece is (1/n + |shift|) * len.)
+                let most = (max / len - 1.0 / n as f64).max(0.0);
+                let shift = (stagger / n as f64).clamp(-most, most);
+                for j in 1..n {
+                    out.push(w[0].lerp(w[1], j as f64 / n as f64 + shift));
+                }
+            } else {
+                let vary = |slot: u64| 2.0 * noise(k as i64, slot) - 1.0;
+                let by = (random * 4.0).min(1.0);
+                let shift = stagger * (1.0 - by) + (0.33 + 0.17 * random) * by * vary(0);
+                let at = |j: usize| match j {
+                    0 => 0.0,
+                    _ if j == n => len,
+                    _ => share * (j as f64 + shift + 0.5 * random * vary(j as u64)),
+                };
+                pieces.clear();
+                pieces.extend((1..=n).map(|j| at(j) - at(j - 1)));
+                fit_pieces(&mut pieces, SHORTEST_PIECE.min(share), max);
+                let mut x = 0.0;
+                for piece in &pieces[..n - 1] {
+                    x += piece;
+                    out.push(w[0].lerp(w[1], x / len));
+                }
+            }
+        }
+        out.push(w[1]);
+    }
+    if pts.len() == 1 {
+        out.push(pts[0]);
+    }
+    out
+}
+
+/// The shortest piece a top stitch is split into at random, units.
+const SHORTEST_PIECE: f64 = 10.0;
+
+/// Bring every one of `pieces` to between `least` and `most`, sharing what
+/// that takes or gives among the rest, so they still add up to the same.
+/// (Their mean is between the two.)
+fn fit_pieces(pieces: &mut [f64], least: f64, most: f64) {
+    let total: f64 = pieces.iter().sum();
+    for x in pieces.iter_mut() {
+        *x = x.clamp(least, most);
+    }
+    let over = pieces.iter().sum::<f64>() - total;
+    let edge = if over > 0.0 { least } else { most };
+    let spare: f64 = pieces.iter().map(|x| (x - edge).abs()).sum();
+    if spare > 1e-9 {
+        // (In proportion to what each can give, so none goes past.)
+        let part = (over.abs() / spare).min(1.0);
+        for x in pieces.iter_mut() {
+            *x += (edge - *x) * part;
+        }
+    }
+}
+
 /// The longest an underlay stitch is left, units: the satin's split length
 /// (the top stitches' own) where it splits, and never more than the
 /// longest stitch a machine sews as one, even where it doesn't.
@@ -1497,7 +1587,7 @@ fn underlay_split(p: &SatinParams) -> f64 {
 }
 
 /// Rows in the stagger of a column sewn in rows: as a fill's.
-const ROWS_STAGGER: usize = 4;
+const ROWS_STAGGER: u32 = 4;
 
 /// A column's top stitches as rows (see [`SatinParams::rows`]): each
 /// stitch across, `pts`, broken into stitches `len` long, as a fill's rows
@@ -1506,12 +1596,14 @@ const ROWS_STAGGER: usize = 4;
 /// short: so they lie on lines down the column, however its rows fan or
 /// stop short on the inside of a bend), each row's a quarter of a stitch
 /// on from the last one's, so they never line up into a groove across it.
-/// None nearer a row's end than a fill's are.
-fn rows_split(pts: &[P], full: &[P], len: f64) -> Polyline {
+/// None nearer a row's end than a fill's are. `random` (0 to 1) varies them
+/// as a fill's are.
+fn rows_split(pts: &[P], full: &[P], len: f64, random: f64) -> Polyline {
     if len <= 0.0 || full.len() != pts.len() {
         return pts.to_vec();
     }
     let min_end = (len * 0.25).min(5.0);
+    let texture = Texture { stagger: ROWS_STAGGER, randomness: random * 100.0, ..Texture::STANDARD };
     let mut out = Vec::with_capacity(pts.len() * 3);
     for k in 0..pts.len().saturating_sub(1) {
         if k == 0 {
@@ -1526,15 +1618,13 @@ fn rows_split(pts: &[P], full: &[P], len: f64) -> Polyline {
             let c = f0.lerp(f1, 0.5);
             let (x0, x1) = ((p0 - c).dot(d), (p1 - c).dot(d));
             let (lo, hi) = (x0.min(x1) + min_end, x0.max(x1) - min_end);
-            let off = (k % ROWS_STAGGER) as f64 * len / ROWS_STAGGER as f64;
             if hi > lo {
-                let m0 = ((lo - off) / len).ceil() as i64;
-                let m1 = ((hi - off) / len).floor() as i64;
-                let at = |m: i64| p0.lerp(p1, (off + m as f64 * len - x0) / (x1 - x0));
+                let needles = texture.needles(k as i64, lo, hi, len, min_end);
+                let at = |x: f64| p0.lerp(p1, (x - x0) / (x1 - x0));
                 if x1 > x0 {
-                    out.extend((m0..=m1).map(at));
+                    out.extend(needles.into_iter().map(at));
                 } else {
-                    out.extend((m0..=m1).rev().map(at));
+                    out.extend(needles.into_iter().rev().map(at));
                 }
             }
         }
@@ -1677,6 +1767,24 @@ impl SatinBrush {
             Self::Flat => Some(45.0),
             Self::Oval => Some(90.0),
         }
+    }
+
+    /// The angle a flat or an oval brush's edge is held at, degrees, as a
+    /// calligraphy pen's is said: 0 lying flat, 90 upright, anticlockwise
+    /// as it's seen (an italic pen's 45 leans like a `/`), from 0 up to
+    /// 180. None for a brush that has no edge. `turn`: how far it's turned
+    /// from the way it's held ([`Self::axis`]).
+    pub fn angle(self, turn: f64) -> Option<f64> {
+        // (The edge lies square to the way a stroke is widest; y is down.)
+        let a = (90.0 - self.axis()? - turn).rem_euclid(180.0);
+        Some(if a > 180.0 - 1e-6 { 0.0 } else { a })
+    }
+
+    /// The turn that holds the brush's edge at `angle` (see [`Self::angle`]),
+    /// from -90 up to 90 as a turned stroke's is kept.
+    pub fn turn_for(self, angle: f64) -> Option<f64> {
+        let turn = (90.0 - self.axis()? - angle).rem_euclid(180.0);
+        Some(if turn > 90.0 { turn - 180.0 } else { turn })
     }
 
     /// [`Self::width_factor`] of a brush turned by `turn` degrees.
@@ -2531,6 +2639,7 @@ mod tests {
             run_len: 25.0,
             short_stitches: true,
             split: None,
+            split_random: 0.0,
             style: Default::default(),
             lean: 0.0,
             even: false,
@@ -2669,6 +2778,36 @@ mod tests {
                 P::new(100.0 + r * t.cos(), 100.0 + r * t.sin())
             })
             .collect()
+    }
+
+    /// A flat or an oval brush's angle is its edge's, as a calligraphy
+    /// pen's is said: a line along the edge sews thin, one across it wide,
+    /// whatever the angle, and the angle and the turn kept say the same.
+    #[test]
+    fn a_brush_held_at_an_angle_sews_thin_along_its_edge_and_wide_across_it() {
+        let width = |r: &Rails| r.a[0].dist(r.b[0]);
+        // (As they're held to begin with: an italic pen's 45°, and flat.)
+        assert_eq!(SatinBrush::Flat.angle(0.0), Some(45.0));
+        assert_eq!(SatinBrush::Oval.angle(0.0), Some(0.0));
+        assert_eq!(SatinBrush::Round.angle(0.0), None);
+        assert_eq!(SatinBrush::Tapered.turn_for(30.0), None);
+        for (brush, thin) in [(SatinBrush::Flat, 10.0), (SatinBrush::Oval, 13.6)] {
+            for angle in [0.0, 20.0, 45.0, 60.0, 90.0, 135.0, 179.0] {
+                let turn = brush.turn_for(angle).unwrap();
+                assert!(turn > -90.0 - 1e-9 && turn <= 90.0, "{turn}");
+                assert!((brush.angle(turn).unwrap() - angle).abs() < 1e-9, "{brush:?} {angle}");
+                // Up the screen is y down: the edge at `angle`, anticlockwise.
+                let (s, c) = angle.to_radians().sin_cos();
+                let along = P::new(80.0 * c, -80.0 * s);
+                let across = P::new(80.0 * s, 80.0 * c);
+                let sewn = |end: P| brush_rails(&[P::new(0., 0.), end], false, 20., 0.5, brush, turn);
+                assert!((width(&sewn(along)) - thin).abs() < 1e-6, "{brush:?} {angle}: {}", width(&sewn(along)));
+                assert!((width(&sewn(across)) - 20.0).abs() < 1e-6, "{brush:?} {angle}");
+            }
+        }
+        // (A half turn on is the same edge.)
+        assert_eq!(SatinBrush::Flat.turn_for(225.0), SatinBrush::Flat.turn_for(45.0));
+        assert_eq!(SatinBrush::Flat.angle(-135.0 + 180.0 * 3.0), SatinBrush::Flat.angle(45.0));
     }
 
     #[test]
@@ -3785,6 +3924,7 @@ mod tests {
                             run_len: 20.0,
                             short_stitches: true,
                             split,
+                            split_random: 0.4,
                             style,
                             lean: 0.1,
                             even,
@@ -3808,20 +3948,116 @@ mod tests {
         }
     }
 
-    /// Auto-split never leaves a stitch longer than it was asked to: the
-    /// stagger from stitch to stitch gives way where a stitch is close to
-    /// a whole number of pieces long (2.9 pieces came out with one of 1.3).
+    /// A column `len` wide, sewn back and forth over `rows` stitches.
+    fn back_and_forth(len: f64, rows: usize) -> Vec<P> {
+        (0..=rows).map(|k| P::new(if k % 2 == 0 { 0.0 } else { len }, k as f64 * 4.0)).collect()
+    }
+
+    /// The needle points between the sides of a column `len` wide.
+    fn inside(pts: &[P], len: f64) -> Vec<f64> {
+        pts.iter().map(|p| p.x).filter(|x| *x > 1e-6 && *x < len - 1e-6).collect()
+    }
+
+    /// Auto-split never leaves a stitch longer than it was asked to, however
+    /// its splits are staggered or varied (2.9 pieces came out with one of
+    /// 1.3), and leaves the column's own needle points where they were.
     #[test]
     fn split_stitches_are_never_longer_than_asked() {
-        let max = 70.0;
-        for len in [71.0, 100.0, 139.0, 141.0, 203.0, 209.9, 350.0, 699.0] {
-            // (A column that wide, back and forth.)
-            let pts: Vec<P> = (0..9).map(|k| P::new(if k % 2 == 0 { 0.0 } else { len }, k as f64 * 4.0)).collect();
-            let longest_asked = pts.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
-            let split = split_long(&pts, max);
-            assert!(split.len() > pts.len(), "{len}: split at all");
-            let longest = split.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max);
-            assert!(longest <= max + 1e-6, "{len}: a stitch of {longest:.1} (whole: {longest_asked:.1})");
+        for max in [30.0, 40.0, 70.0, 120.0] {
+            for random in [0.0, 0.01, 0.1, 0.25, 0.6, 1.0] {
+                for len in (1..140).map(|k| k as f64 * 5.1) {
+                    let pts = back_and_forth(len, 60);
+                    let split = split_top(&pts, max, random);
+                    let whole = pts.windows(2).all(|w| w[0].dist(w[1]) <= max);
+                    assert_eq!(split.len() == pts.len(), whole, "{len} at {max}: split only where it's too long");
+                    let mut left = pts.iter().peekable();
+                    for p in &split {
+                        left.next_if(|q| **q == *p);
+                    }
+                    assert!(left.next().is_none(), "{len} at {max}, {random}: a needle point was lost");
+                    for w in split.windows(2) {
+                        let d = w[0].dist(w[1]);
+                        assert!(d <= max + 1e-6, "{len} at {max}, {random}: a stitch of {d:.2}");
+                        // (And none back on itself, or too short to sew.)
+                        assert!(d >= SHORTEST_PIECE - 1e-6 || whole, "{len} at {max}, {random}: one of {d:.2}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// A column just under a whole number of split lengths wide had no room
+    /// to stagger: a 7.9 mm one split at 4 mm had every split in its middle.
+    #[test]
+    fn splits_never_line_up_down_the_column() {
+        for max in [30.0, 40.0, 70.0] {
+            for len in (1..60).map(|k| max + k as f64 * 2.5) {
+                for random in [0.0, 0.25] {
+                    // (Straight across, for the widths to be exact.)
+                    let pts: Vec<P> =
+                        (0..=120).map(|k| P::new(if k % 2 == 0 { 0.0 } else { len }, 0.0)).collect();
+                    let xs = inside(&split_top(&pts, max, random), len);
+                    // How many of the rows' needles fall in any 0.4 mm
+                    // (a thread's width) down the column.
+                    let busiest = xs
+                        .iter()
+                        .map(|x| xs.iter().filter(|y| (*y - x).abs() <= 2.0).count())
+                        .max()
+                        .unwrap();
+                    assert!(busiest as f64 <= 0.65 * 120.0, "{len} at {max}, {random}: {busiest} of 120 in a line");
+                }
+            }
+        }
+    }
+
+    /// Varied, the splits have no repeat left to make a moiré; the same ones
+    /// come out every time.
+    #[test]
+    fn random_splits_do_not_repeat() {
+        let pts: Vec<P> = (0..=600).map(|k| P::new(if k % 2 == 0 { 0.0 } else { 100.0 }, 0.0)).collect();
+        // How alike the rows are to the rows `lag` on, 1 for the same.
+        let alike = |random: f64, lag: usize| {
+            let split = split_top(&pts, 70.0, random);
+            let all = inside(&split, 100.0);
+            assert_eq!(all.len() % 600, 0, "as many in every row");
+            // (Each row's split nearest the one side.)
+            let xs: Vec<f64> = all
+                .chunks(all.len() / 600)
+                .map(|row| row.iter().copied().fold(f64::INFINITY, f64::min))
+                .collect();
+            let mean = xs.iter().sum::<f64>() / xs.len() as f64;
+            let var: f64 = xs.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / xs.len() as f64;
+            let n = xs.len() - lag;
+            (0..n).map(|k| (xs[k] - mean) * (xs[k + lag] - mean)).sum::<f64>() / n as f64 / var
+        };
+        assert!(alike(0.0, 6) > 0.99, "staggered: every six rows");
+        for random in [0.25, 0.5, 1.0] {
+            for lag in 1..40 {
+                let a = alike(random, lag);
+                assert!(a.abs() < 0.2, "{random}: {a:.2} alike, {lag} rows on");
+            }
+        }
+        assert_eq!(split_top(&pts, 70.0, 0.25), split_top(&pts, 70.0, 0.25));
+    }
+
+    /// A column too wide for a stitch across it, sewn in rows, has its
+    /// needle points varied as a fill's are; unvaried, they're as they were.
+    #[test]
+    fn rows_vary_too() {
+        let pts = back_and_forth(200.0, 80);
+        let plain = rows_split(&pts, &pts, 35.0, 0.0);
+        let varied = rows_split(&pts, &pts, 35.0, 0.5);
+        let places = |pts: &[P]| {
+            let mut xs: Vec<i64> = inside(pts, 200.0).iter().map(|x| (x * 10.0).round() as i64).collect();
+            xs.sort();
+            xs.dedup();
+            xs.len()
+        };
+        assert!(places(&plain) < 30, "{}", places(&plain));
+        assert!(places(&varied) > 200, "{}", places(&varied));
+        for w in varied.windows(2) {
+            // (An end's a little longer than the rest at most, as a fill's.)
+            assert!(w[0].dist(w[1]) <= 35.0 * 1.25 + 1e-6);
         }
     }
 }

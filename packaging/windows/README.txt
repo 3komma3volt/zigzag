@@ -17,11 +17,18 @@ menu and to Open with for SVG and stitch files, and can put zigzag-cli on
 the PATH. Uninstall it from Settings > Apps. The zip holds the same files
 to keep wherever you like.
 
+Updates
+-------
+Starting with 0.1.26, the installed app checks and downloads updates in
+the background. Choose Relaunch to Update to install and reopen your
+designs. Change either preference in Settings. If installed for everyone,
+Windows may ask for administrator approval. Portable copies open GitHub
+for manual downloads.
+
 First run
 ---------
-Until ZigZag's downloads are signed and Windows has seen enough of them,
-SmartScreen may warn the first time one runs. Click "More info" and then
-"Run anyway" to let ZigZag through.
+Windows SmartScreen may warn the first time a download runs. Use the
+official GitHub release and check the digital signature before opening it.
 
 Bluetooth to the Brother Skitch (PP1) uses Windows Runtime Bluetooth LE and
 needs Windows 10 version 1709 or later.

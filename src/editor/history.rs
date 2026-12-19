@@ -277,7 +277,14 @@ impl Editor {
         let mut lost = 0;
         if edited {
             if !self.editing {
-                lost = self.push_undo(self.stable.clone());
+                if self.join_burst && self.last_burst == Some(self.undo.len()) {
+                    // (What the burst before it started from is still the
+                    // step to go back to.)
+                    lost = self.doc.drop_stale_stitches(&self.stable).len();
+                } else {
+                    lost = self.push_undo(self.stable.clone());
+                }
+                self.last_burst = Some(self.undo.len());
                 self.clear_redo();
                 self.editing = true;
             } else {
@@ -345,7 +352,11 @@ impl Editor {
         const SHAPES: usize = 20;
         const POINTS: usize = 400;
         let shapes = &self.doc.shapes;
-        if shapes.len() >= SHAPES || self.has_photo() || (0..shapes.len()).any(|i| self.doc.is_lettering(i)) {
+        if shapes.len() >= SHAPES
+            || self.has_photo()
+            || self.has_couching_fill()
+            || (0..shapes.len()).any(|i| self.doc.is_lettering(i))
+        {
             return true;
         }
         let mut points = 0;
@@ -359,6 +370,17 @@ impl Editor {
             }
         }
         false
+    }
+
+    /// Routing yarn between rows in a couched fill can take longer than a
+    /// frame even when its outlines have very few points: a disc with one
+    /// hole in it is enough, so there's no telling by counting.
+    pub fn has_couching_fill(&self) -> bool {
+        self.doc.shapes.iter().any(|s| {
+            s.params.kind == Some(crate::params::Kind::Couching)
+                && s.params.couching_fills()
+                && matches!(&s.geometry, crate::svg::Geometry::Fill { .. })
+        })
     }
 
     /// The plan shown is of the document as it is now.

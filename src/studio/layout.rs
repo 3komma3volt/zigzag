@@ -108,6 +108,11 @@ pub struct LayoutState {
     pub swatch_dialog: Option<crate::swatches::SwatchDialog>,
     /// Edit › Copy Stitch Settings.
     pub settings_clip: Option<zigzag::params::Params>,
+    /// The spacing each object last had couched and not (by its design's
+    /// [`rec`](crate::session::Session::rec), as uids start over in each, uid, and
+    /// whether couched), to have again when it's switched back: one is
+    /// a triangle's width, the other a fill's rows.
+    pub kind_spacing: std::collections::HashMap<(u32, usize, bool), Option<f64>>,
     /// The Transform panel's reference point: (-1, 0, 1) per axis, as in
     /// Illustrator's 9-square locator. X/Y show this point; W/H scale about it.
     pub reference: (i8, i8),
@@ -755,12 +760,14 @@ impl Studio {
 
     /// The Stitch panel's Arc, Peak and Wave: each selected fill's rows
     /// in arcs, chevrons or waves, along a line of that shape laid across
-    /// it; again, the other way (see `Document::lay_rows`).
-    pub fn lay_rows_selected(&mut self, shape: zigzag::document::RowShape) {
+    /// it (those that have one keep it). `flip`, its Flip: each that has
+    /// one has it laid the other way (see `Document::lay_rows`).
+    pub fn lay_rows_selected(&mut self, shape: zigzag::document::RowShape, flip: bool) {
         let idx: Vec<usize> = self
             .subjects()
             .into_iter()
             .filter(|&i| self.is_fill(i))
+            .filter(|&i| self.ed.doc.row_shape(i).is_some_and(|r| r.0 == shape) == flip)
             .collect();
         let mut n = 0;
         match self.structural(|d| {
@@ -769,8 +776,8 @@ impl Studio {
         }) {
             Ok(()) => {
                 self.ws.status = trn!(
-                    "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it.",
-                    "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them.",
+                    "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it.",
+                    "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them.",
                     n = n
                 );
             }
@@ -797,7 +804,7 @@ impl Studio {
         }
     }
 
-    /// Object › Break into Columns, on the selection.
+    /// Stitch › Break into Columns, on the selection.
     pub fn break_into_columns_selected(&mut self) {
         let idx = self.sel_indices();
         let mut new = Vec::new();

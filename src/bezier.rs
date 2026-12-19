@@ -1133,6 +1133,118 @@ impl LiveCorners {
     pub fn path_from(&self) -> (BezPath, Vec<Vec<usize>>) {
         cut_corners_from(&self.base, |r| self.radius(r), CornerKind::Round)
     }
+
+    /// These corners after the path as drawn, `was`, was edited into `is`
+    /// (the same points, some moved or with other handles), still live: the
+    /// uncut outline edited as the drawn one was, to be cut again. `from`:
+    /// the anchor of `base` each drawn point comes from. Moving either
+    /// point of a rounded corner moves the corner. None where the edit
+    /// can't be told of the uncut outline: one that bends a round, or a
+    /// side that runs into one.
+    pub fn carried(&self, from: &[Vec<usize>], was: &[SubPath], is: &[SubPath]) -> Option<LiveCorners> {
+        let n = self.base.len();
+        if self.is_plain() || from.len() != n || was.len() != n || is.len() != n {
+            return None;
+        }
+        let same = |a: P, b: P| a.dist(b) <= 1e-6;
+        let rounded: std::collections::HashSet<AnchorRef> = fitted_radii(&self.base, |r| self.radius(r))
+            .into_iter()
+            .filter(|(_, r)| *r > CEPS)
+            .map(|(at, _)| at)
+            .collect();
+        let mut now = self.clone();
+        for (s, sp) in now.base.iter_mut().enumerate() {
+            let (was, is, m) = (&was[s], &is[s], sp.anchors.len());
+            if was.closed != is.closed || was.anchors.len() != is.anchors.len() || from[s].len() != was.anchors.len() {
+                return None;
+            }
+            let mut moved: Vec<Option<P>> = vec![None; m];
+            for ((a, b), &i) in was.anchors.iter().zip(&is.anchors).zip(&from[s]) {
+                if a == b {
+                    continue;
+                }
+                let c = sp.anchors.get_mut(i)?;
+                let by = b.p - a.p;
+                let h_in = same(b.h_in - b.p, a.h_in - a.p);
+                let h_out = same(b.h_out - b.p, a.h_out - a.p);
+                if rounded.contains(&(s, i)) {
+                    if !(h_in && h_out) || moved[i].is_some_and(|d| !same(d, by)) {
+                        return None;
+                    }
+                    moved[i] = Some(by);
+                    continue;
+                }
+                // (A side that runs into a round is drawn short of its
+                // corner: its handles aren't those of the uncut side.)
+                let before = (i > 0 || sp.closed).then(|| (s, (i + m - 1) % m));
+                let after = (i + 1 < m || sp.closed).then(|| (s, (i + 1) % m));
+                let free = |side: Option<AnchorRef>| side.is_none_or(|r| !rounded.contains(&r));
+                if !(h_in || free(before)) || !(h_out || free(after)) {
+                    return None;
+                }
+                *c = Anchor {
+                    p: c.p + by,
+                    h_in: if h_in { c.h_in + by } else { b.h_in },
+                    h_out: if h_out { c.h_out + by } else { b.h_out },
+                };
+            }
+            for (c, by) in sp.anchors.iter_mut().zip(moved) {
+                if let Some(by) = by {
+                    *c = Anchor { p: c.p + by, h_in: c.h_in + by, h_out: c.h_out + by };
+                }
+            }
+        }
+        Some(now)
+    }
+
+    /// These corners with a point added at `p`, on the side of the uncut
+    /// outline that begins at anchor `i` of subpath `s`, and which anchor
+    /// it is. None where `p` isn't on that side (it's on a round).
+    pub fn with_point(&self, (s, i): AnchorRef, p: P) -> Option<(LiveCorners, AnchorRef)> {
+        let sp = self.base.get(s)?;
+        let j = match i + 1 {
+            j if j < sp.anchors.len() => j,
+            _ if sp.closed => 0,
+            _ => return None,
+        };
+        let side = [SubPath {
+            anchors: vec![*sp.anchors.get(i)?, sp.anchors[j]],
+            closed: false,
+        }];
+        let (_, _, t) = hit_segment(&side, p, 0.05)?;
+        let mut now = self.clone();
+        // (Rounds held back for want of room keep the radius they're drawn
+        // with: a point between two of them would give each the room the
+        // other had, and the outline would move as the point went in.)
+        for (k, r) in now.radii.get_mut(s)?.iter_mut().enumerate() {
+            let drawn = self.drawn((s, k));
+            if drawn < *r {
+                *r = drawn;
+            }
+        }
+        let at = split(&mut now.base, s, i, t);
+        now.radii.get_mut(s)?.insert(at.1, 0.0);
+        Some((now, at))
+    }
+
+    /// These corners without the anchors `which` of the uncut outline
+    /// (None when too few are left of a subpath some stay of).
+    pub fn without(&self, which: &[AnchorRef]) -> Option<LiveCorners> {
+        let mut now = LiveCorners { base: Vec::new(), radii: Vec::new() };
+        for (s, (sp, radii)) in self.base.iter().zip(&self.radii).enumerate() {
+            let left: Vec<usize> = (0..sp.anchors.len()).filter(|&k| !which.contains(&(s, k))).collect();
+            if left.len() == sp.anchors.len() || left.len() >= sp.min_anchors() {
+                now.base.push(SubPath {
+                    anchors: left.iter().map(|&k| sp.anchors[k]).collect(),
+                    closed: sp.closed,
+                });
+                now.radii.push(left.iter().map(|&k| radii.get(k).copied().unwrap_or(0.0)).collect());
+            } else if !left.is_empty() {
+                return None;
+            }
+        }
+        (!now.base.is_empty()).then_some(now)
+    }
 }
 
 // ------------------------------------------------------------ freehand
@@ -1245,6 +1357,88 @@ pub fn fit_stroke(samples: &[P], tol: f64, smooth: usize, closed: bool) -> Optio
     }
     let sp = anchors_from_cubics(&cubics, closed);
     (sp.anchors.len() >= 2).then_some(sp)
+}
+
+/// A freehand stroke with the hand's wobble taken out of its two ends,
+/// after VectorCraft's Pencil (`draw2/gesture/settle.rs`, MIT OR
+/// Apache-2.0). As the pointer slows to let go, or has just pressed, it
+/// slips a few pixels sideways or back, and the stroke's end would point
+/// that way: a satin's flat end turned with it. An end that wobbles is
+/// drawn as one straight stretch instead, so it points the way the stroke
+/// was going. `tol`: how closely the stroke is followed, `px`: pixels on
+/// screen to a unit. The first and the last sample stay where they are, and
+/// so does all of a stroke whose ends don't wobble. (Upstream also settles
+/// a pause in the middle of a stroke, which turns no end.)
+pub fn settle_ends(samples: &[P], tol: f64, px: f64) -> Vec<P> {
+    let mut pts = samples.to_vec();
+    // How long a stretch is drawn straight: five times the tolerance, 8 to
+    // 16 pixels, but no more than a quarter of a short stroke's size (a
+    // tick or a small loop keeps its shape).
+    let mut size = crate::geom::Bounds::empty();
+    samples.iter().for_each(|&p| size.add(p));
+    let across = P::new(size.width(), size.height()).len();
+    let stretch = ((tol * px * 5.0).clamp(8.0, 16.0) / px).min(across * 0.25);
+    let off = (tol * px).clamp(1.0, 3.0) / px;
+    if pts.len() < 3 || !(stretch.is_finite() && stretch > 0.0) {
+        return pts;
+    }
+    for _ in 0..2 {
+        settle_last(&mut pts, stretch, off);
+        pts.reverse();
+    }
+    pts
+}
+
+/// The end of `pts` as one straight stretch, if it wobbles there: from the
+/// last point further than `stretch` from the end, or from up to three
+/// times as far where those before it lie within `off` of the line.
+fn settle_last(pts: &mut Vec<P>, stretch: f64, off: f64) {
+    let Some(&end) = pts.last() else { return };
+    let Some(near) = pts.iter().rposition(|p| p.dist(end) > stretch) else {
+        return;
+    };
+    // A wobble: a step more than 60° off the way the stretch goes.
+    let line = end - pts[near];
+    let wobbles = pts[near..].windows(2).any(|w| {
+        let step = w[1] - w[0];
+        step.dot(line) < 0.5 * step.len() * line.len()
+    });
+    if !wobbles {
+        return;
+    }
+    let mut from = near;
+    for i in (near.saturating_sub(128)..near).rev() {
+        let p = pts[i];
+        let d = p.dist(end);
+        // (A point no further from the end than the one after it turns
+        // back: the stretch stops there.)
+        if d <= pts[from].dist(end)
+            || d > stretch * 3.0
+            || pts[from..=near].iter().any(|&q| cross(end - p, q - p).abs() > off * d)
+        {
+            break;
+        }
+        from = i;
+    }
+    // The points past there, dropped onto the line: those that would turn
+    // back along it go, and so does any step so short beside its neighbour
+    // that a curve fitted through them would run past the end and back.
+    let start = pts[from];
+    let line = end - start;
+    let len = line.len();
+    let gap = stretch * 0.125;
+    let mut along = 0.0;
+    for p in pts.split_off(from + 1) {
+        let d = (p - start).dot(line) / len;
+        if d >= along + gap && d <= len - gap {
+            if (len - d) * 4.0 < d - along {
+                break;
+            }
+            along = d;
+            pts.push(start + line * (d / len));
+        }
+    }
+    pts.push(end);
 }
 
 // ------------------------------------------------------------ curve fitting
@@ -2769,6 +2963,174 @@ mod tests {
                 P::new(x, y + j)
             })
             .collect()
+    }
+
+    fn square() -> BezPath {
+        let at = |x: f64, y: f64| Anchor::corner(P::new(x, y));
+        vec![SubPath { anchors: vec![at(0.0, 0.0), at(100.0, 0.0), at(100.0, 100.0), at(0.0, 100.0)], closed: true }]
+    }
+
+    #[test]
+    fn rounded_corners_are_carried_through_an_edit_of_the_drawn_points() {
+        let mut live = LiveCorners::plain(square());
+        live.radii[0] = vec![20.0, 10.0, 0.0, 0.0];
+        let (was, from) = live.path_from();
+        assert_eq!(from, [vec![0, 1, 1, 2, 3, 0]]);
+        let by = P::new(7.0, -4.0);
+        let shift = |path: &mut BezPath, k: usize| {
+            let a = &mut path[0].anchors[k];
+            (a.p, a.h_in, a.h_out) = (a.p + by, a.h_in + by, a.h_out + by);
+        };
+        // Either point of a round, or both: its corner goes along.
+        for points in [&[1][..], &[2], &[1, 2]] {
+            let mut is = was.clone();
+            points.iter().for_each(|&k| shift(&mut is, k));
+            let now = live.carried(&from, &was, &is).unwrap();
+            let mut want = live.clone();
+            want.base[0].anchors[1] = Anchor::corner(P::new(107.0, -4.0));
+            assert_eq!(now, want, "{points:?}");
+        }
+        // A sharp point beside a round: itself alone.
+        let mut is = was.clone();
+        shift(&mut is, 4);
+        let now = live.carried(&from, &was, &is).unwrap();
+        assert_eq!(now.base[0].anchors[3].p, P::new(7.0, 96.0));
+        assert_eq!((&now.base[0].anchors[..3], &now.radii), (&live.base[0].anchors[..3], &live.radii));
+        // The side between the two sharp ones bent: the rest is as it was.
+        let mut is = was.clone();
+        bend_segment(&mut is[0], 3, 0.5, P::new(0.0, 30.0), false);
+        let now = live.carried(&from, &was, &is).unwrap();
+        assert_eq!(now.path(), is);
+        // A side that runs into a round, or a round itself: not told of
+        // the uncut outline.
+        for side in [0, 1, 2] {
+            let mut is = was.clone();
+            bend_segment(&mut is[0], side, 0.5, P::new(5.0, 30.0), false);
+            assert_eq!(live.carried(&from, &was, &is), None, "{side}");
+        }
+        assert_eq!(LiveCorners::plain(square()).carried(&from, &was, &was), None);
+    }
+
+    #[test]
+    fn rounded_corners_take_points_added_and_deleted() {
+        let mut live = LiveCorners::plain(square());
+        live.radii[0] = vec![20.0, 10.0, 15.0, 0.0];
+        let drawn = live.path();
+        // On a side: the outline looks the same, with a point more.
+        let p = P::new(100.0, 40.0);
+        let (now, at) = live.with_point((0, 1), p).unwrap();
+        assert_eq!((at, &now.radii[0]), ((0, 2), &vec![20.0, 10.0, 0.0, 15.0, 0.0]));
+        assert!(now.base[0].anchors[2].p.dist(p) < 1e-3);
+        let path = now.path();
+        assert_eq!(path[0].anchors.len(), drawn[0].anchors.len() + 1);
+        for a in &drawn[0].anchors {
+            assert!(path[0].anchors.iter().any(|b| b.p.dist(a.p) < 1e-3), "{a:?} in {path:?}");
+        }
+        // Rounds asked for more than there's room for (as when one is
+        // pulled far in) stay as they're drawn when a point goes in
+        // between two of them: an L, its bottom side from (0, 0) to (600, 0).
+        let at = |x: f64, y: f64| Anchor::corner(P::new(x, y));
+        let held = LiveCorners {
+            base: vec![SubPath {
+                anchors: vec![at(0.0, 0.0), at(600.0, 0.0), at(600.0, 200.0), at(1400.0, 200.0), at(1400.0, 1200.0), at(0.0, 1200.0)],
+                closed: true,
+            }],
+            radii: vec![vec![500.0; 6]],
+        };
+        let were: Vec<f64> = (0..6).map(|k| held.drawn((0, k))).collect();
+        assert!(were[0] < 500.0, "held back: {were:?}");
+        let (was, from) = held.path_from();
+        let n = was[0].anchors.len();
+        let k = (0..n)
+            .find(|&k| {
+                let (p, q) = (was[0].anchors[k].p, was[0].anchors[(k + 1) % n].p);
+                p.y.abs() < 1e-6 && q.y.abs() < 1e-6 && q.x - p.x > 1.0
+            })
+            .expect("a straight stretch along the bottom");
+        let mid = was[0].anchors[k].p.lerp(was[0].anchors[(k + 1) % n].p, 0.5);
+        let (now, at) = held.with_point((0, from[0][k]), mid).expect("on the side");
+        assert_eq!(at, (0, 1));
+        for (k, r) in were.iter().enumerate() {
+            let k = if k >= 1 { k + 1 } else { k };
+            assert!((now.drawn((0, k)) - r).abs() < 1e-6, "corner {k}: {} was {r}", now.drawn((0, k)));
+        }
+        let path = now.path();
+        for a in &was[0].anchors {
+            assert!(path[0].anchors.iter().any(|b| b.p.dist(a.p) < 0.05), "{a:?} in {path:?}");
+        }
+        // On a round, where the uncut outline doesn't go: no.
+        let on_round = P::new(100.0 - 10.0 * (1.0 - 0.5f64.sqrt()), 10.0 * (1.0 - 0.5f64.sqrt()));
+        assert_eq!(live.with_point((0, 1), on_round), None);
+        // Without one of them, the others are as round as they were.
+        let now = live.without(&[(0, 1)]).unwrap();
+        assert_eq!(now.radii, [vec![20.0, 15.0, 0.0]]);
+        assert_eq!(now.base[0].anchors.len(), 3);
+        assert_eq!(live.without(&[(0, 0), (0, 1)]), None, "too few left");
+    }
+
+    /// A level stroke, a point every 3 px.
+    fn level() -> Vec<P> {
+        (0..=30).map(|k| P::new(k as f64 * 3.0, 0.0)).collect()
+    }
+
+    fn way_out(sp: &SubPath) -> f64 {
+        let n = sp.anchors.len();
+        let t = end_tangent(&sp.cubic(n - 2, n - 1));
+        t.y.atan2(t.x).to_degrees()
+    }
+
+    #[test]
+    fn a_hook_as_the_pointer_lets_go_doesnt_turn_the_end() {
+        // At any zoom, the stroke's end points the way the stroke went,
+        // and both its ends are where the pointer was.
+        for px in [0.25, 1.0, 8.0] {
+            for hook in [P::new(0.5, 3.0), P::new(-2.0, 3.0), P::new(-4.0, -2.0)] {
+                let mut pts = level();
+                pts.push(P::new(90.0, 0.0) + hook * 0.5);
+                pts.push(P::new(90.0, 0.0) + hook);
+                let pts: Vec<P> = pts.iter().map(|&p| p * (1.0 / px)).collect();
+                let tol = 4.3 / px;
+                let hooked = way_out(&fit_stroke(&pts, tol, 2, false).unwrap());
+                let settled = settle_ends(&pts, tol, px);
+                let sp = fit_stroke(&settled, tol, 2, false).unwrap();
+                assert!(way_out(&sp).abs() < 12.0, "{hook:?} at {px}: {} (was {hooked})", way_out(&sp));
+                assert!(way_out(&sp).abs() < hooked.abs() * 0.5, "{hook:?} at {px}: was {hooked}");
+                assert_eq!((settled[0], settled[settled.len() - 1]), (pts[0], pts[pts.len() - 1]));
+                // Begun with the same slip, the same.
+                let back: Vec<P> = pts.iter().rev().copied().collect();
+                let mut again = settle_ends(&back, tol, px);
+                again.reverse();
+                assert!(way_out(&fit_stroke(&again, tol, 2, false).unwrap()).abs() < 12.0, "{hook:?} at {px}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wobble_at_an_end_never_turns_back() {
+        let mut pts = level();
+        pts.extend([(92.0, 1.0), (89.0, -1.0), (91.0, 1.5), (87.5, -1.0), (88.0, 0.5)].map(|(x, y)| P::new(x, y)));
+        let out = settle_ends(&pts, 1.5, 1.0);
+        assert!(out.windows(2).all(|w| w[1].x > w[0].x), "{out:?}");
+    }
+
+    #[test]
+    fn a_stroke_whose_ends_dont_wobble_is_left_as_drawn() {
+        let arc = |r: f64, step: f64, n: usize| -> Vec<P> {
+            (0..=n).map(|k| P::new((k as f64 * step).to_radians().cos() * r, (k as f64 * step).to_radians().sin() * r)).collect()
+        };
+        // Straight, a curve right up to its end, a small loop, a corner
+        // well before the end, and strokes with no length.
+        let mut corner = level();
+        corner.extend((1..=10).map(|k| P::new(90.0, k as f64 * 3.0)));
+        for pts in [level(), arc(15.0, 7.6, 20), arc(4.1, 22.5, 16), corner, vec![], vec![P::new(3.0, 3.0); 4]] {
+            assert_eq!(settle_ends(&pts, 1.5, 1.0), pts);
+        }
+        // A corner stays where it is while the end past it wobbles.
+        let mut pts = level();
+        pts.extend([(87.0, 5.0), (84.0, 10.0), (81.0, 15.0), (78.0, 20.0), (81.0, 19.0), (77.0, 21.0)].map(|(x, y)| P::new(x, y)));
+        let out = settle_ends(&pts, 1.5, 1.0);
+        assert!(out.len() < pts.len());
+        assert_eq!(out[..level().len()], level());
     }
 
     #[test]

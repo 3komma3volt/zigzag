@@ -228,6 +228,12 @@ pub struct Editor {
     /// moved-out redo stack.
     pub redo_cleared: u64,
     pub editing: bool,
+    /// The burst of in-place edits that starts this frame is one undo step
+    /// with the burst before it (a double-click's two clicks on a slider),
+    /// if nothing else has been done since: see `finish_in_place`.
+    pub join_burst: bool,
+    /// How long the undo list was when the last burst began.
+    pub last_burst: Option<usize>,
     pub pending_history: Option<History>,
     /// The document's reference images where they're placed, by the
     /// revision they were read at.
@@ -274,6 +280,8 @@ impl Editor {
             redo: Vec::new(),
             redo_cleared: 0,
             editing: false,
+            join_burst: false,
+            last_burst: None,
             pending_history: None,
             placements: Default::default(),
         }

@@ -78,15 +78,12 @@ impl Studio {
                         .size(12.0)
                         .color(p.secondary),
                 );
-                let r = ui
-                    .add(
-                        egui::Slider::new(&mut d.level, 0.0..=100.0)
-                            .show_value(false)
-                            .step_by(1.0),
-                    )
-                    .on_hover_text(tr("Left for fewer points, right to keep closer to the original"));
-                if r.changed() {
-                    d.auto = false;
+                // (Its default is Auto-Simplify's level, which goes on with it.)
+                let (r, back) =
+                    crate::theme::slider_home(ui, &mut d.level, false, 0.0..=100.0, 1.0, d.auto_level);
+                let r = r.on_hover_text(tr("Left for fewer points, right to keep closer to the original"));
+                if r.changed() || back {
+                    d.auto = back;
                 }
                 ui.label(
                     egui::RichText::new(tr("More detail"))

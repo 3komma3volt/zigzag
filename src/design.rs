@@ -2629,6 +2629,7 @@ fn fill_runs(
             min_stitch: opt.min_stitch,
             origin: shape.origin,
             pattern: None,
+            pattern_only: None,
             fade: 0.0,
         };
         // (Under rows that follow a line: across the line, wherever it
@@ -2657,6 +2658,7 @@ fn fill_runs(
         min_stitch: opt.min_stitch,
         origin: shape.origin,
         pattern: top_pattern,
+        pattern_only: p.pattern_only().then(|| mm(f.fill_len)),
         fade,
     };
     let (rows, toward) = match (&line, exit) {
@@ -2837,6 +2839,7 @@ fn satin_pieces_strip(
                     run_len: mm(2.5),
                     short_stitches: p.short_stitches_on(),
                     split: p.satin_split().map(mm),
+                    split_random: p.satin_split_random(),
                     style: p.satin_style(),
                     lean: p.satin_lean().to_radians(),
                     even: p.satin_even(),
@@ -3143,7 +3146,20 @@ fn couching_runs(shape: &Shape, geometry: &Geometry, notes: &mut Vec<String>) ->
         // Filled: rows of yarn round and round inward, a triangle's width
         // apart, so the triangles of one row meet the next's.
         Geometry::Fill { rings, rule } if p.couching_fills() => {
-            let (rows, narrow) = crate::stitch::couching::fill_lines(rings, *rule, w.max(mm(1.0)));
+            let gap = w.max(mm(1.0));
+            let rows = match fill_line(shape) {
+                // (Zigzag rows that follow a line laid across, as a fill's.)
+                Some(line) => crate::stitch::couching::fill_lines_along(rings, *rule, gap, &p.couching_order(), &line),
+                None => crate::stitch::couching::fill_lines_in(rings, *rule, gap, &p.couching_order()),
+            };
+            let narrow = match p.couching_order().sequence {
+                crate::stitch::couching::Sequence::Spiral => {
+                    crate::stitch::couching::narrow_parts(rings, *rule, gap)
+                }
+                crate::stitch::couching::Sequence::Zigzag => {
+                    crate::stitch::couching::narrow_parts_of_rows(rings, *rule, gap, &rows)
+                }
+            };
             let mut lines: Vec<(Polyline, bool)> = rows.into_iter().map(|l| (l, false)).collect();
             for (part, alone) in narrow {
                 // (An end of a wider part that a row came short of is
@@ -3207,6 +3223,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         run_len: 25.0,
         short_stitches: false,
         split: None,
+        split_random: 0.0,
         style: Default::default(),
         lean: 0.0,
         even: false,
@@ -3231,6 +3248,7 @@ fn applique_runs(rings: &[Polyline], shape: &Shape, opt: &PlanOptions) -> ShapeR
         run_len: mm(2.5),
         short_stitches: p.short_stitches_on(),
         split: None,
+        split_random: 0.0,
         style: Default::default(),
         lean: 0.0,
         even: p.satin_even(),
@@ -10624,6 +10642,70 @@ mod tests {
     }
 
     #[test]
+    fn a_fill_can_be_only_its_pattern() {
+        // Upright lines 20 mm apart on a 60 mm square, sewn no longer than
+        // 12 mm: one needle point between each two, off the middle by the
+        // row's stagger; with lines 10 mm apart, none.
+        let sewn = |apart: f64, len: Option<f64>, only: bool| {
+            let mut s = shape(fill(sq(0.0, 0.0, 600.0)), Kind::Fill, [0, 0, 0]);
+            s.params.motif = Some(vec![vec![(0.0, 0.0), (0.0, 4.0)]]);
+            s.params.tile = Some((apart, 4.0));
+            s.params.layout = Some(crate::stitch::motif::Layout::Grid);
+            s.params.underlay = Some(false);
+            s.params.only_pattern = only.then_some(true);
+            s.params.len = len;
+            plan("t", &[s], &PlanOptions::default())
+        };
+        // Points well inside the square that aren't on a line.
+        let off = |d: &Design, apart: f64| {
+            let on = |x: f64| (x - (x / (apart * 10.0)).round() * apart * 10.0).abs() < 0.3;
+            let pts = all_points(d);
+            pts.iter().filter(|p| p.x > 12.0 && p.x < 588.0 && !on(p.x)).map(|p| p.x).collect::<Vec<_>>()
+        };
+        let longest = |d: &Design| {
+            let pts = all_points(d);
+            pts.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max)
+        };
+        assert!(!off(&sewn(10.0, None, false), 10.0).is_empty());
+        assert!(!off(&sewn(10.0, Some(12.0), false), 10.0).is_empty(), "long stitches alone don't do it");
+        let d = sewn(10.0, None, true);
+        assert_eq!(off(&d, 10.0), Vec::<f64>::new());
+        let d = sewn(20.0, None, true);
+        assert!(longest(&d) <= 120.0 + 1e-6, "{}", longest(&d));
+        let between = off(&d, 20.0);
+        let places: std::collections::BTreeSet<i64> = between.iter().map(|x| (x % 200.0).round() as i64).collect();
+        assert!(places.len() >= 4, "they'd draw a line of their own: {places:?}");
+        // Length shortens them.
+        let d = sewn(20.0, Some(5.0), true);
+        assert!(longest(&d) <= 50.0 + 1e-6, "{}", longest(&d));
+    }
+
+    #[test]
+    fn only_a_pattern_that_gives_no_needle_points_is_an_ordinary_fill() {
+        // Lines along the rows: no row crosses one, so there's no pattern
+        // to stand out, and nothing to sew 12 mm stitches for.
+        let sewn = |only: bool, len: Option<f64>| {
+            let mut s = shape(fill(sq(0.0, 0.0, 600.0)), Kind::Fill, [0, 0, 0]);
+            s.params.motif = Some(vec![vec![(0.0, 0.0), (4.0, 0.0)]]);
+            s.params.tile = Some((4.0, 4.0));
+            s.params.layout = Some(crate::stitch::motif::Layout::Grid);
+            s.params.underlay = Some(false);
+            s.params.only_pattern = only.then_some(true);
+            s.params.len = len;
+            plan("t", &[s], &PlanOptions::default())
+        };
+        let longest = |d: &Design| {
+            let pts = all_points(d);
+            pts.windows(2).map(|w| w[0].dist(w[1])).fold(0.0, f64::max)
+        };
+        let (plain, only) = (sewn(false, None), sewn(true, None));
+        assert!(longest(&only) <= longest(&plain) + 1e-6, "{} {}", longest(&only), longest(&plain));
+        assert_eq!(only.stitch_count(), plain.stitch_count());
+        // A shorter length that's been set is still kept to.
+        assert!(longest(&sewn(true, Some(2.0))) <= 20.0 + 1e-6);
+    }
+
+    #[test]
     fn a_patterned_fill_puts_needles_on_its_motif_lines() {
         // Vertical lines 4 mm apart: every row goes down on each.
         let on_lines = |d: &Design| {
@@ -11871,6 +11953,51 @@ mod tests {
         assert_eq!((pts.len(), notes), (0, 1));
     }
 
+    /// However wide an arm is for a row, and whichever way the rows run
+    /// across it, yarn is laid from one end of it to the other.
+    #[test]
+    fn no_width_of_bar_or_stem_is_left_without_yarn() {
+        use crate::stitch::couching::{Sequence, Start};
+        let reaches = |ring: Polyline, sequence: Sequence, angle: f64, ends: [P; 2]| {
+            let mut s = shape(fill(ring), Kind::Couching, [0; 3]);
+            s.params.border = Some(false);
+            s.params.sequence = Some(sequence);
+            s.params.angle = Some(angle);
+            s.params.from = (sequence == Sequence::Zigzag).then_some(Start::Auto);
+            let d = plan("t", &[s], &PlanOptions::default());
+            let pts: Vec<P> = d.blocks.iter().flat_map(|b| &b.runs).flat_map(|r| r.pts.clone()).collect();
+            let far = |e: P| pts.iter().map(|p| p.dist(e)).fold(f64::INFINITY, f64::min);
+            (far(ends[0]).max(far(ends[1])), d.blocks.len())
+        };
+        for w in (8..=40).map(f64::from) {
+            for (sequence, angle) in [
+                (Sequence::Spiral, 0.0),
+                (Sequence::Zigzag, 0.0),
+                (Sequence::Zigzag, 45.0),
+                (Sequence::Zigzag, 90.0),
+            ] {
+                let h = w / 2.0;
+                let bar = vec![P::new(0., 0.), P::new(w, 0.), P::new(w, 300.), P::new(0., 300.)];
+                let (gap, lines) = reaches(bar, sequence, angle, [P::new(h, 0.), P::new(h, 300.)]);
+                assert!(gap < 30.0, "bar {w} {sequence:?} {angle}: {gap} from an end");
+                assert_eq!(lines, 1, "bar {w} {sequence:?} {angle}");
+                let tee = vec![
+                    P::new(-150., 0.),
+                    P::new(150., 0.),
+                    P::new(150., 60.),
+                    P::new(h, 60.),
+                    P::new(h, 300.),
+                    P::new(-h, 300.),
+                    P::new(-h, 60.),
+                    P::new(-150., 60.),
+                ];
+                let (gap, lines) = reaches(tee, sequence, angle, [P::new(0., 300.), P::new(0., 90.)]);
+                assert!(gap < 30.0, "stem {w} {sequence:?} {angle}: {gap} from an end");
+                assert!(lines <= 2, "stem {w} {sequence:?} {angle}: {lines} lines");
+            }
+        }
+    }
+
     #[test]
     fn couching_stops_before_each_line_and_after() {
         // Two lines couched as one object, then a run in the same thread.
@@ -12640,6 +12767,12 @@ mod tests {
         };
         let split = plan("t", std::slice::from_ref(&s), &PlanOptions::default());
         assert!(longest(&split) <= 75.0, "{}", longest(&split));
+        // However its splits are varied, none is longer; and with none
+        // asked for, it's sewn as before.
+        s.params.split_random = Some(80.0);
+        let varied = plan("t", std::slice::from_ref(&s), &PlanOptions::default());
+        assert!(longest(&varied) <= 75.0, "{}", longest(&varied));
+        assert_ne!(varied.blocks[0].runs.last().unwrap().pts, split.blocks[0].runs.last().unwrap().pts);
         s.params.split = Some(0.0);
         let whole = plan("t", &[s], &PlanOptions::default());
         assert!(longest(&whole) > 85.0);

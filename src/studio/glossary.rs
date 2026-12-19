@@ -35,7 +35,7 @@ pub struct ToolEntry {
 
 /// The tool strip's tools, top to bottom, each group's in its flyout's
 /// order.
-pub const TOOLS: [Tool; 27] = [
+pub const TOOLS: [Tool; 28] = [
     Tool::Select,
     Tool::Direct,
     Tool::Lasso,
@@ -49,6 +49,7 @@ pub const TOOLS: [Tool; 27] = [
     Tool::Brush,
     Tool::Pencil,
     Tool::Blob,
+    Tool::PaintBucket,
     Tool::Smooth,
     Tool::PathEraser,
     Tool::Join,
@@ -100,9 +101,9 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "{Shift}-click to select more than one point, then drag them together.",
                 "A selected fill's direction line, and the green connection the thread arrives by, are paths too: reshape them the same way. A connection's two ends stay put. A satin's yellow stitch directions are taken by an end, to tilt one, or by the middle. **Add Line** in the **Stitch** panel places a new direction in the widest gap and selects it for you.",
                 "While points of the outline are picked, the direction line and the connection are out of the way: click the object, or off it, and they're back. With **View › Editable Stitch Direction** or **View › Editable Connections** off they're drawn still, and the pointer goes through them to the shape.",
-                "**Object › Edit Stitches**, or a double-click on an object, shows its needle points instead, the rest of the design dimmed. Drag one to move it, {Delete} takes the picked ones out, and the Add and Delete Anchor Point tools and the Lasso work on them too. {Esc}, or a double-click off the object, when done.",
+                "**Stitch › Edit Stitches**, or a double-click on an object, shows its needle points instead, the rest of the design dimmed. Drag one to move it, {Delete} takes the picked ones out, and the Add and Delete Anchor Point tools and the Lasso work on them too. {Esc}, or a double-click off the object, when done.",
                 "The points shown are the stitching on top. Tick **Underlay** in the bar above the canvas to edit the underlay and the thread carried under the object as well.",
-                "An object with edited stitches is sewn as you left them, and has a blue mark in Layers. Changing its shape or a stitch setting makes its stitches again; **Object › Discard Stitch Edits** does so on purpose.",
+                "An object with edited stitches is sewn as you left them, and has a blue mark in Layers. Changing its shape or a stitch setting makes its stitches again; **Stitch › Discard Stitch Edits** does so on purpose.",
             ],
         ),
         Tool::Lasso => (
@@ -288,6 +289,17 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "Hold {alt} and drag across a part to take it away.",
             ],
         ),
+        Tool::PaintBucket => (
+            "Paint Bucket",
+            "Shift+K",
+            BRUSH,
+            "Fill an area that shapes or lines enclose, as a new shape.",
+            &[
+                "Click inside an outline (a face inside a traced head) to make a filled shape of the area it encloses.",
+                "What lies inside it, an eye say, is left out as a hole; set the new shape's stitch in the Stitch panel.",
+                "Close gaps in the bar keeps the fill in where the outline has a small break; Overlap runs it under the outline.",
+            ],
+        ),
         Tool::Knife => (
             "Knife",
             "K",
@@ -333,7 +345,7 @@ pub fn tool(t: Tool) -> ToolEntry {
                 "Select a fill, then drag across it in the direction you want the stitches to go.",
                 "For a single satin fill in Column mode the tool becomes Stitch Direction or Virtual Divisions. Click the satin to place a straight line or drag across it to set the angle. A division parts the shape where the stitches should turn sharply.",
                 "Its line has a point at each end and one in its middle. Drag an end to turn the line, or the middle to bend it: the rows follow it, along a leaf, round a bend, in waves. Click the line for another point.",
-                "The line is a path. Direct Selection and the Pen's tools edit it too. In the Stitch panel, the row icons lay it for you: down the middle of the shape (Follow Shape), or from side to side as an arc, a peak or a wave. Click one again to turn it over.",
+                "The line is a path. Direct Selection and the Pen's tools edit it too. In the Stitch panel, the Row Shape menu at the end of the Angle row lays it for you: down the middle of the shape (Follow Shape), or from side to side as an arc, a peak or a wave. Flip turns it over.",
                 "{Shift} keeps the drag to 15° steps. {Esc} when you're done.",
                 "Stitches that follow the shape's direction, like the length of a leaf, catch the light better.",
             ],
@@ -418,6 +430,7 @@ pub fn icon(t: Tool) -> Icon {
         Tool::Shape => Icon::ShapeRect,
         Tool::Rotate => Icon::RotateTool,
         Tool::ShapeBuilder => Icon::ShapeBuilder,
+        Tool::PaintBucket => Icon::PaintBucket,
         Tool::Knife => Icon::Knife,
         Tool::Scissors => Icon::Scissors,
         Tool::Eraser => Icon::Eraser,
@@ -551,7 +564,7 @@ pub fn icon_svg(i: Icon) -> String {
 /// One stitch type: what the glossary says about it.
 pub struct StitchEntry {
     pub kind: Kind,
-    /// As Object › Stitch Type names it.
+    /// As Stitch › Stitch Type names it.
     pub name: &'static str,
     /// Its key there ("" for none).
     pub key: &'static str,
@@ -561,7 +574,7 @@ pub struct StitchEntry {
     pub use_for: &'static str,
 }
 
-/// Object › Stitch Type, in its order.
+/// Stitch › Stitch Type, in its order.
 pub const STITCHES: [Kind; 13] = [
     Kind::Fill,
     Kind::Satin,
@@ -908,7 +921,7 @@ mod tests {
         assert_eq!(
             menu.iter().map(|m| m.0).collect::<Vec<_>>(),
             STITCHES.to_vec(),
-            "Object › Stitch Type and the glossary list the same types, in the same order"
+            "Stitch › Stitch Type and the glossary list the same types, in the same order"
         );
         for (k, label, key) in menu {
             let e = stitch(k);

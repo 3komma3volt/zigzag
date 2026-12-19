@@ -17,7 +17,8 @@
 //!
 //! The dialog is VectorCraft's (`ui-egui/src/dialogs/transform.rs`, the
 //! `"rotate"` case), drawn with the studio's own dialog parts: the Angle
-//! field (which has the keyboard as it opens: type, Return), then Copy
+//! field (which has the keyboard as it opens: type, Return) with a
+//! button for a quarter turn either way beside it (ours), then Copy
 //! and Preview as checkboxes, then Cancel and OK. Its Transform Objects
 //! and Transform Patterns checkboxes are left out: there are no pattern
 //! fills here for them to choose between. The tool's icon is
@@ -114,7 +115,28 @@ impl Studio {
                 // VectorCraft's does: type the angle, Return.
                 if d.fresh {
                     r.request_focus();
+                    // (All of it selected, so that what's typed takes its
+                    // place: egui does that only for a click on the field.)
+                    use egui::text::{CCursor, CCursorRange};
+                    let mut state = egui::TextEdit::load_state(ui.ctx(), r.id).unwrap_or_default();
+                    let end = d.angle.to_string().chars().count();
+                    state
+                        .cursor
+                        .set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
+                    state.store(ui.ctx(), r.id);
                     d.fresh = false;
+                }
+                // A quarter turn more, either way: twice is half a turn.
+                // The field has the keyboard again after, so Return is OK.
+                use crate::icons::Icon;
+                for (icon, name, by) in [
+                    (Icon::RotateLeft, tr("Rotate Left 90°"), -90.0),
+                    (Icon::RotateRight, tr("Rotate Right 90°"), 90.0),
+                ] {
+                    if crate::theme::icon_button(ui, icon, name, false, crate::theme::PANEL_ICON).clicked() {
+                        d.angle = (d.angle + by) % 360.0;
+                        d.fresh = true;
+                    }
                 }
             });
             ui.add_space(6.0);
@@ -379,6 +401,50 @@ mod tests {
             h.run_steps(3);
         }
         assert!(close(&bounds_of(&h, index_of(&h, "a")), b.min, b.max));
+    }
+
+    #[test]
+    fn a_drag_from_the_reference_point_moves_the_point() {
+        let mut h = studio();
+        let b = rotating(&mut h, "a");
+        let c = b.max;
+        // From the point (the center) to beside the block's corner: it
+        // lands on the corner, and nothing is turned.
+        let from = screen(&h, b.center()) + Vec2::new(2.0, 1.0);
+        let to = screen(&h, c) + Vec2::new(3.0, -2.0);
+        press_and_move(&mut h, from, to);
+        let s = h.state();
+        assert!(s.ws.drag.is_none(), "nothing is turning");
+        assert!(s.ws.view_tools.rotate.held.unwrap().dist(c) < 1e-6);
+        assert!(s.ws.has_active_gesture());
+        h.drop_at(to);
+        h.run_steps(3);
+        let at = h.state().rotate_reference().unwrap();
+        assert!(at.dist(c) < 1e-6, "placed on the corner: {at:?}");
+        assert!(h.state().ws.view_tools.rotate.held.is_none());
+        assert_eq!(h.state().ed.undo.len(), 0, "moving the point is no edit");
+        assert!(close(&bounds_of(&h, index_of(&h, "a")), b.min, b.max));
+
+        // Escape leaves the point where it was, and so does what's let go
+        // of after it.
+        let (from, to) = (screen(&h, c), screen(&h, c + P::new(150.0, 150.0)));
+        press_and_move(&mut h, from, to);
+        h.key_press(Key::Escape);
+        h.run_steps(1);
+        h.drop_at(to);
+        h.run_steps(3);
+        assert!(h.state().rotate_reference().unwrap().dist(c) < 1e-6);
+        assert_eq!(h.state().ws.tool, Tool::Rotate);
+
+        // A drag from anywhere else turns the block about the moved point.
+        let from = screen(&h, c + P::new(-150.0, 0.0));
+        let to = screen(&h, c + P::new(0.0, -150.0));
+        press_and_move(&mut h, from, to);
+        h.drop_at(to);
+        h.run_steps(3);
+        let turned = bounds_of(&h, index_of(&h, "a"));
+        assert!(close(&turned, c + P::new(0.0, -200.0), c + P::new(100.0, 0.0)), "{turned:?} about {c:?}");
+        assert_eq!(h.state().ed.undo.len(), 1);
     }
 
     #[test]
@@ -689,6 +755,52 @@ mod tests {
         h.run_steps(3);
         assert!(near(block(&h), b.center()));
         assert_eq!(h.state().ed.doc.shapes.len(), n);
+    }
+
+    #[test]
+    fn the_quarter_turns_add_to_the_angle_and_ok_makes_the_turn() {
+        let mut h = studio_stepping(1.0 / 60.0);
+        let b = rotating(&mut h, "a");
+        h.state_mut().open_rotate_dialog(None);
+        h.run_steps(10);
+        let angle = |h: &Harness<'_, Studio>| h.state().ws.view_tools.rotate.dialog.as_ref().unwrap().angle;
+        // The dialog's, not the Transform panel's (which has the same two):
+        // the ones beside its angle field, nearest the window's middle.
+        let press = |h: &mut Harness<'_, Studio>, name: &str| {
+            let at = h
+                .query_all_by_label(name)
+                .map(|n| n.rect().center())
+                .min_by(|p, q| (p.x - 700.0).abs().total_cmp(&(q.x - 700.0).abs()))
+                .unwrap();
+            let at = Pos2::new(at.x as f32, at.y as f32);
+            h.hover_at(at);
+            h.run_steps(1);
+            h.drag_at(at);
+            h.run_steps(1);
+            h.drop_at(at);
+            h.run_steps(4);
+        };
+        // On top of what's typed, which isn't written back over it.
+        h.event(egui::Event::Text("30".into()));
+        h.run_steps(2);
+        press(&mut h, "Rotate Right 90°");
+        assert_eq!(angle(&h), 120.0);
+        press(&mut h, "Rotate Left 90°");
+        press(&mut h, "Rotate Left 90°");
+        assert_eq!(angle(&h), -60.0);
+        // And typing goes on in the field.
+        h.event(egui::Event::Text("0".into()));
+        h.run_steps(2);
+        assert_eq!(angle(&h), 0.0);
+        press(&mut h, "Rotate Right 90°");
+        assert_eq!(h.state().ed.undo.len(), 0, "nothing turned until OK");
+        h.key_press(Key::Enter);
+        h.run_steps(4);
+        assert!(h.state().ws.view_tools.rotate.dialog.is_none());
+        let t = bounds_of(&h, index_of(&h, "a"));
+        assert!(near(t.center(), b.center()), "about its center");
+        assert!((t.width() - b.height()).abs() < 0.5 && (t.height() - b.width()).abs() < 0.5, "a quarter turn: {t:?}");
+        assert_eq!(h.state().ed.undo.len(), 1);
     }
 
     #[test]

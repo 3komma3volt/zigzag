@@ -28,12 +28,16 @@ msgid "Clear Menu"
 msgstr "清除菜单"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "显示更多…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "浏览…"
 
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Place…"
-msgstr "置入…"
+#: src/studio/app.rs src/studio/check_limits.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Import…"
+msgstr "导入…"
 
 #: src/studio/commands.rs
 msgid "Import Reference Image…"
@@ -131,7 +135,7 @@ msgstr "发送到机器…"
 msgid "Edit"
 msgstr "编辑"
 
-#: src/studio/commands.rs src/studio/patterns.rs src/studio/shortcuts.rs
+#: src/studio/commands.rs src/studio/shortcuts.rs
 msgid "Undo"
 msgstr "撤销"
 
@@ -199,73 +203,13 @@ msgstr "重新着色图稿…"
 msgid "Keyboard Shortcuts…"
 msgstr "键盘快捷键…"
 
-#: src/studio/commands.rs
+#: src/studio/commands.rs src/studio/teach.rs
 msgid "Object"
 msgstr "对象"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Stitch Type"
-msgstr "针迹类型"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
-msgid "Fill"
-msgstr "填充"
-
-#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Satin"
-msgstr "缎纹"
-
-#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
-msgid "Run"
-msgstr "平针"
-
-#: src/studio/commands.rs
-msgid "Contour Fill"
-msgstr "轮廓填充"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Blanket"
-msgstr "毛毯边"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Appliqué"
-msgstr "贴布绣"
-
-#: src/studio/commands.rs
-msgid "Meander Fill"
-msgstr "曲径填充"
-
-#: src/studio/commands.rs
-msgid "Cross-Stitch"
-msgstr "十字绣"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Tartan"
-msgstr "格纹"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Pattern Fill"
-msgstr "图样填充"
-
-#: src/studio/commands.rs src/studio/widgets.rs
-msgid "Couching"
-msgstr "钉线绣"
-
-#: src/editor/tools/pen.rs src/studio/commands.rs
-msgid "Manual Stitches"
-msgstr "手动针迹"
-
-#: src/studio/commands.rs
-msgid "Don't Stitch"
-msgstr "不绣"
 
 #: src/studio/commands.rs
 msgid "Transform Again"
 msgstr "再次变换"
-
-#: src/studio/commands.rs
-msgid "Rotate Tool"
-msgstr "旋转工具"
 
 #: src/studio/commands.rs
 msgid "Rotate…"
@@ -280,20 +224,20 @@ msgid "Flip Vertical"
 msgstr "垂直翻转"
 
 #: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Left 90°"
-msgstr "向左旋转 90°"
-
-#: src/studio/commands.rs src/studio/layout.rs
-msgid "Rotate Right 90°"
-msgstr "向右旋转 90°"
-
-#: src/studio/commands.rs src/studio/layout.rs
 msgid "Center in Hoop"
 msgstr "在绣框中居中"
 
 #: src/studio/commands.rs src/studio/layout.rs
 msgid "Fit to Hoop"
 msgstr "适合绣框"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Group"
+msgstr "编组"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Ungroup"
+msgstr "取消编组"
 
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
@@ -310,38 +254,6 @@ msgstr "隐藏"
 #: src/studio/commands.rs src/studio/dock.rs src/studio/native_menu.rs
 msgid "Show All"
 msgstr "全部显示"
-
-#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Edit Stitches"
-msgstr "编辑针迹"
-
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Discard Stitch Edits"
-msgstr "放弃针迹编辑"
-
-#: src/studio/commands.rs
-msgid "Break into Columns"
-msgstr "拆分为列"
-
-#: src/studio/commands.rs
-msgid "Break Apart Appliqué"
-msgstr "拆分贴布绣"
-
-#: src/studio/commands.rs
-msgid "Sew Appliqué Steps Together"
-msgstr "一起绣贴布绣步骤"
-
-#: src/studio/commands.rs
-msgid "All Fabric at Once"
-msgstr "所有布料一次放好"
-
-#: src/studio/commands.rs
-msgid "One Piece at a Time"
-msgstr "一次一块"
-
-#: src/studio/commands.rs src/studio/patterns.rs
-msgid "Create Pattern…"
-msgstr "创建图样…"
 
 #: src/studio/commands.rs
 msgid "Path"
@@ -471,13 +383,157 @@ msgstr "波纹效果…"
 msgid "Remove Effect"
 msgstr "移除效果"
 
-#: src/studio/commands.rs src/studio/dock.rs
-msgid "Group"
-msgstr "编组"
+#: src/studio/commands.rs src/studio/patterns.rs
+msgid "Create Pattern…"
+msgstr "创建图样…"
+
+#: src/studio/commands.rs
+msgid "Type"
+msgstr "文字"
+
+#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Add Text…"
+msgstr "添加文字…"
+
+#: src/studio/commands.rs
+msgid "Font Explorer…"
+msgstr "字体浏览器…"
+
+#: src/studio/commands.rs
+msgid "Type on a Path"
+msgstr "路径文字"
+
+#: src/studio/commands.rs
+msgid "Change Case"
+msgstr "更改大小写"
+
+#: src/studio/commands.rs
+msgid "UPPERCASE"
+msgstr "大写"
+
+#: src/studio/commands.rs
+msgid "lowercase"
+msgstr "小写"
+
+#: src/studio/commands.rs
+msgid "Title Case"
+msgstr "首字母大写"
+
+#: src/studio/commands.rs
+msgid "As Typed"
+msgstr "按输入"
+
+#: src/studio/commands.rs src/studio/lettering.rs
+msgid "Align"
+msgstr "对齐"
+
+#: src/studio/commands.rs
+msgid "Left"
+msgstr "左"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/issue_spot.rs
+msgid "Center"
+msgstr "居中"
+
+#: src/studio/commands.rs
+msgid "Right"
+msgstr "右"
+
+#: src/studio/commands.rs
+msgid "Create Outlines"
+msgstr "创建轮廓"
+
+#: src/studio/commands.rs
+msgid "Convert to Text"
+msgstr "转换为文字"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
+msgid "Stitch"
+msgstr "针迹"
 
 #: src/studio/commands.rs src/studio/dock.rs
-msgid "Ungroup"
-msgstr "取消编组"
+msgid "Stitch Type"
+msgstr "针迹类型"
+
+#: src/studio/commands.rs src/studio/dock.rs src/studio/widgets.rs
+msgid "Fill"
+msgstr "填充"
+
+#: src/editor/tools/brush.rs src/editor/tools/pen.rs src/studio/commands.rs src/studio/dock.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Satin"
+msgstr "缎纹"
+
+#: src/editor/tools/brush.rs src/studio/commands.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs src/studio/widgets.rs
+msgid "Run"
+msgstr "平针"
+
+#: src/studio/commands.rs
+msgid "Contour Fill"
+msgstr "轮廓填充"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Blanket"
+msgstr "毛毯边"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Appliqué"
+msgstr "贴布绣"
+
+#: src/studio/commands.rs
+msgid "Meander Fill"
+msgstr "曲径填充"
+
+#: src/studio/commands.rs
+msgid "Cross-Stitch"
+msgstr "十字绣"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Tartan"
+msgstr "格纹"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Pattern Fill"
+msgstr "图样填充"
+
+#: src/studio/commands.rs src/studio/widgets.rs
+msgid "Couching"
+msgstr "钉线绣"
+
+#: src/editor/tools/pen.rs src/studio/commands.rs
+msgid "Manual Stitches"
+msgstr "手动针迹"
+
+#: src/studio/commands.rs
+msgid "Don't Stitch"
+msgstr "不绣"
+
+#: src/studio/agent.rs src/studio/commands.rs src/studio/dock.rs
+msgid "Edit Stitches"
+msgstr "编辑针迹"
+
+#: src/studio/commands.rs src/studio/dock.rs
+msgid "Discard Stitch Edits"
+msgstr "放弃针迹编辑"
+
+#: src/studio/commands.rs
+msgid "Break into Columns"
+msgstr "拆分为列"
+
+#: src/studio/commands.rs
+msgid "Break Apart Appliqué"
+msgstr "拆分贴布绣"
+
+#: src/studio/commands.rs
+msgid "Sew Appliqué Steps Together"
+msgstr "一起绣贴布绣步骤"
+
+#: src/studio/commands.rs
+msgid "All Fabric at Once"
+msgstr "所有布料一次放好"
+
+#: src/studio/commands.rs
+msgid "One Piece at a Time"
+msgstr "一次一块"
 
 #: src/studio/commands.rs
 msgid "Sewing Order"
@@ -532,66 +588,6 @@ msgid "Test Swatches…"
 msgstr "测试样片…"
 
 #: src/studio/commands.rs
-msgid "Type"
-msgstr "文字"
-
-#: src/studio/app.rs src/studio/commands.rs src/studio/dock.rs
-msgid "Add Text…"
-msgstr "添加文字…"
-
-#: src/studio/commands.rs
-msgid "Font Explorer…"
-msgstr "字体浏览器…"
-
-#: src/studio/commands.rs
-msgid "Type on a Path"
-msgstr "路径文字"
-
-#: src/studio/commands.rs
-msgid "Change Case"
-msgstr "更改大小写"
-
-#: src/studio/commands.rs
-msgid "UPPERCASE"
-msgstr "大写"
-
-#: src/studio/commands.rs
-msgid "lowercase"
-msgstr "小写"
-
-#: src/studio/commands.rs
-msgid "Title Case"
-msgstr "首字母大写"
-
-#: src/studio/commands.rs
-msgid "As Typed"
-msgstr "按输入"
-
-#: src/studio/commands.rs src/studio/lettering.rs
-msgid "Align"
-msgstr "对齐"
-
-#: src/studio/commands.rs
-msgid "Left"
-msgstr "左"
-
-#: src/studio/commands.rs src/studio/issue_spot.rs
-msgid "Center"
-msgstr "居中"
-
-#: src/studio/commands.rs
-msgid "Right"
-msgstr "右"
-
-#: src/studio/commands.rs
-msgid "Create Outlines"
-msgstr "创建轮廓"
-
-#: src/studio/commands.rs
-msgid "Convert to Text"
-msgstr "转换为文字"
-
-#: src/studio/commands.rs
 msgid "View"
 msgstr "显示"
 
@@ -615,6 +611,10 @@ msgstr "实际大小"
 msgid "Shapes"
 msgstr "形状"
 
+#: src/limits.rs src/studio/chrome.rs src/studio/commands.rs
+msgid "Thread"
+msgstr "绣线"
+
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Stitch Lines"
 msgstr "针迹线"
@@ -623,7 +623,7 @@ msgstr "针迹线"
 msgid "Rulers"
 msgstr "标尺"
 
-#: src/studio/commands.rs
+#: src/studio/chrome.rs src/studio/commands.rs
 msgid "Guides"
 msgstr "参考线"
 
@@ -638,14 +638,6 @@ msgstr "网格"
 #: src/studio/commands.rs
 msgid "Smart Guides"
 msgstr "智能参考线"
-
-#: src/studio/commands.rs
-msgid "Editable Stitch Direction"
-msgstr "可编辑针迹方向"
-
-#: src/studio/commands.rs
-msgid "Editable Connections"
-msgstr "可编辑连接"
 
 #: src/studio/commands.rs src/studio/settings.rs
 msgid "Units"
@@ -672,8 +664,8 @@ msgid "Pixels"
 msgstr "像素"
 
 #: src/studio/commands.rs
-msgid "Contextual Task Bar"
-msgstr "上下文任务栏"
+msgid "Realistic Thread"
+msgstr "逼真绣线"
 
 #: src/studio/commands.rs
 msgid "Needle Points"
@@ -684,12 +676,20 @@ msgid "Jump Stitches"
 msgstr "跳针"
 
 #: src/studio/commands.rs
-msgid "Realistic Thread"
-msgstr "逼真绣线"
-
-#: src/studio/commands.rs
 msgid "Density Map"
 msgstr "密度图"
+
+#: src/studio/commands.rs
+msgid "Editable Stitch Direction"
+msgstr "可编辑针迹方向"
+
+#: src/studio/commands.rs
+msgid "Editable Connections"
+msgstr "可编辑连接"
+
+#: src/studio/commands.rs
+msgid "Contextual Task Bar"
+msgstr "上下文任务栏"
 
 #: src/studio/commands.rs
 msgid "Play Stitch-Out"
@@ -746,10 +746,6 @@ msgstr "序列"
 #: src/studio/chrome.rs src/studio/commands.rs
 msgid "Issues"
 msgstr "问题"
-
-#: src/studio/commands.rs src/studio/dock.rs src/studio/lettering.rs src/studio/trace_ui/controls.rs
-msgid "Stitch"
-msgstr "针迹"
 
 #: src/studio/commands.rs src/studio/distort.rs src/studio/dock.rs
 msgid "Transform"
@@ -1458,10 +1454,6 @@ msgstr "最窄间隙"
 #: src/limits.rs
 msgid "Holes and gaps in a fill narrower than this close up when sewn."
 msgstr "填充中窄于此值的孔洞和间隙在刺绣时会合拢。"
-
-#: src/limits.rs src/studio/chrome.rs
-msgid "Thread"
-msgstr "绣线"
 
 #: src/limits.rs
 msgid "Longest jump"
@@ -2263,6 +2255,11 @@ msgstr "斑点画笔"
 
 #: src/studio/commands.rs
 msgctxt "tool"
+msgid "Paint Bucket"
+msgstr "油漆桶"
+
+#: src/studio/commands.rs
+msgctxt "tool"
 msgid "Smooth"
 msgstr "平滑"
 
@@ -2677,7 +2674,7 @@ msgstr "机器"
 msgid "Language"
 msgstr "语言"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "最近"
 
@@ -2893,12 +2890,16 @@ msgid "That route is straight: draw a line for it and use Route Thread Along Pat
 msgstr "这条路线是直的：为它画一条线条，然后使用“沿路径走线”。"
 
 #: src/editor/tools/agent.rs
-msgid "Reshape the green line, then Object › Route Thread Along Path."
-msgstr "调整绿色线条的形状，然后选择 对象 › 沿路径走线。"
+msgid "Reshape the green line, then Stitch › Route Thread Along Path."
+msgstr "调整绿色线条的形状，然后选择 针迹 › 沿路径走线。"
 
 #: src/editor/tools/agent.rs
 msgid "Couldn't make its line: {error}"
 msgstr "无法创建它的线条：{error}"
+
+#: src/editor/tools/brush.rs
+msgid "How the brush's edge is held, like a calligraphy pen: 0° lying flat, 90° upright. Lines across the edge sew wide, lines along it narrow"
+msgstr "画笔边缘的握持角度，如同书法笔：0° 为平放，90° 为竖立。横过边缘的线条绣得宽，顺着边缘的线条绣得窄"
 
 #: src/editor/tools/brush.rs src/studio/layout.rs
 msgid "Round"
@@ -2959,6 +2960,10 @@ msgstr "已画出一条平针线。"
 #: src/editor/tools/brush.rs
 msgid "Brush style"
 msgstr "画笔样式"
+
+#: src/editor/tools/brush.rs src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
+msgid "Angle"
+msgstr "角度"
 
 #: src/editor/tools/brush.rs src/studio/dock.rs src/studio/lettering.rs src/studio/shapes.rs src/studio/trace_ui/controls.rs
 msgid "Width"
@@ -3094,6 +3099,38 @@ msgstr "已去除这些部分。"
 #: src/editor/tools/build_tools.rs
 msgid "Made one shape of those parts."
 msgstr "已将这些部分合成一个形状。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Click inside an area that shapes or lines enclose to make a filled shape of it"
+msgstr "在由形状或线条围起的区域内单击，将其变成填充形状"
+
+#: src/editor/tools/build_tools.rs
+msgid "Finding what encloses that spot…"
+msgstr "正在查找围住该处的内容…"
+
+#: src/editor/tools/build_tools.rs
+msgid "Filled the enclosed area with a new shape."
+msgstr "已用新形状填充封闭区域。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Nothing encloses that spot: click inside an outline, or close more of its gaps."
+msgstr "没有东西围住该处：请在轮廓内单击，或闭合更多缺口。"
+
+#: src/editor/tools/build_tools.rs
+msgid "Close gaps"
+msgstr "闭合缺口"
+
+#: src/editor/tools/build_tools.rs
+msgid "Breaks in an outline narrower than this are closed, so the fill stays inside"
+msgstr "窄于此值的轮廓断口会被闭合，使填充留在内部"
+
+#: src/editor/tools/build_tools.rs
+msgid "Overlap"
+msgstr "重叠"
+
+#: src/editor/tools/build_tools.rs
+msgid "How far the fill runs under the outline round it, so no fabric shows between them"
+msgstr "填充伸入周围轮廓下方的距离，使两者之间不露出布料"
 
 #: src/editor/tools/column.rs
 msgid "Click one edge of the column, then the other: each pair is a stitch across it · click for a corner, right-click for a curve"
@@ -4766,6 +4803,19 @@ msgid "Refresh"
 msgstr "刷新"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "你打开或保存的设计会显示在这里。"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "已选 {n} 项"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} 个图案"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "上级文件夹"
 
@@ -4785,15 +4835,6 @@ msgstr "正在读取文件夹…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "这里没有刺绣文件。ZigZag 会显示 PES、PEC、DST、EXP、JEF、VP3, ZHS 和 CSE 文件，以及可能包含它们的文件夹。"
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "修改时间"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} 个图案"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}，{folders}"
@@ -4803,17 +4844,25 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} 个文件夹"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "已选 {n} 项"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "修改时间"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "发送到设备…"
 
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "清除历史"
+
 #: src/studio/browse.rs
-msgid "Place in This Design"
-msgstr "置入此图案"
+msgid "Remove from Recent"
+msgstr "从最近使用中移除"
+
+#: src/studio/browse.rs
+msgid "Import into This Design"
+msgstr "导入到此图案"
 
 #: src/studio/browse.rs
 msgid "Show in Finder"
@@ -4845,6 +4894,10 @@ msgstr[0] "{n} 次剪线"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "无法读取：{why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "已移动或删除"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -4901,10 +4954,6 @@ msgstr "我的限制"
 #: src/studio/check_limits.rs
 msgid "What these limits are called in the file they're exported to: your shop's name, say."
 msgstr "这些限制在导出的文件中的名称，例如你店铺的名字。"
-
-#: src/studio/check_limits.rs
-msgid "Import…"
-msgstr "导入…"
 
 #: src/studio/check_limits.rs
 msgid "Check by the limits in a stitch limits file (.json): a shop's, or your own from another computer."
@@ -4975,6 +5024,14 @@ msgid "View Options"
 msgstr "显示选项"
 
 #: src/studio/chrome.rs
+msgid "Realistic thread"
+msgstr "逼真绣线"
+
+#: src/studio/chrome.rs
+msgid "Only when stitches are drawn on the GPU (Settings › General)."
+msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
+
+#: src/studio/chrome.rs
 msgid "Needle points"
 msgstr "针点"
 
@@ -4983,12 +5040,12 @@ msgid "Jump stitches"
 msgstr "跳针"
 
 #: src/studio/chrome.rs
-msgid "Realistic thread"
-msgstr "逼真绣线"
+msgid "Density map"
+msgstr "密度图"
 
 #: src/studio/chrome.rs
-msgid "Only when stitches are drawn on the GPU (Settings › General)."
-msgstr "仅在用 GPU 绘制针迹时可用（设置 › 通用）。"
+msgid "Sewing order"
+msgstr "刺绣顺序"
 
 #: src/studio/chrome.rs
 msgid "Thread width"
@@ -5357,10 +5414,6 @@ msgstr "垂直"
 #: src/studio/distort.rs
 msgid "Move"
 msgstr "移动"
-
-#: src/studio/distort.rs src/studio/dock.rs src/studio/rotate.rs src/studio/rulers.rs src/studio/shapes.rs src/studio/trace_ui.rs
-msgid "Angle"
-msgstr "角度"
 
 #: src/studio/distort.rs src/studio/rotate.rs
 msgid "A positive angle turns clockwise, as in the Transform panel"
@@ -6021,50 +6074,6 @@ msgstr "关闭：不刺绣。选择一种针迹类型即可刺绣。"
 msgid "Draw it in to {width} where it's wider, so one stitch goes right across it"
 msgstr "在较宽处收窄到 {width}，使一针即可横跨"
 
-#: src/studio/dock.rs
-msgid "Drag across the shape to set the angle; click its line to add points and bend it (G)"
-msgstr "在形状上拖动以设置角度；点按其线条可添加点并使其弯曲 (G)"
-
-#: src/studio/dock.rs
-msgid "Sew Straight"
-msgstr "直线绣"
-
-#: src/studio/dock.rs
-msgid "Rows straight across at the fill angle, with no line"
-msgstr "按填充角度的直行，无线条"
-
-#: src/studio/dock.rs
-msgid "Follow Shape"
-msgstr "跟随形状"
-
-#: src/studio/dock.rs
-msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
-msgstr "将线条铺在形状中间：行顺着形状的走向，绕过弯处"
-
-#: src/studio/dock.rs
-msgid "Arc"
-msgstr "圆弧"
-
-#: src/studio/dock.rs
-msgid "Rows in arcs: the line laid as an arc of a circle from side to side. Click again to turn it over"
-msgstr "弧形行：将线条作为圆弧从一侧铺到另一侧。再次点击可翻转"
-
-#: src/studio/dock.rs
-msgid "Peak"
-msgstr "尖角"
-
-#: src/studio/dock.rs
-msgid "Rows in chevrons: the line laid as two halves meeting in a point. Click again to turn it over"
-msgstr "人字形行：将线条作为在一点相交的两半。再次点击可翻转"
-
-#: src/studio/dock.rs
-msgid "Wave"
-msgstr "波浪"
-
-#: src/studio/dock.rs
-msgid "Rows in an S: the line laid as a wave from side to side. Click again to turn it over"
-msgstr "S 形行：将线条作为波浪从一侧铺到另一侧。再次点击可翻转"
-
 #: src/studio/dock.rs src/studio/swatches.rs src/studio/trace_ui.rs
 msgid "Spacing"
 msgstr "间距"
@@ -6247,6 +6256,98 @@ msgid "Shape"
 msgstr "形状"
 
 #: src/studio/dock.rs
+msgid "Couches one line of yarn round the shape's outline"
+msgstr "沿形状轮廓固定一条纱线"
+
+#: src/studio/dock.rs
+msgid "Fills the shape with rows of yarn"
+msgstr "用纱线行填满形状"
+
+#: src/studio/dock.rs
+msgid "Zigzag"
+msgstr "之字形"
+
+#: src/studio/dock.rs
+msgid "The yarn goes round and round, following the outline"
+msgstr "纱线沿轮廓一圈圈绕行"
+
+#: src/studio/dock.rs
+msgid "The yarn goes back and forth in straight rows"
+msgstr "纱线以直行来回走"
+
+#: src/studio/dock.rs src/studio/rehearse.rs src/studio/sew.rs
+msgid "Start"
+msgstr "开始"
+
+#: src/studio/dock.rs
+msgid "Edge"
+msgstr "边缘"
+
+#: src/studio/dock.rs
+msgid "Starts at the outline and winds inward"
+msgstr "从轮廓开始向内盘绕"
+
+#: src/studio/dock.rs
+msgid "Starts in the middle and winds outward"
+msgstr "从中心开始向外盘绕"
+
+#: src/studio/dock.rs
+msgid "The corner the first row starts in, as the rows are turned by the angle"
+msgstr "第一行开始的角(按角度旋转后的行)"
+
+#: src/studio/dock.rs src/studio/trace_ui/controls.rs
+msgid "Auto"
+msgstr "自动"
+
+#: src/studio/dock.rs
+msgid "Top left"
+msgstr "左上"
+
+#: src/studio/dock.rs
+msgid "Top right"
+msgstr "右上"
+
+#: src/studio/dock.rs
+msgid "Bottom left"
+msgstr "左下"
+
+#: src/studio/dock.rs
+msgid "Bottom right"
+msgstr "右下"
+
+#: src/studio/dock.rs
+msgid "Starts at whichever corner lays the least yarn between the shape's parts"
+msgstr "从使形状各部分之间纱线最少的角开始"
+
+#: src/studio/dock.rs
+msgid "End"
+msgstr "终点"
+
+#: src/studio/dock.rs
+msgid "Ends on the outline, after winding outward"
+msgstr "向外绕后在轮廓处结束"
+
+#: src/studio/dock.rs
+msgid "Ends in the middle, after winding inward"
+msgstr "向内绕后在中心结束"
+
+#: src/studio/dock.rs
+msgid "Ends at the far side of the shape from the first row"
+msgstr "在与第一行相对的一侧结束"
+
+#: src/studio/dock.rs
+msgid "Opposite"
+msgstr "对侧"
+
+#: src/studio/dock.rs
+msgid "At start"
+msgstr "起点"
+
+#: src/studio/dock.rs
+msgid "Ends beside where it began, by sewing some rows on the way in and the rest on the way back"
+msgstr "去程缝一部分行，回程缝其余行，在起点旁结束"
+
+#: src/studio/dock.rs
 msgid "Distance between the triangles that hold the yarn down"
 msgstr "固定毛线的三角形之间的距离"
 
@@ -6350,10 +6451,6 @@ msgstr "恢复此面料对该针迹类型的默认值"
 msgctxt "marker"
 msgid "Start"
 msgstr "起点"
-
-#: src/studio/dock.rs
-msgid "End"
-msgstr "终点"
 
 #: src/studio/dock.rs
 msgid "Set Start Point"
@@ -6544,10 +6641,6 @@ msgstr "重叠"
 msgid "This text is set to overlapping strokes, which are no longer offered: they leave more seams and piled satin than columns. Strokes puts it back."
 msgstr "此文字设为重叠笔画，该选项已不再提供：它比列产生更多接缝和堆叠的缎纹。选择“笔画”可将其恢复。"
 
-#: src/studio/dock.rs src/studio/trace_ui/controls.rs
-msgid "Auto"
-msgstr "自动"
-
 #: src/studio/dock.rs
 msgctxt "corners"
 msgid "Mitred"
@@ -6619,6 +6712,14 @@ msgid "Split length"
 msgstr "分割长度"
 
 #: src/studio/dock.rs
+msgid "Randomness"
+msgstr "随机度"
+
+#: src/studio/dock.rs
+msgid "Vary where long stitches are split"
+msgstr "随机变化长针迹的分割位置"
+
+#: src/studio/dock.rs
 msgctxt "underlay"
 msgid "Center"
 msgstr "中心"
@@ -6630,10 +6731,6 @@ msgstr "沿中间走一道平针：固定窄列"
 #: src/studio/dock.rs
 msgid "Runs just inside both edges: crisp edges on wide columns"
 msgstr "紧贴两侧边缘内走线：让宽列边缘清晰"
-
-#: src/studio/dock.rs
-msgid "Zigzag"
-msgstr "之字形"
 
 #: src/studio/dock.rs
 msgid "Sparse zigzag: lifts and supports wide columns"
@@ -6702,6 +6799,71 @@ msgid "Open"
 msgstr "稀疏"
 
 #: src/studio/dock.rs
+msgid "Or drag across the shape with the Fill Angle tool (G)"
+msgstr "也可用填充角度工具 (G) 在形状上拖动"
+
+#: src/studio/dock.rs
+msgctxt "row shape"
+msgid "Straight"
+msgstr "直线"
+
+#: src/studio/dock.rs
+msgid "Follow Shape"
+msgstr "跟随形状"
+
+#: src/studio/dock.rs
+msgid "Custom Line"
+msgstr "自定线条"
+
+#: src/studio/dock.rs
+msgid "Arc"
+msgstr "圆弧"
+
+#: src/studio/dock.rs
+msgid "Peak"
+msgstr "尖角"
+
+#: src/studio/dock.rs
+msgid "Wave"
+msgstr "波浪"
+
+#: src/studio/dock.rs src/studio/taskbar.rs
+msgid "Mixed"
+msgstr "混合"
+
+#: src/studio/dock.rs
+msgid "Row Shape"
+msgstr "行形状"
+
+#: src/studio/dock.rs
+msgid "Rows straight across at the fill angle, with no line"
+msgstr "按填充角度的直行，无线条"
+
+#: src/studio/dock.rs
+msgid "Lay the line down the middle of the shape: its rows run the way the shape does, round its bends"
+msgstr "将线条铺在形状中间：行顺着形状的走向，绕过弯处"
+
+#: src/studio/dock.rs
+msgid "Rows in arcs: the line laid as an arc of a circle from side to side"
+msgstr "弧形行：将线条作为圆弧从一侧铺到另一侧"
+
+#: src/studio/dock.rs
+msgid "Rows in chevrons: the line laid as two halves meeting in a point"
+msgstr "人字形行：将线条作为在一点相交的两半"
+
+#: src/studio/dock.rs
+msgid "Rows in an S: the line laid as a wave from side to side"
+msgstr "S 形行：将线条作为波浪从一侧铺到另一侧"
+
+#: src/studio/dock.rs
+msgid "A line laid or bent by hand, with the Fill Angle tool (G) or the path tools"
+msgstr "用填充角度工具 (G) 或路径工具手动铺设或弯曲的线条"
+
+#: src/studio/dock.rs
+msgid "Turn an arc, a peak or a wave over"
+msgstr "翻转圆弧、尖角或波浪"
+
+#: src/studio/dock.rs
 msgid "Fill Style"
 msgstr "填充样式"
 
@@ -6736,10 +6898,6 @@ msgstr "错位"
 #: src/studio/dock.rs
 msgid "Rows before the needle positions repeat"
 msgstr "针落点重复前的行数"
-
-#: src/studio/dock.rs
-msgid "Randomness"
-msgstr "随机度"
 
 #: src/studio/dock.rs
 msgid "Vary stitch lengths within each row"
@@ -6784,6 +6942,14 @@ msgstr "花纹的大小（较长的一边）"
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Layout"
 msgstr "布局"
+
+#: src/studio/dock.rs
+msgid "Pattern only"
+msgstr "仅图样"
+
+#: src/studio/dock.rs
+msgid "Needle points only on the pattern, and where a stitch would be longer than Length"
+msgstr "仅在图样上落针，以及在针迹会超过“长度”的地方落针"
 
 #: src/studio/dock.rs
 msgid "Repeat spacing"
@@ -7222,9 +7388,9 @@ msgid "Couldn't follow the shape: {error}"
 msgstr "无法跟随形状：{error}"
 
 #: src/studio/layout.rs
-msgid "{n} fill's rows follow its new line. The same button again lays it the other way; the Fill Angle tool (G) bends it."
-msgid_plural "{n} fills' rows follow their new lines. The same button again lays them the other way; the Fill Angle tool (G) bends them."
-msgstr[0] "{n} 个填充的行现在跟随其新线条。再次点击同一按钮可反向铺设；填充角度工具 (G) 可弯曲它。"
+msgid "{n} fill's rows follow its new line. Flip, in the same menu, turns it over; the Fill Angle tool (G) bends it."
+msgid_plural "{n} fills' rows follow their new lines. Flip, in the same menu, turns them over; the Fill Angle tool (G) bends them."
+msgstr[0] "{n} 个填充的行现在跟随其新线条。同一菜单中的“翻转”可将其翻转；填充角度工具 (G) 可弯曲它。"
 
 #: src/studio/layout.rs
 msgid "Couldn't lay the line: {error}"
@@ -7353,6 +7519,14 @@ msgstr "旋转角度"
 #: src/studio/layout.rs src/studio/trace_ui.rs
 msgid "Apply"
 msgstr "应用"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Left 90°"
+msgstr "向左旋转 90°"
+
+#: src/studio/layout.rs src/studio/rotate.rs
+msgid "Rotate Right 90°"
+msgstr "向右旋转 90°"
 
 #: src/studio/layout.rs
 msgid "Shape Modes"
@@ -7936,22 +8110,6 @@ msgid "Other"
 msgstr "其他"
 
 #: src/studio/machines.rs
-msgid "no stitch under {length}"
-msgstr "无短于 {length}的针迹"
-
-#: src/studio/machines.rs
-msgid "no locks"
-msgstr "无锁针"
-
-#: src/studio/machines.rs
-msgid "{count} × {length} locks"
-msgstr "{count} × {length}锁针"
-
-#: src/studio/machines.rs
-msgid "triangle locks"
-msgstr "三角锁针"
-
-#: src/studio/machines.rs
 msgid "{source} Sewn from ZigZag."
 msgstr "{source}已从 ZigZag 绣过。"
 
@@ -7982,10 +8140,6 @@ msgstr "机器设置…"
 #: src/studio/machines.rs src/studio/wlan.rs
 msgid "Your machines: add one, change one, or take one off"
 msgstr "你的机器：添加、更改或移除"
-
-#: src/studio/machines.rs
-msgid "From the machine. To change it, change the machine in Settings."
-msgstr "来自机器。要更改它，请在“设置”中更改机器。"
 
 #: src/studio/machines.rs
 msgid "My Machines"
@@ -8369,40 +8523,12 @@ msgid "Choose a simpler SVG with visible lines or shapes."
 msgstr "请选择包含可见线条或形状的更简单的 SVG。"
 
 #: src/studio/patterns.rs
-msgid "Click to add points. Drag to move them."
-msgstr "点击添加控制点，拖动即可移动。"
+msgid "Changes every use of this pattern in the design."
+msgstr "更改设计中使用此图样的所有位置。"
 
 #: src/studio/patterns.rs
-msgid "Drag points to adjust the imported outlines."
-msgstr "拖动控制点来调整导入的轮廓。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit every use of this pattern in the design."
-msgstr "拖动控制点即可修改设计中使用此图样的所有位置。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit a copy. The original stays in the gallery."
-msgstr "拖动控制点编辑副本。原图样将保留在图库中。"
-
-#: src/studio/patterns.rs
-msgid "Drag points to edit. The drawing on the canvas stays as it is."
-msgstr "拖动控制点进行编辑。画布上的绘图保持不变。"
-
-#: src/studio/patterns.rs src/studio/personalise.rs
-msgid "Folder"
-msgstr "文件夹"
-
-#: src/studio/patterns.rs
-msgid "Import SVG…"
-msgstr "导入 SVG…"
-
-#: src/studio/patterns.rs
-msgid "Edit on Canvas"
-msgstr "在画布上编辑"
-
-#: src/studio/patterns.rs
-msgid "Opens a new tab. Save there to update the pattern in this design."
-msgstr "打开新标签页。在该标签页中保存即可更新此设计中的图案。"
+msgid "Edits a copy. The original stays in the gallery."
+msgstr "编辑的是副本。原图样将保留在图库中。"
 
 #: src/studio/patterns.rs
 msgid "Remove from gallery"
@@ -8413,12 +8539,52 @@ msgid "Keep the stitches on each shape."
 msgstr "保留每个形状上的针迹。"
 
 #: src/studio/patterns.rs
+msgid "Create on Canvas"
+msgstr "在画布上创建"
+
+#: src/studio/patterns.rs
+msgid "Opens this pattern in a tab of its own, with all the drawing tools"
+msgstr "在单独的标签页中打开此图样，可使用所有绘图工具"
+
+#: src/studio/patterns.rs
+msgid "Import SVG…"
+msgstr "导入 SVG…"
+
+#: src/studio/patterns.rs
 msgid "Save and Apply"
 msgstr "保存并应用"
 
 #: src/studio/patterns.rs
+msgid "Edit on Canvas"
+msgstr "在画布上编辑"
+
+#: src/studio/patterns.rs
 msgid "Pattern saved. Select a shape and choose Pattern Fill."
 msgstr "图样已保存。请选择形状，再选择图样填充。"
+
+#: src/studio/patterns.rs
+msgid "Draw one repeat of the pattern, then save it to your design."
+msgstr "绘制图样的一个重复单元，然后将其存储到设计中。"
+
+#: src/studio/patterns.rs
+msgid "Edit one repeat of the pattern, then save it to your design."
+msgstr "编辑图样的一个重复单元，然后将其存储到设计中。"
+
+#: src/studio/patterns.rs
+msgid "Save Pattern"
+msgstr "存储图样"
+
+#: src/studio/patterns.rs
+msgid "Save the pattern and go back to the design"
+msgstr "存储图样并返回设计"
+
+#: src/studio/patterns.rs
+msgid "Go back to the design without saving the pattern"
+msgstr "返回设计，不存储图样"
+
+#: src/studio/patterns.rs
+msgid "Draw the pattern first, then save it."
+msgstr "请先绘制图样，然后再存储。"
 
 #: src/studio/patterns.rs
 msgid "The original pattern changed. Use Save As to keep this drawing."
@@ -8427,6 +8593,22 @@ msgstr "原图案已更改。请使用“另存为”保留此绘图。"
 #: src/studio/patterns.rs
 msgid "Pattern updated in {design}."
 msgstr "已更新 {design} 中的图案。"
+
+#: src/studio/patterns.rs src/studio/personalise.rs
+msgid "Folder"
+msgstr "文件夹"
+
+#: src/studio/patterns.rs
+msgid "Folder name"
+msgstr "文件夹名称"
+
+#: src/studio/patterns.rs
+msgid "Choose a folder"
+msgstr "选取文件夹"
+
+#: src/studio/patterns.rs
+msgid "New Folder…"
+msgstr "新建文件夹…"
 
 #: src/studio/personalise.rs
 msgid "Wrote {n} file"
@@ -8815,10 +8997,6 @@ msgstr "继续"
 #: src/studio/rehearse.rs src/studio/sew.rs
 msgid "Sew Again"
 msgstr "再绣一次"
-
-#: src/studio/rehearse.rs src/studio/sew.rs
-msgid "Start"
-msgstr "开始"
 
 #: src/studio/remote.rs
 msgid "Off while the AI features are off"
@@ -9557,10 +9735,6 @@ msgid "Keep chats on this computer"
 msgstr "在这台电脑上保留对话"
 
 #: src/studio/settings.rs
-msgid "Clear History"
-msgstr "清除历史"
-
-#: src/studio/settings.rs
 msgid "Forget every kept chat"
 msgstr "忘记所有保留的对话"
 
@@ -10271,6 +10445,10 @@ msgid "Link copied."
 msgstr "链接已拷贝。"
 
 #: src/studio/shortcuts.rs
+msgid "Ignore Snapping (hold while dragging)"
+msgstr "忽略吸附（拖动时按住）"
+
+#: src/studio/shortcuts.rs
 msgid "All Commands"
 msgstr "所有命令"
 
@@ -10281,6 +10459,10 @@ msgstr "有快捷键"
 #: src/studio/shortcuts.rs
 msgid "Changed"
 msgstr "已更改"
+
+#: src/studio/shortcuts.rs
+msgid "{key} can't be held to ignore snapping."
+msgstr "不能按住 {key} 来忽略吸附。"
 
 #: src/studio/shortcuts.rs
 msgid "{key} is reserved."
@@ -10862,10 +11044,6 @@ msgstr "如果不存储，你的更改将会丢失。"
 #: src/studio/taskbar.rs
 msgid "Stitch type"
 msgstr "针迹类型"
-
-#: src/studio/taskbar.rs
-msgid "Mixed"
-msgstr "混合"
 
 #: src/studio/taskbar.rs
 msgid "Thread color: several"
@@ -11793,6 +11971,38 @@ msgstr "已置入描摹的{what}。"
 msgid "Couldn't place the trace: {error}"
 msgstr "无法置入描摹结果：{error}"
 
+#: src/studio/update/windows.rs
+msgid "Windows couldn't finish the update. Close other copies of ZigZag and try again."
+msgstr "Windows 无法完成更新。请关闭其他正在运行的 ZigZag 后重试。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
+msgstr "更新未经 ZigZag 开发者签名，因此未安装。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "This release doesn't have a download ZigZag can install by itself."
+msgstr "此版本没有 ZigZag 可自行安装的下载文件。"
+
+#: src/studio/update.rs src/studio/update/windows.rs
+msgid "Couldn't copy the update into place ({error})."
+msgstr "无法将更新拷贝到位（{error}）。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't keep your unsaved changes. Save your documents and try again."
+msgstr "ZigZag 无法保留尚未保存的更改。请保存文档后重试。"
+
+#: src/studio/update/windows.rs
+msgid "Close the ZigZag command line and MCP bridge before updating."
+msgstr "请先关闭 ZigZag 命令行和 MCP 桥接程序再更新。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't verify the update and the recovery installer."
+msgstr "ZigZag 无法验证更新和恢复安装程序。"
+
+#: src/studio/update/windows.rs
+msgid "ZigZag couldn't reopen after the update. Run the previous installer at {path}"
+msgstr "更新后无法重新打开 ZigZag。请运行位于 {path} 的旧版安装程序。"
+
 #: src/studio/update.rs
 msgid "{why} Download it from GitHub instead."
 msgstr "{why}请改为从 GitHub 下载。"
@@ -11830,10 +12040,6 @@ msgid "The update's signature isn't valid, so it wasn't installed ({error})."
 msgstr "更新的签名无效，因此未安装（{error}）。"
 
 #: src/studio/update.rs
-msgid "The update isn't signed by ZigZag's developer, so it wasn't installed."
-msgstr "更新未经 ZigZag 开发者签名，因此未安装。"
-
-#: src/studio/update.rs
 msgid "ZigZag couldn't tell where it's installed."
 msgstr "ZigZag 无法确定自己的安装位置。"
 
@@ -11858,8 +12064,20 @@ msgid "Couldn't put the earlier version in place ({error}), and this ZigZag is n
 msgstr "无法将先前的版本放到位（{error}），此 ZigZag 现在位于 {old}。请将它移回 {app}。"
 
 #: src/studio/update.rs
-msgid "This release doesn't have a download ZigZag can install by itself."
-msgstr "此版本没有 ZigZag 可自行安装的下载文件。"
+msgid "Couldn't start the download ({error})."
+msgstr "无法开始下载（{error}）。"
+
+#: src/studio/update.rs
+msgid "The download stopped ({error})."
+msgstr "下载已停止（{error}）。"
+
+#: src/studio/update.rs
+msgid "The download didn't finish ({error})."
+msgstr "下载未完成（{error}）。"
+
+#: src/studio/update.rs
+msgid "The release's checksums couldn't be read, so the download can't be checked."
+msgstr "无法读取该版本的校验和，因此无法检查下载。"
 
 #: src/studio/update.rs
 msgid "ZigZag is running from where it was downloaded, not from Applications, so it can't replace itself. Move it to Applications first, or download it from GitHub instead."
@@ -11878,22 +12096,6 @@ msgid "ZigZag can't write to {folder} ({error}), so it can't replace itself."
 msgstr "ZigZag 无法写入 {folder}（{error}），因此无法替换自身。"
 
 #: src/studio/update.rs
-msgid "Couldn't start the download ({error})."
-msgstr "无法开始下载（{error}）。"
-
-#: src/studio/update.rs
-msgid "The download stopped ({error})."
-msgstr "下载已停止（{error}）。"
-
-#: src/studio/update.rs
-msgid "The download didn't finish ({error})."
-msgstr "下载未完成（{error}）。"
-
-#: src/studio/update.rs
-msgid "The release's checksums couldn't be read, so the download can't be checked."
-msgstr "无法读取该版本的校验和，因此无法检查下载。"
-
-#: src/studio/update.rs
 msgid "The download couldn't be checked."
 msgstr "无法检查下载。"
 
@@ -11908,10 +12110,6 @@ msgstr "无法打开下载的文件（{error}）。"
 #: src/studio/update.rs
 msgid "The download isn't ZigZag {version}, so it wasn't installed."
 msgstr "下载的不是 ZigZag {version}，因此未安装。"
-
-#: src/studio/update.rs
-msgid "Couldn't copy the update into place ({error})."
-msgstr "无法将更新拷贝到位（{error}）。"
 
 #: src/studio/update.rs
 msgid "The update that was ready isn't there any more."
@@ -11964,6 +12162,10 @@ msgstr "正在下载更新。重新启动之前 ZigZag 保持原样。"
 #: src/studio/update.rs src/studio/wlan.rs
 msgid "Checking…"
 msgstr "正在检查…"
+
+#: src/studio/update.rs
+msgid "Checking the update…"
+msgstr "正在验证更新…"
 
 #: src/studio/update.rs
 msgid "Checking the update is ZigZag's and runs on this Mac"
@@ -12092,6 +12294,10 @@ msgstr "ZigZag {version} 现已推出"
 #: src/studio/update.rs
 msgid "You have {version}."
 msgstr "你的版本为 {version}。"
+
+#: src/studio/update.rs
+msgid "The Windows download isn't ready yet. Try again in a few minutes."
+msgstr "Windows 版尚未准备好供下载。请在几分钟后重试。"
 
 #: src/studio/update.rs
 msgid "Install and Relaunch"

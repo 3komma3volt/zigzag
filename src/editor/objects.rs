@@ -759,6 +759,7 @@ impl Editor {
                 p.width = from.width;
                 p.short_stitches = from.short_stitches;
                 p.split = from.split;
+                p.split_random = from.split_random;
                 p.lean = from.lean;
                 p.even = from.even;
                 p.style = from.style.clone();

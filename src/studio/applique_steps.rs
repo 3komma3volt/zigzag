@@ -1,4 +1,4 @@
-//! Object › Break Apart Appliqué and Object › Sew Appliqué Steps
+//! Stitch › Appliqué › Break Apart Appliqué and Stitch › Appliqué › Sew Appliqué Steps
 //! Together (all the fabric at once, or a piece at a time), on the
 //! selection (see `zigzag::document::applique`).
 
@@ -25,12 +25,12 @@ impl Studio {
         out
     }
 
-    /// Whether Object › Break Apart Appliqué has something to break.
+    /// Whether Stitch › Appliqué › Break Apart Appliqué has something to break.
     pub(crate) fn can_break_apart_applique(&self) -> bool {
         self.selected_appliques().0 > 0
     }
 
-    /// Whether Object › Sew Appliqué Steps Together has more than one
+    /// Whether Stitch › Appliqué › Sew Appliqué Steps Together has more than one
     /// appliqué's steps to sew together.
     pub(crate) fn can_sew_applique_together(&self) -> bool {
         let (whole, steps) = self.selected_appliques();

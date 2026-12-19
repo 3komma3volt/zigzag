@@ -56,12 +56,12 @@ pub(super) fn workflows() -> Vec<Value> {
         }),
         json!({
             "workflow":"Reduce trims, sequence threads and route a hidden connector",
-            "how":"Read get_cuts and inspect the Sequence panel. Distinguish an internal jump from a connection between objects. Select a sewn connection to bend it. A cut has no green line. For a manual route, draw a path covered by later stitching, select it and its destination, then Object › Thread Route › Route Thread Along Path. For internal gaps inspect Object › Simplify Design… and compare Connect or Blend before applying.",
+            "how":"Read get_cuts and inspect the Sequence panel. Distinguish an internal jump from a connection between objects. Select a sewn connection to bend it. A cut has no green line. For a manual route, draw a path covered by later stitching, select it and its destination, then Stitch › Thread Route › Route Thread Along Path. For internal gaps inspect Stitch › Simplify Design… and compare Connect or Blend before applying.",
             "verify":"Compare trim counts, look at Jump Stitches and use Play Stitch-Out. Avoid exposed travel, unwanted color changes and changing the layer order across overlaps."
         }),
         json!({
             "workflow":"Layered appliqué, placement, tack-down and satin cover",
-            "how":"Set closed shapes to Appliqué and check Cover and Position. Break Apart Appliqué makes separately editable steps. For several pieces use Object › Sew Appliqué Steps Together. All Fabric at Once groups like steps. One Piece at a Time adds a stop after each tack-down. Text works too, each letter a piece; Type › Convert to Text makes it one text again.",
+            "how":"Set closed shapes to Appliqué and check Cover and Position. Break Apart Appliqué makes separately editable steps. For several pieces use Stitch › Appliqué › Sew Appliqué Steps Together. All Fabric at Once groups like steps. One Piece at a Time adds a stop after each tack-down. Text works too, each letter a piece; Type › Convert to Text makes it one text again.",
             "verify":"Inspect Sequence for placement, tack-down, cover and stops in the intended order. Explain where fabric is placed or trimmed. Leave machine operation to the learner."
         }),
         json!({

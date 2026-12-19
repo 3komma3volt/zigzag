@@ -178,6 +178,8 @@ pub enum Icon {
     Eraser,
     /// Two rings overlapping, where they overlap filled: the Shape Builder.
     ShapeBuilder,
+    /// A bucket tipped over, paint pouring from its lip: the Paint Bucket.
+    PaintBucket,
     /// A brush over the blob it has painted: the Blob Brush.
     BlobBrush,
     /// A speech bubble with one pointed corner: comment on the canvas for
@@ -199,7 +201,7 @@ pub enum Icon {
     Rocket,
     /// A wrapped present: what's new in a version.
     Gift,
-    /// The Stitch panel's row icons: two of a fill's rows as that shape
+    /// The Stitch panel's Row Shape menu: two of a fill's rows as that shape
     /// lays them, turned over (`true`) where its line bulges the other way.
     Rows(Rows, bool),
 }
@@ -320,6 +322,7 @@ impl Icon {
             "Scissors" => Icon::Scissors,
             "Eraser" => Icon::Eraser,
             "ShapeBuilder" => Icon::ShapeBuilder,
+            "PaintBucket" => Icon::PaintBucket,
             "BlobBrush" => Icon::BlobBrush,
             "Comment" => Icon::Comment,
             "Paperclip" => Icon::Paperclip,
@@ -1259,6 +1262,19 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
                 .collect();
             p.add(Shape::convex_polygon(lens, c, Stroke::NONE));
         }
+        Icon::PaintBucket => {
+            // The bucket tipped to the right, its handle over the top, and
+            // the paint running off its lip into a drop below.
+            closed(
+                &[(0.12, 0.42), (0.46, 0.1), (0.8, 0.44), (0.46, 0.78)],
+                None,
+            );
+            line(&[(0.29, 0.26), (0.36, 0.06), (0.56, 0.04), (0.63, 0.27)]);
+            closed(
+                &[(0.8, 0.44), (0.9, 0.56), (0.92, 0.74), (0.84, 0.84), (0.76, 0.74), (0.78, 0.58)],
+                Some(c),
+            );
+        }
         Icon::BlobBrush => {
             // The brush, smaller and to the right; the blob it's painting
             // under its tip.
@@ -1935,8 +1951,15 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
             p.rect_stroke(frame, side * 0.14, s, epaint::StrokeKind::Middle);
         }
         Icon::Rows(rows, over) => {
-            // (Drawn on a 22 by 18 grid, centered in the square.)
+            // (Drawn on a 22 by 18 grid, centered in the square: so is
+            // each drawing, up and down, whichever way up it is.)
+            let middle = match rows {
+                Rows::Arc => 9.75,
+                Rows::Wave => 9.5,
+                Rows::Straight | Rows::Peak | Rows::Follow => 9.0,
+            };
             let to = |x: f32, y: f32| {
+                let y = 9.0 + y - middle;
                 let y = if over { 18.0 - y } else { y };
                 (x / 22.0, (y + 2.0) / 22.0)
             };
@@ -1973,13 +1996,25 @@ pub fn draw(out: &mut Overlay, r: Rect, icon: Icon, c: Color32, pixels_per_point
                 }
             }
             if rows == Rows::Follow {
-                // (The shape's outline, faint: a bent band, closed at its
-                // ends, with its row along the middle.)
-                let faint = Stroke::new(w, c.gamma_multiply(0.45));
-                let mut band = quad((2.0, 12.0), (11.0, -1.0), (20.0, 12.0));
-                band.extend(quad((18.0, 17.0), (11.0, 6.0), (4.0, 17.0)));
-                p.add(Shape::closed_line(band.iter().map(|&(x, y)| at(x, y)).collect(), faint));
-                line(&quad((3.0, 14.5), (11.0, 2.5), (19.0, 14.5)));
+                // (A row, with the shape's edges faint on either side of
+                // it: arcs round one center, evenly spaced, their ends cut
+                // on one line.)
+                const R: f32 = 8.0;
+                const GAP: f32 = 3.0;
+                let end = 48.0_f32.to_radians();
+                let center = 9.0 + (R + GAP + (R - GAP) * end.cos()) / 2.0;
+                for (r, ink) in [
+                    (R + GAP, c.gamma_multiply(0.45)),
+                    (R, c),
+                    (R - GAP, c.gamma_multiply(0.45)),
+                ] {
+                    let arc = (0..=24).map(|k| {
+                        let a = end * (k as f32 / 12.0 - 1.0);
+                        let (x, y) = to(11.0 + r * a.sin(), center - r * a.cos());
+                        at(x, y)
+                    });
+                    p.add(Shape::line(arc.collect(), Stroke::new(w, ink)));
+                }
             }
         }
         Icon::Trash => {

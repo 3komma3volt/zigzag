@@ -20,10 +20,15 @@
 //!   r=N        running-stitch passes (3 = bean)
 //!   w=MM       satin width (overrides stroke width)
 //!   nib=NAME   satin brush profile (round, flat, oval or tapered)
-//!   nibturn=A  how far the brush has turned with its line, degrees
+//!   nibturn=A  how far a flat or an oval brush is turned from the way it's held
+//!              (flat: its edge at 45 degrees, oval: lying flat), degrees: with its
+//!              line as that's turned, or by the Angle it's given
 //!   border     satin on a filled shape follows its outline instead of filling it
 //!              (couching: border=0 fills the shape with rows of yarn)
 //!   spiral     contour fill as one spiral from the center (Ink/Stitch's circular fill)
+//!   seq=S      couching fill: spiral (round and round) or zigzag (back and forth rows)
+//!   from=F     couching fill starts: edge or center (spiral), auto, tl, tr, bl or br (zigzag)
+//!   ends=E     couching fill ends at the start or opposite it (start, opposite)
 //!   style=S    satin top stitches: satin, s (S-stitch) or zigzag
 //!   colors=LIST  multicolor satin: thread colors across the column (RRGGBB+RRGGBB…)
 //!   sett=LIST  tartan stripes: COLOR:MM+COLOR:MM… (mirrored to a symmetric sett)
@@ -39,6 +44,8 @@
 //!   fade=PCT   fill: the rows open up across the shape, to bare cloth at 100
 //!              (negative: from the other side)
 //!   ss=0|1     short stitches on tight satin curves
+//!   split=MM splitrandom=PCT   satin: split stitches longer than this (0: off),
+//!              and how much where they're split varies
 //!   lean=DEG   satin stitches lean this far from square across (−60 to 60)
 //!   even=0|1   satin zigzag: 1 shares each step between the stitch over and the
 //!              stitch back (the default); 0 sews one straight across and the
@@ -296,7 +303,7 @@ impl Join {
 }
 
 /// One of an appliqué's three steps, sewn by an object of its own once
-/// the appliqué is broken apart (Object › Break Apart Appliqué): its
+/// the appliqué is broken apart (Stitch › Appliqué › Break Apart Appliqué): its
 /// placement line, its tack-down, or its satin cover. `step=placement`,
 /// `step=tackdown`, `step=cover` in an id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -368,7 +375,8 @@ pub struct Params {
     /// Width along a satin line or border. Unset keeps a constant width.
     pub satin_brush: Option<crate::stitch::satin::SatinBrush>,
     /// How far a flat or an oval brush is turned from the way it's held,
-    /// degrees: with its line, so turning a stroke doesn't change its widths.
+    /// degrees: with its line, so turning a stroke doesn't change its widths,
+    /// and by the angle it's given (see [`Params::satin_brush_angle`]).
     pub satin_brush_turn: Option<f64>,
     pub repeats: Option<u32>,
     pub width: Option<f64>,
@@ -378,6 +386,8 @@ pub struct Params {
     pub order: Option<u32>,
     /// Satin auto-split: stitches longer than this (mm) are split; 0 = off.
     pub split: Option<f64>,
+    /// How much where they're split varies from stitch to stitch, percent.
+    pub split_random: Option<f64>,
     /// How far a satin's stitches lean from square across the column,
     /// degrees (−60 to 60).
     pub lean: Option<f64>,
@@ -408,6 +418,13 @@ pub struct Params {
     pub end: Option<f64>,
     /// Contour (and ripple) fill as a spiral out from the center, not rings.
     pub spiral: Option<bool>,
+    /// Couching fill: the way the yarn goes (see
+    /// [`crate::stitch::couching::Sequence`]).
+    pub sequence: Option<crate::stitch::couching::Sequence>,
+    /// Couching fill: where it starts.
+    pub from: Option<crate::stitch::couching::Start>,
+    /// Couching fill: it ends where it started.
+    pub back: Option<bool>,
     /// Satin top-stitch pattern.
     pub style: Option<crate::stitch::satin::SatinStyle>,
     /// Multicolor satin: the threads across the column, first at rail a.
@@ -447,6 +464,11 @@ pub struct Params {
     pub tile: Option<(f64, f64)>,
     /// How the motif's tiles are laid out. Unset: brick. `layout=grid`.
     pub layout: Option<crate::stitch::motif::Layout>,
+    /// On a patterned fill: needle points only where the motif is, and
+    /// where a stitch would be longer than `len` without one (see
+    /// [`Params::pattern_only`]). `needles=pattern`; `needles=all` says
+    /// it isn't, in a group that is.
+    pub only_pattern: Option<bool>,
     /// A photo's contrast, −100 (flatter) to 100 (starker): 0, the
     /// picture's own. `contrast=20`.
     pub contrast: Option<f64>,
@@ -665,6 +687,10 @@ pub mod defaults {
     /// A satin stroke or border centered on its line, percent.
     pub const SATIN_POSITION_PCT: f64 = 50.0;
     pub const FILL_ANGLE: f64 = 0.0;
+    /// The longest stitch of a fill that's only its pattern, mm: what PES
+    /// holds, the least of the formats (DST 12.1). Longer ones would be
+    /// split as they're written, with needle points off the pattern.
+    pub const PATTERN_LEN: f64 = 12.0;
     /// Width of a satin border that follows a filled shape's outline.
     pub const OUTLINE_SATIN_WIDTH: f64 = 2.0;
     pub const RUN_REPEATS: u32 = 1;
@@ -757,6 +783,7 @@ impl Params {
             thread,
             order,
             split,
+            split_random,
             lean,
             even,
             cut,
@@ -766,6 +793,9 @@ impl Params {
             start,
             end,
             spiral,
+            sequence,
+            from,
+            back,
             style,
             colors,
             sett,
@@ -781,6 +811,7 @@ impl Params {
             guide,
             tile,
             layout,
+            only_pattern,
             contrast,
             dark,
             no_background,
@@ -817,6 +848,7 @@ impl Params {
         thread.hash(h);
         order.hash(h);
         hopt_f64(*split, h);
+        hopt_f64(*split_random, h);
         hopt_f64(*lean, h);
         even.hash(h);
         cut.hash(h);
@@ -826,6 +858,9 @@ impl Params {
         hopt_f64(*start, h);
         hopt_f64(*end, h);
         spiral.hash(h);
+        sequence.hash(h);
+        from.hash(h);
+        back.hash(h);
         style.hash(h);
         colors.hash(h);
         sett.is_some().hash(h);
@@ -857,6 +892,7 @@ impl Params {
         hline(guide.as_deref(), h);
         tile.map(|(w, ht)| (fbits(w), fbits(ht))).hash(h);
         layout.hash(h);
+        only_pattern.hash(h);
         hopt_f64(*contrast, h);
         dark.hash(h);
         no_background.hash(h);
@@ -896,7 +932,20 @@ impl Params {
         self.spacing_set().unwrap_or(f.fill_spacing)
     }
     pub fn fill_len(&self, f: &Fabric) -> f64 {
-        self.len_set().unwrap_or(f.fill_len)
+        self.len_set().unwrap_or(self.usual_fill_len(f))
+    }
+    /// A fill's longest stitch unless it's set: the fabric's, or as long as
+    /// machines take where only the pattern is to show.
+    pub fn usual_fill_len(&self, f: &Fabric) -> f64 {
+        if self.pattern_only() { defaults::PATTERN_LEN } else { f.fill_len }
+    }
+    /// A patterned fill with no needle points but its pattern's. (One that
+    /// fades has no pattern to keep to: it's an ordinary fill.)
+    pub fn pattern_only(&self) -> bool {
+        self.only_pattern == Some(true)
+            && self.kind.unwrap_or(Kind::Fill) == Kind::Fill
+            && self.motif.is_some()
+            && self.fill_fade() == 0.0
     }
     pub fn fill_pull(&self, f: &Fabric) -> f64 {
         self.pull.unwrap_or(f.fill_pull)
@@ -941,6 +990,14 @@ impl Params {
         let v = self.split.unwrap_or(defaults::SATIN_SPLIT);
         (v > 0.0).then_some(v.max(3.0))
     }
+    /// How much where a satin's long stitches are split varies, percent.
+    pub fn satin_split_random_pct(&self) -> f64 {
+        self.split_random.unwrap_or(0.0).clamp(0.0, 100.0)
+    }
+    /// The same as a share, 0 to 1, as it's sewn: none where they aren't.
+    pub fn satin_split_random(&self) -> f64 {
+        self.satin_split().map_or(0.0, |_| self.satin_split_random_pct() / 100.0)
+    }
     pub fn contour_spacing(&self) -> f64 {
         self.spacing_set().unwrap_or(defaults::CONTOUR_SPACING)
     }
@@ -961,6 +1018,26 @@ impl Params {
     pub fn underlay_spacing_mm(&self, default: f64) -> f64 {
         self.underlay_spacing.filter(|v| v.is_finite())
             .map_or(default, |v| v.clamp(MIN_UNDERLAY_SPACING_MM, MAX_UNDERLAY_SPACING_MM))
+    }
+    /// The angle a satin's flat or oval brush is held at, degrees: 0 lying
+    /// flat, 90 upright (see `SatinBrush::angle`). None for a brush that
+    /// has no edge to hold.
+    pub fn satin_brush_angle(&self) -> Option<f64> {
+        self.satin_brush?.angle(self.satin_brush_turn.unwrap_or(0.0))
+    }
+    /// Hold the brush at `angle` (see [`Params::satin_brush_angle`]); None:
+    /// as the brush is held to begin with.
+    pub fn set_satin_brush_angle(&mut self, angle: Option<f64>) {
+        let brush = self.satin_brush;
+        self.satin_brush_turn = angle.and_then(|a| brush?.turn_for(a));
+    }
+    /// Sew with `brush` (None: the round one). Another brush is held its
+    /// own way to begin with, not as the one before it was turned.
+    pub fn set_satin_brush(&mut self, brush: Option<crate::stitch::satin::SatinBrush>) {
+        if brush.unwrap_or_default() != self.satin_brush.unwrap_or_default() {
+            self.satin_brush_turn = None;
+        }
+        self.satin_brush = brush;
     }
     /// A satin stroke or border's position on its line, percent: what's
     /// said, or 50 (centered).
@@ -1044,6 +1121,24 @@ impl Params {
     pub fn couching_width(&self) -> f64 {
         let r = defaults::COUCHING_WIDTH_MM;
         self.width.unwrap_or(defaults::COUCHING_WIDTH).clamp(*r.start(), *r.end())
+    }
+    /// How couching fills a shape: its sequence, where it starts, whether
+    /// it ends there, and zigzag rows' angle.
+    pub fn couching_order(&self) -> crate::stitch::couching::FillOrder {
+        crate::stitch::couching::FillOrder {
+            sequence: self.sequence.unwrap_or_default(),
+            start: self.from.unwrap_or_default(),
+            back: self.back.unwrap_or(false),
+            // (A line laid across it, as a fill's is, turns its rows: from
+            // its first point to its last.)
+            angle: match self.guide.as_ref().filter(|g| g.len() >= 2) {
+                Some(g) => {
+                    let (a, b) = (&g[0], &g[g.len() - 1]);
+                    (b.y - a.y).atan2(b.x - a.x)
+                }
+                None => self.fill_angle().to_radians(),
+            },
+        }
     }
     pub fn satin_style(&self) -> crate::stitch::satin::SatinStyle {
         self.style.unwrap_or_default()
@@ -1148,6 +1243,7 @@ impl Params {
             thread: child.thread.or(self.thread),
             order: child.order.or(self.order),
             split: child.split.or(self.split),
+            split_random: child.split_random.or(self.split_random),
             lean: child.lean.or(self.lean),
             even: child.even.or(self.even),
             cut: child.cut.or(self.cut),
@@ -1157,6 +1253,9 @@ impl Params {
             start: child.start.or(self.start),
             end: child.end.or(self.end),
             spiral: child.spiral.or(self.spiral),
+            sequence: child.sequence.or(self.sequence),
+            from: child.from.or(self.from),
+            back: child.back.or(self.back),
             style: child.style.or(self.style),
             colors: child.colors.clone().or_else(|| self.colors.clone()),
             sett: child.sett.clone().or_else(|| self.sett.clone()),
@@ -1173,6 +1272,7 @@ impl Params {
             guide: child.guide.clone(),
             tile: child.tile.or(self.tile),
             layout: child.layout.or(self.layout),
+            only_pattern: child.only_pattern.or(self.only_pattern),
             contrast: child.contrast.or(self.contrast),
             dark: child.dark.or(self.dark),
             no_background: child.no_background.or(self.no_background),
@@ -1297,6 +1397,7 @@ impl Params {
             "t" | "thread" => self.thread = parse_hex(v),
             "o" | "order" => self.order = num.filter(|v| *v >= 0.0).map(|v| v as u32),
             "split" => self.split = num.filter(|v| *v >= 0.0),
+            "splitrandom" => self.split_random = num.map(|v| v.clamp(0.0, 100.0)),
             "lean" => self.lean = num.map(|v| v.clamp(-MAX_LEAN, MAX_LEAN)),
             "even" => self.even = flag,
             "overlap" => self.overlap = flag,
@@ -1318,6 +1419,16 @@ impl Params {
             "spiral" => self.spiral = flag,
             "nib" => self.satin_brush = crate::stitch::satin::SatinBrush::parse(v),
             "nibturn" => self.satin_brush_turn = num.filter(|v| v.is_finite()).map(|v| v % 180.0),
+            "seq" => self.sequence = crate::stitch::couching::Sequence::parse(v),
+            "from" => self.from = crate::stitch::couching::Start::parse(v),
+            // (Not a word of its own: "back" is a name's word as often.)
+            "ends" => {
+                self.back = match v {
+                    "start" => Some(true),
+                    "opposite" => Some(false),
+                    _ => None,
+                }
+            }
             "style" => self.style = crate::stitch::satin::SatinStyle::parse(v),
             "colors" => {
                 let cs: Option<Vec<[u8; 3]>> = v.split('+').map(parse_hex).collect();
@@ -1355,6 +1466,13 @@ impl Params {
                 })
             }
             "layout" => self.layout = crate::stitch::motif::Layout::parse(v),
+            "needles" => {
+                self.only_pattern = match v {
+                    "pattern" => Some(true),
+                    "all" => Some(false),
+                    _ => None,
+                }
+            }
             "contrast" => self.contrast = num.map(|v| v.clamp(-100.0, 100.0)),
             "sews" => {
                 self.dark = match v {
@@ -1406,6 +1524,17 @@ impl Params {
         if self.spiral == Some(true) {
             t.push("spiral".into());
         }
+        if let Some(q) = self.sequence {
+            t.push(format!("seq={}", q.name()));
+        }
+        if let Some(f) = self.from {
+            t.push(format!("from={}", f.name()));
+        }
+        match self.back {
+            Some(true) => t.push("ends=start".into()),
+            Some(false) => t.push("ends=opposite".into()),
+            None => {}
+        }
         if let Some(on) = self.trim_before {
             t.push(format!("trimbefore={}", u8::from(on)));
         }
@@ -1453,6 +1582,7 @@ impl Params {
         num("w", self.width);
         num("r", self.repeats.map(|r| r as f64));
         num("split", self.split);
+        num("splitrandom", self.split_random);
         num("lean", self.lean.filter(|l| *l != 0.0));
         num("st", self.start);
         num("en", self.end);
@@ -1529,6 +1659,9 @@ impl Params {
         }
         if let Some(l) = self.layout {
             t.push(format!("layout={}", l.name()));
+        }
+        if let Some(only) = self.only_pattern {
+            t.push(format!("needles={}", if only { "pattern" } else { "all" }));
         }
         if let Some(c) = self.contrast {
             t.push(format!("contrast={}", fmt_num(c)));
@@ -1861,6 +1994,7 @@ mod tests {
             order: Some(4),
             repeats: Some(3),
             split: Some(0.0),
+            split_random: Some(25.0),
             lean: Some(-8.0),
             even: Some(false),
             overlap: Some(true),
@@ -1889,6 +2023,7 @@ mod tests {
             ]),
             tile: Some((3.0, 2.75)),
             layout: Some(crate::stitch::motif::Layout::HexColumn),
+            only_pattern: Some(true),
             ..Params::default()
         };
         assert_eq!(Params::parse(&p.tokens().join(" ")), p);

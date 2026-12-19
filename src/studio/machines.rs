@@ -8,11 +8,10 @@ pub use zigzag::editor::machines::{Machines, YOURS};
 use crate::theme::Form;
 use eframe::egui;
 use std::cmp::Ordering;
-use zigzag::document::{DEFAULT_MIN_STITCH_MM, Document};
+use zigzag::document::Document;
 // (The tests' too.)
 #[allow(unused_imports)]
 use zigzag::document::Settings;
-use zigzag::formats::{Lock, LockStyle};
 use zigzag::machine::profile::{self, Profile};
 use zigzag::{i18n::tr, tr};
 
@@ -294,35 +293,9 @@ impl Studio {
         self.ed.dirty = true;
     }
 
-    /// What the document's machine asks of the stitches, in a few words:
-    /// nothing, when it's the usual.
-    pub(crate) fn stitch_rules_note(&self) -> Option<String> {
-        let s = &self.ed.doc.settings;
-        let mut parts: Vec<String> = Vec::new();
-        if s.min_stitch_mm != DEFAULT_MIN_STITCH_MM {
-            parts.push(tr!(
-                "no stitch under {length}",
-                length = crate::units::fmt_mm(s.min_stitch_mm)
-            ));
-        }
-        if s.lock != Lock::default() {
-            parts.push(match s.lock.style {
-                LockStyle::None => tr("no locks").into(),
-                LockStyle::Back => tr!(
-                    "{count} × {length} locks",
-                    count = s.lock.count,
-                    length = crate::units::fmt_mm(s.lock.len_mm)
-                ),
-                LockStyle::Triangle => tr("triangle locks").into(),
-            });
-        }
-        (!parts.is_empty()).then(|| parts.join(", "))
-    }
-
     /// The Document panel's Machine row: which machine this design is set
     /// up for, and the way to Settings, where machines are made and
-    /// changed. Under it, what the machine asks of the stitches when that
-    /// isn't the usual.
+    /// changed.
     pub(crate) fn machine_rows(&mut self, fm: &mut Form) {
         let here = self.ed.doc.settings.machine.clone();
         let mut choose: Option<Option<String>> = None;
@@ -380,13 +353,6 @@ impl Studio {
                 .labelled_by(lid)
                 .on_hover_text(about);
         });
-        if let Some(note) = self.stitch_rules_note() {
-            fm.wide(|ui| {
-                crate::theme::caption(ui, note).on_hover_text(
-                    tr("From the machine. To change it, change the machine in Settings."),
-                );
-            });
-        }
         if let Some(id) = choose {
             self.choose_machine(id.as_deref());
         }
@@ -1132,16 +1098,6 @@ mod tests {
             Some(new.as_str())
         );
         assert_eq!(h.state().ed.doc.settings.hoop, hoop);
-        // A machine that asks something of the stitches says so under the
-        // Machine row; one that doesn't, doesn't.
-        assert!(h.state().stitch_rules_note().is_none());
-        h.state_mut().choose_machine(Some("melco-summit"));
-        h.run_steps(3);
-        assert_eq!(
-            h.state().stitch_rules_note().as_deref(),
-            Some("no stitch under 0.4 mm")
-        );
-        assert!(h.query_by_label("no stitch under 0.4 mm").is_some());
         // The other sections: units, appearance and the GPU; the agent.
         h.state_mut()
             .open_settings(crate::settings::Section::General);

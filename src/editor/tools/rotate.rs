@@ -18,6 +18,9 @@ pub struct RotateState {
     /// A reference point placed by hand (design units), and the selection
     /// it was placed for (its objects' uids, in order).
     pub origin: Option<(P, Vec<usize>)>,
+    /// The reference point being dragged: where it is so far. Let go, it's
+    /// placed there.
+    pub held: Option<P>,
     /// The window for an exact angle, when open.
     pub dialog: Option<RotateDialog>,
 }
@@ -32,7 +35,8 @@ pub struct RotateDialog {
     pub copy: bool,
     /// Show the turn on the canvas as the values change.
     pub preview: bool,
-    /// Just opened: the angle field takes the keyboard.
+    /// Just opened, or a quarter turn was just added: the angle field
+    /// takes the keyboard, its number selected.
     pub fresh: bool,
     /// While a preview is showing: the document before it (Cancel puts
     /// it back; OK makes the turn one undo step from it), and the angle
@@ -46,6 +50,9 @@ pub struct RotateDialog {
 /// tool's line), and its half-width on screen (points).
 pub const CYAN: Color32 = Color32::from_rgb(40, 200, 255);
 pub const TARGET: f32 = 8.0;
+/// How near the reference point (points on screen) a press takes hold of
+/// it, to drag it elsewhere (VectorCraft's `GRAB_REFERENCE_POINT`).
+const GRAB: f32 = 6.0;
 /// The dialog's number field (VectorCraft's `FIELD_W`).
 pub const FIELD_W: f32 = 132.0;
 
@@ -134,8 +141,16 @@ impl Workspace {
         }
     }
 
+    /// Whether `at` (on screen) is on the reference point, near enough to
+    /// drag it.
+    fn on_rotate_reference(&self, ed: &Editor, rect: Rect, at: Pos2) -> bool {
+        self.rotate_reference(ed)
+            .is_some_and(|c| self.view.to_screen(rect, c).distance(at) <= self.grab_radius(GRAB))
+    }
+
     /// The Rotate tool's pointer on the canvas: a click places the
-    /// reference point, a drag turns the selection about it.
+    /// reference point, a drag that begins on the point moves it, and any
+    /// other turns the selection about it.
     pub fn rotate_canvas(
         &mut self,
         ed: &mut Editor,
@@ -147,6 +162,7 @@ impl Workspace {
         let uids = self.rotate_subject(ed);
         if uids.is_empty() {
             // Nothing to turn yet: a click selects what's under the pointer.
+            self.view_tools.rotate.held = None;
             self.want_cursor(Glyph::Cross(None));
             if input.clicked()
                 && let Some(i) = self.hovered
@@ -161,7 +177,29 @@ impl Workspace {
             let start = input.press_origin
                 .or(input.interact_pointer_pos())
                 .unwrap_or(rect.center());
-            self.begin_rotate(ed, c, self.view.to_design(rect, start));
+            if self.on_rotate_reference(ed, rect, start) {
+                self.view_tools.rotate.held = Some(c);
+            } else {
+                self.begin_rotate(ed, c, self.view.to_design(rect, start));
+            }
+        }
+        if self.view_tools.rotate.held.is_some() {
+            // The point follows the pointer, landing where a click would
+            // put it. It's no edit: nothing is turned, nothing to undo.
+            if (input.dragged_by(primary) || input.drag_stopped())
+                && let Some(pos) = input.interact_pointer_pos()
+            {
+                self.snap_targets(ed, None, false);
+                let center = self.selection_bounds(ed).center();
+                let at = self.snap_pick(self.view.to_design(rect, pos), &[center]);
+                self.view_tools.rotate.held = Some(at);
+                self.repaint = true;
+            }
+            if input.drag_stopped() || !input.primary_down() {
+                self.view_tools.rotate.origin = self.view_tools.rotate.held.take().map(|p| (p, uids));
+            }
+            self.want_cursor(Glyph::Hollow(true));
+            return;
         }
         if self.drag.is_some()
             && input.dragged_by(primary)
@@ -191,6 +229,10 @@ impl Workspace {
                     let v = hp - self.view.to_screen(rect, center);
                     self.want_cursor(Glyph::Rotate(v.y.atan2(v.x)));
                 }
+            }
+            // (Over the point: it can be dragged.)
+            (None, _) if input.hover_pos().is_some_and(|p| self.on_rotate_reference(ed, rect, p)) => {
+                self.want_cursor(Glyph::Hollow(true));
             }
             _ => self.want_cursor(Glyph::Cross(None)),
         }
@@ -227,7 +269,7 @@ impl Workspace {
             },
             None => None,
         };
-        let Some(c) = turning.or_else(|| self.rotate_reference(ed)) else {
+        let Some(c) = turning.or(self.view_tools.rotate.held).or_else(|| self.rotate_reference(ed)) else {
             self.hint(tr("Click an object to rotate it"));
             return;
         };

@@ -24,6 +24,12 @@
 //!   that area, lines are cut where it passes (`erase`). The selected
 //!   objects, or with nothing selected, any. Alt at the press rubs out a
 //!   box instead (Shift: a square). `[` and `]` change its size.
+//! - **Paint Bucket (Shift+K)**: click inside an area that shapes or
+//!   lines enclose (a face inside a traced outline) and it becomes a
+//!   filled shape of its own (`paint_bucket`), as Photoshop's bucket pours
+//!   into it: what lies inside it (an eye) is a hole in it, small breaks
+//!   in the outline are closed, and it runs a little under the outline
+//!   and is sewn before it.
 //! - **Scissors**: click a path to cut it there (`scissors`): a closed one
 //!   opens, an open one becomes two. The cut snaps to a point of the path
 //!   near the click.
@@ -692,5 +698,180 @@ mod tests {
         let path = s.ed.doc.edit_path(0).unwrap();
         assert!(!path[0].closed, "opened");
         assert!(path[0].anchors[0].p.dist(P::new(-200.0, -200.0)) < 3.0);
+    }
+
+    #[test]
+    fn the_scissors_cut_the_outline_a_line_ends_on() {
+        let mut h = studio(&[(-200.0, -200.0, 400.0)]);
+        // A line in front, from outside the square to its left edge.
+        h.state_mut()
+            .structural(|d| {
+                d.add_drawing(&[P::new(-400.0, 0.0), P::new(-200.0, 0.0)], false, [0, 0, 0], Kind::Run)
+                    .map(|_| ())
+            })
+            .unwrap();
+        let line = h.state().ed.doc.edit_path(1).unwrap();
+        for sel in [vec![], vec![1]] {
+            h.state_mut().set_selection(&sel);
+            h.state_mut().set_tool(Tool::Scissors);
+            h.run_steps(2);
+            let undo = h.state().ed.undo.len();
+            // The line's other end, on nothing: it isn't cut, not even
+            // just inside it.
+            click(&mut h, P::new(-398.0, 0.0));
+            assert_eq!(h.state().ed.undo.len(), undo, "{sel:?}");
+            click(&mut h, P::new(-200.0, 0.0));
+            let s = h.state();
+            assert_eq!(s.ed.undo.len(), undo + 1, "{sel:?} {}", s.ws.status);
+            let square = s.ed.doc.edit_path(0).unwrap();
+            assert!(!square[0].closed, "the square is opened there");
+            assert!(square[0].anchors[0].p.dist(P::new(-200.0, 0.0)) < 1.0);
+            assert_eq!(s.ed.doc.edit_path(1).unwrap(), line, "the line is as it was");
+            h.state_mut().apply_history(crate::app::History::Undo);
+            h.run_steps(1);
+        }
+    }
+
+    #[test]
+    fn undo_during_a_drag_keeps_what_can_be_redone() {
+        for tool in [Tool::Eraser, Tool::Knife, Tool::Blob, Tool::ShapeBuilder, Tool::Brush, Tool::Pencil, Tool::Shape, Tool::PathEraser, Tool::Smooth] {
+            let mut h = studio(&[(-200.0, -200.0, 400.0), (-100.0, -100.0, 300.0), (-50.0, -50.0, 100.0)]);
+            h.state_mut().set_selection(&[0, 1]);
+            h.state_mut().set_tool(tool);
+            h.run_steps(2);
+            let undo = h.state().ed.undo.len();
+            let pts: Vec<Pos2> = (0..=8)
+                .map(|k| {
+                    let s = h.state();
+                    s.ws.view.to_screen(s.ws.canvas_rect, P::new(-260.0 + 60.0 * k as f64, -150.0 + 30.0 * k as f64))
+                })
+                .collect();
+            h.hover_at(pts[0]);
+            h.run_steps(1);
+            h.drag_at(pts[0]);
+            h.run_steps(1);
+            for &p in &pts[1..5] {
+                h.hover_at(p);
+                h.run_steps(1);
+            }
+            assert!(h.state().ws.has_active_gesture(), "{tool:?}");
+            assert!(h.state_mut().apply_history(crate::app::History::Undo));
+            assert_eq!(h.state().ed.redo.len(), 1);
+            for &p in &pts[5..] {
+                h.hover_at(p);
+                h.run_steps(1);
+            }
+            h.drop_at(pts[8]);
+            h.run_steps(3);
+            let s = h.state();
+            assert_eq!(s.ed.doc.shapes.len(), 2, "{tool:?}: {}", s.ws.status);
+            assert_eq!((s.ed.undo.len(), s.ed.redo.len()), (undo - 1, 1), "{tool:?}");
+            assert!(h.state_mut().apply_history(crate::app::History::Redo));
+            assert_eq!(h.state().ed.doc.shapes.len(), 3, "{tool:?}");
+        }
+    }
+
+    #[test]
+    fn shift_k_and_a_click_fill_what_four_bars_enclose() {
+        let mut h = studio(&[]);
+        // Four bars round a square 400 units across, and a dot inside.
+        for (x, y, w, ht) in [
+            (-250.0, -250.0, 500.0, 50.0),
+            (-250.0, 200.0, 500.0, 50.0),
+            (-250.0, -250.0, 50.0, 500.0),
+            (200.0, -250.0, 50.0, 500.0),
+            (90.0, 90.0, 20.0, 20.0),
+        ] {
+            let pts = [P::new(x, y), P::new(x + w, y), P::new(x + w, y + ht), P::new(x, y + ht)];
+            h.state_mut()
+                .structural(|d| d.add_drawing(&pts, true, [20, 20, 20], Kind::Fill).map(|_| ()))
+                .unwrap();
+        }
+        h.state_mut().set_selection(&[]);
+        h.state_mut().request_fit();
+        h.run_steps(4);
+        h.key_press_modifiers(egui::Modifiers::SHIFT, Key::K);
+        h.run_steps(2);
+        assert_eq!(h.state().ws.tool, Tool::PaintBucket);
+        // Outside them all: nothing.
+        let undo = h.state().ed.undo.len();
+        click(&mut h, P::new(400.0, 400.0));
+        assert_eq!(h.state().ed.undo.len(), undo);
+        assert_eq!(h.state().ed.doc.shapes.len(), 5);
+        click(&mut h, P::new(0.0, 0.0));
+        let s = h.state();
+        assert_eq!(s.ed.undo.len(), undo + 1);
+        assert_eq!(s.ed.doc.shapes.len(), 6);
+        let sel = s.sel_indices();
+        assert_eq!(sel.len(), 1);
+        let new = &s.ed.doc.shapes[sel[0]];
+        assert!(matches!(new.geometry, Geometry::Fill { .. }));
+        // Sewn before the bars round it, the dot a hole in it.
+        assert_eq!(sel[0], 0);
+        let b = shape_bounds(new);
+        assert!(b.width() > 400.0 && b.width() < 420.0, "{b:?}");
+        let Geometry::Fill { rings, rule } = &new.geometry else { unreachable!() };
+        assert!(zigzag::geom::point_inside(rings, *rule, P::new(0.0, 0.0)));
+        assert!(!zigzag::geom::point_inside(rings, *rule, P::new(100.0, 100.0)));
+    }
+
+    /// Finding the areas of a design with a lot in it takes a while: the
+    /// window goes on meanwhile, and a click made before they're found
+    /// fills once they are. The same spot isn't filled twice.
+    #[test]
+    fn the_paint_bucket_finds_areas_while_the_window_goes_on() {
+        let mut rings = String::new();
+        for k in 0..64 {
+            let (x, y) = (f64::from(k % 8) * 12.0, f64::from(k / 8) * 12.0);
+            let round = |r: f64| -> String {
+                (0..90)
+                    .map(|a| {
+                        let a = f64::from(a) * 4f64.to_radians();
+                        format!("{} {} ", x + 5.0 + r * a.cos(), y + 5.0 + r * a.sin())
+                    })
+                    .collect()
+            };
+            rings += &format!(r##"<path d="M{}Z M{}Z" fill="#203040" fill-rule="evenodd"/>"##, round(5.0), round(3.8));
+        }
+        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="94mm" height="94mm" viewBox="0 0 94 94">{rings}</svg>"##);
+        let mut h = studio(&[]);
+        h.state_mut().set_document(zigzag::document::Document::from_svg(&svg, "rings", None).unwrap());
+        h.run_steps(4);
+        h.state_mut().set_tool(Tool::PaintBucket);
+        h.state_mut().ws.view_tools.build.bucket_gap_mm = 2.0;
+        let n = h.state().ed.doc.shapes.len();
+        // (In the middle of the first ring.)
+        let b = shape_bounds(&h.state().ed.doc.shapes[0]);
+        let mid = b.min.lerp(b.max, 0.5);
+        click(&mut h, mid);
+        assert_eq!(h.state().ed.doc.shapes.len(), n, "not found yet");
+        // A click waiting for the worker can be abandoned as a drag can.
+        assert!(h.state().ws.has_active_gesture());
+        h.state_mut().set_tool(Tool::Select);
+        assert!(!h.state().ws.has_active_gesture());
+        h.state_mut().set_tool(Tool::PaintBucket);
+        click(&mut h, mid);
+        assert!(h.state().ws.has_active_gesture());
+        h.key_press(Key::Escape);
+        h.run_steps(2);
+        assert!(!h.state().ws.has_active_gesture());
+        assert_eq!(h.state().ed.doc.shapes.len(), n);
+        assert_eq!(h.state().ws.tool, Tool::PaintBucket);
+        click(&mut h, mid);
+        let t = std::time::Instant::now();
+        while h.state().ed.doc.shapes.len() == n && t.elapsed().as_secs() < 60 {
+            h.step();
+        }
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
+        let s = h.state();
+        let new = shape_bounds(&s.ed.doc.shapes[s.sel_indices()[0]]);
+        assert!(new.min.dist(b.min) < 20.0 && new.width() < b.width(), "{new:?} in {b:?}");
+        click(&mut h, mid);
+        let t = std::time::Instant::now();
+        while h.state().ws.status.starts_with("Finding") && t.elapsed().as_secs() < 60 {
+            h.step();
+        }
+        assert!(h.state().ws.status.starts_with("Nothing encloses"), "{}", h.state().ws.status);
+        assert_eq!(h.state().ed.doc.shapes.len(), n + 1);
     }
 }

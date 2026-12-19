@@ -124,6 +124,7 @@ impl Studio {
         if !back.is_empty() {
             self.restore_lesson_controls(&Value::Object(back));
             // (A step's own command can have saved the lesson's.)
+            self.keep_view();
             self.prefs.save();
         }
     }

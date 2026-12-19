@@ -9,6 +9,7 @@
 use crate::geom::{FillRule, P, Polyline};
 
 mod texture;
+pub(super) use texture::noise;
 pub use texture::{FeatherPosition, FeatherSide, Texture};
 
 #[derive(Clone, Debug)]
@@ -45,6 +46,13 @@ pub struct FillParams {
     /// wherever a row crosses one of this motif's lines, tiled from
     /// `origin` (see [`crate::stitch::motif`]).
     pub pattern: Option<crate::stitch::motif::Motif>,
+    /// No needle points but the pattern's, and those it takes to keep
+    /// every stitch within `len` where the pattern leaves a gap. What it
+    /// holds is an ordinary fill's longest stitch, units: where the
+    /// pattern gives no needle point at all (its lines run along the rows,
+    /// or it doesn't fit), there's nothing to stand out, and the fill is
+    /// sewn as an ordinary one, no stitch longer than that.
+    pub pattern_only: Option<f64>,
     /// A fill that fades, −1 to 1 (0: not at all): the rows open up across
     /// the shape, from `spacing` apart on the side they start from to
     /// none at all on the far side at 1, the stitching thinning out to
@@ -457,7 +465,6 @@ fn sections_sewn(
     }
 
     let (cb, sb) = (p.angle.cos(), p.angle.sin());
-    let min_end = (p.len * 0.25).min(5.0).max(p.min_stitch);
     // A patterned fill's needle points, row by row (in the turned frame).
     let crossings = p
         .pattern
@@ -465,15 +472,31 @@ fn sections_sewn(
         .filter(|_| p.fade == 0.0)
         .map(|m| m.crossings(rings, p.origin, p.angle, p.spacing))
         .unwrap_or_default();
+    // (Only the pattern's, and it has none: see `FillParams::pattern_only`.)
+    let plain;
+    let p = match p.pattern_only {
+        Some(usual) if crossings.is_empty() && usual < p.len => {
+            plain = FillParams { len: usual, ..p.clone() };
+            &plain
+        }
+        _ => p,
+    };
+    let min_end = (p.len * 0.25).min(5.0).max(p.min_stitch);
     // Where a pattern point falls, the row's own points that near give way
     // (a stitch that short would blur it), and pattern points that near
     // each other count once.
     let clear = (p.len * 0.3).max(p.min_stitch);
+    let no_crossings = Vec::new();
     let needles = |r: &Row| -> Vec<f64> {
         let lo = r.xa + min_end;
         let hi = r.xb - min_end;
-        let regular = p.texture.needles(r.k, lo, hi, p.len, p.min_stitch);
-        let Some(xs) = crossings.get(&r.k) else {
+        let only = p.pattern_only.is_some() && !crossings.is_empty();
+        let regular = if only {
+            Vec::new()
+        } else {
+            p.texture.needles(r.k, lo, hi, p.len, p.min_stitch)
+        };
+        let Some(xs) = crossings.get(&r.k).or(only.then_some(&no_crossings)) else {
             return regular;
         };
         let start = xs.partition_point(|&x| x < lo);
@@ -485,6 +508,17 @@ fn sections_sewn(
             if pat.last().is_none_or(|&l| x - l >= p.min_stitch.max(1.0)) {
                 pat.push(x);
             }
+        }
+        if only {
+            let mut all = Vec::with_capacity(pat.len());
+            let mut from = r.xa;
+            for &x in &pat {
+                p.texture.between(r.k, from, x, p.len, p.min_stitch, &mut all);
+                all.push(x);
+                from = x;
+            }
+            p.texture.between(r.k, from, r.xb, p.len, p.min_stitch, &mut all);
+            return all;
         }
         if pat.is_empty() {
             return regular;
@@ -1251,6 +1285,41 @@ pub fn guided(rings: &[Polyline], rule: FillRule, p: &FillParams, line: &[P]) ->
     guided_at(rings, rule, p, line, 0.0)
 }
 
+/// The shape taken to where `line` is straight, as [`guided`] takes it,
+/// for rows laid there to follow the line: the shape there, the angle
+/// rows there run at, and the way back from there. None where the line
+/// is too short to follow.
+pub fn straightened_by(rings: &[Polyline], line: &[P]) -> Option<(Vec<Polyline>, f64, Box<dyn Fn(P) -> P>)> {
+    let along = |ease: usize| -> Option<(Vec<Polyline>, f64, Box<dyn Fn(P) -> P>)> {
+        let by = Along::new(line, ease)?;
+        let straight = by.straightened(rings)?;
+        Some((straight, 0.0, Box::new(move |q| by.back(q))))
+    };
+    if let Some(it) = along(ALONG_EASE[0]) {
+        return Some(it);
+    }
+    if leans_gently(line)
+        && let Some(bend) = Bend::new(line)
+    {
+        let straight: Vec<Polyline> = rings
+            .iter()
+            .map(|ring| {
+                let n = ring.len();
+                let mut out = Vec::with_capacity(n * 2);
+                for i in 0..n {
+                    let (a, b) = (ring[i], ring[(i + 1) % n]);
+                    let pieces = (a.dist(b) / BEND_PIECE).ceil().max(1.0) as usize;
+                    out.extend((0..pieces).map(|j| bend.straighten(a.lerp(b, j as f64 / pieces as f64))));
+                }
+                out
+            })
+            .collect();
+        let angle = bend.u.y.atan2(bend.u.x);
+        return Some((straight, angle, Box::new(move |q| bend.bend(q))));
+    }
+    ALONG_EASE[1..].iter().find_map(|&ease| along(ease))
+}
+
 /// [`guided`] with rows that cross the line at `across` (radians) all
 /// the way along it, instead of following it: square to it, the rows
 /// that lie under a fill that follows it (they cross its stitches
@@ -1464,6 +1533,7 @@ mod tests {
             min_stitch: 0.0,
             origin: P::default(),
             pattern: None,
+            pattern_only: None,
             fade: 0.0,
         }
     }
@@ -2237,6 +2307,7 @@ mod circle_tests {
             min_stitch: 0.0,
             origin: P::default(),
             pattern: None,
+            pattern_only: None,
             fade: 0.0,
         };
         let secs = tatami(&[ring], FillRule::NonZero, &p);

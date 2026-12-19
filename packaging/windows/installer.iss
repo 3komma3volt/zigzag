@@ -32,7 +32,14 @@
 
 [Setup]
 ; Identifies ZigZag to Windows across versions: never change it.
+#ifdef UpdaterTrial
+; Only the payload, in a disposable directory (test-update.ps1).
+AppId=ZigZagUpdaterTrial
+Uninstallable=no
+UsePreviousAppDir=no
+#else
 AppId={{8A3F5864-AD0F-4B12-B0E0-D922FDFD53E9}
+#endif
 AppName=ZigZag
 AppVersion={#AppVersion}
 AppVerName=ZigZag {#AppVersion}
@@ -55,8 +62,10 @@ UninstallDisplayName=ZigZag
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
+#ifndef UpdaterTrial
 ChangesEnvironment=yes
 ChangesAssociations=yes
+#endif
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
 
@@ -107,7 +116,14 @@ Source: "{#SourceDir}\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\fonts\*"; DestDir: "{app}\fonts"; Flags: ignoreversion
+; Keep this signed installer for recovery, including for all-user installs.
+; Studio copies and verifies it before handing control to the next installer.
+; Last, after every program: a Setup that stops at one that's in use leaves
+; the installer kept here the one for the version still installed, which
+; the next update checks it against.
+Source: "{srcexe}"; DestDir: "{app}"; DestName: "ZigZag-setup.exe"; Flags: external ignoreversion
 
+#ifndef UpdaterTrial
 [Icons]
 Name: "{autoprograms}\ZigZag"; Filename: "{app}\ZigZag.exe"
 Name: "{autodesktop}\ZigZag"; Filename: "{app}\ZigZag.exe"; Tasks: desktopicon
@@ -115,7 +131,7 @@ Name: "{autodesktop}\ZigZag"; Filename: "{app}\ZigZag.exe"; Tasks: desktopicon
 [Registry]
 ; The language chosen above: what ZigZag starts in, until one's picked in
 ; its Settings (src/studio/language.rs).
-Root: HKA; Subkey: "Software\ZigZag"; ValueType: string; ValueName: "Language"; ValueData: "{language}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\ZigZag"; ValueType: string; ValueName: "Language"; ValueData: "{language}"; Flags: uninsdeletekey; Check: not Updating
 ; zigzag:// links, the same keys ZigZag.exe writes for itself when it starts
 ; (src/studio/link.rs), so Open on a share page works before the first run.
 Root: HKA; Subkey: "Software\Classes\zigzag"; ValueType: string; ValueName: ""; ValueData: "URL:ZigZag"; Flags: uninsdeletekey
@@ -144,7 +160,15 @@ Root: HKA; Subkey: "Software\Classes\Applications\ZigZag.exe\SupportedTypes"; Va
 [Run]
 Filename: "{app}\ZigZag.exe"; Description: "{cm:LaunchProgram,ZigZag}"; Flags: nowait postinstall skipifsilent
 
+#endif
+
 [Code]
+function Updating: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:ZIGZAGUPDATE|0}') = '1');
+end;
+
+#ifndef UpdaterTrial
 function EnvRoot: Integer;
 begin
   if IsAdminInstallMode then
@@ -194,7 +218,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if CurStep = ssPostInstall then
+  if (CurStep = ssPostInstall) and not Updating then
     SetOnPath(ExpandConstant('{app}'), WizardIsTaskSelected('addtopath'));
 end;
 
@@ -203,3 +227,4 @@ begin
   if CurUninstallStep = usUninstall then
     SetOnPath(ExpandConstant('{app}'), False);
 end;
+#endif

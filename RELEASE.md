@@ -260,13 +260,70 @@ uploaded the workflow installs it on the runner, checks the files, the PATH
 and the link, and uninstalls it again, so a broken installer fails the run
 instead of reaching the release.
 
+### In-app updates on Windows
+
+Starting with 0.1.26, the official installer keeps a recovery copy of
+itself as `ZigZag-setup.exe`. Studio matches its path to the Inno Setup
+registration before offering in-app installation. Portable copies continue
+to open GitHub. Older installs need one manual upgrade.
+
+The Mac release may be visible while the Windows build is still running.
+With automatic checks on, installed Windows copies look again every five
+minutes until both the installer and `SHA256SUMS-windows.txt` are available.
+They check the current checksum before reusing a cached installer.
+
+The updater checks SHA-256, Authenticode, the exact Azure signing profile
+EKU in `src/studio/update/windows/trust.rs`, the Setup file description
+and the fixed file version. Keep the signing profile across releases.
+Before replacing it, ship a transition version that accepts upgrades
+from the old profile to the new one. Unsigned installers cannot be installed automatically.
+
+After the user chooses to relaunch, Studio checks that unsaved changes
+can be recovered. If the write fails, the editor stays open. A verified
+copy of Studio waits for a clean exit and runs Setup in the existing
+directory and scope. A failed self-check or an exit before the first window in the
+first two minutes triggers recovery with the previous signed installer.
+A machine-wide installation can prompt for elevation during recovery too.
+
+Before uploading official Windows files, the release workflow runs
+`packaging/windows/verify-update.ps1` on the disposable Windows runner.
+For 0.1.26, the first release with the updater, the test stages the signed
+package, opens the installed editor with a sample drawing and checks its
+startup acknowledgement and self-check.
+
+For later versions, the workflow installs 0.1.26 and the previous stable
+release in separate trials, once if they coincide. Each installed editor
+uses a loopback release feed to download the candidate installer and its
+checksums. Windows UI Automation presses **Relaunch to Update**. The
+workflow checks the reopened drawing, version, registration, language,
+PATH, recovery installer and clean shutdown. If a baseline is missing or a
+check fails, the Windows upload stops. Fix the cause before retrying the
+Windows workflow. The Mac release is already published at this point.
+After upload, the workflow downloads the installer and checksum file
+again and compares both with the files that passed the trial. A readback
+failure flags the run for investigation and leaves the uploaded files in place.
+
+For an optional local Windows integration test, place the original installer,
+ZIP, checksum file and extracted ZIP for each of 0.1.24 and 0.1.25 under
+`<fixtures>\v0.1.24` and `<fixtures>\v0.1.25`. From the repo root run
+
+```powershell
+.\packaging\windows\test-update.ps1 -Releases C:\fixtures -Compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+```
+
+The test checks both signed releases, serves a download on loopback, and
+builds isolated packages from the signed binaries. It tests a silent
+upgrade, a failed launch and recovery without registering the trial copy
+or opening the editor.
+
 ### Signing
 
 Without signing, Windows SmartScreen warns on first run (*More info* →
 *Run anyway*). The workflow signs the three executables and the installer
 with [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/)
-as soon as the repository has these settings (Settings › Secrets and
-variables › Actions), and builds unsigned files until then:
+using the following settings under Settings › Secrets and variables ›
+Actions. The official repository requires signing. Forks can build
+unsigned copies with automatic updates disabled.
 
 | Kind | Name | Value |
 | --- | --- | --- |
