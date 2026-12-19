@@ -25,6 +25,10 @@ msgid "Clear Menu"
 msgstr ""
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr ""
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr ""
 
@@ -2678,7 +2682,7 @@ msgstr ""
 msgid "Language"
 msgstr ""
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr ""
 
@@ -4857,6 +4861,20 @@ msgid "Refresh"
 msgstr ""
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr ""
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr ""
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr ""
 
@@ -4876,16 +4894,6 @@ msgstr ""
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr ""
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr ""
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] ""
-msgstr[1] ""
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr ""
@@ -4896,12 +4904,20 @@ msgid_plural "{n} folders"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
 msgstr ""
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
+msgstr ""
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr ""
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
 msgstr ""
 
 #: src/studio/browse.rs
@@ -4940,6 +4956,10 @@ msgstr[1] ""
 
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
+msgstr ""
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
 msgstr ""
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
@@ -9830,10 +9850,6 @@ msgstr ""
 
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
-msgstr ""
-
-#: src/studio/settings.rs
-msgid "Clear History"
 msgstr ""
 
 #: src/studio/settings.rs

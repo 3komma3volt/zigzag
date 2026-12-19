@@ -321,6 +321,8 @@ impl Studio {
                 }
                 // The Cloud Designs window (File › Open from Cloud…).
                 Ok("cloud") => s.open_library(),
+                // Its Recent tab (File › Open Recent › Show More…).
+                Ok("recent") => s.open_recent_gallery(),
                 Ok("select") => s.select_index(Some(0)),
                 Ok(view @ ("lettering" | "font-explorer" | "font-compare" | "font-zoom")) => {
                     s.dock.reveal(crate::dock::PanelId::Lettering);

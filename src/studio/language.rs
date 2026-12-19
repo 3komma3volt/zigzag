@@ -162,6 +162,7 @@ mod tests {
                     Entry::Recent => {
                         add(RECENT_TITLE);
                         add(CLEAR_RECENT);
+                        add(crate::commands::SHOW_MORE_RECENT);
                     }
                     Entry::Machine => add(crate::commands::MACHINE_LABEL),
                     Entry::Sep => {}

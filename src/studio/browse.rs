@@ -51,8 +51,10 @@ const MAX_PENDING: usize = 64;
 const TRIM_EVERY: usize = 500;
 
 /// Which side of the window is in front.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tab {
+    /// The designs opened or saved lately (File › Open Recent › Show More…).
+    Recent,
     Cloud,
     #[default]
     Computer,
@@ -71,6 +73,8 @@ pub struct Entry {
     pub modified: u64,
     /// Like `modified`, including the EXP's thread chart when present.
     pub preview_stamp: u64,
+    /// A recent file that isn't where it was (moved, deleted, its drive gone).
+    pub missing: bool,
 }
 
 /// What was read from a machine file.
@@ -100,6 +104,11 @@ enum Msg {
         seq: u64,
         folder: PathBuf,
         entries: Result<Vec<Entry>, String>,
+    },
+    /// The recent files, each looked at.
+    RecentListed {
+        seq: u64,
+        entries: Vec<Entry>,
     },
     Pic {
         path: PathBuf,
@@ -316,6 +325,10 @@ pub struct BrowseUi {
     pub entries: Option<std::rc::Rc<[Entry]>>,
     /// Being listed.
     pub listing: bool,
+    /// The Recent tab's files, newest first, once looked at.
+    pub recent_entries: Option<std::rc::Rc<[Entry]>>,
+    recent_listing: bool,
+    recent_gen: u64,
     pub error: Option<String>,
     pics: HashMap<PathBuf, Pic>,
     tick: u64,
@@ -353,6 +366,9 @@ impl Default for BrowseUi {
             folder,
             entries: None,
             listing: false,
+            recent_entries: None,
+            recent_listing: false,
+            recent_gen: 0,
             error: None,
             pics: HashMap::new(),
             tick: 0,
@@ -536,6 +552,7 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
                 size: 0,
                 modified,
                 preview_stamp: modified,
+                missing: false,
             });
             continue;
         }
@@ -544,27 +561,65 @@ pub fn list(folder: &Path) -> Result<Vec<Entry>, String> {
             continue;
         }
         if browsable(&ext) {
-            let preview_stamp = match zigzag::formats::read::exp_companion(&path) {
-                Some((_, chart)) => {
-                    let time = chart.modified().ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map_or(0, |d| d.as_nanos());
-                    fnv(&[&modified.to_le_bytes(), &chart.len().to_le_bytes(), &time.to_le_bytes()])
-                }
-                None => modified,
-            };
-            out.push(Entry {
-                path,
-                name,
-                folder: false,
-                ext,
-                size: meta.len(),
-                modified,
-                preview_stamp,
-            });
+            out.push(file_entry(path, name, ext, &meta));
         }
     }
     Ok(out)
+}
+
+/// A machine file as listed: what the folder's window and the recent
+/// files' say of it.
+fn file_entry(path: PathBuf, name: String, ext: String, meta: &std::fs::Metadata) -> Entry {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64);
+    let preview_stamp = match zigzag::formats::read::exp_companion(&path) {
+        Some((_, chart)) => {
+            let time = chart.modified().ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            fnv(&[&modified.to_le_bytes(), &chart.len().to_le_bytes(), &time.to_le_bytes()])
+        }
+        None => modified,
+    };
+    Entry {
+        path,
+        name,
+        folder: false,
+        ext,
+        size: meta.len(),
+        modified,
+        preview_stamp,
+        missing: false,
+    }
+}
+
+/// A recent file as the Recent tab shows it: what's on disk, or (where it
+/// can't be found) its name, marked missing.
+pub fn recent_entry(path: &Path) -> Entry {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string());
+    let ext = path
+        .extension()
+        .map(|x| x.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => file_entry(path.to_path_buf(), name, ext, &meta),
+        _ => Entry {
+            path: path.to_path_buf(),
+            name,
+            folder: false,
+            ext,
+            size: 0,
+            modified: 0,
+            preview_stamp: 0,
+            missing: true,
+        },
+    }
 }
 
 /// The order to show `entries` in: folders first, by name; then the files,
@@ -982,6 +1037,9 @@ pub enum Do {
     Choose,
     Refresh,
     PickDevice,
+    /// Take a recent file off the list.
+    Forget(Vec<PathBuf>),
+    ClearRecent,
 }
 
 /// The picture's tile and a file's format on it, or a folder.
@@ -1128,7 +1186,11 @@ impl Studio {
                         continue;
                     }
                     self.browse.listing = false;
-                    self.browse.selection.retain_keys(entries.iter().flat_map(|v| v.iter()).filter(|e| !e.folder).map(|e| &e.path));
+                    // (The selection is shared with the Recent tab: only the
+                    // tab in front prunes it.)
+                    if self.library.tab == Tab::Computer {
+                        self.browse.selection.retain_keys(entries.iter().flat_map(|v| v.iter()).filter(|e| !e.folder).map(|e| &e.path));
+                    }
                     match entries {
                         Ok(e) => {
                             // (A file changed since its picture was made
@@ -1153,6 +1215,23 @@ impl Studio {
                         }
                     }
                     self.browse.changes += 1;
+                }
+                Msg::RecentListed { seq, entries } => {
+                    if seq != self.browse.recent_gen {
+                        continue;
+                    }
+                    self.browse.recent_listing = false;
+                    if self.library.tab == Tab::Recent {
+                        self.browse.selection.retain_keys(entries.iter().filter(|e| !e.missing).map(|e| &e.path));
+                    }
+                    for e in &entries {
+                        if let Some(p) = self.browse.pics.get_mut(&e.path)
+                            && p.asked.is_some_and(|s| s != (e.size, e.preview_stamp))
+                        {
+                            p.asked = None;
+                        }
+                    }
+                    self.browse.recent_entries = Some(std::rc::Rc::from(entries));
                 }
                 Msg::Tree { seq, path, kids } => {
                     if seq == self.browse.tree_gen {
@@ -1206,7 +1285,7 @@ impl Studio {
         let keep = self.browse.keep();
         let mut jobs = Vec::new();
         // (The first in view are asked for last: they're made first.)
-        for e in entries.rev().filter(|e| !e.folder) {
+        for e in entries.rev().filter(|e| !e.folder && !e.missing) {
             let stamp = (e.size, e.preview_stamp);
             let p = if let Some(p) = self.browse.pics.get_mut(&e.path) {
                 p
@@ -1259,7 +1338,7 @@ impl Studio {
 
     pub(crate) fn browse_can_select(&self) -> bool {
         !self.browse_send_open() && self.library.confirm_delete.is_none()
-            && (self.library.tab == Tab::Computer || self.library.items.is_some())
+            && (self.library.tab != Tab::Cloud || self.library.items.is_some())
     }
 
     pub(crate) fn browse_select_all(&mut self) {
@@ -1268,9 +1347,14 @@ impl Studio {
             self.library.selection.files.extend(self.library.items.iter().flatten().map(|item| item.id.clone()));
             return;
         }
-        let entries = self.browse.entries.as_deref().unwrap_or_default();
+        let entries = if self.library.tab == Tab::Recent {
+            self.browse.recent_entries.as_deref()
+        } else {
+            self.browse.entries.as_deref()
+        }
+        .unwrap_or_default();
         self.browse.selection = Selection {
-            files: entries.iter().filter(|e| !e.folder).map(|e| e.path.clone()).collect(),
+            files: entries.iter().filter(|e| !e.folder && !e.missing).map(|e| e.path.clone()).collect(),
             ..Default::default()
         };
     }
@@ -1284,6 +1368,12 @@ impl Studio {
     }
 
     fn browse_selected_files(&mut self) -> Vec<Entry> {
+        if self.library.tab == Tab::Recent {
+            // (As recent as first.)
+            let sel = &self.browse.selection;
+            let entries = self.browse.recent_entries.as_deref().unwrap_or_default();
+            return entries.iter().filter(|e| !e.missing && sel.files.contains(&e.path)).cloned().collect();
+        }
         let order = self.browse.ordered(self.library.sort, self.library.reversed);
         let sel = &self.browse.selection;
         let entries = self.browse.entries.as_deref().unwrap_or_default();
@@ -1297,7 +1387,8 @@ impl Studio {
     /// sort are the cloud's, shared.
     pub(crate) fn browse_header(&mut self, ui: &mut egui::Ui) -> Option<Do> {
         let mut todo = None;
-        if self.browse.listing {
+        let listing = if self.library.tab == Tab::Recent { self.browse.recent_listing } else { self.browse.listing };
+        if listing {
             ui.spinner();
         } else if ui.small_button(tr("Refresh")).clicked() {
             todo = Some(Do::Refresh);
@@ -1341,6 +1432,100 @@ impl Studio {
                 },
             );
         });
+        todo
+    }
+
+    /// File › Open Recent › Show More…: the designs window on its
+    /// Recent tab. (A Home tab would show the same through [`recent_body`].)
+    pub(crate) fn open_recent_gallery(&mut self) {
+        self.library.open = true;
+        self.library.tab = Tab::Recent;
+        self.clear_browse_queue();
+        self.recent_refresh();
+    }
+
+    /// Look at the recent files again, off this thread (one may be on a
+    /// drive that's slow, or gone).
+    pub(crate) fn recent_refresh(&mut self) {
+        self.browse.recent_gen = self.browse.recent_gen.wrapping_add(1);
+        let seq = self.browse.recent_gen;
+        self.browse.recent_listing = true;
+        let files = self.recent.files().to_vec();
+        let tx = self.browse.tx.clone();
+        let ctx = self.egui_ctx.clone();
+        if std::thread::Builder::new()
+            .name("zigzag-recent-list".into())
+            .spawn(move || {
+                let entries = files.iter().map(|f| recent_entry(f)).collect();
+                let _ = tx.send(Msg::RecentListed { seq, entries });
+                if let Some(c) = &ctx {
+                    c.request_repaint();
+                }
+            })
+            .is_err()
+        {
+            self.browse.recent_listing = false;
+        }
+    }
+
+    /// The recent list changed here (cleared, or one taken off): the tab
+    /// drops what's gone at once, not when the listing comes back.
+    pub(crate) fn recent_changed(&mut self) {
+        // (A listing still on its way has the old files.)
+        self.browse.recent_gen = self.browse.recent_gen.wrapping_add(1);
+        let keep: HashSet<&PathBuf> = self.recent.files().iter().collect();
+        if let Some(entries) = &self.browse.recent_entries {
+            let kept: Vec<Entry> = entries.iter().filter(|e| keep.contains(&e.path)).cloned().collect();
+            self.browse.recent_entries = Some(std::rc::Rc::from(kept));
+        }
+        if self.library.tab == Tab::Recent {
+            let entries = self.browse.recent_entries.clone();
+            self.browse
+                .selection
+                .retain_keys(entries.iter().flat_map(|v| v.iter()).filter(|e| !e.missing).map(|e| &e.path));
+        }
+        if self.library.open && self.library.tab == Tab::Recent {
+            self.recent_refresh();
+        }
+    }
+
+    /// The recent designs, newest first, as pictures or a list, with the
+    /// window's footer: the Recent tab's body, for any window that wants it.
+    /// `foot_at`: where its footer goes, at the latest.
+    pub(crate) fn recent_body(&mut self, ui: &mut egui::Ui, width: f32, foot_at: f32) -> Option<Do> {
+        self.browse_shortcuts(ui);
+        let mut todo: Option<Do> = None;
+        let mut in_view: Vec<usize> = Vec::new();
+        let entries = self.browse.recent_entries.clone();
+        match &entries {
+            None => {}
+            Some(e) if e.is_empty() => {
+                crate::theme::caption(ui, tr("Designs you open or save show here."));
+            }
+            Some(entries) => {
+                let order: Vec<usize> = (0..entries.len()).collect();
+                let (chosen, drawn) = self.entry_grid(ui, entries, &order, width, foot_at, false);
+                todo = chosen.or(todo);
+                in_view = drawn;
+            }
+        }
+        ui.add_space((foot_at - ui.cursor().top()).max(0.0));
+        ui.add_space(crate::theme::space::S);
+        ui.separator();
+        ui.add_space(crate::theme::space::S);
+        let n = self.browse.selection.files.len();
+        let summary = if n > 0 {
+            tr!("{n} selected", n = n)
+        } else {
+            let count = entries.as_deref().into_iter().flatten().filter(|e| !e.missing).count();
+            trn!("{n} design", "{n} designs", n = count)
+        };
+        if let Some(action) = self.browse_actions(ui, n, summary, true) {
+            todo = Some(action);
+        }
+        if let Some(entries) = entries {
+            self.want_browse_pictures(in_view.into_iter().filter_map(|k| entries.get(k)));
+        }
         todo
     }
 
@@ -1526,9 +1711,7 @@ impl Studio {
             ui.colored_label(p.warning, e);
             ui.add_space(crate::theme::space::S);
         }
-        let (sort, reversed, as_list) = (self.library.sort, self.library.reversed, self.library.list);
-        let order = self.browse.ordered(sort, reversed);
-        let now = now_ms();
+        let order = self.browse.ordered(self.library.sort, self.library.reversed);
         let mut in_view: Vec<usize> = Vec::new();
         let entries = self.browse.entries.clone();
         match &entries {
@@ -1546,65 +1729,9 @@ impl Studio {
             }
             Some(_) if self.browse.error.is_some() => {}
             Some(entries) => {
-                if as_list {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let name_w = (width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W).max(40.0);
-                        for (s, label, w, inset) in [
-                            (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
-                            (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
-                            (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
-                        ] {
-                            if column_heading(ui, label, w, inset, (sort == s).then_some(reversed)).clicked() {
-                                self.library.sort_by(s);
-                            }
-                        }
-                    });
-                    ui.add_space(2.0);
-                }
-                let (columns, cell, gap) = if as_list {
-                    (1, Vec2::new(width, LIST_ROW_H), 0.)
-                } else {
-                    let (columns, card) = crate::library::grid_cards(width);
-                    (columns, card, crate::theme::space::S)
-                };
-                let height = (foot_at - ui.cursor().top()).max(60.0);
-                let rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(width, height));
-                let area = ui.interact(rect, ui.scope_id().with("browse-select"), Sense::click_and_drag());
-                if area.clicked() {
-                    self.browse_deselect_all();
-                }
-                ui.scope(|ui| {
-                    ui.spacing_mut().item_spacing.y = gap;
-                    egui::ScrollArea::vertical()
-                        .id_salt(("browse-files", as_list, &self.browse.folder))
-                        .max_height(height)
-                        .auto_shrink([false, false])
-                        .show_rows(ui, cell.y, order.len().div_ceil(columns), |ui, rows| {
-                            let origin = ui.cursor().min - Vec2::new(0., rows.start as f32 * (cell.y + gap));
-                            let highlight = self.browse.selection.drag_files(ui, &area, origin, columns, cell, gap,
-                                &order, |i| (!entries[i].folder).then_some(&entries[i].path));
-                            for row in rows {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = gap;
-                                    for k in row * columns..((row + 1) * columns).min(order.len()) {
-                                        let e = &entries[order[k]];
-                                        in_view.push(order[k]);
-                                        let r = if as_list {
-                                            self.browse_row(ui, e, width, now)
-                                        } else {
-                                            self.browse_card(ui, e, cell)
-                                        };
-                                        self.browse_clicks(&r, e, &mut todo);
-                                    }
-                                });
-                            }
-                            if let Some(rect) = highlight {
-                                ui.painter().rect_filled(rect, 2., p.accent.linear_multiply(0.12));
-                                ui.painter().rect_stroke(rect, 2., egui::Stroke::new(1., p.accent), egui::StrokeKind::Inside);
-                            }
-                        });
-                });
+                let (chosen, drawn) = self.entry_grid(ui, entries, &order, width, foot_at, true);
+                todo = chosen.or(todo);
+                in_view = drawn;
             }
         }
         ui.add_space((foot_at - ui.cursor().top()).max(0.0));
@@ -1630,13 +1757,93 @@ impl Studio {
         } else {
             place
         };
-        if let Some(action) = self.browse_actions(ui, n, summary) {
+        if let Some(action) = self.browse_actions(ui, n, summary, false) {
             todo = Some(action);
         }
         if let Some(entries) = entries {
             self.want_browse_pictures(in_view.into_iter().filter_map(|k| entries.get(k)));
         }
         todo
+    }
+
+    /// The files (and folders) as pictures or a list, in `order`, in a
+    /// scrolling area down to `foot_at`: the Computer tab's and the Recent
+    /// tab's. `headings`: the list's column headings, which sort. Says what
+    /// was chosen, and the files drawn (their places in `entries`).
+    fn entry_grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &std::rc::Rc<[Entry]>,
+        order: &[usize],
+        width: f32,
+        foot_at: f32,
+        headings: bool,
+    ) -> (Option<Do>, Vec<usize>) {
+        let mut todo = None;
+        let mut in_view = Vec::new();
+        let p = crate::theme::pal_ui(ui);
+        let (sort, reversed, as_list) = (self.library.sort, self.library.reversed, self.library.list);
+        let now = now_ms();
+        if headings && as_list {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let name_w = (width - LIST_WHEN_W - LIST_SIZE_W - LIST_END_W).max(40.0);
+                for (s, label, w, inset) in [
+                    (Sort::Name, tr("Name"), name_w, 4.0 + LIST_PIC + 8.0),
+                    (Sort::Recent, tr("Modified"), LIST_WHEN_W, 0.0),
+                    (Sort::Size, tr("Size"), LIST_SIZE_W, 0.0),
+                ] {
+                    if column_heading(ui, label, w, inset, (sort == s).then_some(reversed)).clicked() {
+                        self.library.sort_by(s);
+                    }
+                }
+            });
+            ui.add_space(2.0);
+        }
+        let (columns, cell, gap) = if as_list {
+            (1, Vec2::new(width, LIST_ROW_H), 0.)
+        } else {
+            let (columns, card) = crate::library::grid_cards(width);
+            (columns, card, crate::theme::space::S)
+        };
+        let height = (foot_at - ui.cursor().top()).max(60.0);
+        let rect = egui::Rect::from_min_size(ui.cursor().min, Vec2::new(width, height));
+        let area = ui.interact(rect, ui.scope_id().with("browse-select"), Sense::click_and_drag());
+        if area.clicked() {
+            self.browse_deselect_all();
+        }
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = gap;
+            egui::ScrollArea::vertical()
+                .id_salt(("browse-files", as_list, self.library.tab, &self.browse.folder))
+                .max_height(height)
+                .auto_shrink([false, false])
+                .show_rows(ui, cell.y, order.len().div_ceil(columns), |ui, rows| {
+                    let origin = ui.cursor().min - Vec2::new(0., rows.start as f32 * (cell.y + gap));
+                    let highlight = self.browse.selection.drag_files(ui, &area, origin, columns, cell, gap,
+                        order, |i| (!entries[i].folder && !entries[i].missing).then_some(&entries[i].path));
+                    for row in rows {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for k in row * columns..((row + 1) * columns).min(order.len()) {
+                                let e = &entries[order[k]];
+                                in_view.push(order[k]);
+                                let r = if as_list {
+                                    self.browse_row(ui, e, width, now)
+                                } else {
+                                    self.browse_card(ui, e, cell)
+                                };
+                                self.browse_clicks(&r, e, entries, order, &mut todo);
+                            }
+                        });
+                    }
+                    if let Some(rect) = highlight {
+                        ui.painter().rect_filled(rect, 2., p.accent.linear_multiply(0.12));
+                        ui.painter().rect_stroke(rect, 2., egui::Stroke::new(1., p.accent), egui::StrokeKind::Inside);
+                    }
+                });
+        });
+        (todo, in_view)
     }
 
     pub(crate) fn browse_shortcuts(&mut self, ui: &mut egui::Ui) {
@@ -1650,7 +1857,7 @@ impl Studio {
         }
     }
 
-    pub(crate) fn browse_actions(&self, ui: &mut egui::Ui, n: usize, summary: String) -> Option<Do> {
+    pub(crate) fn browse_actions(&self, ui: &mut egui::Ui, n: usize, summary: String, clear_history: bool) -> Option<Do> {
         let p = crate::theme::pal_ui(ui);
         let mut todo = None;
         crate::library::footer_row(ui, |ui| {
@@ -1670,6 +1877,13 @@ impl Studio {
                     todo = Some(Do::PickDevice);
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = crate::theme::space::S;
+                    if clear_history {
+                        let on = !self.recent.files().is_empty();
+                        if ui.add_enabled_ui(on, |ui| crate::dialog::secondary(ui, tr("Clear History"))).inner.clicked() {
+                            todo = Some(Do::ClearRecent);
+                        }
+                    }
                     let label = egui::RichText::new(summary).size(12.).color(p.secondary);
                     ui.add(egui::Label::new(label).truncate());
                 });
@@ -1684,15 +1898,22 @@ impl Studio {
             && ui.button(tr("Send to Device…")).clicked()
     }
 
-    fn browse_clicks(&mut self, r: &egui::Response, e: &Entry, todo: &mut Option<Do>) {
+    fn browse_clicks(&mut self, r: &egui::Response, e: &Entry, entries: &[Entry], order: &[usize], todo: &mut Option<Do>) {
+        if e.missing {
+            r.context_menu(|ui| {
+                if ui.button(tr("Remove from Recent")).clicked() {
+                    *todo = Some(Do::Forget(vec![e.path.clone()]));
+                }
+            });
+            return;
+        }
         let open = || if e.folder { Do::Enter(e.path.clone()) } else { Do::Open };
         r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, self.browse.selected(e), &e.name));
         if r.clicked() && e.folder {
             *todo = Some(open());
         } else if !e.folder {
-            let entries = self.browse.entries.as_deref().unwrap_or_default();
-            if self.browse.selection.clicked(r, &e.path, &self.browse.order,
-                |i| (!entries[i].folder).then_some(&entries[i].path)) {
+            if self.browse.selection.clicked(r, &e.path, order,
+                |i| (!entries[i].folder && !entries[i].missing).then_some(&entries[i].path)) {
                 *todo = Some(Do::Open);
             }
         }
@@ -1705,6 +1926,10 @@ impl Studio {
                 *todo = Some(Do::PickDevice);
             }
             if !e.folder && !single {
+                if self.library.tab == Tab::Recent {
+                    ui.separator();
+                    self.forget_button(ui, e, todo);
+                }
                 return;
             }
             if !e.folder && ui.button(tr("Import into This Design")).clicked() {
@@ -1720,7 +1945,23 @@ impl Studio {
             if ui.button(reveal).clicked() {
                 *todo = Some(Do::Reveal(e.path.clone()));
             }
+            if self.library.tab == Tab::Recent && !e.folder {
+                ui.separator();
+                self.forget_button(ui, e, todo);
+            }
         });
+    }
+
+    /// Takes the whole selection when the entry is part of it, else just the entry.
+    fn forget_button(&self, ui: &mut egui::Ui, e: &Entry, todo: &mut Option<Do>) {
+        if ui.button(tr("Remove from Recent")).clicked() {
+            let files = if self.browse.selected(e) {
+                self.browse.selection.files.iter().cloned().collect()
+            } else {
+                vec![e.path.clone()]
+            };
+            *todo = Some(Do::Forget(files));
+        }
     }
 
     /// What a file's picture says on hover: its name, format and size, and
@@ -1731,6 +1972,12 @@ impl Studio {
         }
         let pic = self.browse.pics.get(&e.path);
         let mut s = e.name.clone();
+        if self.library.tab == Tab::Recent {
+            s.push_str(&format!("\n{}", e.path.display()));
+        }
+        if e.missing {
+            return s;
+        }
         if let Some(i) = pic.and_then(|p| p.info) {
             s.push_str(&format!(
                 "\n{} · {}\n{} · {} · {}",
@@ -1788,6 +2035,7 @@ impl Studio {
             (false, false) => FABRIC,
         };
         painter.rect_filled(pic, 8.0, tile);
+        let name_ink = if e.missing { p.tertiary } else { p.text };
         let edge = if self.browse.selected(e) {
             egui::Stroke::new(2.5, p.accent)
         } else {
@@ -1795,9 +2043,9 @@ impl Studio {
         };
         painter.rect_stroke(pic, 8.0, edge, egui::StrokeKind::Inside);
         self.browse_pic(painter, e, pic.shrink(crate::theme::space::M), p.tertiary);
-        if !e.folder && self.browse.pics.get(&e.path).is_some_and(|x| x.failed.is_some()) {
+        if e.missing || (!e.folder && self.browse.pics.get(&e.path).is_some_and(|x| x.failed.is_some())) {
             let g = painter.layout(
-                tr("Can't be read").to_string(),
+                if e.missing { tr("Moved or deleted") } else { tr("Can't be read") }.to_string(),
                 egui::FontId::proportional(11.0),
                 FABRIC_INK,
                 pic.width() - 16.0,
@@ -1805,10 +2053,10 @@ impl Studio {
             painter.galley(pic.center() - g.size() / 2.0, g, FABRIC_INK);
         }
         let mut job =
-            egui::text::LayoutJob::simple_singleline(e.name.clone(), egui::FontId::proportional(12.0), p.text);
+            egui::text::LayoutJob::simple_singleline(e.name.clone(), egui::FontId::proportional(12.0), name_ink);
         job.wrap = egui::text::TextWrapping::truncate_at_width(size.x - 4.0);
         let g = painter.layout_job(job);
-        painter.galley(egui::pos2(rect.left() + 2.0, pic.bottom() + crate::theme::space::S), g, p.text);
+        painter.galley(egui::pos2(rect.left() + 2.0, pic.bottom() + crate::theme::space::S), g, name_ink);
         r.on_hover_ui(|ui| {
             ui.label(self.browse_hover(e));
         })
@@ -1851,9 +2099,13 @@ impl Studio {
             painter.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, color);
         };
         let name_x = pic.right() + 8.0;
-        text(name_x, when_x - name_x - 8.0, e.name.clone(), p.text);
-        text(when_x, LIST_WHEN_W - 8.0, when_text(e.modified, now), p.secondary);
-        if !e.folder {
+        text(name_x, when_x - name_x - 8.0, e.name.clone(), if e.missing { p.tertiary } else { p.text });
+        if e.missing {
+            text(when_x, LIST_WHEN_W + LIST_SIZE_W, tr("Moved or deleted").to_string(), p.tertiary);
+        } else {
+            text(when_x, LIST_WHEN_W - 8.0, when_text(e.modified, now), p.secondary);
+        }
+        if !e.folder && !e.missing {
             text(when_x + LIST_WHEN_W, LIST_SIZE_W - 4.0, size_text(e.size), p.secondary);
             text(when_x + LIST_WHEN_W + LIST_SIZE_W, LIST_END_W, e.ext.to_uppercase(), p.tertiary);
         }
@@ -1956,6 +2208,24 @@ impl Studio {
             Do::Choose => {
                 let req = crate::file_dialog::Request::folder().directory(self.browse.folder.clone());
                 self.file_dialog(req, crate::file_dialog::Then::BrowseFolder);
+            }
+            Do::Forget(paths) => {
+                for path in &paths {
+                    self.recent.forget(path);
+                }
+                self.recent_changed();
+            }
+            Do::ClearRecent => {
+                self.recent.clear();
+                self.recent_changed();
+            }
+            Do::Refresh if self.library.tab == Tab::Recent => {
+                for p in self.browse.pics.values_mut() {
+                    if p.failed.is_some() {
+                        p.asked = None;
+                    }
+                }
+                self.recent_refresh();
             }
             Do::Refresh => {
                 self.browse.tree.clear();
@@ -2298,6 +2568,182 @@ mod tests {
         assert!(!h.state().library.open);
         wait_for_batch(h.state_mut());
         assert_eq!(h.state().tab_count(), 2);
+    }
+
+    /// The Recent tab over a, b and c, opened in that order.
+    fn recent_gallery(name: &str) -> (Harness<'static, Studio>, PathBuf) {
+        let dir = scratch(name);
+        let bytes = pes_bytes();
+        let mut s = Studio::with_file(None, None);
+        for f in ["a.pes", "b.pes", "c.pes"] {
+            std::fs::write(dir.join(f), &bytes).unwrap();
+            s.recent.note(&dir.join(f));
+        }
+        s.open_recent_gallery();
+        let mut h = Harness::builder()
+            .with_step_dt(1.0 / 60.0)
+            .with_size(Vec2::new(1200., 900.))
+            .build_ui_state(|ui, s: &mut Studio| s.frame(ui), s);
+        wait_for_recent(&mut h);
+        (h, dir)
+    }
+
+    fn wait_for_recent(h: &mut Harness<'_, Studio>) {
+        for _ in 0..200 {
+            h.run_steps(1);
+            if !h.state().browse.recent_listing {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        h.run_steps(3);
+    }
+
+    fn recent_names(h: &Harness<'_, Studio>) -> Vec<(String, bool)> {
+        h.state()
+            .browse
+            .recent_entries
+            .as_deref()
+            .unwrap_or_default()
+            .iter()
+            .map(|e| (e.name.clone(), e.missing))
+            .collect()
+    }
+
+    #[test]
+    fn the_recent_tab_lists_the_newest_first_and_marks_what_is_gone() {
+        let (mut h, dir) = recent_gallery("recent-order");
+        assert_eq!(h.state().library.tab, Tab::Recent);
+        let names: Vec<_> = recent_names(&h).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["c.pes", "b.pes", "a.pes"]);
+        h.get_by_label("c.pes");
+        // One that's gone is still listed, and said to be.
+        std::fs::remove_file(dir.join("b.pes")).unwrap();
+        h.state_mut().recent_refresh();
+        wait_for_recent(&mut h);
+        assert_eq!(
+            recent_names(&h),
+            [("c.pes".to_string(), false), ("b.pes".to_string(), true), ("a.pes".to_string(), false)]
+        );
+        // It can't be selected, though everything else is.
+        h.state_mut().browse_select_all();
+        assert_eq!(selected(&mut h), ["c.pes", "a.pes"]);
+        // Remove from Recent takes it off the list.
+        h.state_mut().browse_do(Do::Forget(vec![dir.join("b.pes")]));
+        wait_for_recent(&mut h);
+        assert_eq!(h.state().recent.files().len(), 2);
+        assert_eq!(recent_names(&h).len(), 2);
+    }
+
+    #[test]
+    fn clearing_recent_empties_the_tab_at_once() {
+        let (mut h, _dir) = recent_gallery("recent-clear");
+        h.state_mut().browse_select_all();
+        assert_eq!(selected(&mut h).len(), 3);
+        h.state_mut().run_action(crate::commands::Action::ClearRecent);
+        assert!(recent_names(&h).is_empty());
+        assert!(selected(&mut h).is_empty());
+        wait_for_recent(&mut h);
+        assert!(recent_names(&h).is_empty());
+        assert!(selected(&mut h).is_empty());
+    }
+
+    fn right_click_menu(h: &mut Harness<'_, Studio>, name: &str) {
+        h.get_by_label(name).click_secondary();
+        h.run_steps(3);
+    }
+
+    #[test]
+    fn remove_from_recent_is_in_every_designs_menu() {
+        let (mut h, dir) = recent_gallery("recent-remove");
+        h.state_mut().browse_select_all();
+        right_click_menu(&mut h, "b.pes");
+        h.get_by_label("Remove from Recent").click();
+        h.run_steps(3);
+        wait_for_recent(&mut h);
+        assert!(recent_names(&h).is_empty());
+        assert!(h.state().recent.files().is_empty());
+
+        let (mut h, _dir) = recent_gallery("recent-remove-one");
+        h.get_by_label("c.pes").click();
+        h.run_steps(3);
+        right_click_menu(&mut h, "b.pes");
+        h.get_by_label("Remove from Recent").click();
+        h.run_steps(3);
+        wait_for_recent(&mut h);
+        let names: Vec<_> = recent_names(&h).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["c.pes", "a.pes"]);
+        assert!(dir.join("b.pes").exists());
+    }
+
+    #[test]
+    fn the_recent_tab_clears_its_history() {
+        let (mut h, _dir) = recent_gallery("recent-clear-button");
+        h.get_by_label("Clear History").click();
+        h.run_steps(3);
+        wait_for_recent(&mut h);
+        assert!(h.state().recent.files().is_empty());
+        assert!(recent_names(&h).is_empty());
+        h.get_by_label("Designs you open or save show here.");
+        use egui_kittest::kittest::NodeT as _;
+        assert!(h.get_by_label("Clear History").accesskit_node().is_disabled());
+    }
+
+    #[test]
+    fn forget_drops_the_entry_before_the_listing_returns() {
+        let (mut h, dir) = recent_gallery("recent-forget");
+        h.state_mut().browse_select_all();
+        h.state_mut().browse_do(Do::Forget(vec![dir.join("b.pes")]));
+        let names: Vec<_> = recent_names(&h).into_iter().map(|(n, _)| n).collect();
+        assert_eq!(names, ["c.pes", "a.pes"]);
+        assert_eq!(selected(&mut h), ["c.pes", "a.pes"]);
+    }
+
+    #[test]
+    fn a_late_folder_listing_keeps_the_recent_selection() {
+        let (mut h, _dir) = recent_gallery("recent-late");
+        let other = scratch("recent-late-folder");
+        std::fs::write(other.join("z.pes"), pes_bytes()).unwrap();
+        h.state_mut().browse.folder = Some(other);
+        h.state_mut().browse_select_all();
+        h.state_mut().browse_refresh();
+        for _ in 0..200 {
+            h.run_steps(1);
+            if !h.state().browse.listing {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!h.state().browse.listing);
+        assert_eq!(selected(&mut h), ["c.pes", "b.pes", "a.pes"]);
+    }
+
+    #[test]
+    fn a_late_recent_listing_keeps_the_folder_selection() {
+        let mut h = gallery("computer-late");
+        h.state_mut().library.tab = Tab::Computer;
+        h.state_mut().browse_select_all();
+        h.state_mut().recent_refresh();
+        wait_for_recent(&mut h);
+        assert_eq!(selected(&mut h).len(), 6);
+    }
+
+    #[test]
+    fn a_recent_design_opens_from_its_tab() {
+        for twice in [true, false] {
+            let (mut h, _dir) = recent_gallery(if twice { "recent-double" } else { "recent-enter" });
+            h.get_by_label("b.pes").click();
+            h.run_steps(2);
+            assert!(h.state().library.open);
+            if twice {
+                h.get_by_label("b.pes").click();
+            } else {
+                h.key_press(egui::Key::Enter);
+            }
+            h.run_steps(3);
+            assert!(!h.state().library.open, "twice={twice}");
+            assert_eq!(h.state().ed.doc.name, "b");
+        }
     }
 
     #[test]

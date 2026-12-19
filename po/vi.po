@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "Xóa danh sách"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Hiện thêm…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Duyệt…"
 
@@ -2670,7 +2674,7 @@ msgstr "Máy"
 msgid "Language"
 msgstr "Ngôn ngữ"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Gần đây"
 
@@ -4799,6 +4803,19 @@ msgid "Refresh"
 msgstr "Làm mới"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Các mẫu thêu bạn mở hoặc lưu sẽ hiện ở đây."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "Đã chọn {n}"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} mẫu"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Thư mục chứa"
 
@@ -4818,15 +4835,6 @@ msgstr "Đang xem thư mục…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Không có file thêu ở đây. ZigZag hiện các file PES, PEC, DST, EXP, JEF, VP3, ZHS và CSE, cùng các thư mục có thể chứa chúng."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Ngày sửa"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} mẫu"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4836,13 +4844,21 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} thư mục"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "Đã chọn {n}"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Ngày sửa"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Gửi đến thiết bị…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Xóa lịch sử"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "Xóa khỏi danh sách gần đây"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4878,6 +4894,10 @@ msgstr[0] "{n} lần cắt chỉ"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Không đọc được: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Đã bị di chuyển hoặc xóa"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9713,10 +9733,6 @@ msgstr "Lịch sử"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "Lưu trò chuyện trên máy tính này"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Xóa lịch sử"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

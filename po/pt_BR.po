@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "Limpar menu"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Mostrar mais…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Navegar…"
 
@@ -2681,7 +2685,7 @@ msgstr "Máquina"
 msgid "Language"
 msgstr "Idioma"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Recentes"
 
@@ -4860,6 +4864,20 @@ msgid "Refresh"
 msgstr "Atualizar"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Os designs que você abre ou salva aparecem aqui."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "Seleção ({n})"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} design"
+msgstr[1] "{n} designs"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Pasta acima"
 
@@ -4879,16 +4897,6 @@ msgstr "Lendo a pasta…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Nenhum arquivo de bordado aqui. O ZigZag mostra arquivos PES, PEC, DST, EXP, JEF, VP3, ZHS e CSE, e as pastas onde eles podem estar."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Modificado"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} design"
-msgstr[1] "{n} designs"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4899,13 +4907,21 @@ msgid_plural "{n} folders"
 msgstr[0] "{n} pasta"
 msgstr[1] "{n} pastas"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "Seleção ({n})"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Modificado"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Enviar ao dispositivo…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Limpar histórico"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "Remover dos recentes"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4944,6 +4960,10 @@ msgstr[1] "{n} cortes"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Não pode ser lido: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Movido ou excluído"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9834,10 +9854,6 @@ msgstr "Histórico"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "Guardar chats neste computador"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Limpar histórico"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

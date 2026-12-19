@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "清除菜单"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "显示更多…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "浏览…"
 
@@ -2670,7 +2674,7 @@ msgstr "机器"
 msgid "Language"
 msgstr "语言"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "最近"
 
@@ -4799,6 +4803,19 @@ msgid "Refresh"
 msgstr "刷新"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "你打开或保存的设计会显示在这里。"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "已选 {n} 项"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} 个图案"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "上级文件夹"
 
@@ -4818,15 +4835,6 @@ msgstr "正在读取文件夹…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "这里没有刺绣文件。ZigZag 会显示 PES、PEC、DST、EXP、JEF、VP3, ZHS 和 CSE 文件，以及可能包含它们的文件夹。"
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "修改时间"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} 个图案"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}，{folders}"
@@ -4836,13 +4844,21 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} 个文件夹"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "已选 {n} 项"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "修改时间"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "发送到设备…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "清除历史"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "从最近使用中移除"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4878,6 +4894,10 @@ msgstr[0] "{n} 次剪线"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "无法读取：{why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "已移动或删除"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9713,10 +9733,6 @@ msgstr "历史"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "在这台电脑上保留对话"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "清除历史"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

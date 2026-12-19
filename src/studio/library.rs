@@ -1155,7 +1155,9 @@ impl Studio {
         }
         // Browse can also reach a paired stick when the document uses a Skitch.
         self.update_connect(ctx, true);
+        let recent = self.library.tab == crate::browse::Tab::Recent;
         let computer = self.library.tab == crate::browse::Tab::Computer;
+        let local = !matches!(self.library.tab, crate::browse::Tab::Cloud);
         let mut tab: Option<crate::browse::Tab> = None;
         let mut browse: Option<crate::browse::Do> = None;
         let signed_in = self.account.signed_in();
@@ -1184,9 +1186,10 @@ impl Studio {
             ui.set_max_height(win_h);
             let foot_at = ui.cursor().top() + win_h - FOOT_H;
             ui.horizontal(|ui| {
-                // Its two sides, as tabs: an icon and a title, the one in
+                // Its sides, as tabs: an icon and a title, the one in
                 // front in full.
                 for (t, icon, label) in [
+                    (crate::browse::Tab::Recent, crate::icons::Icon::History, tr("Recent")),
                     (crate::browse::Tab::Computer, crate::icons::Icon::Computer, tr("This Computer")),
                     (crate::browse::Tab::Cloud, crate::icons::Icon::Cloud, tr("Cloud Designs")),
                 ] {
@@ -1201,14 +1204,14 @@ impl Studio {
                     {
                         close = true;
                     }
-                    if computer {
+                    if local {
                         browse = self.browse_header(ui);
                     } else if self.library.busy > 0 {
                         ui.spinner();
                     } else if signed_in.is_some() && ui.small_button(tr("Refresh")).clicked() {
                         refresh = true;
                     }
-                    if signed_in.is_some() || computer {
+                    if signed_in.is_some() || local {
                         // As a list or as pictures, and sorted by what (as a
                         // folder's window has them).
                         ui.add_space(crate::theme::space::S);
@@ -1221,20 +1224,23 @@ impl Studio {
                                 as_list = Some(false);
                             }
                         });
-                        egui::ComboBox::from_id_salt("cloud-sort")
-                            .selected_text(self.library.sort.label())
-                            .width(84.0)
-                            .show_ui(ui, |ui| {
-                                for s in Sort::ALL {
-                                    if ui.selectable_label(self.library.sort == s, s.label()).clicked()
-                                        && self.library.sort != s
-                                    {
-                                        sort_by = Some(s);
+                        // (The newest first, as they were opened.)
+                        if !recent {
+                            egui::ComboBox::from_id_salt("cloud-sort")
+                                .selected_text(self.library.sort.label())
+                                .width(84.0)
+                                .show_ui(ui, |ui| {
+                                    for s in Sort::ALL {
+                                        if ui.selectable_label(self.library.sort == s, s.label()).clicked()
+                                            && self.library.sort != s
+                                        {
+                                            sort_by = Some(s);
+                                        }
                                     }
-                                }
-                            })
-                            .response
-                            .on_hover_text(tr("What the designs are sorted by"));
+                                })
+                                .response
+                                .on_hover_text(tr("What the designs are sorted by"));
+                        }
                     }
                 });
             });
@@ -1242,6 +1248,12 @@ impl Studio {
             ui.add_space(crate::theme::space::XS);
             ui.separator();
             ui.add_space(crate::theme::space::XS);
+            if recent {
+                if let Some(d) = self.recent_body(ui, width, foot_at) {
+                    browse = Some(d);
+                }
+                return;
+            }
             if computer {
                 if let Some(d) = self.browse_body(ui, width, foot_at) {
                     browse = Some(d);
@@ -1383,7 +1395,7 @@ impl Studio {
             ui.add_space(crate::theme::space::S);
             let count = self.library.selection.files.len();
             if count > 0 {
-                if let Some(action) = self.browse_actions(ui, count, tr!("{n} selected", n = count)) {
+                if let Some(action) = self.browse_actions(ui, count, tr!("{n} selected", n = count), false) {
                     browse = Some(action);
                 }
                 return;
@@ -1457,7 +1469,7 @@ impl Studio {
             self.library.confirm_delete = Some(item);
         }
         if let Some(action) = browse {
-            if computer {
+            if local {
                 self.browse_do(action);
             } else {
                 let items = self.library.items.as_deref().unwrap_or_default();
@@ -1478,6 +1490,11 @@ impl Studio {
         if let Some(t) = tab {
             self.library.tab = t;
             match t {
+                crate::browse::Tab::Recent => {
+                    self.library.selection = Default::default();
+                    self.clear_browse_queue();
+                    self.open_recent_gallery();
+                }
                 crate::browse::Tab::Computer => {
                     self.library.selection = Default::default();
                     self.open_browse();
@@ -2677,7 +2694,7 @@ mod tests {
         }
         let mut sizes = Vec::new();
         for list in [false, true] {
-            for tab in [crate::browse::Tab::Computer, crate::browse::Tab::Cloud] {
+            for tab in [crate::browse::Tab::Recent, crate::browse::Tab::Computer, crate::browse::Tab::Cloud] {
                 h.state_mut().library.list = list;
                 h.state_mut().library.tab = tab;
                 h.run_steps(3);

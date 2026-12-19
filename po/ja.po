@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "メニューを消去"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "さらに表示…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "ブラウズ…"
 
@@ -2670,7 +2674,7 @@ msgstr "ミシン"
 msgid "Language"
 msgstr "言語"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "最近"
 
@@ -4799,6 +4803,19 @@ msgid "Refresh"
 msgstr "更新"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "開いたり保存したりしたデザインがここに表示されます。"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} 件選択中"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} 件のデザイン"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "上のフォルダ"
 
@@ -4818,15 +4835,6 @@ msgstr "フォルダを読み込み中…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "刺しゅうファイルがありません。ZigZag は PES、PEC、DST、EXP、JEF、VP3、ZHS、CSE ファイルと、それらが入っているかもしれないフォルダを表示します。"
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "変更日"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} 件のデザイン"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}、{folders}"
@@ -4836,13 +4844,21 @@ msgid "{n} folder"
 msgid_plural "{n} folders"
 msgstr[0] "{n} 個のフォルダ"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "{n} 件選択中"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "変更日"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "デバイスに送信…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "履歴を消去"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "最近から削除"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4878,6 +4894,10 @@ msgstr[0] "糸切り {n} 回"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "読み込めません: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "移動または削除されました"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9713,10 +9733,6 @@ msgstr "履歴"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "チャットをこのコンピュータに保存"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "履歴を消去"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

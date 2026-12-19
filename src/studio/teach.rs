@@ -449,6 +449,7 @@ pub(crate) fn of_files(a: Action) -> bool {
         New | Open
             | OpenRecent(_)
             | ClearRecent
+            | ShowRecent
             | CloseTab
             | NextTab
             | PreviousTab

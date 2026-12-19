@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "Menüyü Temizle"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Daha Fazla Göster…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Göz At…"
 
@@ -2681,7 +2685,7 @@ msgstr "Makine"
 msgid "Language"
 msgstr "Dil"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Son"
 
@@ -4860,6 +4864,20 @@ msgid "Refresh"
 msgstr "Yenile"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Açtığınız veya kaydettiğiniz tasarımlar burada görünür."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} seçili"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} tasarım"
+msgstr[1] "{n} tasarım"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Üst Klasör"
 
@@ -4879,16 +4897,6 @@ msgstr "Klasöre bakılıyor…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Burada nakış dosyası yok. ZigZag PES, PEC, DST, EXP, JEF, VP3, ZHS ve CSE dosyalarını ve bunların bulunabileceği klasörleri gösterir."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Değiştirilme"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} tasarım"
-msgstr[1] "{n} tasarım"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4899,13 +4907,21 @@ msgid_plural "{n} folders"
 msgstr[0] "{n} klasör"
 msgstr[1] "{n} klasör"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "{n} seçili"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Değiştirilme"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Cihaza gönder…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Geçmişi Temizle"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "Son Kullanılanlardan Kaldır"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4944,6 +4960,10 @@ msgstr[1] "{n} kesme"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Okunamıyor: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Taşınmış veya silinmiş"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9834,10 +9854,6 @@ msgstr "Geçmiş"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "Sohbetleri bu bilgisayarda sakla"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Geçmişi Temizle"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

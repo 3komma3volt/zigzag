@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "Wyczyść menu"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Pokaż więcej…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Przeglądaj…"
 
@@ -2692,7 +2696,7 @@ msgstr "Maszyna"
 msgid "Language"
 msgstr "Język"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Ostatnie"
 
@@ -4921,6 +4925,21 @@ msgid "Refresh"
 msgstr "Odśwież"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Tu pojawiają się wzory, które otwierasz lub zapisujesz."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "Wybrano {n}"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} projekt"
+msgstr[1] "{n} projekty"
+msgstr[2] "{n} projektów"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Folder nadrzędny"
 
@@ -4940,17 +4959,6 @@ msgstr "Czytanie folderu…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Brak plików haftu. ZigZag pokazuje pliki PES, PEC, DST, EXP, JEF, VP3, ZHS i CSE oraz foldery, w których mogą być."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Zmieniono"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} projekt"
-msgstr[1] "{n} projekty"
-msgstr[2] "{n} projektów"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4962,13 +4970,21 @@ msgstr[0] "{n} folder"
 msgstr[1] "{n} foldery"
 msgstr[2] "{n} folderów"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "Wybrano {n}"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Zmieniono"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Wyślij do urządzenia…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Wyczyść historię"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "Usuń z ostatnich"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -5010,6 +5026,10 @@ msgstr[2] "{n} obcięć"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Nie można odczytać: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Przeniesiony lub usunięty"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9955,10 +9975,6 @@ msgstr "Historia"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "Zachowuj czaty na tym komputerze"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Wyczyść historię"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

@@ -34,6 +34,10 @@ msgid "Clear Menu"
 msgstr "Очистити меню"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "Показати більше…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "Переглянути…"
 
@@ -2698,7 +2702,7 @@ msgstr "Машина"
 msgid "Language"
 msgstr "Мова"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "Нещодавні"
 
@@ -5113,6 +5117,22 @@ msgid "Refresh"
 msgstr "Оновити"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "Тут з’являються дизайни, які ви відкриваєте чи зберігаєте."
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "Виділено: {n}"
+
+#, python-brace-format
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "Дизайнів: {n}"
+msgstr[1] "Дизайнів: {n}"
+msgstr[2] "Дизайнів: {n}"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "Батьківська папка"
 
@@ -5132,18 +5152,6 @@ msgstr "Перегляд папки…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "Тут немає файлів вишивки. ZigZag показує файли PES, PEC, DST, EXP, JEF, VP3, ZHS і CSE, а також папки, у яких вони можуть бути."
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "Змінено"
-
-#, python-brace-format
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "Дизайнів: {n}"
-msgstr[1] "Дизайнів: {n}"
-msgstr[2] "Дизайнів: {n}"
-
 #, python-brace-format
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
@@ -5157,13 +5165,21 @@ msgstr[0] "Папок: {n}"
 msgstr[1] "Папок: {n}"
 msgstr[2] "Папок: {n}"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "Виділено: {n}"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "Змінено"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "Надіслати на пристрій…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "Очистити історію"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "Прибрати з нещодавніх"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -5209,6 +5225,10 @@ msgstr[2] "Обрізань: {n}"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "Не вдалося прочитати: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "Переміщено або видалено"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -10365,10 +10385,6 @@ msgstr "Історія"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "Зберігати чати на цьому комп’ютері"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "Очистити історію"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

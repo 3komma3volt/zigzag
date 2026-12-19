@@ -237,7 +237,7 @@ mod imp {
             let Some(sub) = &self.recent else { return };
             while sub.remove_at(0).is_some() {}
             let files = studio.recent.files();
-            for (i, label) in studio.recent.labels().into_iter().enumerate() {
+            for (i, label) in studio.recent.labels().into_iter().take(crate::recent::MENU).enumerate() {
                 let a = Action::OpenRecent(i);
                 self.by_id.insert(id(a), a);
                 // (An & in a file's name is the name's, not a mnemonic.)
@@ -247,6 +247,14 @@ mod imp {
             if !files.is_empty() {
                 let _ = sub.append(&PredefinedMenuItem::separator());
             }
+            let a = Action::ShowRecent;
+            self.by_id.insert(id(a), a);
+            let _ = sub.append(&MenuItem::with_id(
+                id(a),
+                tr(crate::commands::SHOW_MORE_RECENT),
+                !files.is_empty(),
+                None,
+            ));
             let a = Action::ClearRecent;
             self.by_id.insert(id(a), a);
             let _ = sub.append(&MenuItem::with_id(

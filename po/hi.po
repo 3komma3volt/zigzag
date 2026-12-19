@@ -28,6 +28,10 @@ msgid "Clear Menu"
 msgstr "मेन्यू खाली करें"
 
 #: src/studio/commands.rs
+msgid "Show More…"
+msgstr "और दिखाएँ…"
+
+#: src/studio/commands.rs
 msgid "Browse…"
 msgstr "ब्राउज़ करें…"
 
@@ -2681,7 +2685,7 @@ msgstr "मशीन"
 msgid "Language"
 msgstr "भाषा"
 
-#: src/cloud/designs.rs
+#: src/cloud/designs.rs src/studio/library.rs
 msgid "Recent"
 msgstr "हाल के"
 
@@ -4860,6 +4864,20 @@ msgid "Refresh"
 msgstr "रीफ़्रेश करें"
 
 #: src/studio/browse.rs
+msgid "Designs you open or save show here."
+msgstr "आप जो डिज़ाइन खोलते या सहेजते हैं, वे यहाँ दिखते हैं।"
+
+#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
+msgid "{n} selected"
+msgstr "{n} चुने गए"
+
+#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
+msgid "{n} design"
+msgid_plural "{n} designs"
+msgstr[0] "{n} डिज़ाइन"
+msgstr[1] "{n} डिज़ाइन"
+
+#: src/studio/browse.rs
 msgid "Enclosing Folder"
 msgstr "ऊपर वाला फ़ोल्डर"
 
@@ -4879,16 +4897,6 @@ msgstr "फ़ोल्डर देखा जा रहा है…"
 msgid "No embroidery files here. ZigZag shows PES, PEC, DST, EXP, JEF, VP3, ZHS and CSE files, and the folders they may be in."
 msgstr "यहाँ कोई एम्ब्रॉयडरी फ़ाइल नहीं है। ZigZag PES, PEC, DST, EXP, JEF, VP3, ZHS और CSE फ़ाइलें दिखाता है, और वे फ़ोल्डर जिनमें ये हो सकती हैं।"
 
-#: src/studio/browse.rs src/studio/library.rs
-msgid "Modified"
-msgstr "बदलने की तारीख"
-
-#: src/studio/browse.rs src/studio/wlan.rs src/studio/wlan/queue.rs
-msgid "{n} design"
-msgid_plural "{n} designs"
-msgstr[0] "{n} डिज़ाइन"
-msgstr[1] "{n} डिज़ाइन"
-
 #: src/studio/browse.rs
 msgid "{designs}, {folders}"
 msgstr "{designs}, {folders}"
@@ -4899,13 +4907,21 @@ msgid_plural "{n} folders"
 msgstr[0] "{n} फ़ोल्डर"
 msgstr[1] "{n} फ़ोल्डर"
 
-#: src/studio/browse.rs src/studio/library.rs src/studio/wlan/connect/files.rs
-msgid "{n} selected"
-msgstr "{n} चुने गए"
+#: src/studio/browse.rs src/studio/library.rs
+msgid "Modified"
+msgstr "बदलने की तारीख"
 
 #: src/studio/browse.rs
 msgid "Send to Device…"
 msgstr "डिवाइस पर भेजें…"
+
+#: src/studio/browse.rs src/studio/settings.rs
+msgid "Clear History"
+msgstr "हिस्ट्री हटाएँ"
+
+#: src/studio/browse.rs
+msgid "Remove from Recent"
+msgstr "हाल के से हटाएँ"
 
 #: src/studio/browse.rs
 msgid "Import into This Design"
@@ -4944,6 +4960,10 @@ msgstr[1] "{n} ट्रिम"
 #: src/studio/browse.rs
 msgid "Can't be read: {why}"
 msgstr "पढ़ी नहीं जा सकती: {why}"
+
+#: src/studio/browse.rs
+msgid "Moved or deleted"
+msgstr "हटाई गई या कहीं और ले जाई गई"
 
 #: src/studio/browse.rs src/studio/wlan/queue.rs
 msgid "Can't be read"
@@ -9834,10 +9854,6 @@ msgstr "हिस्ट्री"
 #: src/studio/settings.rs
 msgid "Keep chats on this computer"
 msgstr "चैट इस कंप्यूटर पर रखें"
-
-#: src/studio/settings.rs
-msgid "Clear History"
-msgstr "हिस्ट्री हटाएँ"
 
 #: src/studio/settings.rs
 msgid "Forget every kept chat"

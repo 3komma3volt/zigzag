@@ -24,6 +24,8 @@ pub enum Action {
     /// `recent.rs`), and Clear Menu at its foot.
     OpenRecent(usize),
     ClearRecent,
+    /// File › Open Recent › Show More…: the designs window on its Recent tab.
+    ShowRecent,
     /// File › Close: the tab in front (asks first if it has unsaved changes).
     CloseTab,
     NextTab,
@@ -304,6 +306,7 @@ pub const MACHINE_LABEL: &str = "Your Machine…";
 /// The Open Recent submenu's title, and the item that empties it.
 pub const RECENT_TITLE: &str = "Open Recent";
 pub const CLEAR_RECENT: &str = "Clear Menu";
+pub const SHOW_MORE_RECENT: &str = "Show More…";
 
 use Entry::{Item, Sep, Sub};
 use Entry::Recent as RecentMenu;
@@ -1023,7 +1026,7 @@ impl Studio {
             Action::UnlockAll => ms.has_locked,
             Action::ShowAll => ms.has_hidden,
             Action::OpenRecent(i) => i < self.recent.files().len(),
-            Action::ClearRecent => !self.recent.files().is_empty(),
+            Action::ClearRecent | Action::ShowRecent => !self.recent.files().is_empty(),
             Action::Undo => !self.ed.undo.is_empty(),
             Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
@@ -1139,7 +1142,7 @@ impl Studio {
                     || self.image_placements().iter().any(|i| i.hidden)
             }
             Action::OpenRecent(i) => i < self.recent.files().len(),
-            Action::ClearRecent => !self.recent.files().is_empty(),
+            Action::ClearRecent | Action::ShowRecent => !self.recent.files().is_empty(),
             Action::Undo => !self.ed.undo.is_empty(),
             Action::Redo => !self.ed.redo.is_empty(),
             Action::Copy | Action::Duplicate => has_sel,
@@ -1375,10 +1378,15 @@ impl Studio {
                 } else {
                     // Moved or deleted since: not offered again.
                     self.recent.forget(&path);
+                    self.recent_changed();
                     self.ws.status = tr!("{file} isn't there any more.", file = path.display());
                 }
             }
-            Action::ClearRecent => self.recent.clear(),
+            Action::ClearRecent => {
+                self.recent.clear();
+                self.recent_changed();
+            }
+            Action::ShowRecent => self.open_recent_gallery(),
             Action::Place => {
                 let mut exts = vec!["svg"];
                 exts.extend(zigzag::trace::IMAGE_FORMATS);
@@ -1858,7 +1866,9 @@ impl Studio {
                     })
                     .response;
                 ui.data_mut(|d| d.insert_temp(hangs_from, title_resp.rect.bottom()));
-                if self.capture.as_ref().and_then(|c| c.menu.as_deref()) == Some(title) {
+                if self.capture.as_ref().and_then(|c| c.menu.as_deref())
+                    .is_some_and(|m| m.split(" › ").next() == Some(title))
+                {
                     egui::Popup::open_id(&ctx, egui::Popup::menu(&title_resp).get_id());
                 }
 
@@ -1972,10 +1982,10 @@ impl Studio {
                     }
                 }
                 RecentMenu => {
-                    ui.menu_button(row(false, tr(RECENT_TITLE).into()), |ui| {
+                    let submenu = ui.menu_button(row(false, tr(RECENT_TITLE).into()), |ui| {
                         menu_scrolled(ui, submenu_max_height(ui), |ui| {
                             ui.set_min_width(220.0);
-                            for (i, label) in self.recent.labels().into_iter().enumerate() {
+                            for (i, label) in self.recent.labels().into_iter().take(crate::recent::MENU).enumerate() {
                                 let full = self.recent.files()[i].display().to_string();
                                 if ui.button(label).on_hover_text(full).clicked() {
                                     self.run_action(Action::OpenRecent(i));
@@ -1984,6 +1994,17 @@ impl Studio {
                             }
                             if !self.recent.files().is_empty() {
                                 ui.separator();
+                            }
+                            let more = egui::Button::new(tr(SHOW_MORE_RECENT));
+                            if ui
+                                .add_enabled(
+                                    self.action_enabled_with(Action::ShowRecent, ms),
+                                    more,
+                                )
+                                .clicked()
+                            {
+                                self.run_action(Action::ShowRecent);
+                                ui.close();
                             }
                             let clear = egui::Button::new(tr(CLEAR_RECENT));
                             if ui
@@ -1998,6 +2019,14 @@ impl Studio {
                             }
                         });
                     });
+                    // (Held open for a screenshot: `ZIGZAG_CAPTURE_MENU="File › Open Recent"`.)
+                    if self.capture.as_ref().and_then(|c| c.menu.as_deref())
+                        .is_some_and(|m| m.split(" › ").nth(1) == Some(RECENT_TITLE))
+                    {
+                        let id = egui::containers::menu::SubMenu::id_from_widget_id(submenu.response.id);
+                        egui::containers::menu::MenuState::mark_shown(ctx, id);
+                        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
+                    }
                 }
                 Item(a, label, sc) => {
                     // The check is drawn, not typed: the fallback UI fonts
@@ -2257,6 +2286,33 @@ mod tests {
         s.run_action(Action::ClearRecent);
         assert!(s.recent.files().is_empty());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn show_more_opens_the_recent_tab_and_the_menu_lists_only_ten() {
+        use egui_kittest::kittest::Queryable;
+        let mut s = crate::app::Studio::with_file(None, None);
+        assert!(!s.action_enabled(Action::ShowRecent));
+        let dir = std::env::temp_dir().join("zigzag-show-more");
+        for i in 0..12 {
+            s.recent.note(&dir.join(format!("design{i:02}.svg")));
+        }
+        assert!(s.action_enabled(Action::ShowRecent));
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::Vec2::new(900.0, 900.0))
+            .build_ui_state(|ui, s: &mut crate::app::Studio| s.menu_bar(ui), s);
+        h.get_by_label("File").click();
+        h.run_steps(4);
+        h.get_by_label("Open Recent").click();
+        h.run_steps(4);
+        assert!(h.query_by_label("design11.svg").is_some());
+        assert!(h.query_by_label("design02.svg").is_some());
+        assert!(h.query_by_label("design01.svg").is_none());
+        h.get_by_label("Show More…").click();
+        h.run_steps(4);
+        let s = h.state();
+        assert!(s.library.open);
+        assert_eq!(s.library.tab, crate::browse::Tab::Recent);
     }
 
     #[test]
