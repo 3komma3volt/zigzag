@@ -239,6 +239,10 @@ msgstr "Grupuj"
 msgid "Ungroup"
 msgstr "Rozgrupuj"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Zmień nazwę"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Zablokuj"
@@ -5650,6 +5654,10 @@ msgstr[1] "{effect}: {n} ścieżki."
 msgstr[2] "{effect}: {n} ścieżek."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Nazwa warstwy"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Konfiguracja"
 
@@ -6045,10 +6053,6 @@ msgstr "Po tym obiekcie: decyduje ZigZag"
 msgid "After this object"
 msgstr "Po tym obiekcie"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Nazwa warstwy"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Dodaj"
@@ -6118,10 +6122,6 @@ msgstr "Więcej rodzajów ściegu"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "Kliknij ponownie, aby go nie haftować."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Zmień nazwę"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

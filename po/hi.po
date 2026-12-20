@@ -239,6 +239,10 @@ msgstr "ग्रुप करें"
 msgid "Ungroup"
 msgstr "अनग्रुप करें"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "नाम बदलें"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "लॉक करें"
@@ -5580,6 +5584,10 @@ msgstr[0] "{n} पाथ पर {effect}।"
 msgstr[1] "{n} पाथ पर {effect}।"
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "लेयर का नाम"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "सेटअप"
 
@@ -5971,10 +5979,6 @@ msgstr "इस ऑब्जेक्ट के बाद: ZigZag तय कर�
 msgid "After this object"
 msgstr "इस ऑब्जेक्ट के बाद"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "लेयर का नाम"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "जोड़ें"
@@ -6042,10 +6046,6 @@ msgstr "ज़्यादा स्टिच टाइप"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "इसकी सिलाई बंद करने के लिए फिर क्लिक करें।"
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "नाम बदलें"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

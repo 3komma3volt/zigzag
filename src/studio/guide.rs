@@ -39,7 +39,7 @@ const WINDOW: &str = "The menu bar is at the top. The tool strip runs down the l
 fn panel_holds(p: PanelId) -> &'static str {
     match p {
         PanelId::Objects => {
-            "Every object in the design, what's sewn last (on top) at the top. Click a row to select the object, drag it to another place to change the sewing order, double-click its name to rename it."
+            "Every object in the design, what's sewn last (on top) at the top. Click a row to select the object, drag it to another place to change the sewing order, double-click its name (or a group's) to rename it, or press F2."
         }
         PanelId::Sequence => {
             "The design as it's sewn: a numbered bar for each color block with its thread, and the objects it sews under it. A tab beside **Layers**."
@@ -72,7 +72,7 @@ const BY_HAND: &[(&str, &str)] = &[
     ("add_svg", "**File › Import…** adds an SVG file to the open design (**File › Open…** opens it in a tab of its own). Or draw: the **Pen**, **Brush** and **Shapes** tools."),
     ("set_object", "The **Stitch** panel, with the object selected. Each setting's row is in the settings topic. One object at a time: with several selected, the panel has their settings only when they share a stitch type (a value set there then sets them all); with different types it shows a Multiple tile and no settings, until one object is selected or a tile gives them all one type."),
     ("delete_object", "Select it and press Backspace (**Edit › Delete**)."),
-    ("rename_object", "Double-click its name in the **Layers** panel; Enter keeps the new name."),
+    ("rename_object", "Double-click its name in the **Layers** panel, press F2, or choose **Object › Rename**; Enter keeps the new name. Groups are renamed the same way."),
     ("group_objects", "Select the objects, then **Object › Group**. A click then takes the whole group; a double-click goes inside it."),
     ("ungroup_objects", "**Object › Ungroup**."),
     ("align_objects", "There's no align command by hand yet. **View › Smart Guides** snaps an object into line with the others as it's dragged, and **Object › Center in Hoop** centers the selection."),

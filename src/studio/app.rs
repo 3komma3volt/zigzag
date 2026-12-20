@@ -128,10 +128,10 @@ pub struct Studio {
     /// The Document panel shows the hoop's width and height fields: Custom
     /// was chosen (a hoop that isn't a standard one shows them anyway).
     pub(crate) hoop_custom: bool,
-    /// An object being renamed in the Layers list: its uid, the name as
-    /// typed so far, and whether the field has just appeared (to be given
-    /// the keyboard, its text selected).
-    pub(crate) renaming: Option<(usize, String, bool)>,
+    /// An object or a group being renamed in the Layers list: which, the
+    /// name as typed so far, and whether the field has just appeared (to
+    /// be given the keyboard, its text selected).
+    pub(crate) renaming: Option<(RenameOf, String, bool)>,
 
     pub(crate) player: Option<usize>,
     pub(crate) playing: bool,
@@ -3847,6 +3847,16 @@ pub(crate) fn satin_on_its_line(s: &Shape) -> bool {
         Geometry::Fill { .. } => s.params.is_border(),
         Geometry::Stroke { .. } => s.joined.is_empty() && !crate::canvas::is_two_rails(s),
     }
+}
+
+/// What's being renamed in the Layers list (see `Studio::renaming`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RenameOf {
+    /// An object, by its uid.
+    Object(usize),
+    /// A group, by its id, on the row over the object with this uid (a
+    /// group sewn in runs has a row for each: the field is on that one).
+    Group(String, usize),
 }
 
 /// A setting of how an object is stitched, as the Stitch panel has it:

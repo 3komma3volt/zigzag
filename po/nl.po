@@ -239,6 +239,10 @@ msgstr "Groepeer"
 msgid "Ungroup"
 msgstr "Hef groep op"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Wijzig naam"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Vergrendel"
@@ -5580,6 +5584,10 @@ msgstr[0] "{effect}: {n} pad."
 msgstr[1] "{effect}: {n} paden."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Laagnaam"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Instellen"
 
@@ -5971,10 +5979,6 @@ msgstr "Na dit object: ZigZag beslist"
 msgid "After this object"
 msgstr "Na dit object"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Laagnaam"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Voeg toe"
@@ -6042,10 +6046,6 @@ msgstr "Meer steeksoorten"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "Klik nogmaals om het niet te borduren."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Wijzig naam"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

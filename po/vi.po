@@ -239,6 +239,10 @@ msgstr "Nhóm"
 msgid "Ungroup"
 msgstr "Bỏ nhóm"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Đổi tên"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Khóa"
@@ -5510,6 +5514,10 @@ msgid_plural "{effect} on {n} paths."
 msgstr[0] "{effect} trên {n} đường nét."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Tên lớp"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Thiết lập"
 
@@ -5897,10 +5905,6 @@ msgstr "Sau đối tượng này: để ZigZag quyết định"
 msgid "After this object"
 msgstr "Sau đối tượng này"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Tên lớp"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Thêm"
@@ -5966,10 +5970,6 @@ msgstr "Thêm kiểu mũi"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "Nhấp lần nữa để tắt thêu."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Đổi tên"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

@@ -239,6 +239,10 @@ msgstr "Grupla"
 msgid "Ungroup"
 msgstr "Grubu Çöz"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Yeniden Adlandır"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Kilitle"
@@ -5580,6 +5584,10 @@ msgstr[0] "{effect}: {n} yol."
 msgstr[1] "{effect}: {n} yol."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Katman adı"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Kurulum"
 
@@ -5971,10 +5979,6 @@ msgstr "Bu nesneden sonra: ZigZag karar verir"
 msgid "After this object"
 msgstr "Bu nesneden sonra"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Katman adı"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Ekle"
@@ -6042,10 +6046,6 @@ msgstr "Diğer Dikiş Türleri"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "İşlemeyi kapatmak için yeniden tıklayın."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Yeniden Adlandır"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

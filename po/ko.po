@@ -239,6 +239,10 @@ msgstr "그룹"
 msgid "Ungroup"
 msgstr "그룹 해제"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "이름 변경"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "잠금"
@@ -5510,6 +5514,10 @@ msgid_plural "{effect} on {n} paths."
 msgstr[0] "{effect}: 패스 {n}개."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "레이어 이름"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "설정"
 
@@ -5897,10 +5905,6 @@ msgstr "이 오브젝트 뒤: ZigZag가 결정"
 msgid "After this object"
 msgstr "이 오브젝트 뒤"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "레이어 이름"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "추가"
@@ -5966,10 +5970,6 @@ msgstr "스티치 유형 더 보기"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "다시 클릭하면 수놓지 않습니다."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "이름 변경"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"
