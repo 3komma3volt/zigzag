@@ -239,6 +239,10 @@ msgstr "Agrupar"
 msgid "Ungroup"
 msgstr "Desagrupar"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Renomear"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Bloquear"
@@ -5580,6 +5584,10 @@ msgstr[0] "{effect}: {n} demarcador."
 msgstr[1] "{effect}: {n} demarcadores."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Nome da camada"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Configuração"
 
@@ -5971,10 +5979,6 @@ msgstr "Depois deste objeto: o ZigZag decide"
 msgid "After this object"
 msgstr "Depois deste objeto"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Nome da camada"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Adicionar"
@@ -6042,10 +6046,6 @@ msgstr "Mais tipos de ponto"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "Clique de novo para não bordá-lo."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Renomear"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

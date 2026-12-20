@@ -245,6 +245,10 @@ msgstr "Згрупувати"
 msgid "Ungroup"
 msgstr "Розгрупувати"
 
+#: src/studio/commands.rs src/studio/dock.rs src/studio/settings.rs
+msgid "Rename"
+msgstr "Перейменувати"
+
 #: src/studio/commands.rs src/studio/dock.rs src/studio/reference_images.rs
 msgid "Lock"
 msgstr "Заблокувати"
@@ -5871,6 +5875,10 @@ msgstr[1] "{effect} (контурів: {n})."
 msgstr[2] "{effect} (контурів: {n})."
 
 #: src/studio/dock.rs
+msgid "Layer name"
+msgstr "Назва шару"
+
+#: src/studio/dock.rs
 msgid "Setup"
 msgstr "Налаштування"
 
@@ -6279,10 +6287,6 @@ msgstr "Після цього об’єкта: за рішенням ZigZag"
 msgid "After this object"
 msgstr "Після цього об’єкта"
 
-#: src/studio/dock.rs
-msgid "Layer name"
-msgstr "Назва шару"
-
 #: src/studio/dock.rs src/studio/settings.rs
 msgid "Add"
 msgstr "Додати"
@@ -6356,10 +6360,6 @@ msgstr "Більше типів стібків"
 #: src/studio/dock.rs
 msgid "Click again to turn its stitching off."
 msgstr "Клацніть ще раз, щоб вимкнути вишивання цього об’єкта."
-
-#: src/studio/dock.rs src/studio/settings.rs
-msgid "Rename"
-msgstr "Перейменувати"
 
 #: src/studio/dock.rs
 msgid "Nothing selected"

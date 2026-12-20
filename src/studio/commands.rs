@@ -84,6 +84,9 @@ pub enum Action {
     /// selection taken out of its group.
     Group,
     Ungroup,
+    /// Object › Rename (F2): the name of the object or group selected as a
+    /// field in Layers.
+    Rename,
     GroupColors,
     RecolorArtwork,
     AddText,
@@ -437,6 +440,7 @@ pub fn menus() -> Vec<(&'static str, Vec<Entry>)> {
                 Sep,
                 Item(Action::Group, "Group", cmd(Key::G)),
                 Item(Action::Ungroup, "Ungroup", cmd_shift(Key::G)),
+                Item(Action::Rename, "Rename", plain(Key::F2)),
                 Sep,
                 Item(Action::Lock, "Lock", cmd(Key::Num2)),
                 Item(Action::UnlockAll, "Unlock All", None),
@@ -931,6 +935,7 @@ pub struct MenuState {
     has_via: bool,
     subjects_len: usize,
     any_grouped: bool,
+    can_rename: bool,
     has_removable_outline: bool,
     has_route_pair: bool,
     can_create_pattern: bool,
@@ -1000,6 +1005,7 @@ impl Studio {
             has_via,
             subjects_len: subjects.len(),
             any_grouped,
+            can_rename: self.rename_target().is_some(),
             has_removable_outline,
             has_route_pair,
             can_create_pattern,
@@ -1097,6 +1103,7 @@ impl Studio {
             // (A shape and its own outline are one thing: not a group.)
             Action::Group => ms.subjects_len >= 2,
             Action::Ungroup => ms.any_grouped,
+            Action::Rename => ms.can_rename,
             Action::RemoveOutline => ms.has_removable_outline,
             Action::NextTab | Action::PreviousTab => self.tab_count() > 1,
             Action::Kind(Kind::Photo) => ms.has_sel_photo,
@@ -1225,6 +1232,7 @@ impl Studio {
             // (A shape and its own outline are one thing: not a group.)
             Action::Group => self.subjects().len() >= 2,
             Action::Ungroup => has_sel && self.any_grouped(&self.sel_indices()),
+            Action::Rename => self.rename_target().is_some(),
             Action::RemoveOutline => {
                 let subjects = self.subjects();
                 if subjects.is_empty() {
@@ -1487,6 +1495,7 @@ impl Studio {
             }
             Action::Group => self.group_selected(),
             Action::Ungroup => self.ungroup_selected(),
+            Action::Rename => self.start_rename(),
             Action::BringToFront => self.move_selected_to(false),
             Action::SendToBack => self.move_selected_to(true),
             Action::BringForward => self.move_selected(1),

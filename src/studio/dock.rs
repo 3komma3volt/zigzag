@@ -5,7 +5,7 @@
 //! flies out beside the strip. Panels can also be collapsed, hidden, and
 //! shown again from the Window menu. The layout is remembered.
 
-use crate::app::{Mixed, Setting, Studio, Tool};
+use crate::app::{Mixed, RenameOf, Setting, Studio, Tool};
 use zigzag::editor::objects::offered_as;
 use zigzag::stitch::motif::WarningAt;
 pub(crate) use zigzag::editor::sequence::{BlockPin, SeqRun};
@@ -186,6 +186,40 @@ pub fn divider(ui: &mut egui::Ui) {
         .hline(r.x_range(), r.center().y, Stroke::new(1.0, p.separator));
 }
 pub const FLOAT_W: f32 = 300.0;
+
+/// The name of a layer or a group being typed, as a field in `field`
+/// (where its name was). Just opened (`fresh`): it's given the keyboard,
+/// the whole name selected, so typing replaces it. When it's done with,
+/// whether the name typed is kept: Enter, or a click somewhere else, keeps
+/// it; Escape leaves the old one.
+fn name_field(ui: &mut egui::Ui, field: Rect, text: &mut String, fresh: &mut bool) -> Option<bool> {
+    let out = ui
+        .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
+            egui::TextEdit::singleline(text)
+                .font(egui::FontId::proportional(13.0))
+                .desired_width(field.width())
+                .margin(egui::Margin::symmetric(4, 2))
+                .show(ui)
+        })
+        .inner;
+    out.response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Layer name")));
+    if *fresh {
+        *fresh = false;
+        out.response.request_focus();
+        let mut state = out.state;
+        let end = egui::text::CCursor::new(text.chars().count());
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+        state.store(ui.ctx(), out.response.id);
+        None
+    } else if out.response.lost_focus() {
+        Some(!ui.input(|i| i.key_pressed(egui::Key::Escape)))
+    } else {
+        None
+    }
+}
 
 /// A layer's name in its row, inside `rect`: a name too long for it ends
 /// in "…" rather than being cut off mid-letter. Whether it was.
@@ -3645,6 +3679,14 @@ impl Studio {
         // under a row that's closed, that row opened (the list is as it
         // was this frame, and has the row the next).
         let mut reveal_row: Option<usize> = None;
+        // An object just given a name field (F2, the menus' Rename): its
+        // row found, as the teacher's is, to have it there to type in.
+        if !sequence
+            && self.dock_ui.layers_reveal.is_none()
+            && let Some((RenameOf::Object(uid), _, true)) = &self.renaming
+        {
+            self.dock_ui.layers_reveal = Some((*uid, false, ui.input(|i| i.time)));
+        }
         if let Some((uid, of_sequence, since)) = self.dock_ui.layers_reveal
             && of_sequence == sequence
         {
@@ -3728,16 +3770,18 @@ impl Studio {
         let mut group_click: Option<Vec<usize>> = None;
         // A name being typed for an object that's no longer there (another
         // document, an undo) is dropped.
-        if self
-            .renaming
-            .as_ref()
-            .is_some_and(|r| !self.ed.doc.shapes.iter().any(|s| s.uid == r.0))
-        {
+        if self.renaming.as_ref().is_some_and(|r| {
+            let shapes = &self.ed.doc.shapes;
+            match &r.0 {
+                RenameOf::Object(uid) => !shapes.iter().any(|s| s.uid == *uid),
+                RenameOf::Group(g, uid) => !shapes.iter().any(|s| s.uid == *uid && s.groups.contains(g)),
+            }
+        }) {
             self.renaming = None;
         }
-        // The name typed, when it's done with: (uid, name), or `None` for
-        // the name left as it was.
-        let mut renamed: Option<Option<(usize, String)>> = None;
+        // The name typed, when it's done with: what it's for and the name,
+        // or `None` for the name left as it was.
+        let mut renamed: Option<Option<(RenameOf, String)>> = None;
         // Only the rows in view are laid out and painted (a traced design
         // has hundreds; each row is text, an icon and a hover check).
         const ROW: f32 = 26.0;
@@ -4329,16 +4373,53 @@ impl Studio {
                             // in its tooltip.)
                             let struck = block.is_some_and(|b| b.hid);
                             let quiet = struck || (cols.compact && hidden);
-                            row_name_as(painter, name_rect, &shown_name, if quiet { fg2 } else { fg }, struck);
+                            // (A group's row being renamed: the one over
+                            // the object it was asked from.)
+                            let editing = block.is_none()
+                                && self.renaming.as_ref().is_some_and(|r| match &r.0 {
+                                    RenameOf::Group(g, uid) => {
+                                        g == id && members.iter().any(|&m| self.ed.doc.shapes[m].uid == *uid)
+                                    }
+                                    RenameOf::Object(_) => false,
+                                });
+                            if let Some((target, text, fresh)) = self.renaming.as_mut().filter(|_| editing) {
+                                let field = Rect::from_min_max(
+                                    Pos2::new(name_rect.left() - 4.0, rect.top() + 2.0),
+                                    Pos2::new(name_rect.right(), rect.bottom() - 2.0),
+                                );
+                                if let Some(keep) = name_field(ui, field, text, fresh) {
+                                    renamed = Some(keep.then(|| (target.clone(), text.clone())));
+                                }
+                            } else {
+                                row_name_as(painter, name_rect, &shown_name, if quiet { fg2 } else { fg }, struck);
+                            }
                             let on_chevron = resp
                                 .interact_pointer_pos()
                                 .is_some_and(|q| q.x < rect.left() + indent + cols.arrow + 8.0);
+                            // A double-click on a group's name renames it, as
+                            // an object's does; on the rest of its row it
+                            // opens or closes it.
+                            let on_name = resp
+                                .interact_pointer_pos()
+                                .is_some_and(|q| name_rect.contains(q));
                             if let Some(flag) = gutter {
                                 if resp.clicked() {
                                     flag_click = Some((members.clone(), flag, others));
                                 }
                             } else if let Some(flag) = badge.filter(|_| resp.clicked()) {
                                 flag_click = Some((members.clone(), flag, false));
+                            } else if resp.double_clicked()
+                                && on_name
+                                && block.is_none()
+                                && !toggle
+                                && !editing
+                                && let Some(&m) = members.first()
+                            {
+                                self.renaming = Some((
+                                    RenameOf::Group(id.clone(), self.ed.doc.shapes[m].uid),
+                                    self.group_label(id),
+                                    true,
+                                ));
                             } else if (resp.clicked() && on_chevron) || resp.double_clicked() {
                                 if block.is_some() {
                                     if !self.dock_ui.closed_blocks.remove(id) {
@@ -4976,7 +5057,7 @@ impl Studio {
                         let on_name = Pos2::new(name_rect.left() + (name_rect.width() * 0.5).clamp(0.0, 36.0), rect.center().y);
                         self.dock_ui.layer_rows.push((uid, sequence, rect, on_name));
                     }
-                    let editing = self.renaming.as_ref().is_some_and(|r| r.0 == uid);
+                    let editing = self.renaming.as_ref().is_some_and(|r| r.0 == RenameOf::Object(uid));
                     let mut cut = false;
                     if let Some((_, text, fresh)) = self.renaming.as_mut().filter(|_| editing) {
                         // The name as a field to type in, where it was.
@@ -4984,37 +5065,8 @@ impl Studio {
                             Pos2::new(name_rect.left() - 4.0, rect.top() + 2.0),
                             Pos2::new(name_rect.right(), rect.bottom() - 2.0),
                         );
-                        let out = ui
-                            .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
-                                egui::TextEdit::singleline(text)
-                                    .font(egui::FontId::proportional(13.0))
-                                    .desired_width(field.width())
-                                    .margin(egui::Margin::symmetric(4, 2))
-                                    .show(ui)
-                            })
-                            .inner;
-                        out.response.widget_info(|| {
-                            egui::WidgetInfo::labeled(egui::Role::TextInput, true, tr("Layer name"))
-                        });
-                        if *fresh {
-                            // Just opened: the keyboard, and the whole name
-                            // selected, so typing replaces it.
-                            *fresh = false;
-                            out.response.request_focus();
-                            let mut state = out.state;
-                            let end = egui::text::CCursor::new(text.chars().count());
-                            state
-                                .cursor
-                                .set_char_range(Some(egui::text::CCursorRange::two(
-                                    egui::text::CCursor::new(0),
-                                    end,
-                                )));
-                            state.store(ui.ctx(), out.response.id);
-                        } else if out.response.lost_focus() {
-                            // Enter, or a click somewhere else, keeps the
-                            // name; Escape leaves the old one.
-                            let escaped = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                            renamed = Some((!escaped).then(|| (uid, text.clone())));
+                        if let Some(keep) = name_field(ui, field, text, fresh) {
+                            renamed = Some(keep.then(|| (RenameOf::Object(uid), text.clone())));
                         }
                     } else {
                         cut = row_name(painter, name_rect, &label, name_color) && cols.compact;
@@ -5028,7 +5080,7 @@ impl Studio {
                         .is_some_and(|q| name_rect.contains(q));
                     if resp.double_clicked() && on_name && !toggle && !editing && gutter.is_none() {
                         let name = label.strip_suffix(" (outline)").unwrap_or(&label);
-                        self.renaming = Some((uid, name.to_string(), true));
+                        self.renaming = Some((RenameOf::Object(uid), name.to_string(), true));
                     }
                     // What's locked or hidden can't be selected, here
                     // either (as in Illustrator's Layers): its eye and
@@ -5282,8 +5334,10 @@ impl Studio {
         }
         if let Some(done) = renamed {
             self.renaming = None;
-            if let Some((uid, name)) = done {
-                self.rename_object(uid, &name);
+            match done {
+                Some((RenameOf::Object(uid), name)) => self.rename_object(uid, &name),
+                Some((RenameOf::Group(g, _), name)) => self.rename_group(&g, &name),
+                None => {}
             }
         }
         if let Some(members) = group_click {
@@ -5542,6 +5596,83 @@ impl Studio {
         }
     }
 
+    /// What Rename (F2, and the menus') is for: the one object selected (or
+    /// it and its own outline), or the group selected whole (as a click on
+    /// its row or on the canvas selects it: the run of it that's listed).
+    pub(crate) fn rename_target(&self) -> Option<RenameOf> {
+        let subjects = self.subjects();
+        let shapes = &self.ed.doc.shapes;
+        if let [i] = subjects[..] {
+            return Some(RenameOf::Object(shapes.get(i)?.uid));
+        }
+        let mut sel = self.sel_indices();
+        sel.sort_unstable();
+        let &first = sel.first()?;
+        // (The innermost first: a group inside another is renamed when
+        // it's what's selected.)
+        shapes[first]
+            .groups
+            .iter()
+            .rev()
+            .filter(|g| !zigzag::editor::selection::one_thing(shapes, &self.group_members(g)))
+            .find(|g| self.group_run(g, first) == sel)
+            .map(|g| RenameOf::Group(g.clone(), shapes[first].uid))
+    }
+
+    /// Rename (F2, and the menus'): the name of what's selected as a field
+    /// in Layers, to type a new one in. (Layers is brought out for it.)
+    pub(crate) fn start_rename(&mut self) {
+        let Some(target) = self.rename_target() else {
+            return;
+        };
+        let name = match &target {
+            RenameOf::Object(uid) => {
+                let Some(i) = self.ed.doc.shapes.iter().position(|s| s.uid == *uid) else {
+                    return;
+                };
+                let label = self.ed.names.get(i).cloned().unwrap_or_default();
+                label.strip_suffix(" (outline)").unwrap_or(&label).to_string()
+            }
+            RenameOf::Group(g, _) => self.group_label(g),
+        };
+        self.renaming = Some((target, name, true));
+        self.dock.reveal(PanelId::Objects);
+    }
+
+    /// Give group `g` the name typed for it in Layers (one undo step).
+    /// Nothing typed, or the name it has: no change. Its id changes with
+    /// its name, so whether its rows are open goes with it.
+    pub(crate) fn rename_group(&mut self, g: &str, name: &str) {
+        let name = name.trim();
+        if name.is_empty() || name == self.group_label(g) {
+            return;
+        }
+        let uids: Vec<usize> = self.sel_indices().iter().map(|&i| self.ed.doc.shapes[i].uid).collect();
+        let mut new = String::new();
+        match self.structural(|d| {
+            new = d.rename_group(g, name)?;
+            Ok(())
+        }) {
+            Ok(()) => {
+                if new != g {
+                    if self.layout.expanded.remove(g) {
+                        self.layout.expanded.insert(new.clone());
+                    }
+                    if let Some(open) = self.layout.open_runs.remove(g) {
+                        self.layout.open_runs.insert(new.clone(), open);
+                    }
+                    for x in self.ed.isolated.iter_mut().filter(|x| x.as_str() == g) {
+                        *x = new.clone();
+                    }
+                }
+                self.ed.restore_selection(&uids);
+                self.ed.names = self.ed.doc.object_names();
+                self.ws.status = tr!("Renamed to {name}.", name = name);
+            }
+            Err(e) => self.ws.status = tr!("Couldn't rename it: {error}.", error = e),
+        }
+    }
+
     /// What the thread can do after an object: each one's mark and name,
     /// whether it's set, and what choosing it does, and to which object
     /// (one that's set is taken off; nothing set, ZigZag decides). Nothing
@@ -5712,12 +5843,14 @@ impl Studio {
                 ui.close();
             }
         }
+        // (The selection's own Rename, below, when it's this object.)
         if let Some(i) = rename.filter(|&i| i < self.ed.doc.shapes.len())
+            && self.rename_target() != Some(RenameOf::Object(self.ed.doc.shapes[i].uid))
             && menu_row(ui, RowIcon::Icon(Icon::Pencil), tr("Rename"), "", false, true).clicked()
         {
             let label = self.ed.names.get(i).cloned().unwrap_or_default();
             let name = label.strip_suffix(" (outline)").unwrap_or(&label);
-            self.renaming = Some((self.ed.doc.shapes[i].uid, name.to_string(), true));
+            self.renaming = Some((RenameOf::Object(self.ed.doc.shapes[i].uid), name.to_string(), true));
             ui.close();
         }
         let mut command = None;
@@ -5775,6 +5908,7 @@ impl Studio {
         menu_separator(ui);
         self.action_row(ui, A::Group, tr("Group"), RowIcon::None);
         self.action_row(ui, A::Ungroup, tr("Ungroup"), RowIcon::None);
+        self.action_row(ui, A::Rename, tr("Rename"), RowIcon::Icon(Icon::Pencil));
         menu_separator(ui);
         self.action_row(ui, A::FlipH, tr("Flip Horizontal"), RowIcon::Icon(Icon::FlipH));
         self.action_row(ui, A::FlipV, tr("Flip Vertical"), RowIcon::Icon(Icon::FlipV));
@@ -11250,8 +11384,8 @@ mod tests {
         // A double-click on the name: a field, with the name in it.
         click(&mut h, patch, 2);
         assert_eq!(
-            h.state().renaming.as_ref().map(|r| (r.0, r.1.as_str())),
-            Some((h.state().ed.doc.shapes[0].uid, "patch"))
+            h.state().renaming.as_ref().map(|r| (r.0.clone(), r.1.as_str())),
+            Some((RenameOf::Object(h.state().ed.doc.shapes[0].uid), "patch"))
         );
         assert!(h.query_by_label("Layer name").is_some());
         // Typing replaces it (it was selected); Enter keeps the new name.
@@ -11294,6 +11428,129 @@ mod tests {
             "{}",
             h.state().ws.status
         );
+    }
+
+    /// A group is renamed as an object is: a double-click on its name in
+    /// Layers (on the rest of its row it opens and closes), F2, or Rename
+    /// in its row's menu. Its row stays open under its new name.
+    #[test]
+    fn a_group_is_renamed_by_double_click_f2_and_its_menu() {
+        use egui_kittest::kittest::NodeT;
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="40mm" viewBox="0 0 100 40">
+            <g id="pair">
+              <rect id="left" x="5" y="5" width="15" height="15" fill="#c00000"/>
+              <rect id="right" x="25" y="5" width="15" height="15" fill="#00a000"/>
+            </g>
+            <rect id="solo" x="45" y="5" width="15" height="15" fill="#0000c0"/>
+        </svg>"##;
+        let doc = zigzag::document::Document::from_svg(svg, "t", None).unwrap();
+        let mut h = Harness::builder()
+            .with_size(Vec2::new(1400.0, 900.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, s: &mut Studio| s.frame(ui),
+                Studio::with_file(None, None),
+            );
+        h.state_mut().dock.active[crate::dock::PanelId::Objects.index()] = Some(crate::dock::PanelId::Objects);
+        h.state_mut().set_document(doc);
+        h.run_steps(4);
+        const A_WHILE: usize = 45;
+        let row = |h: &Harness<'_, Studio>, name: &str| {
+            h.query_all_by_label(name)
+                .find(|n| n.accesskit_node().role() == egui::accesskit::Role::ListItem)
+                .unwrap()
+                .rect()
+        };
+        let click = |h: &mut Harness<'_, Studio>, at: Pos2, times: usize| {
+            h.hover_at(at);
+            h.run_steps(1);
+            for _ in 0..times {
+                h.drag_at(at);
+                h.run_steps(1);
+                h.drop_at(at);
+                h.run_steps(1);
+            }
+            h.run_steps(3);
+        };
+        let uid = |h: &Harness<'_, Studio>, i: usize| h.state().ed.doc.shapes[i].uid;
+        assert!(h.state().layout.expanded.contains("pair"));
+        // A double-click on the group's name: a field with its name in it,
+        // and the group stays open.
+        let name = Pos2::new(row(&h, "pair").left() + GUTTER + 70.0, row(&h, "pair").center().y);
+        click(&mut h, name, 2);
+        assert!(
+            matches!(&h.state().renaming, Some((RenameOf::Group(g, _), name, _)) if g == "pair" && name == "pair"),
+            "{:?}",
+            h.state().renaming
+        );
+        assert!(h.state().layout.expanded.contains("pair"), "not closed");
+        h.get_by_label("Layer name").type_text("Wings");
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert!(h.state().renaming.is_none());
+        assert_eq!(h.state().group_label(&h.state().ed.doc.shapes[0].groups[0]), "Wings");
+        assert!(h.state().ed.doc.to_svg().unwrap().contains("id=\"Wings\""));
+        // (Still open, under its new id.)
+        assert!(h.state().layout.expanded.contains("Wings"));
+        assert!(row(&h, "Wings").height() > 0.0);
+        // One undo step.
+        assert!(h.state_mut().apply_history(crate::app::History::Undo));
+        h.run_steps(3);
+        assert_eq!(h.state().group_label(&h.state().ed.doc.shapes[0].groups[0]), "pair");
+        // F2 with one object selected: its name.
+        h.run_steps(A_WHILE);
+        h.state_mut().set_selection(&[2]);
+        h.run_steps(2);
+        h.key_press(egui::Key::F2);
+        h.run_steps(4);
+        assert_eq!(
+            h.state().renaming.as_ref().map(|r| r.0.clone()),
+            Some(RenameOf::Object(uid(&h, 2)))
+        );
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        assert!(h.state().renaming.is_none());
+        assert_eq!(h.state().ed.names[2], "solo");
+        // F2 with the group selected (its row clicked): the group's.
+        h.run_steps(A_WHILE);
+        h.state_mut().set_selection(&[0, 1]);
+        h.run_steps(2);
+        h.key_press(egui::Key::F2);
+        h.run_steps(4);
+        assert!(matches!(h.state().renaming, Some((RenameOf::Group(..), _, _))));
+        h.key_press(egui::Key::Escape);
+        h.run_steps(4);
+        // Rename in the group row's menu.
+        h.run_steps(A_WHILE);
+        let at = row(&h, "pair").center();
+        h.hover_at(at);
+        h.run_steps(1);
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(1);
+        h.event(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        h.run_steps(3);
+        h.get_by_label("Rename").click();
+        h.run_steps(4);
+        assert!(matches!(h.state().renaming, Some((RenameOf::Group(..), _, _))));
+        h.get_by_label("Layer name").type_text("Left and right");
+        h.run_steps(2);
+        h.key_press(egui::Key::Enter);
+        h.run_steps(4);
+        assert_eq!(h.state().group_label(&h.state().ed.doc.shapes[0].groups[0]), "Left and right");
+        // Nothing to rename: several objects that aren't a group.
+        h.state_mut().set_selection(&[1, 2]);
+        assert!(!h.state().action_enabled(crate::commands::Action::Rename));
     }
 
     /// A fill's Row Shape menu is past its Angle's value, on its line and
